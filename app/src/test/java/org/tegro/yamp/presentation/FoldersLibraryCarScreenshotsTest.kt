@@ -11,6 +11,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -238,6 +240,19 @@ class FoldersLibraryCarScreenshotsTest {
     fun libraryLandscape() {
         show { Library(listOf(ySection, jfSection), yandex = true) }
         snap("library_accounts_land")
+    }
+
+    /** A larger system font: the landscape Play pill must grow with it, not clip «Слушать» (screenshot 2026-11-28). */
+    @Test
+    @Config(qualifiers = "w915dp-h412dp-land-xhdpi")
+    fun libraryLandscapeWithALargerFont() {
+        show {
+            val base = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(base.density, 1.4f)) {
+                Library(listOf(ySection, jfSection), yandex = true)
+            }
+        }
+        snap("library_accounts_land_font140")
     }
 
     /** D90: three accounts in a custom order (Anna · Home Media · Boris), the Y / J badge in every section header. */

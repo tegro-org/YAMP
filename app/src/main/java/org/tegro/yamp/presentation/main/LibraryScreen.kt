@@ -360,7 +360,7 @@ fun LibraryScreen(
                         val play: (Boolean) -> Unit = { shuffle ->
                             if (yandex) { if (shuffle) onShuffleClick() else onPlayAllClick() } else firstJellyfin?.let { onPlayFavourites(it.account, shuffle) }
                         }
-                        MetalPillButton(stringResource(R.string.library_listen), { play(false) }, Modifier.width(150.dp), icon = Icons.Rounded.PlayArrow, height = 44.dp)
+                        MetalPillButton(stringResource(R.string.library_listen), { play(false) }, Modifier.widthIn(min = 150.dp), icon = Icons.Rounded.PlayArrow, height = 44.dp)
                         Spacer(Modifier.width(10.dp))
                         // A narrow landscape (a fold's cover screen, ≈ 880 dp): Shuffle is the round icon button — its
                         // label was cut to «Перемеша»; Play keeps its label as the main action (canvas `ac-order-car-effect`)
