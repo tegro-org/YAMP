@@ -93,8 +93,14 @@ class AlbumMenuScreenshotsTest {
         }
     }
 
-    private val yandexAlbum = MediaTarget(MediaRef(MediaRef.PROVIDER_YANDEX, "album", "1"), "Дикие травы", "Альбом · Мельница · 2009", null, isArtist = false)
-    private val jellyfinAlbum = MediaTarget(MediaRef("jellyfin@srv", "album", "a1"), "YAMP Test FLAC", "Альбом · Kevin MacLeod", null, isArtist = false)
+    private val yandexAlbum = MediaTarget(
+        MediaRef(MediaRef.PROVIDER_YANDEX, "album", "1"), "Дикие травы", "Альбом · Мельница · 2009", null, isArtist = false,
+        artistRef = MediaRef(MediaRef.PROVIDER_YANDEX, "artist", "9"), artistName = "Мельница"
+    )
+    private val jellyfinAlbum = MediaTarget(
+        MediaRef("jellyfin@srv", "album", "a1"), "YAMP Test FLAC", "Альбом · Kevin MacLeod", null, isArtist = false,
+        artistRef = MediaRef("jellyfin@srv", "artist", "ar1"), artistName = "Kevin MacLeod"
+    )
     private val artist = MediaTarget(MediaRef(MediaRef.PROVIDER_YANDEX, "artist", "9"), "Мельница", "Исполнитель", null, isArtist = true)
 
     private fun album(id: String, year: Int, tracks: Int, kind: AlbumKind = AlbumKind.ALBUM) =

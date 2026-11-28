@@ -87,7 +87,12 @@ class PlayerLayoutScreenshotsTest {
     private fun snapScreen(name: String) = captureScreenRoboImage("src/test/screenshots/$name.png", options)
 
     private fun track(id: String, title: String, artist: String) =
-        TrackDetailsDto(id = JsonPrimitive(id), title = title, artists = listOf(ArtistDto(name = artist)), durationMs = 312_000)
+        TrackDetailsDto(
+            id = JsonPrimitive(id), title = title,
+            artists = listOf(ArtistDto(id = JsonPrimitive("9"), name = artist)),
+            albums = listOf(org.tegro.yamp.data.dto.TrackAlbumDto(id = JsonPrimitive("1"), title = "Album")),
+            durationMs = 312_000
+        )
 
     private val tracks = listOf(
         track("1", "Wish You Were Here", "Pink Floyd"),

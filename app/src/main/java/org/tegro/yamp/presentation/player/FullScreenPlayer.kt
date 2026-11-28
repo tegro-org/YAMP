@@ -265,6 +265,10 @@ fun FullScreenPlayer(
     initialMoreOpen: Boolean = false,
     /** The car layout's ⋮ → «Музыка» (gap (f)): the car Library of the active queue's account. */
     onMusic: () -> Unit = {},
+    /** ⋮ → the playing track's album page (hidden when the track has no album ref). */
+    onOpenAlbum: () -> Unit = {},
+    /** ⋮ → the playing track's artist page (hidden when it names no artist with a ref). */
+    onOpenArtist: () -> Unit = {},
     /**
      * False while MainScreen is hiding the player (its exit animation keeps it composed); shown again before that
      * ends, a player left pulled down by the closing gesture returns to the top.
@@ -468,7 +472,9 @@ fun FullScreenPlayer(
                         items = playerMenuItems(
                             likeGestures = likeGestures, supportsLikes = track.supportsLikes, isRadio = track.isRadio,
                             waveActive = waveActive, canStartRadio = onTrackWave != null && track.supportsLikes, trackWave = trackWaveSeed != null,
-                            canAddToPlaylist = track.ref.service != org.tegro.yamp.domain.account.Provider.LOCAL
+                            canAddToPlaylist = track.ref.service != org.tegro.yamp.domain.account.Provider.LOCAL,
+                            canOpenAlbum = track.album?.ref != null,
+                            canOpenArtist = track.artists.any { it.ref != null && it.name.isNotBlank() }
                         ),
                         size = 44.dp, itemHeight = 48.dp, fontSize = 16.sp,
                         isLiked = isLiked, waveTuning = waveTuning, sleepTimer = sleepTimer,
@@ -483,7 +489,9 @@ fun FullScreenPlayer(
                         onQuality = onAccountQuality,
                         onLike = onToggleLike,
                         onDislike = onDislikeGesture,
-                        initialOpen = initialMoreOpen
+                        initialOpen = initialMoreOpen,
+                        onOpenAlbum = onOpenAlbum,
+                        onOpenArtist = onOpenArtist
                     )
                     QueueDropdown(queueName, queueAccount, height = 44.dp, fontSize = 17.sp, onClick = onQueues, modifier = Modifier.weight(1f, fill = false))
                 }

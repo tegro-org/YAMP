@@ -114,7 +114,12 @@ class ScreenshotTest {
     }
 
     private fun track(id: String, title: String, artist: String = "Исполнитель") =
-        TrackDetailsDto(id = JsonPrimitive(id), title = title, artists = listOf(ArtistDto(name = artist)), durationMs = 215_000)
+        TrackDetailsDto(
+            id = JsonPrimitive(id), title = title,
+            artists = listOf(ArtistDto(id = JsonPrimitive("9"), name = artist)),
+            albums = listOf(org.tegro.yamp.data.dto.TrackAlbumDto(id = JsonPrimitive("1"), title = "Album")),
+            durationMs = 215_000
+        )
 
     /** The fixture tracks as screens show them (phase 3 step 12–15). */
     private val shown get() = tracks.map { it.toTrack() }
@@ -302,7 +307,7 @@ class ScreenshotTest {
             TrackContextMenu(
                 track = shown[0], inPlaylist = playlists[0], playlists = playlists, isLiked = false,
                 startWithPlaylists = false, onDismiss = {}, onPlayNext = {}, onToggleLike = {}, onAddTo = {},
-                onCreatePlaylist = {}, onRemoveFromPlaylist = {}
+                onCreatePlaylist = {}, onRemoveFromPlaylist = {}, onOpenArtist = {}, onOpenAlbum = {}
             )
         }
         snapScreen("track_menu")

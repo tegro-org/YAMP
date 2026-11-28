@@ -251,14 +251,14 @@ fun TrackContextMenu(
                         onDismiss()
                     }
                 }
-                if (onOpenArtist != null && ownService) {
-                    ContextMenuItem(Icons.Default.Person, stringResource(R.string.track_menu_artist, (track.artists.firstOrNull { it.ref != null } ?: track.artists.firstOrNull())?.name.orEmpty())) {
+                if (onOpenArtist != null) {
+                    ContextMenuItem(Icons.Default.Person, stringResource(R.string.menu_open_artist)) {
                         onOpenArtist()
                         onDismiss()
                     }
                 }
-                if (onOpenAlbum != null && ownService) {
-                    ContextMenuItem(Icons.Default.Album, stringResource(R.string.track_menu_album, track.album?.title.orEmpty()).removeSuffix(": ")) {
+                if (onOpenAlbum != null) {
+                    ContextMenuItem(Icons.Default.Album, stringResource(R.string.menu_open_album)) {
                         onOpenAlbum()
                         onDismiss()
                     }

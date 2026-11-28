@@ -54,6 +54,25 @@ class MediaActionsTest {
     }
 
     @Test
+    fun `the album whose artist has a page opens it first, on the phone only`() {
+        val artist = MediaRef(MediaRef.PROVIDER_YANDEX, "artist", "9")
+        val target = yandexAlbum.copy(artistRef = artist, artistName = "Мельница")
+        assertEquals(
+            listOf(
+                MediaMenuRow.OPEN_ARTIST, MediaMenuRow.PLAY_NOW, MediaMenuRow.PLAY_NEXT, MediaMenuRow.ADD_TO_END,
+                MediaMenuRow.ADD_TO_QUEUE, MediaMenuRow.ADD_TO_PLAYLIST, MediaMenuRow.START_RADIO
+            ),
+            mediaMenuRows(target, fitsActiveQueue = true)
+        )
+        assertEquals(
+            listOf(MediaMenuRow.PLAY_NOW, MediaMenuRow.PLAY_NEXT, MediaMenuRow.ADD_TO_END, MediaMenuRow.ADD_TO_QUEUE, MediaMenuRow.ADD_TO_PLAYLIST, MediaMenuRow.START_RADIO),
+            carMediaMenuRows(target, fitsActiveQueue = true)
+        )
+        // An artist page never offers "Open artist" for itself
+        assertFalse(mediaMenuRows(target.copy(isArtist = true), fitsActiveQueue = true).contains(MediaMenuRow.OPEN_ARTIST))
+    }
+
+    @Test
     fun `all albums are proper albums oldest first, a release without a year last`() {
         assertEquals(listOf("1", "2", "3", "x"), artistReleases(page, withExtras = false).map { it.ref.id })
     }

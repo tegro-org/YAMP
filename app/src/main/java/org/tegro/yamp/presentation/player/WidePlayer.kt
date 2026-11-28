@@ -35,6 +35,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.rounded.HeartBroken
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material.icons.rounded.SkipNext
@@ -347,7 +349,11 @@ internal fun WidePlayer(
     /** Opens with the ⋮ menu down (screenshots). */
     initialMoreOpen: Boolean = false,
     /** ⋮ → «Музыка» (the car layout, gap (f)). */
-    onMusic: () -> Unit = {}
+    onMusic: () -> Unit = {},
+    /** ⋮ → the playing track's album page (hidden when the track has no album ref). */
+    onOpenAlbum: () -> Unit = {},
+    /** ⋮ → the playing track's artist page (hidden when it names no artist with a ref). */
+    onOpenArtist: () -> Unit = {}
 ) {
     var tuneOpen by rememberSaveable { mutableStateOf(initialTuneOpen) }
     if (tuneOpen) androidx.activity.compose.BackHandler { tuneOpen = false }
@@ -441,7 +447,9 @@ internal fun WidePlayer(
                         items = playerMenuItems(
                             likeGestures = !likeButtons, supportsLikes = track.supportsLikes, isRadio = isRadio,
                             waveActive = waveActive, canStartRadio = onTrackWave != null && track.supportsLikes, trackWave = trackWaveSeed != null,
-                            music = spec.car, canAddToPlaylist = track.ref.service != org.tegro.yamp.domain.account.Provider.LOCAL
+                            music = spec.car, canAddToPlaylist = track.ref.service != org.tegro.yamp.domain.account.Provider.LOCAL,
+                            canOpenAlbum = track.album?.ref != null,
+                            canOpenArtist = track.artists.any { it.ref != null && it.name.isNotBlank() }
                         ),
                         size = barH,
                         itemHeight = if (spec.car) maxOf(u(64f), MIN_TOP_ROW) else MIN_TOP_ROW,
@@ -461,7 +469,9 @@ internal fun WidePlayer(
                         onLike = onLike,
                         onDislike = onDislikeWithUndo,
                         initialOpen = initialMoreOpen,
-                        onMusic = onMusic
+                        onMusic = onMusic,
+                        onOpenAlbum = onOpenAlbum,
+                        onOpenArtist = onOpenArtist
                     )
                 }
                 val dropdown: @Composable () -> Unit = {
@@ -883,14 +893,15 @@ private fun NextOne(next: Track, s: Float, spec: WideSpec, modifier: Modifier, o
 }
 
 /** What the player's ⋮ menu offers (user, 2026-11-18), in this order. */
-internal enum class PlayerMenuItem { TUNE, BACK_TO_WAVE, START_RADIO, SEARCH, SLEEP, ADD_TO_PLAYLIST, QUALITY, LIKE, DISLIKE, MUSIC }
+internal enum class PlayerMenuItem { TUNE, BACK_TO_WAVE, START_RADIO, OPEN_ALBUM, OPEN_ARTIST, SEARCH, SLEEP, ADD_TO_PLAYLIST, QUALITY, LIKE, DISLIKE, MUSIC }
 
 /**
  * The ⋮ menu of every player layout (canvas `pl-player-more`, `pl-land-more`, `plc-more`): "Tune the wave" on My Wave
  * (with "Back to My Wave" on a wave by a track), "Start radio" by the current track on another Yandex queue (none on
- * Jellyfin, D54), Search, the sleep timer; for a track "Add to playlist…" and its quality; and only with likes by
- * gestures Like / Dislike as a fallback, for a service that has likes. In the car layout ([music]) «Музыка» comes last:
- * the car Library of the active queue's account (gap (f), canvas `ca-entry-*`). Pure; unit-tested.
+ * Jellyfin, D54), Search, the sleep timer; for a track "Add to playlist…", its album and artist when they have a page,
+ * and its quality; and only with likes by gestures Like / Dislike as a fallback, for a service that has likes. In the
+ * car layout ([music]) «Музыка» comes last: the car Library of the active queue's account (gap (f), canvas
+ * `ca-entry-*`). Pure; unit-tested.
  */
 @Suppress("LongParameterList")
 internal fun playerMenuItems(
@@ -902,7 +913,11 @@ internal fun playerMenuItems(
     trackWave: Boolean,
     music: Boolean = false,
     /** False for a local file: "This device" has no playlists to add to (no M3U in Stage 1). */
-    canAddToPlaylist: Boolean = true
+    canAddToPlaylist: Boolean = true,
+    /** The playing track resolves to an album page in its provider. */
+    canOpenAlbum: Boolean = false,
+    /** The playing track names an artist with a page in its provider. */
+    canOpenArtist: Boolean = false
 ): List<PlayerMenuItem> = buildList {
     when {
         waveActive -> {
@@ -915,6 +930,8 @@ internal fun playerMenuItems(
     add(PlayerMenuItem.SLEEP)
     if (!isRadio) {
         if (canAddToPlaylist) add(PlayerMenuItem.ADD_TO_PLAYLIST)
+        if (canOpenAlbum) add(PlayerMenuItem.OPEN_ALBUM)
+        if (canOpenArtist) add(PlayerMenuItem.OPEN_ARTIST)
         add(PlayerMenuItem.QUALITY)
         if (likeGestures && supportsLikes) {
             add(PlayerMenuItem.LIKE)
@@ -947,7 +964,9 @@ internal fun PlayerMoreButton(
     onLike: () -> Unit,
     onDislike: () -> Unit,
     initialOpen: Boolean,
-    onMusic: () -> Unit = {}
+    onMusic: () -> Unit = {},
+    onOpenAlbum: () -> Unit = {},
+    onOpenArtist: () -> Unit = {}
 ) {
     var expanded by remember { mutableStateOf(initialOpen) }
     var sleepLevel by remember { mutableStateOf(false) }
@@ -996,6 +1015,8 @@ internal fun PlayerMoreButton(
                         }
                         PlayerMenuItem.BACK_TO_WAVE -> row(stringResource(R.string.wave_back_to_mine), Icons.Rounded.Waves) { close(); onBackToMyWave() }
                         PlayerMenuItem.START_RADIO -> row(stringResource(R.string.radio_start), Icons.Rounded.Sensors) { close(); onStartRadio() }
+                        PlayerMenuItem.OPEN_ALBUM -> row(stringResource(R.string.menu_open_album), Icons.Rounded.Album) { close(); onOpenAlbum() }
+                        PlayerMenuItem.OPEN_ARTIST -> row(stringResource(R.string.menu_open_artist), Icons.Rounded.Person) { close(); onOpenArtist() }
                         PlayerMenuItem.SEARCH -> row(stringResource(R.string.tab_search), Icons.Rounded.Search) { close(); onSearch() }
                         PlayerMenuItem.SLEEP -> row(stringResource(R.string.cd_sleep_timer), Icons.Rounded.Bedtime) { sleepLevel = true }
                         PlayerMenuItem.ADD_TO_PLAYLIST ->

@@ -225,6 +225,18 @@ class CarLayoutTest {
     }
 
     @Test
+    fun theAlbumAndArtistSitNextToAddToPlaylist() {
+        assertEquals(
+            listOf(PlayerMenuItem.START_RADIO, PlayerMenuItem.SEARCH, PlayerMenuItem.SLEEP, PlayerMenuItem.ADD_TO_PLAYLIST, PlayerMenuItem.OPEN_ALBUM, PlayerMenuItem.OPEN_ARTIST, PlayerMenuItem.QUALITY),
+            playerMenuItems(false, true, false, false, true, false, canOpenAlbum = true, canOpenArtist = true)
+        )
+        assertEquals(
+            listOf(PlayerMenuItem.START_RADIO, PlayerMenuItem.SEARCH, PlayerMenuItem.SLEEP, PlayerMenuItem.ADD_TO_PLAYLIST, PlayerMenuItem.OPEN_ALBUM, PlayerMenuItem.QUALITY),
+            playerMenuItems(false, true, false, false, true, false, canOpenAlbum = true)
+        )
+    }
+
+    @Test
     fun musicIsTheLastItemOfTheCarMenuOnly() {
         val car = playerMenuItems(likeGestures = true, supportsLikes = true, isRadio = false, waveActive = false, canStartRadio = true, trackWave = false, music = true)
         assertEquals(PlayerMenuItem.MUSIC, car.last())

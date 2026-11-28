@@ -111,12 +111,15 @@ fun CarLibraryHost(
                 vm.togglePin(Folder(target.ref, target.title, target.cover?.let { org.tegro.yamp.presentation.folders.KeyCover(it) }))
             }
             else -> {
-                closePanel()
-                media.albumAction(
-                    target, row.action(), onAddTo = { _, _ -> }, onFailed = { say(loadFailed) },
-                    onDone = { n -> say(resources.getString(R.string.media_added, resources.tracksCount(n))) }
-                )
-                if (row == MediaMenuRow.PLAY_NOW || row == MediaMenuRow.SHUFFLE) onClose()
+                val action = row.action()
+                if (action != null) {
+                    closePanel()
+                    media.albumAction(
+                        target, action, onAddTo = { _, _ -> }, onFailed = { say(loadFailed) },
+                        onDone = { n -> say(resources.getString(R.string.media_added, resources.tracksCount(n))) }
+                    )
+                    if (row == MediaMenuRow.PLAY_NOW || row == MediaMenuRow.SHUFFLE) onClose()
+                }
             }
         }
     }

@@ -54,8 +54,11 @@ class AccountContext @Inject constructor(
      * (refs name the server, D78), for a local file "This device" while it exists (D92), for a Yandex one null — the
      * context account plays it (D56).
      */
-    fun accountOf(track: org.tegro.yamp.domain.queue.TrackRef): AccountId? {
-        val ref = org.tegro.yamp.domain.queue.MediaRef.parse(track.value) ?: return null
+    fun accountOf(track: org.tegro.yamp.domain.queue.TrackRef): AccountId? =
+        org.tegro.yamp.domain.queue.MediaRef.parse(track.value)?.let(::accountOf)
+
+    /** The same rule for a plain ref (an album's artist ref, a search result): local → This device, Jellyfin → its server's account, Yandex → null. */
+    fun accountOf(ref: org.tegro.yamp.domain.queue.MediaRef): AccountId? {
         if (ref.providerType == org.tegro.yamp.domain.account.Provider.LOCAL.key) return AccountId.local().takeIf { local?.present?.value == true }
         if (ref.providerType != org.tegro.yamp.domain.account.Provider.JELLYFIN.key) return null
         return jellyfin?.accounts?.value?.firstOrNull { it.serverId == ref.instance }?.id

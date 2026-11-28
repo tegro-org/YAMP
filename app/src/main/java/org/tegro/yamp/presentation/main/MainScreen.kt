@@ -478,6 +478,14 @@ fun MainScreen(
                             onAccountQuality = { accountQualityFor = it },
                             coverModifier = Modifier.sharedCover(sharedScope, this, enabled = !lite && !track.isRadio),
                             onMusic = { carLibraryFor = activeQueue?.queue?.account.orEmpty() },
+                            onOpenAlbum = {
+                                isPlayerExpanded = false
+                                catalogVm.openTrackAlbum(track)
+                            },
+                            onOpenArtist = {
+                                isPlayerExpanded = false
+                                catalogVm.openTrackArtist(track)
+                            },
                             shown = transition.targetState == androidx.compose.animation.EnterExitState.Visible
                         )
                     }
@@ -575,7 +583,10 @@ fun MainScreen(
                     )
                 }
                 mediaMenu?.let { target ->
-                    org.tegro.yamp.presentation.media.MediaMenuHost(target, snackbar, mediaScope, onDismiss = { mediaMenu = null })
+                    org.tegro.yamp.presentation.media.MediaMenuHost(
+                        target, snackbar, mediaScope, onDismiss = { mediaMenu = null },
+                        onOpenArtist = { ref, name -> catalogVm.openArtist(ref, name) }
+                    )
                 }
                 QueueSwitcherHost(queuesVm, snackbar)
                 PlusHost(viewModel, plusBlock, snackbar)
@@ -625,6 +636,10 @@ private fun PlayerHost(
     onAccountQuality: (Triple<String, String, Boolean>) -> Unit,
     coverModifier: Modifier,
     onMusic: () -> Unit = {},
+    /** ⋮ → the playing track's album page; the host collapses the player and opens the page. */
+    onOpenAlbum: () -> Unit = {},
+    /** ⋮ → the playing track's artist page. */
+    onOpenArtist: () -> Unit = {},
     /** False while the exit animation runs (see [FullScreenPlayer]'s `shown`). */
     shown: Boolean = true
 ) {
@@ -736,6 +751,8 @@ private fun PlayerHost(
         onWaveTuningChange = viewModel::setWaveTuning,
         onBackToMyWave = viewModel::returnToMyWave,
         onMusic = onMusic,
+        onOpenAlbum = onOpenAlbum,
+        onOpenArtist = onOpenArtist,
         shown = shown
     )
 }

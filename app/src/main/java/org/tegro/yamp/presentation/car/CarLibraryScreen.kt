@@ -46,6 +46,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
@@ -593,6 +594,7 @@ private fun CarMediaMenu(panel: CarPanel.Menu, u: (Float) -> Dp, onRow: (MediaMe
                 MediaMenuRow.START_RADIO -> Icons.Rounded.Sensors to stringResource(R.string.radio_start)
                 MediaMenuRow.PIN -> Icons.Rounded.PushPin to stringResource(R.string.folders_pin)
                 MediaMenuRow.UNPIN -> Icons.Outlined.PushPin to stringResource(R.string.folders_unpin)
+                MediaMenuRow.OPEN_ARTIST -> Icons.Rounded.Person to stringResource(R.string.menu_open_artist)
             }
             Row(
                 Modifier.fillMaxWidth().height(u(84f)).clip(RoundedCornerShape(u(16f))).clickable { onRow(row) },

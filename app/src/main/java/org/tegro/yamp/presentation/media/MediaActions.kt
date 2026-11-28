@@ -23,7 +23,10 @@ data class MediaTarget(
     /** A folder's account (Phase 4b): its tracks load and its pin is kept there. Null: found from the ref. */
     val account: org.tegro.yamp.domain.account.AccountId? = null,
     /** A folder pinned to the top of its level (the menu offers Unpin). */
-    val pinned: Boolean = false
+    val pinned: Boolean = false,
+    /** An album's artist for "Open artist": the first listed artist with a page, as the subtitle links it. */
+    val artistRef: MediaRef? = null,
+    val artistName: String? = null
 ) {
     val provider: Provider? get() = ref.service
 
@@ -31,14 +34,19 @@ data class MediaTarget(
     val isFolder: Boolean get() = ref.kind == KIND_FOLDER
 
     companion object {
-        fun of(album: Album, albumWord: String): MediaTarget = MediaTarget(
-            ref = album.ref,
-            title = album.title,
-            subtitle = listOfNotNull(albumWord, album.artists.firstOrNull()?.name?.ifEmpty { null }, album.year?.toString())
-                .joinToString(" · "),
-            cover = album.cover?.key,
-            isArtist = false
-        )
+        fun of(album: Album, albumWord: String): MediaTarget {
+            val artist = album.artists.firstOrNull { it.ref != null && it.name.isNotBlank() }
+            return MediaTarget(
+                ref = album.ref,
+                title = album.title,
+                subtitle = listOfNotNull(albumWord, album.artists.firstOrNull()?.name?.ifEmpty { null }, album.year?.toString())
+                    .joinToString(" · "),
+                cover = album.cover?.key,
+                isArtist = false,
+                artistRef = artist?.ref,
+                artistName = artist?.name
+            )
+        }
 
         fun of(artist: Artist, artistWord: String): MediaTarget =
             MediaTarget(artist.ref, artist.name, artistWord, artist.cover?.key, isArtist = true)
@@ -62,14 +70,15 @@ val LocalMediaMenu = staticCompositionLocalOf<MediaMenuLauncher?> { null }
 enum class MediaAction { PLAY_NOW, SHUFFLE, PLAY_NEXT, ADD_TO_END, ADD_TO_QUEUE, ADD_TO_PLAYLIST }
 
 /** The menu's rows, in order (canvas `AmMenu`). Pure; unit-tested. */
-enum class MediaMenuRow { PLAY_NOW, SHUFFLE, PLAY_NEXT, ADD_TO_END, ADD_TO_QUEUE, ADD_TO_PLAYLIST, START_RADIO, PIN, UNPIN }
+enum class MediaMenuRow { OPEN_ARTIST, PLAY_NOW, SHUFFLE, PLAY_NEXT, ADD_TO_END, ADD_TO_QUEUE, ADD_TO_PLAYLIST, START_RADIO, PIN, UNPIN }
 
 /**
  * The rows for [target]: "Play next" and "Add to end" only when the active queue can take its tracks (D84) — else
  * "Add to queue…" offers its own account's queues; "Add to playlist…" its own account's playlists; "Start radio" only for Yandex (`album:` / `artist:` stations,
- * Jellyfin's Instant Mix is Phase 6).
+ * Jellyfin's Instant Mix is Phase 6). An album whose artist has a page gets "Open artist" first.
  */
 fun mediaMenuRows(target: MediaTarget, fitsActiveQueue: Boolean): List<MediaMenuRow> = buildList {
+    if (!target.isArtist && target.artistRef != null) add(MediaMenuRow.OPEN_ARTIST)
     add(MediaMenuRow.PLAY_NOW)
     // A folder (canvas `pf-menu`): the album menu's rows plus Shuffle, and Pin / Unpin last
     if (target.isFolder) add(MediaMenuRow.SHUFFLE)
@@ -89,7 +98,10 @@ fun mediaMenuRows(target: MediaTarget, fitsActiveQueue: Boolean): List<MediaMenu
  * has no Jellyfin playlist picker; board `ca-menu-jf-r`). Pure; unit-tested.
  */
 fun carMediaMenuRows(target: MediaTarget, fitsActiveQueue: Boolean): List<MediaMenuRow> =
-    mediaMenuRows(target, fitsActiveQueue).filter { it != MediaMenuRow.ADD_TO_PLAYLIST || target.provider == Provider.YANDEX }
+    mediaMenuRows(target, fitsActiveQueue)
+        .filter { it != MediaMenuRow.ADD_TO_PLAYLIST || target.provider == Provider.YANDEX }
+        // The car has no artist page: the phone menu keeps "Open artist".
+        .filter { it != MediaMenuRow.OPEN_ARTIST }
 
 /** "Add the artist": every album in release order, or the popular tracks. */
 enum class ArtistChoice { ALBUMS, POPULAR }

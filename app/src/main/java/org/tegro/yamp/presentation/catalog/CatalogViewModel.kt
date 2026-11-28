@@ -191,6 +191,23 @@ class CatalogViewModel @Inject constructor(
 
     fun openAlbum(id: String, title: String) = open(CatalogPage.Album(id, title))
 
+    /** The album of [track] in its own provider: the account comes from the track's ref (Yandex leaves it null). */
+    fun openTrackAlbum(track: Track) {
+        val album = track.album ?: return
+        val ref = album.ref ?: return
+        open(CatalogPage.Album(ref.id, album.title.orEmpty(), accountContext.accountOf(track.ref)))
+    }
+
+    /** The first listed artist of [track] that has a ref and a name — the one the track's row names. */
+    fun openTrackArtist(track: Track) {
+        val artist = track.artists.firstOrNull { it.ref != null && it.name.isNotBlank() } ?: return
+        val ref = artist.ref ?: return
+        open(CatalogPage.Artist(ref.id, artist.name, accountContext.accountOf(track.ref)))
+    }
+
+    /** An album's artist (the album menu's "Open artist"), with the account its ref names. */
+    fun openArtist(ref: MediaRef, name: String) = open(CatalogPage.Artist(ref.id, name, accountContext.accountOf(ref)))
+
     fun open(page: CatalogPage) {
         if (_stack.value.lastOrNull()?.page == page) return
         _stack.update { it + CatalogPageState(page, serverName = page.account?.let(::serverName)) }

@@ -82,7 +82,9 @@ fun MediaMenuHost(
     snackbar: SnackbarHostState,
     /** Outlives the menu: the tracks load after it has closed, and their message shows then. */
     scope: kotlinx.coroutines.CoroutineScope,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    /** The album's artist page (the album menu's "Open artist"). */
+    onOpenArtist: (org.tegro.yamp.domain.queue.MediaRef, String) -> Unit = { _, _ -> }
 ) {
     val vm: MediaActionsViewModel = hiltViewModel()
     val dialog by vm.artistDialog.collectAsStateWithLifecycle()
@@ -152,6 +154,10 @@ fun MediaMenuHost(
             onRow = { row ->
                 menuOpen = false
                 when (row) {
+                    MediaMenuRow.OPEN_ARTIST -> {
+                        target.artistRef?.let { onOpenArtist(it, target.artistName.orEmpty()) }
+                        onDismiss()
+                    }
                     MediaMenuRow.START_RADIO -> {
                         switcher?.open(QueueSwitcherRequest.StartRadio(RadioSeed(target.ref, target.title)))
                         onDismiss()
@@ -169,11 +175,13 @@ fun MediaMenuHost(
                     }
                     else -> {
                         val action = row.action()
-                        if (target.isArtist) vm.chooseArtist(target, action)
-                        else {
-                            if (action != MediaAction.ADD_TO_QUEUE && action != MediaAction.PLAY_NOW && action != MediaAction.SHUFFLE) say(resources.getString(R.string.media_loading))
-                            vm.albumAction(target, action, onAddTo, onDone, onFailed)
-                            onDismiss()
+                        if (action != null) {
+                            if (target.isArtist) vm.chooseArtist(target, action)
+                            else {
+                                if (action != MediaAction.ADD_TO_QUEUE && action != MediaAction.PLAY_NOW && action != MediaAction.SHUFFLE) say(resources.getString(R.string.media_loading))
+                                vm.albumAction(target, action, onAddTo, onDone, onFailed)
+                                onDismiss()
+                            }
                         }
                     }
                 }
@@ -207,13 +215,14 @@ private fun android.content.res.Resources.getQuantityTextOrPlural(count: Int): S
     return getString(res, count)
 }
 
-internal fun MediaMenuRow.action(): MediaAction = when (this) {
+internal fun MediaMenuRow.action(): MediaAction? = when (this) {
     MediaMenuRow.PLAY_NOW -> MediaAction.PLAY_NOW
     MediaMenuRow.SHUFFLE -> MediaAction.SHUFFLE
     MediaMenuRow.PLAY_NEXT -> MediaAction.PLAY_NEXT
     MediaMenuRow.ADD_TO_END -> MediaAction.ADD_TO_END
     MediaMenuRow.ADD_TO_QUEUE, MediaMenuRow.START_RADIO, MediaMenuRow.PIN, MediaMenuRow.UNPIN -> MediaAction.ADD_TO_QUEUE
     MediaMenuRow.ADD_TO_PLAYLIST -> MediaAction.ADD_TO_PLAYLIST
+    MediaMenuRow.OPEN_ARTIST -> null
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -265,6 +274,7 @@ internal fun MediaMenuContent(target: MediaTarget, rows: List<MediaMenuRow>, onR
         }
         rows.forEach { row ->
             when (row) {
+                MediaMenuRow.OPEN_ARTIST -> MenuRow(Icons.Rounded.Person, stringResource(R.string.menu_open_artist)) { onRow(row) }
                 MediaMenuRow.PLAY_NOW -> MenuRow(Icons.Rounded.PlayArrow, stringResource(R.string.media_play_now), stringResource(R.string.media_play_now_sub)) { onRow(row) }
                 MediaMenuRow.PLAY_NEXT -> MenuRow(Icons.Rounded.SkipNext, stringResource(R.string.track_context_menu_igrat_sleduyuschim)) { onRow(row) }
                 MediaMenuRow.ADD_TO_END -> MenuRow(Icons.AutoMirrored.Rounded.PlaylistPlay, stringResource(R.string.track_menu_add_to_end)) { onRow(row) }

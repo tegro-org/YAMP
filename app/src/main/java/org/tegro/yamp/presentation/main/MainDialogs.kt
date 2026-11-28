@@ -80,20 +80,18 @@ internal fun TrackMenuHost(
         onAddToQueue = { queueSwitcher?.open(QueueSwitcherRequest.AddTo(listOf(track), trackLabel)) },
         fitsActiveQueue = viewModel.activeQueue.collectAsStateWithLifecycle().value
             ?.let { active -> track.ref.fitsQueueOf(active.queue.account?.let { org.tegro.yamp.domain.account.AccountId(it) }) } ?: true,
-        onOpenArtist = track.artists.firstNotNullOfOrNull { artist -> artist.ref?.id?.let { id -> id to artist.name } }
-            ?.let { (id, name) ->
-                {
-                    onLeavePlayer()
-                    catalogVm.openArtist(id, name)
-                }
-            },
-        onOpenAlbum = track.album?.let { album ->
-            val albumId = album.ref?.id ?: return@let null
+        onOpenArtist = if (track.artists.any { it.ref != null && it.name.isNotBlank() }) {
             {
                 onLeavePlayer()
-                catalogVm.openAlbum(albumId, album.title.orEmpty())
+                catalogVm.openTrackArtist(track)
             }
-        }
+        } else null,
+        onOpenAlbum = if (track.album?.ref != null) {
+            {
+                onLeavePlayer()
+                catalogVm.openTrackAlbum(track)
+            }
+        } else null
     )
 }
 
