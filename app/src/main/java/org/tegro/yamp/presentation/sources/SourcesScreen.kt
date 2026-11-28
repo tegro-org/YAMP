@@ -386,37 +386,49 @@ private fun Note(text: String, big: Boolean) {
 /** ⋮ on a source (canvas `lo-sources-menu`): Exclude folders… · Show hidden · Rescan · Full rescan · Remove source. */
 @Composable
 private fun SourceMenu(source: SourceStatus, big: Boolean, side: PanelSide, actions: SourcesActions, onRemove: () -> Unit, onDismiss: () -> Unit) {
-    HiFiSheetPanel(onDismiss = onDismiss, side = side, sheetHeight = null, panelWidth = if (big) 520.dp else 460.dp) {
-        Row(Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            VolumeArt(source.volumeId, source.volumeName, if (big) 40.dp else 44.dp, dim = source.state == SourceState.ABSENT)
-            Column {
-                Text(sourceTitle(source), color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = if (big) 19.sp else 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                StatusLine(source)
+    HiFiSheetPanel(onDismiss = onDismiss, side = side, sheetHeight = null, panelWidth = if (big) 520.dp else 460.dp) { landscape ->
+        if (landscape) {
+            // The landscape side panel is height-bounded: the last row must stay reachable.
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                SourceMenuBody(source, big, actions, onRemove, onDismiss)
             }
+        } else {
+            SourceMenuBody(source, big, actions, onRemove, onDismiss)
         }
-        val excludes = source.excludes
-        ContextMenuItem(
-            Icons.Rounded.FolderOff, stringResource(R.string.local_exclude), big = big,
-            note = excludes.takeIf { it.isNotEmpty() }?.let { stringResource(R.string.local_excluded_n, it.size, it.joinToString(", ") { p -> p.substringAfterLast('/') }) },
-            onClick = { onDismiss(); actions.onExclude(source) }
-        )
-        ContextMenuItem(
-            Icons.Rounded.Visibility, stringResource(R.string.local_show_hidden), big = big,
-            trailing = { HiFiSwitch(source.includeHidden, { actions.onIncludeHidden(source.id, it) }) },
-            onClick = { actions.onIncludeHidden(source.id, !source.includeHidden) }
-        )
-        ContextMenuItem(Icons.Rounded.Refresh, stringResource(R.string.local_rescan), big = big, note = stringResource(R.string.local_rescan_sub), enabled = source.state != SourceState.ABSENT) {
-            onDismiss(); actions.onRescan(false, source.id)
-        }
-        ContextMenuItem(Icons.Rounded.RestartAlt, stringResource(R.string.local_full_rescan), big = big, note = stringResource(R.string.local_full_rescan_sub), enabled = source.state != SourceState.ABSENT) {
-            onDismiss(); actions.onRescan(true, source.id)
-        }
-        Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp).height(1.dp).background(HiFi.Hairline))
-        ContextMenuItem(Icons.Rounded.Delete, stringResource(R.string.local_remove_source), iconTint = HiFi.Danger, textColor = HiFi.Danger, big = big) {
-            onDismiss(); onRemove()
-        }
-        Spacer(Modifier.height(16.dp))
     }
+}
+
+@Composable
+private fun ColumnScope.SourceMenuBody(source: SourceStatus, big: Boolean, actions: SourcesActions, onRemove: () -> Unit, onDismiss: () -> Unit) {
+    Row(Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        VolumeArt(source.volumeId, source.volumeName, if (big) 40.dp else 44.dp, dim = source.state == SourceState.ABSENT)
+        Column {
+            Text(sourceTitle(source), color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = if (big) 19.sp else 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            StatusLine(source)
+        }
+    }
+    val excludes = source.excludes
+    ContextMenuItem(
+        Icons.Rounded.FolderOff, stringResource(R.string.local_exclude), big = big,
+        note = excludes.takeIf { it.isNotEmpty() }?.let { stringResource(R.string.local_excluded_n, it.size, it.joinToString(", ") { p -> p.substringAfterLast('/') }) },
+        onClick = { onDismiss(); actions.onExclude(source) }
+    )
+    ContextMenuItem(
+        Icons.Rounded.Visibility, stringResource(R.string.local_show_hidden), big = big,
+        trailing = { HiFiSwitch(source.includeHidden, { actions.onIncludeHidden(source.id, it) }) },
+        onClick = { actions.onIncludeHidden(source.id, !source.includeHidden) }
+    )
+    ContextMenuItem(Icons.Rounded.Refresh, stringResource(R.string.local_rescan), big = big, note = stringResource(R.string.local_rescan_sub), enabled = source.state != SourceState.ABSENT) {
+        onDismiss(); actions.onRescan(false, source.id)
+    }
+    ContextMenuItem(Icons.Rounded.RestartAlt, stringResource(R.string.local_full_rescan), big = big, note = stringResource(R.string.local_full_rescan_sub), enabled = source.state != SourceState.ABSENT) {
+        onDismiss(); actions.onRescan(true, source.id)
+    }
+    Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp).height(1.dp).background(HiFi.Hairline))
+    ContextMenuItem(Icons.Rounded.Delete, stringResource(R.string.local_remove_source), iconTint = HiFi.Danger, textColor = HiFi.Danger, big = big) {
+        onDismiss(); onRemove()
+    }
+    Spacer(Modifier.height(16.dp))
 }
 
 /** "12 files not supported" → the list by format (canvas `lo-sources-skipped`). */
