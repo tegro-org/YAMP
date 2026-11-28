@@ -471,7 +471,9 @@ internal fun WidePlayer(
                         initialOpen = initialMoreOpen,
                         onMusic = onMusic,
                         onOpenAlbum = onOpenAlbum,
-                        onOpenArtist = onOpenArtist
+                        onOpenArtist = onOpenArtist,
+                        albumName = track.album?.title.orEmpty(),
+                        artistName = track.artists.firstOrNull { it.ref != null && it.name.isNotBlank() }?.name.orEmpty()
                     )
                 }
                 val dropdown: @Composable () -> Unit = {
@@ -966,7 +968,9 @@ internal fun PlayerMoreButton(
     initialOpen: Boolean,
     onMusic: () -> Unit = {},
     onOpenAlbum: () -> Unit = {},
-    onOpenArtist: () -> Unit = {}
+    onOpenArtist: () -> Unit = {},
+    albumName: String = "",
+    artistName: String = ""
 ) {
     var expanded by remember { mutableStateOf(initialOpen) }
     var sleepLevel by remember { mutableStateOf(false) }
@@ -1015,8 +1019,8 @@ internal fun PlayerMoreButton(
                         }
                         PlayerMenuItem.BACK_TO_WAVE -> row(stringResource(R.string.wave_back_to_mine), Icons.Rounded.Waves) { close(); onBackToMyWave() }
                         PlayerMenuItem.START_RADIO -> row(stringResource(R.string.radio_start), Icons.Rounded.Sensors) { close(); onStartRadio() }
-                        PlayerMenuItem.OPEN_ALBUM -> row(stringResource(R.string.menu_open_album), Icons.Rounded.Album) { close(); onOpenAlbum() }
-                        PlayerMenuItem.OPEN_ARTIST -> row(stringResource(R.string.menu_open_artist), Icons.Rounded.Person) { close(); onOpenArtist() }
+                        PlayerMenuItem.OPEN_ALBUM -> row(stringResource(R.string.track_menu_album, albumName).removeSuffix(": "), Icons.Rounded.Album) { close(); onOpenAlbum() }
+                        PlayerMenuItem.OPEN_ARTIST -> row(stringResource(R.string.track_menu_artist, artistName).removeSuffix(": "), Icons.Rounded.Person) { close(); onOpenArtist() }
                         PlayerMenuItem.SEARCH -> row(stringResource(R.string.tab_search), Icons.Rounded.Search) { close(); onSearch() }
                         PlayerMenuItem.SLEEP -> row(stringResource(R.string.cd_sleep_timer), Icons.Rounded.Bedtime) { sleepLevel = true }
                         PlayerMenuItem.ADD_TO_PLAYLIST ->

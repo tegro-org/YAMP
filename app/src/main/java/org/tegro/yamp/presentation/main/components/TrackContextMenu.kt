@@ -252,13 +252,13 @@ fun TrackContextMenu(
                     }
                 }
                 if (onOpenArtist != null) {
-                    ContextMenuItem(Icons.Default.Person, stringResource(R.string.menu_open_artist)) {
+                    ContextMenuItem(Icons.Default.Person, stringResource(R.string.track_menu_artist, (track.artists.firstOrNull { it.ref != null } ?: track.artists.firstOrNull())?.name.orEmpty())) {
                         onOpenArtist()
                         onDismiss()
                     }
                 }
                 if (onOpenAlbum != null) {
-                    ContextMenuItem(Icons.Default.Album, stringResource(R.string.menu_open_album)) {
+                    ContextMenuItem(Icons.Default.Album, stringResource(R.string.track_menu_album, track.album?.title.orEmpty()).removeSuffix(": ")) {
                         onOpenAlbum()
                         onDismiss()
                     }

@@ -491,7 +491,9 @@ fun FullScreenPlayer(
                         onDislike = onDislikeGesture,
                         initialOpen = initialMoreOpen,
                         onOpenAlbum = onOpenAlbum,
-                        onOpenArtist = onOpenArtist
+                        onOpenArtist = onOpenArtist,
+                        albumName = track.album?.title.orEmpty(),
+                        artistName = track.artists.firstOrNull { it.ref != null && it.name.isNotBlank() }?.name.orEmpty()
                     )
                     QueueDropdown(queueName, queueAccount, height = 44.dp, fontSize = 17.sp, onClick = onQueues, modifier = Modifier.weight(1f, fill = false))
                 }

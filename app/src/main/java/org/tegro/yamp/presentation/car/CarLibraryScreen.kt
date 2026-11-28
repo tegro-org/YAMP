@@ -594,7 +594,7 @@ private fun CarMediaMenu(panel: CarPanel.Menu, u: (Float) -> Dp, onRow: (MediaMe
                 MediaMenuRow.START_RADIO -> Icons.Rounded.Sensors to stringResource(R.string.radio_start)
                 MediaMenuRow.PIN -> Icons.Rounded.PushPin to stringResource(R.string.folders_pin)
                 MediaMenuRow.UNPIN -> Icons.Outlined.PushPin to stringResource(R.string.folders_unpin)
-                MediaMenuRow.OPEN_ARTIST -> Icons.Rounded.Person to stringResource(R.string.menu_open_artist)
+                MediaMenuRow.OPEN_ARTIST -> Icons.Rounded.Person to stringResource(R.string.track_menu_artist, target.artistName.orEmpty()).removeSuffix(": ")
             }
             Row(
                 Modifier.fillMaxWidth().height(u(84f)).clip(RoundedCornerShape(u(16f))).clickable { onRow(row) },

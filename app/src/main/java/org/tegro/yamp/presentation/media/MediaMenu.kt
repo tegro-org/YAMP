@@ -274,7 +274,7 @@ internal fun MediaMenuContent(target: MediaTarget, rows: List<MediaMenuRow>, onR
         }
         rows.forEach { row ->
             when (row) {
-                MediaMenuRow.OPEN_ARTIST -> MenuRow(Icons.Rounded.Person, stringResource(R.string.menu_open_artist)) { onRow(row) }
+                MediaMenuRow.OPEN_ARTIST -> MenuRow(Icons.Rounded.Person, stringResource(R.string.track_menu_artist, target.artistName.orEmpty()).removeSuffix(": ")) { onRow(row) }
                 MediaMenuRow.PLAY_NOW -> MenuRow(Icons.Rounded.PlayArrow, stringResource(R.string.media_play_now), stringResource(R.string.media_play_now_sub)) { onRow(row) }
                 MediaMenuRow.PLAY_NEXT -> MenuRow(Icons.Rounded.SkipNext, stringResource(R.string.track_context_menu_igrat_sleduyuschim)) { onRow(row) }
                 MediaMenuRow.ADD_TO_END -> MenuRow(Icons.AutoMirrored.Rounded.PlaylistPlay, stringResource(R.string.track_menu_add_to_end)) { onRow(row) }
