@@ -132,7 +132,13 @@ data class CatalogPageState(
     /** A Jellyfin page shown from the last visit: the server did not answer (canvas `jf-unreachable`). */
     val offline: Boolean = false,
     /** The server's name for the banner and the header ("Home Media"). */
-    val serverName: String? = null
+    val serverName: String? = null,
+    /**
+     * Opened from the player's ⋮ (2026-11-30): the page knows where it came from, so Back closes it onto the player
+     * instead of the screen the player was opened from. Only the page opened from the player carries it; the pages
+     * opened from it (an artist from an album) do not.
+     */
+    val fromPlayer: Boolean = false
 )
 
 /**
@@ -195,22 +201,23 @@ class CatalogViewModel @Inject constructor(
     fun openTrackAlbum(track: Track) {
         val album = track.album ?: return
         val ref = album.ref ?: return
-        open(CatalogPage.Album(ref.id, album.title.orEmpty(), accountContext.accountOf(track.ref)))
+        open(CatalogPage.Album(ref.id, album.title.orEmpty(), accountContext.accountOf(track.ref)), fromPlayer = true)
     }
 
     /** The first listed artist of [track] that has a ref and a name — the one the track's row names. */
     fun openTrackArtist(track: Track) {
         val artist = track.artists.firstOrNull { it.ref != null && it.name.isNotBlank() } ?: return
         val ref = artist.ref ?: return
-        open(CatalogPage.Artist(ref.id, artist.name, accountContext.accountOf(track.ref)))
+        open(CatalogPage.Artist(ref.id, artist.name, accountContext.accountOf(track.ref)), fromPlayer = true)
     }
 
     /** An album's artist (the album menu's "Open artist"), with the account its ref names. */
     fun openArtist(ref: MediaRef, name: String) = open(CatalogPage.Artist(ref.id, name, accountContext.accountOf(ref)))
 
-    fun open(page: CatalogPage) {
+    /** Pushes [page]; [fromPlayer] marks a page the player's ⋮ opened, which Back closes onto the player. */
+    fun open(page: CatalogPage, fromPlayer: Boolean = false) {
         if (_stack.value.lastOrNull()?.page == page) return
-        _stack.update { it + CatalogPageState(page, serverName = page.account?.let(::serverName)) }
+        _stack.update { it + CatalogPageState(page, serverName = page.account?.let(::serverName), fromPlayer = fromPlayer) }
         load(page)
     }
 

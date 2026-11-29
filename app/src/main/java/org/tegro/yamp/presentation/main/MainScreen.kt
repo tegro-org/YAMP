@@ -255,7 +255,12 @@ fun MainScreen(
     val mediaScope = androidx.compose.runtime.rememberCoroutineScope()
     val catalogActions = remember(catalogVm, viewModel) {
         CatalogActions(
-            onBack = { catalogVm.back() },
+            // A page the player's ⋮ opened closes onto the player, not onto the screen the player came from
+            onBack = {
+                val fromPlayer = catalogVm.stack.value.lastOrNull()?.fromPlayer == true
+                catalogVm.back()
+                if (fromPlayer) isPlayerExpanded = true
+            },
             onRetry = { catalogVm.retry() },
             onOpenArtist = { id, name -> catalogVm.openArtist(id, name) },
             onOpenAlbum = { id, title -> catalogVm.openAlbum(id, title) },
@@ -310,7 +315,12 @@ fun MainScreen(
     var homeHeroHidden by remember { mutableStateOf(false) }
     // The car Library over the player (gap (f)): the account key it opened on ("" = the Yandex account in context)
     var carLibraryFor by rememberSaveable { mutableStateOf<String?>(null) }
-    val showMini = currentTrack != null && !(currentTab == MainTab.HOME && homePagePlays(homeModeOf(activeQueue), now) && !homeHeroHidden)
+    // The mini-player stays out of the way on the first tab while that page already shows what plays (D49) — but a
+    // catalog page over it is not that page, so the mini-player comes back there
+    val showMini = currentTrack != null && (
+        catalogStack.isNotEmpty() ||
+            !(currentTab == MainTab.HOME && homePagePlays(homeModeOf(activeQueue), now) && !homeHeroHidden)
+        )
     val snackbar = remember { SnackbarHostState() }
     val openPlayer = { isPlayerExpanded = true }
     // The Plus gate (D101): the active queue's account has no Plus — the player and the radio say so
@@ -482,12 +492,15 @@ fun MainScreen(
                             coverModifier = Modifier.sharedCover(sharedScope, this, enabled = !lite && !track.isRadio),
                             onMusic = { carLibraryFor = activeQueue?.queue?.account.orEmpty() },
                             onOpenAlbum = {
-                                isPlayerExpanded = false
+                                val depth = catalogVm.stack.value.size
                                 catalogVm.openTrackAlbum(track)
+                                // Only a page that really opened takes the player's place
+                                if (catalogVm.stack.value.size > depth) isPlayerExpanded = false
                             },
                             onOpenArtist = {
-                                isPlayerExpanded = false
+                                val depth = catalogVm.stack.value.size
                                 catalogVm.openTrackArtist(track)
+                                if (catalogVm.stack.value.size > depth) isPlayerExpanded = false
                             },
                             shown = transition.targetState == androidx.compose.animation.EnterExitState.Visible
                         )
