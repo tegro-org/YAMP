@@ -300,6 +300,7 @@ fun MainScreen(
     val coverForTint = if (currentTrack?.isRadio == true) null else currentTrack?.coverUri.toCoverUrl(CoverSize.Small)
     val appTint = rememberArtworkTint(coverForTint, stationTint)
     val tabStates = rememberSaveableStateHolder()
+    val pageStates = rememberSaveableStateHolder()
     val contentBottom = if (isLandscape) DockClearance else if (currentTrack != null) 168.dp else 100.dp
     // On a side a notch or a three-button bar sits next to the page, and the pages run edge to edge
     val sideInsets = WindowInsets.displayCutout.union(WindowInsets.navigationBars).only(WindowInsetsSides.Horizontal)
@@ -361,7 +362,8 @@ fun MainScreen(
                             transitionSpec = { catalogTransition(forward = targetState.first > initialState.first, lite = lite) },
                             label = "catalog_page",
                             modifier = if (isLandscape) Modifier.windowInsetsPadding(sideInsets) else Modifier
-                        ) { (_, catalogTop) ->
+                        ) { (depthNow, catalogTop) ->
+                        pageStates.SaveableStateProvider("${tab.route}:" + (if (catalogTop != null) "page:${depthNow - 1}:${catalogTop.page}" else "root")) {
                         if (catalogTop != null) {
                             CatalogPageScreen(
                                 state = catalogTop,
@@ -393,6 +395,7 @@ fun MainScreen(
                             )
                             MainTab.RADIO -> RadioTab(viewModel, radioVm, now)
                             MainTab.PLAYER -> Unit
+                        }
                         }
                         }
                     }

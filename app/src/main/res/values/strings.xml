@@ -375,6 +375,9 @@
     <string name="settings_g_content">Содержание</string>
     <string name="settings_g_player">Плеер</string>
     <string name="settings_g_look">Внешний вид</string>
+    <string name="settings_g_music">Music</string>
+    <string name="settings_show_recently_added">Show recently added</string>
+    <string name="settings_show_recently_added_hint">The newest albums of each source on the Music tab</string>
     <string name="settings_g_version">Версия</string>
     <string name="settings_g_help">Помощь</string>
     <string name="settings_g_project">Проект</string>

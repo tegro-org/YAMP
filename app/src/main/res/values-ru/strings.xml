@@ -85,6 +85,9 @@
     <string name="cd_radio_keep_on">История хранится</string>
     <!-- Phase 2a: аккаунты одновременно, очереди привязаны к аккаунту (D56–D64) -->
     <string name="settings_g_queues">Очереди</string>
+    <string name="settings_g_music">Музыка</string>
+    <string name="settings_show_recently_added">Показывать недавно добавленные</string>
+    <string name="settings_show_recently_added_hint">Новейшие альбомы каждого источника на вкладке «Музыка»</string>
     <string name="settings_group_queues">Группировать</string>
     <string name="settings_group_queues_hint">Раздел на каждый аккаунт. Выкл. — один список с метками</string>
     <string name="radio_new_on">Новое радио в аккаунте</string>

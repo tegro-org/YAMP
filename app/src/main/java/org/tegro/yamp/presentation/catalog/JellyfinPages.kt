@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -52,6 +53,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.tegro.yamp.R
+import org.tegro.yamp.presentation.common.adaptiveGridLayout
 import org.tegro.yamp.presentation.hifi.GlassCircleButton
 import org.tegro.yamp.presentation.hifi.HiFi
 import org.tegro.yamp.presentation.hifi.HiFiActivityIndicator
@@ -80,7 +82,11 @@ fun BrowsePageScreen(state: CatalogPageState, contentBottom: Dp, actions: Catalo
     val list = rememberLazyListState()
     val items = state.browse?.items.orEmpty()
     val tiles = page.kind == BrowseKind.ALBUMS || page.kind == BrowseKind.GENRE_ALBUMS
-    val rows = remember(items, tiles) { if (tiles) items.chunked(2) else items.map { listOf(it) } }
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val grid = remember(maxWidth) { adaptiveGridLayout(maxWidth - 32.dp, gap = 12.dp) }
+    val columns = if (tiles) grid.columns else 1
+    val rows = remember(items, tiles, columns) { if (tiles) items.chunked(columns) else items.map { listOf(it) } }
 
     // The next page once the last row is near
     val nearEnd by remember(rows) {
@@ -118,7 +124,7 @@ fun BrowsePageScreen(state: CatalogPageState, contentBottom: Dp, actions: Catalo
                 items(rows, key = { row -> row.joinToString("|") { it.key } }) { row ->
                     if (tiles) {
                         Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            row.forEach { item -> Box(Modifier.weight(1f)) { BrowseTile(item, page, actions) } }
+                            row.forEach { item -> Box(Modifier.weight(1f)) { BrowseTile(item, page, actions, grid.cardWidth) } }
                             if (row.size == 1) Spacer(Modifier.weight(1f))
                         }
                     } else {
@@ -130,6 +136,7 @@ fun BrowsePageScreen(state: CatalogPageState, contentBottom: Dp, actions: Catalo
                 }
             }
         }
+    }
     }
 }
 
@@ -212,7 +219,7 @@ private fun mediaHold(item: BrowseItem): (() -> Unit)? {
 
 /** An album tile of a browse list. */
 @Composable
-private fun BrowseTile(item: BrowseItem, page: CatalogPage.Browse, actions: CatalogActions) {
+private fun BrowseTile(item: BrowseItem, page: CatalogPage.Browse, actions: CatalogActions, width: Dp) {
     val album = (item as? BrowseItem.OfAlbum)?.album ?: return
     val hold = mediaHold(item)
     // A local album: its volume when the same album is on two (per volume, decided after the boards); dimmed while
@@ -222,7 +229,7 @@ private fun BrowseTile(item: BrowseItem, page: CatalogPage.Browse, actions: Cata
         Modifier.fillMaxWidth().graphicsLayer { alpha = if (album.available) 1f else 0.42f }
             .hifiPress({ actions.onOpen(CatalogPage.Album(album.ref.id, album.title, page.account)) }, onLongClick = hold)
     ) {
-        Box(Modifier.fillMaxWidth()) { Cover(album.cover?.key, Icons.Rounded.Album, RoundedCornerShape(14.dp), TILE) }
+        Box(Modifier.fillMaxWidth()) { Cover(album.cover?.key, Icons.Rounded.Album, RoundedCornerShape(14.dp), width) }
         Spacer(Modifier.height(6.dp))
         Text(album.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(
@@ -298,5 +305,4 @@ internal fun OfflineBanner(serverName: String?, onRetry: () -> Unit) {
     }
 }
 
-private val TILE = 160.dp
 private val ROW_COVER = 48.dp

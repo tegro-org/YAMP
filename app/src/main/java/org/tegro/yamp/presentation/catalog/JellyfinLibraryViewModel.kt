@@ -108,6 +108,12 @@ class JellyfinLibraryViewModel @Inject constructor(
     private val _sections = MutableStateFlow<List<AccountLibrary>>(emptyList())
     val sections: StateFlow<List<AccountLibrary>> = _sections.asStateFlow()
 
+    private val _refreshing = MutableStateFlow(false)
+    /** True while a refresh is in flight (the pull-to-refresh indicator). */
+    val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
+    private var lastRefreshAt = 0L
+    private var refreshInFlight = 0
+
     init {
         viewModelScope.launch {
             combine(authRepository.allAccounts, accountContext.user, accounts.accounts, signedIn.accounts) { yandex, user, jellyfin, ordered ->
@@ -142,10 +148,27 @@ class JellyfinLibraryViewModel @Inject constructor(
         }
     }
 
-    /** Asks every account for its counts again (the Library tab opened). */
+    /** The Library tab's automatic check: asks again only when the last answer is older than [REFRESH_TTL_MS]. */
+    fun refreshIfStale() {
+        if (refreshDue(lastRefreshAt, System.currentTimeMillis())) refresh()
+    }
+
+    /** Asks every account for its counts again (the Library tab opened, or a pull to refresh). */
     fun refresh() {
-        _sections.value.forEach { section ->
-            viewModelScope.launch { load(section.account) }
+        val accounts = _sections.value.map { it.account }
+        if (accounts.isEmpty()) return
+        lastRefreshAt = System.currentTimeMillis()
+        refreshInFlight++
+        _refreshing.value = true
+        viewModelScope.launch {
+            try {
+                kotlinx.coroutines.coroutineScope {
+                    accounts.forEach { account -> launch { load(account) } }
+                }
+            } finally {
+                refreshInFlight--
+                if (refreshInFlight == 0) _refreshing.value = false
+            }
         }
     }
 
@@ -197,3 +220,9 @@ class JellyfinLibraryViewModel @Inject constructor(
         const val JELLYFIN_SERVICE = "Jellyfin"
     }
 }
+
+/** The Library tab's automatic refresh: the data is fresh while younger than this; a pull always refreshes. */
+internal const val REFRESH_TTL_MS = 5 * 60 * 1000L
+
+internal fun refreshDue(lastAt: Long, now: Long, ttlMs: Long = REFRESH_TTL_MS): Boolean =
+    lastAt <= 0L || now - lastAt >= ttlMs

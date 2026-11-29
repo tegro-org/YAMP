@@ -55,6 +55,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -71,8 +72,10 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -124,6 +127,7 @@ private val LibraryFadeLength = 22.dp
  * "Моя музыка": play/shuffle, the three library sections (each opens its own page) and recently
  * added covers. Settings — the only entry to the account — sit behind the button in the header.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryScreen(
     tracks: List<Track>,
@@ -146,6 +150,8 @@ fun LibraryScreen(
     settingsActions: SettingsActions = SettingsActions(),
     onToggleLike: (Track) -> Unit,
     onRefresh: () -> Unit = {},
+    /** A refresh is in flight (the pull-to-refresh indicator). */
+    isRefreshing: Boolean = false,
     hasActiveTrack: Boolean = false,
     playlists: List<Playlist> = emptyList(),
     openedPlaylist: OpenedPlaylist? = null,
@@ -188,6 +194,7 @@ fun LibraryScreen(
     var showProgressModal by remember { mutableStateOf(false) }
     var sectionName by rememberSaveable { mutableStateOf<String?>(null) }
     val section = sectionName?.let { LibrarySection.valueOf(it) }
+    val sectionStates = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     val back = rememberPredictiveBack(enabled = section != null && openedPlaylist == null) { sectionName = null }
 
     val isLandscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
@@ -199,6 +206,7 @@ fun LibraryScreen(
     val downloaded = remember(tracks, downloadedTrackIds) { tracks.filter { downloadedTrackIds.contains(it.id) } }
 
     if (openedPlaylist != null) {
+        sectionStates.SaveableStateProvider("playlist:" + openedPlaylist.playlist.ref.value) {
         PlaylistScreen(
             opened = openedPlaylist,
             currentTrackId = currentTrackId,
@@ -218,6 +226,7 @@ fun LibraryScreen(
             onSetPublic = { onSetPlaylistPublic(openedPlaylist.playlist, it) },
             onAddToEnd = onAddToEnd
         )
+        }
         return
     }
 
@@ -228,6 +237,7 @@ fun LibraryScreen(
         },
         label = "library_section"
     ) { shown ->
+        sectionStates.SaveableStateProvider(if (shown != null) "section:" + shown.name else "root") {
         val listPadding = PaddingValues(start = contentStart, end = 20.dp, bottom = contentBottom)
         when (shown) {
             null -> Box(Modifier.fillMaxSize()) {
@@ -235,6 +245,7 @@ fun LibraryScreen(
             val density = LocalDensity.current
             val list = rememberLazyListState()
             val collapse by rememberHeaderCollapse(list)
+            PullToRefreshBox(isRefreshing = isRefreshing, onRefresh = onRefresh) {
             LazyColumn(
                 state = list,
                 modifier = Modifier
@@ -277,7 +288,12 @@ fun LibraryScreen(
                             sections.forEach { section ->
                                 AccountLibrarySection(
                                     section, accountTags.firstOrNull { it.key == section.account.value }, headers, ownCounts(section),
-                                    Modifier.weight(1f)
+                                    Modifier.weight(1f),
+                                    showRecent = settings.showRecentlyAdded,
+                                    recentShelf = false,
+                                    recentColumns = 2,
+                                    recentRows = 3,
+                                    onOpenRecent = { album -> onOpenPage(org.tegro.yamp.presentation.catalog.CatalogPage.Album(album.ref.id, album.title, section.account)) }
                                 ) { row, title -> openRow(section, row, title) }
                             }
                         }
@@ -287,7 +303,12 @@ fun LibraryScreen(
                         item(key = "section:" + section.account.value) {
                             AccountLibrarySection(
                                 section, accountTags.firstOrNull { it.key == section.account.value }, headers, ownCounts(section),
-                                Modifier.padding(top = if (index == 0) (if (hasMusic && !isLandscape) 10.dp else 0.dp) else 14.dp)
+                                Modifier.padding(top = if (index == 0) (if (hasMusic && !isLandscape) 10.dp else 0.dp) else 14.dp),
+                                showRecent = settings.showRecentlyAdded,
+                                recentShelf = !isLandscape,
+                                recentColumns = if (isLandscape) columns else 2,
+                                recentRows = if (isLandscape) 2 else 3,
+                                onOpenRecent = { album -> onOpenPage(org.tegro.yamp.presentation.catalog.CatalogPage.Album(album.ref.id, album.title, section.account)) }
                             ) { row, title -> openRow(section, row, title) }
                         }
                     }
@@ -295,16 +316,6 @@ fun LibraryScreen(
                 item(key = "history") {
                     Column(Modifier.padding(top = if (sections.isEmpty()) 0.dp else 14.dp)) {
                         SectionRow(Icons.Rounded.History, stringResource(R.string.history_row), historyCount) { sectionName = LibrarySection.HISTORY.name }
-                    }
-                }
-                // "Recently added" with one account only (canvas `hj-lib-a` / `hj-lib-b`): Jellyfin's newest albums
-                val onlyJellyfin = sections.singleOrNull()?.takeIf { it.account.provider != org.tegro.yamp.domain.account.Provider.YANDEX }
-                if (onlyJellyfin != null && onlyJellyfin.recent.isNotEmpty()) {
-                    item(key = "recent_title_jf") {
-                        HiFiSectionHeader(stringResource(R.string.home_recently_added), Modifier.padding(top = 26.dp, bottom = 12.dp))
-                    }
-                    albumGrid(onlyJellyfin.recent.take(if (isLandscape) columns * 2 else 6), columns) { album ->
-                        onOpenPage(org.tegro.yamp.presentation.catalog.CatalogPage.Album(album.ref.id, album.title, onlyJellyfin.account))
                     }
                 }
                 // The likes' states are Yandex's: with Jellyfin only there are none to load or to miss
@@ -331,6 +342,7 @@ fun LibraryScreen(
                         )
                     }
                 }
+            }
             }
             // The settings button at the wheel side's edge: left-hand — the gear at the left, the title to the right
             Row(
@@ -446,6 +458,7 @@ fun LibraryScreen(
                 onCreate = onCreatePlaylist
             )
         }
+        }
     }
 
     if (showSettings) {
@@ -548,6 +561,13 @@ internal fun AccountLibrarySection(
     header: Boolean,
     counts: Map<org.tegro.yamp.presentation.catalog.LibraryRow, Int>,
     modifier: Modifier = Modifier,
+    /** The «Недавно добавленные» block under the rows (Jellyfin, This device), gated by the setting. */
+    showRecent: Boolean = false,
+    /** Portrait: a horizontal shelf; landscape: a grid of [recentColumns] × [recentRows]. */
+    recentShelf: Boolean = true,
+    recentColumns: Int = 2,
+    recentRows: Int = 3,
+    onOpenRecent: (org.tegro.yamp.domain.media.Album) -> Unit = {},
     onRow: (org.tegro.yamp.presentation.catalog.LibraryRow, String) -> Unit
 ) {
     val jellyfin = section.account.provider != org.tegro.yamp.domain.account.Provider.YANDEX
@@ -577,6 +597,36 @@ internal fun AccountLibrarySection(
                 org.tegro.yamp.presentation.catalog.LibraryRow.FOLDERS -> Icons.Rounded.Folder to stringResource(R.string.library_row_folders)
             }
             SectionRow(icon, title, counts[row]) { onRow(row, title) }
+        }
+        RecentBlock(section.recent, showRecent, recentShelf, recentColumns, recentRows, onOpenRecent)
+    }
+}
+
+/** The «Недавно добавленные» block of an account section: a shelf or a fixed grid. */
+@Composable
+private fun RecentBlock(
+    recent: List<org.tegro.yamp.domain.media.Album>,
+    visible: Boolean,
+    shelf: Boolean,
+    columns: Int,
+    rows: Int,
+    onOpen: (org.tegro.yamp.domain.media.Album) -> Unit
+) {
+    if (!visible || recent.isEmpty()) return
+    Spacer(Modifier.height(10.dp))
+    HiFiSectionHeader(stringResource(R.string.home_recently_added), Modifier.padding(top = 10.dp, bottom = 8.dp))
+    if (shelf) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(recent, key = { it.ref.value }) { album ->
+                RecentAlbumCard(album, Modifier.width(140.dp)) { onOpen(it) }
+            }
+        }
+    } else {
+        recent.take(columns * rows).chunked(columns).forEach { row ->
+            Row(Modifier.fillMaxWidth().padding(bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                row.forEach { album -> Box(Modifier.weight(1f)) { RecentAlbumCard(album) { onOpen(it) } } }
+                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+            }
         }
     }
 }
@@ -608,31 +658,25 @@ private fun SectionNameRule(modifier: Modifier = Modifier, content: @Composable 
 /** Narrower than this (dp), a landscape Library shows Shuffle as an icon only (the fold's cover screen). */
 private const val NARROW_LANDSCAPE_DP = 960
 
-/** Album covers in rows of [columns] (Jellyfin's "Recently added"). */
-private fun LazyListScope.albumGrid(albums: List<org.tegro.yamp.domain.media.Album>, columns: Int, onClick: (org.tegro.yamp.domain.media.Album) -> Unit) {
-    items(albums.chunked(columns), key = { row -> "agrid_" + row.joinToString("|") { it.ref.value } }, contentType = { "album_row" }) { row ->
-        Row(Modifier.fillMaxWidth().padding(bottom = 18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            row.forEach { album ->
-                Column(Modifier.weight(1f).hifiPress({ onClick(album) })) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(LocalContext.current).cover(album.cover?.key, CoverSize.Medium).crossfade(true).build(),
-                        contentDescription = album.title.ifEmpty { null },
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(1f)
-                            .hifiSoftShadow(RoundedCornerShape(16.dp), 18.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(HiFi.Placeholder)
-                            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
-                    )
-                    Spacer(Modifier.height(9.dp))
-                    Text(album.title, style = HiFiType.CardTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(album.artists.joinToString { it.name }, style = HiFiType.Caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-            repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
-        }
+/** An album card of the «Недавно добавленные» block: a shelf cell (width from [modifier]) or a grid cell. */
+@Composable
+private fun RecentAlbumCard(album: org.tegro.yamp.domain.media.Album, modifier: Modifier = Modifier, onClick: (org.tegro.yamp.domain.media.Album) -> Unit) {
+    Column(modifier.hifiPress({ onClick(album) })) {
+        AsyncImage(
+            model = ImageRequest.Builder(LocalContext.current).cover(album.cover?.key, CoverSize.Medium).crossfade(true).build(),
+            contentDescription = album.title.ifEmpty { null },
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .hifiSoftShadow(RoundedCornerShape(16.dp), 18.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(HiFi.Placeholder)
+                .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
+        )
+        Spacer(Modifier.height(9.dp))
+        Text(album.title, style = HiFiType.CardTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(album.artists.joinToString { it.name }, style = HiFiType.Caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

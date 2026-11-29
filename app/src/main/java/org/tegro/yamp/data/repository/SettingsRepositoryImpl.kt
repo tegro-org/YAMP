@@ -223,6 +223,10 @@ class SettingsRepositoryImpl @Inject constructor(
     override val carClock = carClockPref.first
     override suspend fun setCarClock(enabled: Boolean) = carClockPref.second(enabled)
 
+    private val showRecentlyAddedPref = bool("show_recently_added", true)
+    override val showRecentlyAdded = showRecentlyAddedPref.first
+    override suspend fun setShowRecentlyAdded(enabled: Boolean) = showRecentlyAddedPref.second(enabled)
+
     private val animationPref = choice("animation_mode", AnimationMode.AUTO)
     override val animationMode = animationPref.first
     override suspend fun setAnimationMode(value: AnimationMode) = animationPref.second(value)

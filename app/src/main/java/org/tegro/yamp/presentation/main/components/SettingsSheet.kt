@@ -48,6 +48,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.Animation
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Timeline
@@ -678,6 +679,9 @@ private fun ColumnScope.InterfacePage(state: SettingsUiState, actions: SettingsA
             selectedIndex = state.startPage.ordinal,
             onSelect = { actions.onStartPageChange(StartPage.entries[it]) }
         )
+    }
+    SettingsGroup(stringResource(R.string.settings_g_music)) {
+        SwitchRow(Icons.Rounded.NewReleases, stringResource(R.string.settings_show_recently_added), stringResource(R.string.settings_show_recently_added_hint), state.showRecentlyAdded, actions.onShowRecentlyAddedChange)
     }
     SettingsGroup(stringResource(R.string.settings_g_player)) {
         SwitchRow(Icons.Rounded.MusicNote, stringResource(R.string.settings_expand_player), stringResource(R.string.settings_expand_player_hint), state.expandPlayerOnPlay, actions.onExpandPlayerChange)

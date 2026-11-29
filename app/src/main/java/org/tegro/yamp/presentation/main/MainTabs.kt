@@ -264,8 +264,9 @@ internal fun LibraryTab(
     jellyfinVm: org.tegro.yamp.presentation.catalog.JellyfinLibraryViewModel = hiltViewModel()
 ) {
     val sections by jellyfinVm.sections.collectAsStateWithLifecycle()
+    val refreshing by jellyfinVm.refreshing.collectAsStateWithLifecycle()
     val accountTags by viewModel.accountTags.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { jellyfinVm.refresh() }
+    LaunchedEffect(Unit) { jellyfinVm.refreshIfStale() }
     val tracks by viewModel.tracks.collectAsStateWithLifecycle()
     val historyState by historyVm.state.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
@@ -350,6 +351,7 @@ internal fun LibraryTab(
             onPlayerCarLayoutChange = settingsVm::setPlayerCarLayout,
             onPlayerNextThreeChange = settingsVm::setPlayerNextThree,
             onLikeGesturesChange = settingsVm::setLikeGestures,
+            onShowRecentlyAddedChange = settingsVm::setShowRecentlyAdded,
             onUiScaleAutoChange = settingsVm::setUiScaleAuto,
             onUiScaleManualChange = settingsVm::setUiScaleManual,
             onAnimationModeChange = settingsVm::setAnimationMode
@@ -375,7 +377,8 @@ internal fun LibraryTab(
         settings = settings,
         settingsActions = settingsActions,
         onToggleLike = { track -> viewModel.toggleLike(track) },
-        onRefresh = { viewModel.loadLikedTracks() },
+        onRefresh = { jellyfinVm.refresh(); viewModel.loadLikedTracks() },
+        isRefreshing = refreshing,
         hasActiveTrack = now.hasTrack,
         playlists = userPlaylists,
         openedPlaylist = openedPlaylist,

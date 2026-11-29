@@ -53,6 +53,8 @@ data class SettingsUiState(
     val playerCarLayout: Boolean = false,
     val playerNextThree: Boolean = false,
     val likeGestures: Boolean = false,
+    /** The Music tab's recently-added block (Jellyfin, This device). */
+    val showRecentlyAdded: Boolean = true,
     val equalizerAvailable: Boolean = false,
     /** Poweramp Equalizer is installed: Settings → Playback shows how to set it for a clean crossfade. */
     val powerampEqualizer: Boolean = false,
@@ -107,6 +109,7 @@ data class SettingsActions(
     val onPlayerCarLayoutChange: (Boolean) -> Unit = {},
     val onPlayerNextThreeChange: (Boolean) -> Unit = {},
     val onLikeGesturesChange: (Boolean) -> Unit = {},
+    val onShowRecentlyAddedChange: (Boolean) -> Unit = {},
     val onOpenEqualizer: () -> Unit = {},
     val onOpenPowerampEqualizer: () -> Unit = {},
     val onStartMusicChange: (StartMusic) -> Unit = {},

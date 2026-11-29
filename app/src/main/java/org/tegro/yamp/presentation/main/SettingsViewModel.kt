@@ -62,7 +62,8 @@ class SettingsViewModel @Inject constructor(
     )
     private data class Look(
         val startPage: StartPage, val expand: Boolean, val swipe: Boolean, val left: Boolean, val clock: Boolean,
-        val carLayout: Boolean = false, val nextThree: Boolean = false, val likeGestures: Boolean = false
+        val carLayout: Boolean = false, val nextThree: Boolean = false, val likeGestures: Boolean = false,
+        val showRecent: Boolean = true
     )
     private data class Scale(val auto: Boolean, val manual: Float, val animations: AnimationMode)
     private data class Library(val reserveMb: Int, val reserveUsed: Long, val cacheBytes: Long, val journal: PlaybackJournal.Snapshot = PlaybackJournal.Snapshot(), val diagnosticLog: Boolean = false, val anrWatchdog: Boolean = false, val groupQueues: Boolean = true, val streamCacheMb: Int = SettingsRepository.DEFAULT_STREAM_CACHE_MB, val streamCacheUsed: Long = 0L, val developerSection: Boolean = false, val allowNoPlus: Boolean = false)
@@ -85,9 +86,10 @@ class SettingsViewModel @Inject constructor(
     private val look: Flow<Look> = combine(
         settings.startPage, settings.expandPlayerOnPlay, settings.swipeToCloseMiniPlayer, settings.steeringWheelOnLeft, settings.carClock
     ) { page, expand, swipe, left, clock -> Look(page, expand, swipe, left, clock) }
-        .combine(combine(settings.playerCarLayout, settings.playerNextThree, settings.likeGestures, ::Triple)) { look, (car, three, gestures) ->
-            look.copy(carLayout = car, nextThree = three, likeGestures = gestures)
-        }
+        .combine(settings.playerCarLayout) { look, car -> look.copy(carLayout = car) }
+        .combine(settings.playerNextThree) { look, three -> look.copy(nextThree = three) }
+        .combine(settings.likeGestures) { look, gestures -> look.copy(likeGestures = gestures) }
+        .combine(settings.showRecentlyAdded) { look, recent -> look.copy(showRecent = recent) }
 
     private val scale: Flow<Scale> = combine(settings.uiScaleAuto, settings.uiScaleManual, settings.animationMode, ::Scale)
 
@@ -149,6 +151,7 @@ class SettingsViewModel @Inject constructor(
             playerCarLayout = l.carLayout,
             playerNextThree = l.nextThree,
             likeGestures = l.likeGestures,
+            showRecentlyAdded = l.showRecent,
             uiScaleAuto = sc.auto,
             uiScaleManual = sc.manual,
             animationMode = sc.animations
@@ -208,6 +211,7 @@ class SettingsViewModel @Inject constructor(
     fun setBluetoothAutoplay(enabled: Boolean) = save { setBluetoothAutoplay(enabled) }
     fun setSkipExplicit(enabled: Boolean) = save { setSkipExplicit(enabled) }
     fun setListeningHistory(enabled: Boolean) = save { setListeningHistory(enabled) }
+    fun setShowRecentlyAdded(enabled: Boolean) = save { setShowRecentlyAdded(enabled) }
     fun setReserveMb(megabytes: Int) = save { setRoadReserveMb(megabytes) }
     fun setStreamCacheMb(megabytes: Int) = save { setStreamCacheMb(megabytes) }
     fun clearStreamCache() {

@@ -27,6 +27,7 @@ class FakeSettingsRepository : SettingsRepository {
     override val expandPlayerOnPlay = MutableStateFlow(false)
     override val swipeToCloseMiniPlayer = MutableStateFlow(false)
     override val carClock = MutableStateFlow(false)
+    override val showRecentlyAdded = MutableStateFlow(true)
     override val animationMode = MutableStateFlow(AnimationMode.AUTO)
     override val normalizeVolume = MutableStateFlow(false)
     override val bluetoothAutoplay = MutableStateFlow(false)
@@ -60,6 +61,7 @@ class FakeSettingsRepository : SettingsRepository {
     override suspend fun setExpandPlayerOnPlay(enabled: Boolean) { expandPlayerOnPlay.value = enabled }
     override suspend fun setSwipeToCloseMiniPlayer(enabled: Boolean) { swipeToCloseMiniPlayer.value = enabled }
     override suspend fun setCarClock(enabled: Boolean) { carClock.value = enabled }
+    override suspend fun setShowRecentlyAdded(enabled: Boolean) { showRecentlyAdded.value = enabled }
     override suspend fun setAnimationMode(value: AnimationMode) { animationMode.value = value }
     override suspend fun setNormalizeVolume(enabled: Boolean) { normalizeVolume.value = enabled }
     override suspend fun setBluetoothAutoplay(enabled: Boolean) { bluetoothAutoplay.value = enabled }

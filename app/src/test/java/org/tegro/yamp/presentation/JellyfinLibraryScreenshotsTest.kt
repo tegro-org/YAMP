@@ -122,10 +122,66 @@ class JellyfinLibraryScreenshotsTest {
         snap("jellyfin_library_rows")
     }
 
+    /** «Недавно добавленные» in the account section: one horizontal shelf in portrait. */
+    @Test
+    fun libraryRecentlyAdded() {
+        show {
+            LibraryScreen(
+                tracks = emptyList(), isLoading = false, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(),
+                downloadedTrackIds = emptySet(), downloadProgress = null, onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
+                onDownloadAllClick = {}, onCancelDownload = {}, onToggleLike = {},
+                yandex = false,
+                sections = listOf(
+                    AccountLibrary(
+                        account, "yamp-dev", "Home Media",
+                        mapOf(LibraryRow.LIKED to 87, LibraryRow.PLAYLISTS to 9, LibraryRow.ALBUMS to 486, LibraryRow.ARTISTS to 212, LibraryRow.DOWNLOADED to 64, LibraryRow.FOLDERS to 34),
+                        recent = albums.take(6)
+                    )
+                )
+            )
+        }
+        snap("library_recent_shelf")
+    }
+
+    /** Two accounts in landscape: each column keeps its own 2 × 3 «Недавно добавленные» block. */
+    @Test
+    @Config(qualifiers = "w915dp-h412dp-land-xhdpi")
+    fun libraryRecentlyAddedLandscape() {
+        show {
+            LibraryScreen(
+                tracks = emptyList(), isLoading = false, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(),
+                downloadedTrackIds = emptySet(), downloadProgress = null, onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
+                onDownloadAllClick = {}, onCancelDownload = {}, onToggleLike = {},
+                yandex = false,
+                sections = listOf(
+                    AccountLibrary(account, "yamp-dev", "Home Media", mapOf(LibraryRow.ALBUMS to 486), recent = albums.take(6)),
+                    AccountLibrary(AccountId.jellyfin("srv2", "u2"), "second", "Second", mapOf(LibraryRow.ALBUMS to 12), recent = albums.take(3))
+                )
+            )
+        }
+        snap("library_recent_columns")
+    }
+
     @Test
     fun browseAlbums() {
         show { CatalogPageScreen(browse(BrowseKind.ALBUMS, "Albums", albums.map(BrowseItem::OfAlbum)), null, false, emptySet(), 0.dp, actions) }
         snap("jellyfin_browse_albums")
+    }
+
+    /** The albums grid on a phone on its side: more columns, the same card width band (adaptive grid). */
+    @Test
+    @Config(qualifiers = "w915dp-h412dp-land-xhdpi")
+    fun browseAlbumsLandscape() {
+        show { CatalogPageScreen(browse(BrowseKind.ALBUMS, "Albums", albums.map(BrowseItem::OfAlbum)), null, false, emptySet(), 0.dp, actions) }
+        snap("jellyfin_browse_albums_land")
+    }
+
+    /** The albums grid on the head unit: columns fill the width, no empty right side. */
+    @Test
+    @Config(qualifiers = "w1280dp-h720dp-land-mdpi")
+    fun browseAlbumsHeadUnit() {
+        show { CatalogPageScreen(browse(BrowseKind.ALBUMS, "Albums", albums.map(BrowseItem::OfAlbum)), null, false, emptySet(), 0.dp, actions) }
+        snap("jellyfin_browse_albums_head")
     }
 
     @Test

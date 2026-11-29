@@ -35,6 +35,9 @@ interface SettingsRepository {
     /** The road reserve in megabytes, one of [ROAD_RESERVE_SIZES_MB]; 0 turns it off. */
     val roadReserveMb: Flow<Int>
 
+    /** The Music tab's «Недавно добавленные» block (Jellyfin and This device). */
+    val showRecentlyAdded: Flow<Boolean>
+
     suspend fun setDarkTheme(enabled: Boolean)
     suspend fun setAutoDownloadLikedTracks(enabled: Boolean)
     suspend fun setCrossfadeMs(ms: Int)
@@ -45,6 +48,7 @@ interface SettingsRepository {
     suspend fun setUiScaleManual(scale: Float)
     suspend fun setSkippedUpdateVersion(version: String?)
     suspend fun setRoadReserveMb(megabytes: Int)
+    suspend fun setShowRecentlyAdded(enabled: Boolean)
 
     /** The on-disk stream cache in megabytes (D86), one of [STREAM_CACHE_SIZES_MB]; 0 turns it off. */
     val streamCacheMb: Flow<Int>
