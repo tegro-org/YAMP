@@ -26,9 +26,9 @@ interface HistoryDao {
     @Query("UPDATE history SET playedMs = :playedMs WHERE id = :id")
     suspend fun updatePlayed(id: Long, playedMs: Long)
 
-    /** The newest row of [trackId], for the merge within the window. */
-    @Query("SELECT * FROM history WHERE trackId = :trackId ORDER BY startedAt DESC, id DESC LIMIT 1")
-    suspend fun lastFor(trackId: String): HistoryEntity?
+    /** The newest row overall: only it can take the same track again (nothing else has started since). */
+    @Query("SELECT * FROM history ORDER BY startedAt DESC, id DESC LIMIT 1")
+    suspend fun newest(): HistoryEntity?
 
     @Query("SELECT * FROM history ORDER BY startedAt DESC, id DESC LIMIT :limit")
     fun recent(limit: Int): Flow<List<HistoryEntity>>

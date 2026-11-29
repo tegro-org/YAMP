@@ -24,7 +24,8 @@ data class HistoryItem(val row: HistoryEntity, val track: org.tegro.yamp.domain.
 /**
  * The listening history (docs/phase-1b-history.md): every track that sounded, app-wide. The controller reports
  * [started] when the engine's sounding track becomes the current one and [stopped] when it stops sounding; the
- * same track sounding again within [MERGE_WINDOW_MS] of its row adds to that row instead of a new one. Each
+ * same track sounding again while nothing else has started since (a pause and resume, a restart) adds to its row
+ * instead of a new one, so a track never sits next to itself. Track 1 → track 2 → track 1 is three rows. Each
  * event is one write, in call order, on the IO dispatcher; nothing is recorded while the setting is off.
  */
 @Singleton
@@ -59,8 +60,9 @@ class ListeningHistory(
             open = null
             if (!settings.listeningHistory.first()) return@write
             val time = now()
-            val last = dao.lastFor(track.ref.id)
-            open = if (last != null && time - last.startedAt < MERGE_WINDOW_MS) {
+            // Only the newest row can take the same track: nothing started in between, so it is the same play
+            val last = dao.newest()
+            open = if (last != null && last.ref == track.ref.value) {
                 Open(last.id, last.playedMs)
             } else {
                 Open(dao.insertAndPrune(rowOf(track, queue, time), MAX_ROWS), 0L)
@@ -129,7 +131,6 @@ class ListeningHistory(
     )
 
     companion object {
-        const val MERGE_WINDOW_MS = 10 * 60_000L
         const val MAX_ROWS = 5_000
         /** Rows a page reads at most; older ones stay in the table until pruned. */
         const val PAGE = 1_000

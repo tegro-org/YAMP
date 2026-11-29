@@ -31,7 +31,7 @@ import org.tegro.yamp.di.DispatcherProvider
 import org.tegro.yamp.domain.queue.PlayQueue
 import org.tegro.yamp.domain.queue.QueueKind
 
-/** The history over an in-memory Room and a fake clock: rows, the merge window, the cap, the setting, the reads. */
+/** The history over an in-memory Room and a fake clock: rows, the same-track merge, the cap, the setting, the reads. */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
@@ -110,9 +110,10 @@ class ListeningHistoryTest {
     }
 
     @Test
-    fun theSameTrackWithinTenMinutesAddsToItsRowAndAfterThatGetsANewOne() {
+    fun theSameTrackSoundingAgainAddsToItsRowButAfterAnotherTrackItGetsANewOne() {
         history.started(track("1"), family)
         history.stopped(60_000L)
+        // A pause and resume, or a restart: the track never sits next to itself
         clock += 5 * 60_000L
         history.started(track("1"), family)
         history.stopped(20_000L)
@@ -121,10 +122,30 @@ class ListeningHistoryTest {
         assertEquals("one row, the time added up", 80_000L, merged.playedMs)
         assertEquals("the row keeps when it first sounded", 1_700_000_000_000L, merged.startedAt)
 
-        clock += ListeningHistory.MERGE_WINDOW_MS
+        // Track 1 → track 2 → track 1: the second play of track 1 is a row of its own (2026-11-30)
+        clock += 3 * 60_000L
+        history.started(track("2"), family)
+        history.stopped(30_000L)
+        clock += 3 * 60_000L
         history.started(track("1"), family)
         history.stopped(5_000L)
-        assertEquals(listOf(5_000L, 80_000L), rows().map { it.playedMs })
+
+        assertEquals(listOf(5_000L, 30_000L, 80_000L), rows().map { it.playedMs })
+    }
+
+    @Test
+    fun consecutiveRepeatsCollapseIntoOneRowButTheSameTrackAfterAnotherIsANewRow() {
+        // 2 → 1 → 1 → 1: two rows, the three plays of track 1 added up (2026-11-30)
+        history.started(track("2"), family)
+        history.stopped(10_000L)
+        repeat(3) {
+            clock += 200_000L
+            history.started(track("1"), family)
+            history.stopped(20_000L)
+        }
+
+        assertEquals(listOf("1", "2"), rows().map { it.trackId })
+        assertEquals(listOf(60_000L, 10_000L), rows().map { it.playedMs })
     }
 
     @Test
