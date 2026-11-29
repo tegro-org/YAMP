@@ -7,6 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -247,7 +249,8 @@ internal fun MediaMenuSheet(target: MediaTarget, rows: List<MediaMenuRow>, onDis
 /** The sheet's content: header, rows, the footnote (canvas `AmMenu`). Separate so the goldens draw it. */
 @Composable
 internal fun MediaMenuContent(target: MediaTarget, rows: List<MediaMenuRow>, onRow: (MediaMenuRow) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(bottom = 28.dp)) {
+    // Scrolls when the landscape sheet is shorter than the rows (2026-11-30): a folder's menu has more rows than fit
+    Column(Modifier.fillMaxWidth().padding(bottom = 28.dp).verticalScroll(rememberScrollState())) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 8.dp)) {
             if (target.isFolder) {
                 org.tegro.yamp.presentation.folders.FolderArt(target.title, target.cover, 56.dp, radius = 12.dp)
