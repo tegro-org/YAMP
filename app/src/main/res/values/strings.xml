@@ -652,6 +652,7 @@
     <string name="media_play_now">Play now</string>
     <string name="media_play_now_sub">Replaces the current queue</string>
     <string name="media_album_word">Album</string>
+    <string name="media_playlist_word">Playlist</string>
     <string name="media_artist_word">Artist</string>
     <string name="media_artist_asks">Adding an artist asks first: all albums or the popular tracks.</string>
     <string name="media_artist_add_title">Add «%1$s»</string>

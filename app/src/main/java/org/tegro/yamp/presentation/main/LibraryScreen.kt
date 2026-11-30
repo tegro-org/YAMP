@@ -256,7 +256,8 @@ fun LibraryScreen(
             val density = LocalDensity.current
             val list = rememberLazyListState()
             val collapse by rememberHeaderCollapse(list)
-            PullToRefreshBox(isRefreshing = isRefreshing, onRefresh = onRefresh) {
+            val pull = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
+            PullToRefreshBox(isRefreshing = isRefreshing, onRefresh = onRefresh, state = pull, indicator = {}) {
             LazyColumn(
                 state = list,
                 modifier = Modifier
@@ -411,6 +412,20 @@ fun LibraryScreen(
                     landButtons()
                     if (running) { downloads(); Spacer(Modifier.width(10.dp)) }
                     gear()
+                }
+            }
+            // The refresh indicator over the title (user, 2026-11-30): the default one is drawn under the
+            // collapsing header and half hidden by it
+            val pullVisible = isRefreshing || pull.distanceFraction > 0f || pull.isAnimating
+            if (pullVisible) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(top = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    org.tegro.yamp.presentation.hifi.HiFiActivityIndicator(size = 22.dp)
                 }
             }
             }
@@ -569,7 +584,10 @@ private fun SectionRow(icon: ImageVector, title: String, count: Int?, onClick: (
     ) {
         IconPlaque(icon, size = 36.dp)
         Spacer(Modifier.width(14.dp))
-        Text(title, style = HiFiType.RowTitle, modifier = Modifier.weight(1f))
+        Text(
+            title, style = HiFiType.RowTitle, modifier = Modifier.weight(1f),
+            maxLines = 1, overflow = TextOverflow.Ellipsis
+        )
         count?.let { Text(it.toString(), color = HiFi.TextTertiary, fontSize = 15.sp) }
         Spacer(Modifier.width(4.dp))
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = Color.White.copy(alpha = 0.45f), modifier = Modifier.size(20.dp))

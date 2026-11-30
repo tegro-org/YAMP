@@ -175,6 +175,7 @@
     <string name="media_play_now">Слушать сейчас</string>
     <string name="media_play_now_sub">Заменит текущую очередь</string>
     <string name="media_album_word">Альбом</string>
+    <string name="media_playlist_word">Плейлист</string>
     <string name="media_artist_word">Исполнитель</string>
     <string name="media_artist_asks">Перед добавлением исполнителя спросим: все альбомы или популярное.</string>
     <string name="media_artist_add_title">Добавить «%1$s»</string>

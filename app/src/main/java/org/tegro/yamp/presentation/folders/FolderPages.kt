@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -171,23 +172,30 @@ fun FolderPageScreen(
     val headTarget = page.folderId?.let { id ->
         MediaTarget(page.refOf(id), page.title, folderWord, page.cover, isArtist = false, account = page.account, pinned = id in pinIds)
     }
-    // S4: rows in as many columns as the page's own width takes; the folders as cards in Grid
+    // S4: rows in as many columns as the page's own width takes; the folders as cards in Grid. A card layout is
+    // made from the width the list really has — in landscape a level's list is not the window.
     val pageWidthDp = org.tegro.yamp.utils.currentWindowSizeDp().widthDp
     val listColumns = org.tegro.yamp.presentation.common.ListColumns.of((pageWidthDp - 32).dp)
-    val cards = remember(pageWidthDp) { org.tegro.yamp.presentation.common.adaptiveGridLayout((pageWidthDp - 32).dp, gap = 12.dp) }
-    val cardColumns = if (viewMode == org.tegro.yamp.domain.model.ViewMode.GRID) cards.columns else 0
-    val card: @Composable (org.tegro.yamp.domain.media.Folder, Boolean) -> Unit = { f, _ ->
-        org.tegro.yamp.presentation.common.MediaCard(
-            title = f.title,
-            subtitle = folderSubtitle(f).ifEmpty { null },
-            cover = null,
-            placeholder = Icons.Rounded.Folder,
-            width = cards.cardWidth,
-            art = { FolderArt(f.title, f.cover?.key, cards.cardWidth, radius = 16.dp) },
-            onClick = { folderActions.onOpen(page.child(f.ref.id, f.title, f.cover?.key)) },
-            onLongClick = hold(f)
+    val cardFactory: (Int) -> FolderCardLayout = { widthDp ->
+        val layout = org.tegro.yamp.presentation.common.adaptiveGridLayout(
+            ((widthDp - 32).coerceAtLeast(120)).dp, gap = 12.dp
         )
+        FolderCardLayout(layout.columns) { f, _ ->
+            org.tegro.yamp.presentation.common.MediaCard(
+                title = f.title,
+                subtitle = folderSubtitle(f).ifEmpty { null },
+                cover = null,
+                placeholder = Icons.Rounded.Folder,
+                width = layout.cardWidth,
+                art = { FolderArt(f.title, f.cover?.key, layout.cardWidth, radius = 16.dp) },
+                onClick = { folderActions.onOpen(page.child(f.ref.id, f.title, f.cover?.key)) },
+                onLongClick = hold(f)
+            )
+        }
     }
+    val cards = if (viewMode == org.tegro.yamp.domain.model.ViewMode.GRID) cardFactory(pageWidthDp) else null
+    val cardColumns = cards?.columns ?: 0
+    val card = cards?.card
     val row: @Composable (Folder, Boolean, Boolean) -> Unit = { f, pinned, last ->
         FolderRow(
             folder = f, pinned = pinned, last = last, match = filter,
@@ -201,7 +209,7 @@ fun FolderPageScreen(
         FolderPageLandscape(
             page, state, view, accountTag, filter, { filter = it }, contentBottom, actions, folderActions, row, currentTrackId, isPlaying,
             more = headTarget?.takeIf { menu != null }?.let { t -> { menu?.open(t) } },
-            listColumns = listColumns, cardColumns = cardColumns, card = card
+            listColumns = listColumns, cardFactory = cardFactory, viewMode = viewMode
         )
         return
     }
@@ -242,6 +250,9 @@ fun FolderPageScreen(
     }
 }
 
+/** A grid of folder cards for a given width: how many columns fit, and the card itself. */
+private class FolderCardLayout(val columns: Int, val card: @Composable (org.tegro.yamp.domain.media.Folder, Boolean) -> Unit)
+
 /** The folder of a pin that is not on this level (a deeper pin on the root): enough to show and open it. */
 private fun PinnedFolder.ref(page: FolderPage) = page.refOf(id)
 
@@ -263,13 +274,17 @@ private fun LazyListScope.levelItems(
     card: (@Composable (org.tegro.yamp.domain.media.Folder, Boolean) -> Unit)? = null
 ) {
     val grid = cardColumns > 0 && card != null
+    // One counter for the whole level, so the pinned block and the rest keep the same rhythm
+    var gridRows = 0
     // Folders in rows of [columns] (list mode) or of [cardColumns] cards
     fun LazyListScope.folders(list: List<Folder>, pinnedFirst: Boolean, firstLast: Boolean) {
         val n = if (grid) cardColumns else columns
         var index = 0
         val rows = list.chunked(n)
         items(rows, key = { r -> r.joinToString("|") { it.ref.id } }) { r ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (grid) 12.dp else 20.dp)) {
+            // Grid cards: 12 dp under the caption before the very first row, 24 dp between every pair after it
+            val top = if (!grid) 0.dp else if (gridRows++ == 0) 12.dp else 24.dp
+            Row(Modifier.fillMaxWidth().padding(top = top), horizontalArrangement = Arrangement.spacedBy(if (grid) 12.dp else 20.dp)) {
                 r.forEach { f ->
                     val last = index + r.indexOf(f) == list.size - 1 && firstLast
                     if (grid) card?.invoke(f, last) else Box(Modifier.weight(1f)) { row(f, pinnedFirst, last) }
@@ -565,16 +580,21 @@ private fun FolderPageLandscape(
     isPlaying: Boolean,
     /** The level's folder menu (canvas `pf-land-level`, 2026-11-22): the phone's ⋮ at the end of the top row; null at the root. */
     more: (() -> Unit)? = null,
-    /** S4: the list's columns; the folders as cards when [cardColumns] > 0. */
+    /** S4: the list's columns; the folders as cards when the view mode is Grid. */
     listColumns: Int = 1,
-    cardColumns: Int = 0,
-    card: (@Composable (Folder, Boolean) -> Unit)? = null
+    cardFactory: ((widthDp: Int) -> FolderCardLayout)? = null,
+    viewMode: org.tegro.yamp.domain.model.ViewMode = org.tegro.yamp.domain.model.ViewMode.LIST
 ) {
     // The level's list asks with the width left of its 320 dp head (S4): at 1280 dp that is one column, not two
     val paneWidth = org.tegro.yamp.utils.currentWindowSizeDp().widthDp
+    // The cards are laid out for the space each list really has: a level loses its head column, the root its pins
+    val levelCards = if (viewMode == org.tegro.yamp.domain.model.ViewMode.GRID) cardFactory?.invoke(paneWidth - 48 - 320 - 24) else null
+    val rootCards = if (viewMode == org.tegro.yamp.domain.model.ViewMode.GRID) {
+        cardFactory?.invoke(paneWidth - 48 - (if (view?.pinned?.isNotEmpty() == true) 305 else 0))
+    } else null
     // The root is a plain section page: three columns, or two when the pins take a column of their own (S4)
-    val rootColumns = if (cardColumns > 0) cardColumns else if (view?.pinned.isNullOrEmpty()) listColumns else minOf(listColumns, 2)
-    val levelColumns = if (cardColumns > 0) cardColumns else
+    val rootColumns = if (rootCards != null) rootCards.columns else if (view?.pinned.isNullOrEmpty()) listColumns else minOf(listColumns, 2)
+    val levelColumns = if (levelCards != null) levelCards.columns else
         org.tegro.yamp.presentation.common.ListColumns.of((paneWidth - 48 - 320 - 24).dp, besidePanel = true)
     val back = rememberPredictiveBack(enabled = true, onBack = actions.onBack)
     val root = page.folderId == null
@@ -623,11 +643,19 @@ private fun FolderPageLandscape(
                         item(key = "all_title") {
                             HiFiSectionHeader(stringResource(R.string.folders_all_n, view.pinned.size + view.others.size), Modifier.padding(start = 4.dp))
                         }
-                        val groups = view.others.chunked(rootColumns)
-                        items(groups, key = { g -> g.joinToString("|") { it.ref.id } }) { group ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(if (cardColumns > 0) 12.dp else 20.dp)) {
-                                group.forEach { f -> Box(Modifier.weight(1f)) { Column { if (cardColumns > 0) card?.invoke(f, false) else row(f, false, group == groups.last()) } } }
-                                if (group.size < rootColumns) repeat(rootColumns - group.size) { Spacer(Modifier.weight(1f)) }
+                        val rootCols = rootCards?.columns ?: rootColumns
+                        val groups = view.others.chunked(rootCols)
+                        itemsIndexed(groups, key = { _, g -> g.joinToString("|") { it.ref.id } }) { rowIndex, group ->
+                            Row(
+                                Modifier.padding(top = if (rootCards != null) (if (rowIndex == 0) 12.dp else 24.dp) else 0.dp),
+                                horizontalArrangement = Arrangement.spacedBy(if (rootCards != null) 12.dp else 20.dp)
+                            ) {
+                                group.forEach { f ->
+                                    Box(Modifier.weight(1f)) {
+                                        Column { if (rootCards != null) rootCards.card(f, false) else row(f, false, group == groups.last()) }
+                                    }
+                                }
+                                if (group.size < rootCols) repeat(rootCols - group.size) { Spacer(Modifier.weight(1f)) }
                             }
                         }
                     }
@@ -639,7 +667,7 @@ private fun FolderPageLandscape(
                 LazyColumn(Modifier.weight(1f).fillMaxHeight(), contentPadding = listPadding) {
                     levelItems(
                         state, view, root = false, filter, row, folderActions, currentTrackId, isPlaying, actions.onRetry,
-                        columns = levelColumns, cardColumns = cardColumns, card = card
+                        columns = levelColumns, cardColumns = levelCards?.columns ?: 0, card = levelCards?.card
                     )
                 }
             }

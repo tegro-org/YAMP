@@ -2,6 +2,8 @@ package org.tegro.yamp.presentation.catalog
 
 import org.tegro.yamp.domain.queue.MediaRef
 import org.tegro.yamp.domain.queue.RadioSeed
+import org.tegro.yamp.presentation.common.LibraryPageHeader
+import org.tegro.yamp.presentation.common.autoScrollTitle
 import org.tegro.yamp.presentation.hifi.HiFiWideHeader
 import androidx.compose.ui.platform.LocalContext
 import coil3.request.ImageRequest
@@ -42,6 +44,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -146,6 +149,17 @@ fun CatalogPageScreen(
     }
     val pageTitle = state.artist?.artist?.name?.ifEmpty { null } ?: state.album?.title?.ifEmpty { null }
         ?: state.playlist?.title?.ifEmpty { null } ?: state.page.title
+    // "Album" / "Artist" / "Playlist" above the title (user, 2026-11-30): what kind of page this is
+    val accountName = state.page.account?.let { acc -> accountTags.firstOrNull { it.key == acc.value }?.name }
+    val headerCount = state.album?.let { it.tracks.size.takeIf { n -> n > 0 } ?: it.trackCount }
+        ?: state.playlist?.let { it.tracks.size.takeIf { n -> n > 0 } ?: it.trackCount }
+    val pageKind = stringResource(
+        when {
+            isArtist -> R.string.media_artist_word
+            state.playlist != null -> R.string.media_playlist_word
+            else -> R.string.media_album_word
+        }
+    )
     val coverKey = if (isArtist) state.artist?.artist?.cover?.key else state.album?.cover?.key ?: state.playlist?.cover?.key
     val appearance = rememberAppearance(state.page)
     // The ⋮ of an album or artist page opens its actions (canvas am-album-page-menu / am-artist-page-menu), both
@@ -171,65 +185,75 @@ fun CatalogPageScreen(
     ) {
         item(key = "header") {
             if (isLandscape) {
-                HiFiWideHeader(
-                    title = pageTitle,
-                    modifier = Modifier
+                Column(
+                    Modifier
+                        .fillMaxWidth()
                         .statusBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    back = {
-                        GlassCircleButton(onClick = actions.onBack, contentDescription = stringResource(R.string.cd_nazad)) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                ) {
+                    LibraryPageHeader(
+                        title = pageKind,
+                        subtitle = headerSubtitle(accountName, headerCount),
+                        backLabel = stringResource(R.string.cd_nazad),
+                        inline = true,
+                        onBack = actions.onBack,
+                        modifier = Modifier.padding(horizontal = 0.dp),
+                        trailing = {
+                            if (pageTarget != null && mediaMenu != null) MediaMenuButton { mediaMenu.open(pageTarget) }
+                            else if (tracks.isNotEmpty() && !jellyfin) ListMenuButton(tracks, state.page.title, actions.onAddToEnd, radioSeedOf(state.page))
                         }
-                    },
-                    cover = { size ->
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Cover(
                             uri = coverKey,
                             placeholder = if (isArtist) Icons.Default.Person else Icons.Default.Album,
                             shape = if (isArtist) CircleShape else RoundedCornerShape(12.dp),
-                            size = size
+                            size = 88.dp
                         )
-                    },
-                    details = {
-                        state.album?.let { album -> AlbumSubtitle(album, openArtist) }
-                        state.playlist?.let { playlist -> TrackCountLine(playlist.tracks.size.takeIf { it > 0 } ?: playlist.trackCount) }
-                    },
-                    actions = {
-                        if (tracks.isNotEmpty()) {
-                            PlayButton(Icons.Default.PlayArrow, stringResource(R.string.cd_slushat), primary = true, Modifier.weight(1f)) {
-                                actions.onPlay(tracks, null, false)
-                            }
-                            PlayButton(Icons.Default.Shuffle, stringResource(R.string.cd_peremeshat), primary = false, Modifier.weight(1f)) {
-                                actions.onPlay(tracks, null, true)
-                            }
+                        Spacer(Modifier.width(16.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = pageTitle,
+                                style = HiFiType.LargeTitle.copy(fontSize = 26.sp, lineHeight = 32.sp),
+                                maxLines = 1, overflow = TextOverflow.Clip,
+                                modifier = Modifier.fillMaxWidth().autoScrollTitle()
+                            )
+                            state.album?.let { album -> AlbumSubtitle(album, openArtist) }
+                            state.playlist?.let { playlist -> TrackCountLine(playlist.tracks.size.takeIf { it > 0 } ?: playlist.trackCount) }
                         }
-                    },
-                    trailing = {
-                        if (pageTarget != null && mediaMenu != null) {
-                            Spacer(Modifier.width(12.dp))
-                            MediaMenuButton { mediaMenu.open(pageTarget) }
-                        } else if (tracks.isNotEmpty() && !jellyfin) {
-                            Spacer(Modifier.width(12.dp))
-                            ListMenuButton(tracks, state.page.title, actions.onAddToEnd, radioSeedOf(state.page))
+                        if (tracks.isNotEmpty()) {
+                            Spacer(Modifier.width(16.dp))
+                            org.tegro.yamp.presentation.hifi.MetalPillButton(
+                                stringResource(R.string.cd_slushat), { actions.onPlay(tracks, null, false) },
+                                Modifier.widthIn(min = 150.dp), icon = Icons.Default.PlayArrow, height = 44.dp
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            org.tegro.yamp.presentation.hifi.GlassPillButton(
+                                stringResource(R.string.cd_peremeshat), { actions.onPlay(tracks, null, true) },
+                                Modifier.widthIn(min = 170.dp), icon = Icons.Default.Shuffle, height = 44.dp
+                            )
                         }
                     }
-                )
+                }
             } else Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .padding(vertical = 8.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    GlassCircleButton(onClick = actions.onBack, contentDescription = stringResource(R.string.cd_nazad)) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+                LibraryPageHeader(
+                    title = pageKind,
+                    subtitle = headerSubtitle(accountName, headerCount),
+                    backLabel = stringResource(R.string.cd_nazad),
+                    onBack = actions.onBack,
+                    trailing = {
+                        if (pageTarget != null && mediaMenu != null) MediaMenuButton { mediaMenu.open(pageTarget) }
+                        else if (tracks.isNotEmpty() && !jellyfin) ListMenuButton(tracks, state.page.title, actions.onAddToEnd, radioSeedOf(state.page))
                     }
-                    Spacer(Modifier.weight(1f))
-                    // The list's queue actions sit where the playlist page keeps its menu
-                    if (pageTarget != null && mediaMenu != null) MediaMenuButton { mediaMenu.open(pageTarget) }
-                    else if (tracks.isNotEmpty() && !jellyfin) ListMenuButton(tracks, state.page.title, actions.onAddToEnd, radioSeedOf(state.page))
-                }
-                Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 16.dp)) {
                     Cover(
                         uri = coverKey,
                         placeholder = if (isArtist) Icons.Default.Person else Icons.Default.Album,
@@ -241,8 +265,9 @@ fun CatalogPageScreen(
                         Text(
                             text = pageTitle,
                             style = HiFiType.LargeTitle.copy(fontSize = 26.sp, lineHeight = 32.sp),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                            maxLines = 1,
+                            overflow = TextOverflow.Clip,
+                            modifier = Modifier.fillMaxWidth().autoScrollTitle()
                         )
                         state.album?.let { album -> AlbumSubtitle(album, openArtist) }
                         state.playlist?.let { playlist -> TrackCountLine(playlist.tracks.size.takeIf { it > 0 } ?: playlist.trackCount) }
@@ -250,7 +275,7 @@ fun CatalogPageScreen(
                 }
                 Spacer(Modifier.height(14.dp))
                 if (tracks.isNotEmpty()) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         PlayButton(Icons.Default.PlayArrow, stringResource(R.string.cd_slushat), primary = true, Modifier.weight(1f)) {
                             actions.onPlay(tracks, null, false)
                         }
@@ -319,6 +344,10 @@ fun CatalogPageScreen(
         }
     }
 }
+
+/** The header's second line: the account (or the server) and the track count, like the library pages. */
+private fun headerSubtitle(account: String?, count: Int?): String? =
+    listOfNotNull(account, count?.let { "$it tracks" }).joinToString(" · ").ifEmpty { null }
 
 @Composable
 private fun AlbumSubtitle(album: Album, onOpenArtist: (id: String, name: String) -> Unit) {
