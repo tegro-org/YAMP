@@ -283,7 +283,7 @@ fun PlaylistScreen(
                 Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(top = 8.dp, bottom = 12.dp)
+                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)
             ) {
                 org.tegro.yamp.presentation.common.LibraryPageHeader(
                     title = stringResource(R.string.media_playlist_word),
@@ -291,6 +291,7 @@ fun PlaylistScreen(
                     backLabel = stringResource(R.string.cd_nazad),
                     inline = true,
                     onBack = onBack,
+                    modifier = Modifier.padding(horizontal = 0.dp),
                     trailing = { menu() }
                 )
                 Spacer(Modifier.height(6.dp))
