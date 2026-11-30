@@ -175,9 +175,11 @@ fun LibraryPageHeader(
     /** Landscape: Play / Shuffle on the title's own row, as the canvas draws them. */
     actions: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)? = null,
     /** Landscape (the folder pages' header, canvas `pf-land`): back · title · account · count on one line. */
-    inline: Boolean = false
+    inline: Boolean = false,
+    /** The page's own side padding; 0 when the caller already pads the whole page (one padding, never two). */
+    horizontalPadding: Dp = 16.dp
 ) {
-    Column(modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+    Column(modifier.fillMaxWidth().padding(horizontal = horizontalPadding)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             GlassCircleButton(onClick = onBack, contentDescription = backLabel) {
                 Icon(
@@ -186,18 +188,27 @@ fun LibraryPageHeader(
                 )
             }
             Spacer(Modifier.width(14.dp))
-            Text(
-                title, style = HiFiType.LargeTitle.copy(fontSize = 28.sp, lineHeight = 34.sp),
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = if (inline) Modifier.weight(1f, fill = false) else Modifier.weight(1f)
-            )
-            if (inline && (subtitle != null || account != null)) {
-                Spacer(Modifier.width(14.dp))
-                account?.invoke()
-                if (subtitle != null) {
-                    Text(subtitle, color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (inline) {
+                // the title and its subtitle take the free space together, so the actions and the menu stay at the
+                // page's right edge (a weighted title and a weighted spacer would split the space in half)
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        title, style = HiFiType.LargeTitle.copy(fontSize = 28.sp, lineHeight = 34.sp),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (subtitle != null || account != null) {
+                        Spacer(Modifier.width(14.dp))
+                        account?.invoke()
+                        if (subtitle != null) {
+                            Text(subtitle, color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
                 }
-                Spacer(Modifier.weight(1f))
+            } else {
+                Text(
+                    title, style = HiFiType.LargeTitle.copy(fontSize = 28.sp, lineHeight = 34.sp),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
+                )
             }
             if (actions != null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) { actions() }

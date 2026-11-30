@@ -291,7 +291,7 @@ fun PlaylistScreen(
                     backLabel = stringResource(R.string.cd_nazad),
                     inline = true,
                     onBack = onBack,
-                    modifier = Modifier.padding(horizontal = 0.dp),
+                    horizontalPadding = 0.dp,
                     trailing = { menu() }
                 )
                 Spacer(Modifier.height(6.dp))

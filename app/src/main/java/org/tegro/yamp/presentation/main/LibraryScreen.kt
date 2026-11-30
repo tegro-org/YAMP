@@ -451,6 +451,7 @@ fun LibraryScreen(
                             }
                             val showButtons = shown == LibrarySection.LIKED && list.isNotEmpty()
                             LibraryPageHeader(
+                                horizontalPadding = 0.dp,
                                 title = stringResource(if (shown == LibrarySection.LIKED) R.string.library_liked else R.string.library_downloaded),
                                 subtitle = listOfNotNull(
                                     contextAccount,
@@ -816,6 +817,7 @@ private fun PlaylistsPage(
         item(key = "header") {
             val landscape = wide > org.tegro.yamp.utils.currentWindowSizeDp().heightDp
             LibraryPageHeader(
+                horizontalPadding = 0.dp,
                 title = stringResource(R.string.library_playlists_row),
                 subtitle = listOfNotNull(
                     accountName,

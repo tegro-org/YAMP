@@ -146,6 +146,7 @@ fun BrowsePageScreen(
                         backLabel = backLabel,
                         onBack = actions.onBack,
                         inline = landscape,
+                        horizontalPadding = 0.dp,
                         actions = if (isTracks && tracks.isNotEmpty() && landscape) { { playButtons(false) } } else null
                     )
                     if (isTracks && tracks.isNotEmpty() && !landscape) {

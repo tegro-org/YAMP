@@ -197,7 +197,7 @@ fun CatalogPageScreen(
                         backLabel = stringResource(R.string.cd_nazad),
                         inline = true,
                         onBack = actions.onBack,
-                        modifier = Modifier.padding(horizontal = 0.dp),
+                        horizontalPadding = 0.dp,
                         trailing = {
                             if (pageTarget != null && mediaMenu != null) MediaMenuButton { mediaMenu.open(pageTarget) }
                             else if (tracks.isNotEmpty() && !jellyfin) ListMenuButton(tracks, state.page.title, actions.onAddToEnd, radioSeedOf(state.page))
