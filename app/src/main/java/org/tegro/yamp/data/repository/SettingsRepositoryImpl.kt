@@ -227,6 +227,10 @@ class SettingsRepositoryImpl @Inject constructor(
     override val showRecentlyAdded = showRecentlyAddedPref.first
     override suspend fun setShowRecentlyAdded(enabled: Boolean) = showRecentlyAddedPref.second(enabled)
 
+    private val musicViewModePref = choice("music_view_mode", org.tegro.yamp.domain.model.ViewMode.LIST)
+    override val musicViewMode = musicViewModePref.first
+    override suspend fun setMusicViewMode(value: org.tegro.yamp.domain.model.ViewMode) = musicViewModePref.second(value)
+
     private val animationPref = choice("animation_mode", AnimationMode.AUTO)
     override val animationMode = animationPref.first
     override suspend fun setAnimationMode(value: AnimationMode) = animationPref.second(value)

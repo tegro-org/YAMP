@@ -352,6 +352,7 @@ internal fun LibraryTab(
             onPlayerNextThreeChange = settingsVm::setPlayerNextThree,
             onLikeGesturesChange = settingsVm::setLikeGestures,
             onShowRecentlyAddedChange = settingsVm::setShowRecentlyAdded,
+            onMusicViewModeChange = settingsVm::setMusicViewMode,
             onUiScaleAutoChange = settingsVm::setUiScaleAuto,
             onUiScaleManualChange = settingsVm::setUiScaleManual,
             onAnimationModeChange = settingsVm::setAnimationMode

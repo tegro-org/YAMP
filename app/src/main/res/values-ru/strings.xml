@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Russian texts of the keys introduced since Phase 1 (ARCHITECTURE K1). The older keys are Russian in
      values/ until the string migration (K4) moves them here. -->
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="queue_switcher_title">Очереди</string>
     <string name="queue_switcher_hint">Нажмите, чтобы переключить · удерживайте для действий</string>
     <string name="queue_new">Новая очередь</string>
@@ -86,6 +86,10 @@
     <!-- Phase 2a: аккаунты одновременно, очереди привязаны к аккаунту (D56–D64) -->
     <string name="settings_g_queues">Очереди</string>
     <string name="settings_g_music">Музыка</string>
+    <string name="settings_music_view_mode">Вид списка</string>
+    <string name="settings_music_view_mode_hint">Избранное, плейлисты, альбомы, исполнители и папки</string>
+    <string name="settings_music_view_list">Список</string>
+    <string name="settings_music_view_grid">Плитка</string>
     <string name="settings_show_recently_added">Показывать недавно добавленные</string>
     <string name="settings_show_recently_added_hint">Новейшие альбомы каждого источника на вкладке «Музыка»</string>
     <string name="settings_group_queues">Группировать</string>
@@ -161,6 +165,7 @@
     <string name="jellyfin_duplicate_ok">Понятно</string>
     <string name="jellyfin_remove_confirm">Выйти из %1$s? Его очереди будут скрыты, пока вы снова не войдёте на тот же сервер под тем же пользователем.</string>
     <string name="jellyfin_lib_albums">Альбомы</string>
+    <string name="jellyfin_lib_genres">Жанры</string>
     <string name="jellyfin_lib_artists">Исполнители</string>
     <string name="jellyfin_lib_playlists">Плейлисты</string>
     <string name="jellyfin_page_offline">%1$s не отвечает. Показано с прошлого раза; повторим сами.</string>
@@ -394,6 +399,9 @@
     <string name="tracks_count_one">%d трек</string>
     <string name="tracks_count_few">%d трека</string>
     <string name="tracks_count_many">%d треков</string>
+    <string name="playlists_count_one" tools:ignore="PluralsCandidate">%1$d плейлист</string>
+    <string name="playlists_count_few" tools:ignore="PluralsCandidate">%1$d плейлиста</string>
+    <string name="playlists_count_many" tools:ignore="PluralsCandidate">%1$d плейлистов</string>
     <string name="journal_output_stalls">Остановки звука на выходе</string>
     <string name="journal_output_stalls_value">%1$d · %2$s с</string>
     <string name="journal_position_jumps">Откаты времени трека</string>

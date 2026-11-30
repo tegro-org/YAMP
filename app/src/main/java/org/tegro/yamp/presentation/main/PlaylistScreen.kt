@@ -169,6 +169,10 @@ fun PlaylistScreen(
     }
     val isLandscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
         android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    // S4: the played playlist's tracks flow in as many columns as the width takes (portrait: one)
+    val trackColumns = org.tegro.yamp.presentation.common.ListColumns.of(
+        (org.tegro.yamp.utils.currentWindowSizeDp().widthDp - 32).dp
+    )
     val backButton: @Composable () -> Unit = {
         Box(
             modifier = Modifier
@@ -384,16 +388,36 @@ fun PlaylistScreen(
                         // Rows lie right on the backdrop, like on the album page (no lighter panel)
                         .padding(horizontal = 12.dp)
                 ) {
-                    itemsIndexed(opened.tracks, key = { _, t -> t.id }, contentType = { _, _ -> "track" }) { index, track ->
-                        Box(Modifier.appearOnce(appearance, track.id, index)) {
-                        TrackItem(
-                            track = track,
-                            isPlaying = isPlaying && track.id == currentTrackId,
-                            isLiked = likedTrackIds.contains(track.id),
-                            isDownloaded = downloadedTrackIds.contains(track.id),
-                            onToggleLike = { onToggleLike(track) },
-                            onClick = { onTrackClick(track.id) }
-                        )
+                    if (trackColumns > 1) {
+                        items(opened.tracks.chunked(trackColumns), key = { row -> row.joinToString("|") { it.id } }, contentType = { "track_row" }) { rowItems ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                rowItems.forEach { track ->
+                                    Box(Modifier.weight(1f)) {
+                                        TrackItem(
+                                            track = track,
+                                            isPlaying = isPlaying && track.id == currentTrackId,
+                                            isLiked = likedTrackIds.contains(track.id),
+                                            isDownloaded = downloadedTrackIds.contains(track.id),
+                                            onToggleLike = { onToggleLike(track) },
+                                            onClick = { onTrackClick(track.id) }
+                                        )
+                                    }
+                                }
+                                if (rowItems.size < trackColumns) repeat(trackColumns - rowItems.size) { Spacer(Modifier.weight(1f)) }
+                            }
+                        }
+                    } else {
+                        itemsIndexed(opened.tracks, key = { _, t -> t.id }, contentType = { _, _ -> "track" }) { index, track ->
+                            Box(Modifier.appearOnce(appearance, track.id, index)) {
+                                TrackItem(
+                                    track = track,
+                                    isPlaying = isPlaying && track.id == currentTrackId,
+                                    isLiked = likedTrackIds.contains(track.id),
+                                    isDownloaded = downloadedTrackIds.contains(track.id),
+                                    onToggleLike = { onToggleLike(track) },
+                                    onClick = { onTrackClick(track.id) }
+                                )
+                            }
                         }
                     }
                 }

@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.UsbOff
@@ -149,7 +150,9 @@ fun FolderPageScreen(
     folderActions: FolderActions,
     currentTrackId: String? = null,
     isPlaying: Boolean = false,
-    landscape: Boolean = false
+    landscape: Boolean = false,
+    /** S4: the Music library's List / Grid look. */
+    viewMode: org.tegro.yamp.domain.model.ViewMode = org.tegro.yamp.domain.model.ViewMode.LIST
 ) {
     val page = state.page as FolderPage
     val back = rememberPredictiveBack(enabled = true, onBack = actions.onBack)
@@ -168,6 +171,23 @@ fun FolderPageScreen(
     val headTarget = page.folderId?.let { id ->
         MediaTarget(page.refOf(id), page.title, folderWord, page.cover, isArtist = false, account = page.account, pinned = id in pinIds)
     }
+    // S4: rows in as many columns as the page's own width takes; the folders as cards in Grid
+    val pageWidthDp = org.tegro.yamp.utils.currentWindowSizeDp().widthDp
+    val listColumns = org.tegro.yamp.presentation.common.ListColumns.of((pageWidthDp - 32).dp)
+    val cards = remember(pageWidthDp) { org.tegro.yamp.presentation.common.adaptiveGridLayout((pageWidthDp - 32).dp, gap = 12.dp) }
+    val cardColumns = if (viewMode == org.tegro.yamp.domain.model.ViewMode.GRID) cards.columns else 0
+    val card: @Composable (org.tegro.yamp.domain.media.Folder, Boolean) -> Unit = { f, _ ->
+        org.tegro.yamp.presentation.common.MediaCard(
+            title = f.title,
+            subtitle = folderSubtitle(f).ifEmpty { null },
+            cover = null,
+            placeholder = Icons.Rounded.Folder,
+            width = cards.cardWidth,
+            art = { FolderArt(f.title, f.cover?.key, cards.cardWidth, radius = 16.dp) },
+            onClick = { folderActions.onOpen(page.child(f.ref.id, f.title, f.cover?.key)) },
+            onLongClick = hold(f)
+        )
+    }
     val row: @Composable (Folder, Boolean, Boolean) -> Unit = { f, pinned, last ->
         FolderRow(
             folder = f, pinned = pinned, last = last, match = filter,
@@ -180,7 +200,8 @@ fun FolderPageScreen(
     if (landscape) {
         FolderPageLandscape(
             page, state, view, accountTag, filter, { filter = it }, contentBottom, actions, folderActions, row, currentTrackId, isPlaying,
-            more = headTarget?.takeIf { menu != null }?.let { t -> { menu?.open(t) } }
+            more = headTarget?.takeIf { menu != null }?.let { t -> { menu?.open(t) } },
+            listColumns = listColumns, cardColumns = cardColumns, card = card
         )
         return
     }
@@ -214,7 +235,10 @@ fun FolderPageScreen(
             }
         }
         if (state.offline) item(key = "offline") { OfflineBanner(state.serverName, actions.onRetry) }
-        levelItems(state, view, root, filter, row, folderActions, currentTrackId, isPlaying, actions.onRetry)
+        levelItems(
+            state, view, root, filter, row, folderActions, currentTrackId, isPlaying, actions.onRetry,
+            columns = listColumns, cardColumns = cardColumns, card = card
+        )
     }
 }
 
@@ -231,8 +255,29 @@ private fun LazyListScope.levelItems(
     folderActions: FolderActions,
     currentTrackId: String?,
     isPlaying: Boolean,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    /** S4: rows flow in as many columns as the space takes (portrait: one). */
+    columns: Int = 1,
+    /** S4: the folders as cards, this many per row (0 = rows). */
+    cardColumns: Int = 0,
+    card: (@Composable (org.tegro.yamp.domain.media.Folder, Boolean) -> Unit)? = null
 ) {
+    val grid = cardColumns > 0 && card != null
+    // Folders in rows of [columns] (list mode) or of [cardColumns] cards
+    fun LazyListScope.folders(list: List<Folder>, pinnedFirst: Boolean, firstLast: Boolean) {
+        val n = if (grid) cardColumns else columns
+        var index = 0
+        val rows = list.chunked(n)
+        items(rows, key = { r -> r.joinToString("|") { it.ref.id } }) { r ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (grid) 12.dp else 20.dp)) {
+                r.forEach { f ->
+                    val last = index + r.indexOf(f) == list.size - 1 && firstLast
+                    if (grid) card?.invoke(f, last) else Box(Modifier.weight(1f)) { row(f, pinnedFirst, last) }
+                }
+            }
+            index += r.size
+        }
+    }
     when {
         state.isLoading -> item(key = "loading") { HiFiSkeletonRows(Modifier.padding(top = 12.dp), count = 6, coverSize = 48.dp) }
         state.failed && view == null -> item(key = "failed") { HiFiErrorState(onRetry = onRetry, message = stringResource(R.string.catalog_load_failed)) }
@@ -252,7 +297,7 @@ private fun LazyListScope.levelItems(
                             Modifier.padding(start = 4.dp, top = 4.dp)
                         )
                     }
-                    items(view.pinned, key = { "p" + it.ref.id }) { f -> row(f, true, f == view.pinned.last()) }
+                    folders(view.pinned, pinnedFirst = true, firstLast = true)
                 }
                 // "This device" with several volumes: the root is its storage (canvas `lo-fd-root`)
                 val volumes = view.others.isNotEmpty() && view.others.all { localVolumeRoot(it) != null }
@@ -265,9 +310,9 @@ private fun LazyListScope.levelItems(
                     )
                 }
             } else {
-                items(view.pinned, key = { "p" + it.ref.id }) { f -> row(f, true, view.others.isEmpty() && f == view.pinned.last()) }
+                folders(view.pinned, pinnedFirst = true, firstLast = view.others.isEmpty())
             }
-            items(view.others, key = { "f" + it.ref.id }) { f -> row(f, false, f == view.others.last()) }
+            folders(view.others, pinnedFirst = false, firstLast = true)
             if (view.tracks.isNotEmpty()) {
                 item(key = "tracks_title") {
                     HiFiSectionHeader(stringResource(R.string.folders_tracks_n, view.tracks.size), Modifier.padding(start = 4.dp, top = 12.dp))
@@ -519,8 +564,18 @@ private fun FolderPageLandscape(
     currentTrackId: String?,
     isPlaying: Boolean,
     /** The level's folder menu (canvas `pf-land-level`, 2026-11-22): the phone's ⋮ at the end of the top row; null at the root. */
-    more: (() -> Unit)? = null
+    more: (() -> Unit)? = null,
+    /** S4: the list's columns; the folders as cards when [cardColumns] > 0. */
+    listColumns: Int = 1,
+    cardColumns: Int = 0,
+    card: (@Composable (Folder, Boolean) -> Unit)? = null
 ) {
+    // The level's list asks with the width left of its 320 dp head (S4): at 1280 dp that is one column, not two
+    val paneWidth = org.tegro.yamp.utils.currentWindowSizeDp().widthDp
+    // The root is a plain section page: three columns, or two when the pins take a column of their own (S4)
+    val rootColumns = if (cardColumns > 0) cardColumns else if (view?.pinned.isNullOrEmpty()) listColumns else minOf(listColumns, 2)
+    val levelColumns = if (cardColumns > 0) cardColumns else
+        org.tegro.yamp.presentation.common.ListColumns.of((paneWidth - 48 - 320 - 24).dp, besidePanel = true)
     val back = rememberPredictiveBack(enabled = true, onBack = actions.onBack)
     val root = page.folderId == null
     Column(Modifier.fillMaxSize().predictiveBack(back).statusBarsPadding().padding(start = 24.dp, end = 24.dp, top = 14.dp)) {
@@ -568,11 +623,11 @@ private fun FolderPageLandscape(
                         item(key = "all_title") {
                             HiFiSectionHeader(stringResource(R.string.folders_all_n, view.pinned.size + view.others.size), Modifier.padding(start = 4.dp))
                         }
-                        val pairs = view.others.chunked(2)
-                        items(pairs, key = { p -> p.joinToString("|") { it.ref.id } }) { pair ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                                pair.forEach { f -> Box(Modifier.weight(1f)) { Column { row(f, false, pair == pairs.last()) } } }
-                                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        val groups = view.others.chunked(rootColumns)
+                        items(groups, key = { g -> g.joinToString("|") { it.ref.id } }) { group ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(if (cardColumns > 0) 12.dp else 20.dp)) {
+                                group.forEach { f -> Box(Modifier.weight(1f)) { Column { if (cardColumns > 0) card?.invoke(f, false) else row(f, false, group == groups.last()) } } }
+                                if (group.size < rootColumns) repeat(rootColumns - group.size) { Spacer(Modifier.weight(1f)) }
                             }
                         }
                     }
@@ -582,7 +637,10 @@ private fun FolderPageLandscape(
                     LevelHead(page.title, page.cover, state.folder, absentVolume(page), onPlay = { folderActions.onPlay(page.account, page.folderId.orEmpty(), it) })
                 }
                 LazyColumn(Modifier.weight(1f).fillMaxHeight(), contentPadding = listPadding) {
-                    levelItems(state, view, root = false, filter, row, folderActions, currentTrackId, isPlaying, actions.onRetry)
+                    levelItems(
+                        state, view, root = false, filter, row, folderActions, currentTrackId, isPlaying, actions.onRetry,
+                        columns = levelColumns, cardColumns = cardColumns, card = card
+                    )
                 }
             }
         }

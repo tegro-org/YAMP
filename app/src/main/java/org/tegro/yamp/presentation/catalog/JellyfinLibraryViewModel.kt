@@ -24,23 +24,27 @@ import org.tegro.yamp.domain.repository.AuthRepository
 import javax.inject.Inject
 
 /** A row of an account's Library section (canvas `hj-lib`), in order. */
-enum class LibraryRow { LIKED, PLAYLISTS, ALBUMS, ARTISTS, DOWNLOADED, FOLDERS }
+enum class LibraryRow { LIKED, PLAYLISTS, ALBUMS, ARTISTS, GENRES, DOWNLOADED, FOLDERS }
 
 /**
- * The rows an account of [provider] has: Liked / Favourites · Playlists · Albums · Artists · Downloaded (· Folders).
- * "This device" (canvas `lo-lib`): Favourites (once there are some) · Playlists (once there are some — no M3U in
- * Stage 1) · Albums · Artists · Folders, no Downloaded (everything is on the device). Pure.
+ * The rows an account of [provider] has: Liked / Favourites · Playlists · Albums · Artists · Genres · Downloaded
+ * (· Folders). Genres (S4) come after Artists and only where the provider has any — Jellyfin and This device; Yandex
+ * has no library genres. "This device" (canvas `lo-lib`): Favourites (once there are some) · Playlists (once there are
+ * some — no M3U in Stage 1) · Albums · Artists · Genres (once there are some) · Folders, no Downloaded (everything is
+ * on the device). Pure.
  */
 fun libraryRows(provider: Provider, counts: Map<LibraryRow, Int> = emptyMap()): List<LibraryRow> = when (provider) {
-    Provider.JELLYFIN -> LibraryRow.entries
+    Provider.JELLYFIN -> LibraryRow.entries.filter { row ->
+        if (row == LibraryRow.GENRES) (counts[row] ?: 0) > 0 else true
+    }
     Provider.LOCAL -> LibraryRow.entries.filter { row ->
         when (row) {
-            LibraryRow.LIKED, LibraryRow.PLAYLISTS -> (counts[row] ?: 0) > 0
+            LibraryRow.LIKED, LibraryRow.PLAYLISTS, LibraryRow.GENRES -> (counts[row] ?: 0) > 0
             LibraryRow.DOWNLOADED -> false
             else -> true
         }
     }
-    Provider.YANDEX -> LibraryRow.entries - LibraryRow.FOLDERS
+    Provider.YANDEX -> LibraryRow.entries - LibraryRow.FOLDERS - LibraryRow.GENRES
 }
 
 /** The account headers show only with more than one section: one account's rows need no name over them (user, gap (e)). */
@@ -175,7 +179,7 @@ class JellyfinLibraryViewModel @Inject constructor(
     private suspend fun load(account: AccountId) {
         val provider = registry.provider(account) ?: return
         provider.browse?.counts()?.getOrNull()?.let { c ->
-            put(account, mapOf(LibraryRow.ALBUMS to c.albums, LibraryRow.ARTISTS to c.artists, LibraryRow.PLAYLISTS to c.playlists))
+            put(account, mapOf(LibraryRow.ALBUMS to c.albums, LibraryRow.ARTISTS to c.artists, LibraryRow.PLAYLISTS to c.playlists, LibraryRow.GENRES to c.genres))
         }
         // Yandex too: an account out of context counts its own likes (the one in context shows the main lists)
         provider.library?.likedTracks()?.getOrNull()?.let { liked ->

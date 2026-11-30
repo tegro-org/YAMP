@@ -38,6 +38,9 @@ interface SettingsRepository {
     /** The Music tab's «Недавно добавленные» block (Jellyfin and This device). */
     val showRecentlyAdded: Flow<Boolean>
 
+    /** The Music library's list rows or grid cards (S4); [org.tegro.yamp.domain.model.ViewMode.LIST] by default. */
+    val musicViewMode: Flow<org.tegro.yamp.domain.model.ViewMode>
+
     suspend fun setDarkTheme(enabled: Boolean)
     suspend fun setAutoDownloadLikedTracks(enabled: Boolean)
     suspend fun setCrossfadeMs(ms: Int)
@@ -49,6 +52,7 @@ interface SettingsRepository {
     suspend fun setSkippedUpdateVersion(version: String?)
     suspend fun setRoadReserveMb(megabytes: Int)
     suspend fun setShowRecentlyAdded(enabled: Boolean)
+    suspend fun setMusicViewMode(value: org.tegro.yamp.domain.model.ViewMode)
 
     /** The on-disk stream cache in megabytes (D86), one of [STREAM_CACHE_SIZES_MB]; 0 turns it off. */
     val streamCacheMb: Flow<Int>

@@ -18,8 +18,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -53,7 +55,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.tegro.yamp.R
+import org.tegro.yamp.presentation.common.LibraryPageHeader
+import org.tegro.yamp.presentation.common.ListColumns
+import org.tegro.yamp.presentation.common.MediaCard
+import org.tegro.yamp.presentation.common.MediaRow
+import androidx.compose.ui.graphics.vector.ImageVector
 import org.tegro.yamp.presentation.common.adaptiveGridLayout
+import org.tegro.yamp.domain.model.ViewMode
 import org.tegro.yamp.presentation.hifi.GlassCircleButton
 import org.tegro.yamp.presentation.hifi.HiFi
 import org.tegro.yamp.presentation.hifi.HiFiActivityIndicator
@@ -67,141 +75,224 @@ import org.tegro.yamp.presentation.hifi.rememberPredictiveBack
 import org.tegro.yamp.utils.russianQuantityString
 
 /**
- * A Jellyfin library list (docs/phase-3-providers.md step 22, canvas section 11b): albums as tiles, artists,
- * playlists and genres as rows. Pages load as the end comes into view; while the server is away the last visit
+ * A Jellyfin library page (S4): one header for every page, rows in List or cards in Grid — the mode comes from
+ * Settings → Interface → Music — and pages load as the end comes into view; while the server is away the last visit
  * shows under the banner (canvas `jf-unreachable`).
  */
 @Composable
-fun BrowsePageScreen(state: CatalogPageState, contentBottom: Dp, actions: CatalogActions, currentTrackId: String? = null, isPlaying: Boolean = false) {
+fun BrowsePageScreen(
+    state: CatalogPageState,
+    contentBottom: Dp,
+    actions: CatalogActions,
+    currentTrackId: String? = null,
+    isPlaying: Boolean = false,
+    viewMode: ViewMode = ViewMode.LIST,
+    /** The account's name for the header ("Home Media", "Anna"): the page's own server name wins. */
+    accountName: String? = null
+) {
     val page = state.page as CatalogPage.Browse
-    if (page.kind == BrowseKind.FAVOURITES || page.kind == BrowseKind.DOWNLOADED) {
-        TrackListPage(state, page, contentBottom, actions, currentTrackId, isPlaying)
-        return
-    }
     val back = rememberPredictiveBack(enabled = true, onBack = actions.onBack)
+    val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
+        android.content.res.Configuration.ORIENTATION_LANDSCAPE
     val list = rememberLazyListState()
+    val tracks = state.tracks.orEmpty()
     val items = state.browse?.items.orEmpty()
-    val tiles = page.kind == BrowseKind.ALBUMS || page.kind == BrowseKind.GENRE_ALBUMS
+    val isTracks = page.kind == BrowseKind.FAVOURITES || page.kind == BrowseKind.DOWNLOADED
+    // Downloads are a working set: a list in both modes. Genres have no art worth a card.
+    val grid = viewMode == ViewMode.GRID && page.kind != BrowseKind.DOWNLOADED && page.kind != BrowseKind.GENRES
+    val backLabel = stringResource(R.string.cd_nazad)
+    // One subtitle for both providers (S4): the account (or the server), then the count when the list is complete
+    val complete = state.browse?.next == null
+    val count = when {
+        isTracks -> russianQuantityString(tracks.size, R.string.tracks_count_one, R.string.tracks_count_few, R.string.tracks_count_many)
+        complete && items.isNotEmpty() -> items.size.toString()
+        else -> null
+    }
+    val subtitle = listOfNotNull(state.serverName ?: accountName, count).joinToString(" · ").ifEmpty { null }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-    val grid = remember(maxWidth) { adaptiveGridLayout(maxWidth - 32.dp, gap = 12.dp) }
-    val columns = if (tiles) grid.columns else 1
-    val rows = remember(items, tiles, columns) { if (tiles) items.chunked(columns) else items.map { listOf(it) } }
-
-    // The next page once the last row is near
-    val nearEnd by remember(rows) {
-        derivedStateOf { (list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= list.layoutInfo.totalItemsCount - 3 }
-    }
-    LaunchedEffect(nearEnd, state.browse?.next) { if (nearEnd && state.browse?.next != null) actions.onLoadMore() }
-
-    LazyColumn(
-        state = list,
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = contentBottom),
-        modifier = Modifier.fillMaxSize().predictiveBack(back).navigationBarsPadding()
-    ) {
-        item(key = "header") {
-            Column(Modifier.fillMaxWidth().statusBarsPadding().padding(vertical = 8.dp)) {
-                GlassCircleButton(onClick = actions.onBack, contentDescription = stringResource(R.string.cd_nazad)) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
-                }
-                Spacer(Modifier.height(12.dp))
-                Text(page.title, style = HiFiType.LargeTitle.copy(fontSize = 28.sp, lineHeight = 34.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                state.serverName?.let {
-                    Text(it, color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp))
-                }
-            }
+        val cards = remember(maxWidth) { adaptiveGridLayout(maxWidth - 32.dp, gap = 12.dp) }
+        // List mode: as many columns of rows as the width takes (S4, ListColumns)
+        val rowColumns = if (grid) 1 else ListColumns.of(maxWidth - 32.dp)
+        val perRow = if (grid) cards.columns else rowColumns
+        val rows = remember(items, perRow, grid) { items.chunked(perRow) }
+        val nearEnd by remember(rows) {
+            derivedStateOf { (list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= list.layoutInfo.totalItemsCount - 3 }
         }
-        if (state.offline) item(key = "offline") { OfflineBanner(state.serverName, actions.onRetry) }
-        when {
-            state.isLoading -> item(key = "loading") { HiFiSkeletonRows(Modifier.padding(top = 12.dp), count = 6) }
-            state.failed && items.isEmpty() -> item(key = "failed") {
-                HiFiErrorState(onRetry = actions.onRetry, message = stringResource(R.string.catalog_load_failed))
+        LaunchedEffect(nearEnd, state.browse?.next) { if (nearEnd && state.browse?.next != null) actions.onLoadMore() }
+
+        LazyColumn(
+            state = list,
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = contentBottom),
+            modifier = Modifier.fillMaxSize().predictiveBack(back).navigationBarsPadding()
+        ) {
+            item(key = "header") {
+                Column(Modifier.statusBarsPadding().padding(vertical = 8.dp)) {
+                    val playButtons: @Composable androidx.compose.foundation.layout.RowScope.(Boolean) -> Unit = { weighted ->
+                        val playModifier = if (weighted) Modifier.weight(1f) else Modifier.widthIn(min = 150.dp)
+                        val shuffleModifier = if (weighted) Modifier.weight(1f) else Modifier.widthIn(min = 170.dp)
+                        org.tegro.yamp.presentation.hifi.MetalPillButton(
+                            stringResource(R.string.library_listen), { actions.onPlay(tracks, null, false) }, playModifier,
+                            icon = Icons.Rounded.PlayArrow, height = if (weighted) 48.dp else 44.dp
+                        )
+                        org.tegro.yamp.presentation.hifi.GlassPillButton(
+                            stringResource(R.string.library_shuffle), { actions.onPlay(tracks, null, true) }, shuffleModifier,
+                            icon = Icons.Rounded.Shuffle, height = if (weighted) 48.dp else 44.dp
+                        )
+                    }
+                    LibraryPageHeader(
+                        title = page.title,
+                        subtitle = subtitle,
+                        backLabel = backLabel,
+                        onBack = actions.onBack,
+                        inline = landscape,
+                        actions = if (isTracks && tracks.isNotEmpty() && landscape) { { playButtons(false) } } else null
+                    )
+                    if (isTracks && tracks.isNotEmpty() && !landscape) {
+                        Spacer(Modifier.height(14.dp))
+                        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            playButtons(true)
+                        }
+                    }
+                }
             }
-            items.isEmpty() -> item(key = "empty") {
-                HiFiEmptyState(icon = Icons.Rounded.LibraryMusic, title = stringResource(R.string.jellyfin_list_empty))
-            }
-            else -> {
-                items(rows, key = { row -> row.joinToString("|") { it.key } }) { row ->
-                    if (tiles) {
-                        Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            row.forEach { item -> Box(Modifier.weight(1f)) { BrowseTile(item, page, actions, grid.cardWidth) } }
-                            if (row.size == 1) Spacer(Modifier.weight(1f))
+            if (state.offline) item(key = "offline") { OfflineBanner(state.serverName, actions.onRetry) }
+            when {
+                state.isLoading -> item(key = "loading") { HiFiSkeletonRows(Modifier.padding(top = 12.dp), count = 6) }
+                state.failed && items.isEmpty() && tracks.isEmpty() -> item(key = "failed") {
+                    HiFiErrorState(onRetry = actions.onRetry, message = stringResource(R.string.catalog_load_failed))
+                }
+                isTracks && tracks.isEmpty() -> item(key = "empty") {
+                    HiFiEmptyState(
+                        icon = if (page.kind == BrowseKind.DOWNLOADED) Icons.Rounded.DownloadDone else Icons.Rounded.FavoriteBorder,
+                        title = stringResource(if (page.kind == BrowseKind.DOWNLOADED) R.string.library_downloaded_jellyfin_empty else R.string.jellyfin_list_empty)
+                    )
+                }
+                isTracks -> {
+                    if (viewMode == ViewMode.GRID && page.kind == BrowseKind.FAVOURITES) {
+                        items(tracks.chunked(cards.columns), key = { row -> row.joinToString("|") { it.ref.value } }) { row ->
+                            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                row.forEach { track ->
+                                    MediaCard(
+                                        title = track.title.ifEmpty { stringResource(R.string.bez_nazvaniya) },
+                                        subtitle = track.artists.joinToString { it.name },
+                                        cover = track.cover?.key,
+                                        placeholder = Icons.Rounded.Album,
+                                        width = cards.cardWidth,
+                                        playing = isPlaying && track.ref.id == currentTrackId,
+                                        onClick = { actions.onPlay(tracks, track.ref.id, false) }
+                                    )
+                                }
+                            }
                         }
                     } else {
-                        BrowseRow(row.single(), page, actions)
+                        items(tracks.chunked(rowColumns), key = { row -> row.joinToString("|") { it.ref.value } }, contentType = { "track_row" }) { rowItems ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                                rowItems.forEach { track ->
+                                    Box(Modifier.weight(1f)) {
+                                        org.tegro.yamp.presentation.main.components.TrackItem(
+                                            track = track,
+                                            isPlaying = isPlaying && track.ref.id == currentTrackId,
+                                            isLiked = false,
+                                            onToggleLike = {},
+                                            onClick = { actions.onPlay(tracks, track.ref.id, false) },
+                                            showLike = false
+                                        )
+                                    }
+                                }
+                                if (rowItems.size < rowColumns) repeat(rowColumns - rowItems.size) { Spacer(Modifier.weight(1f)) }
+                            }
+                        }
+                    }
+                }
+                items.isEmpty() -> item(key = "empty") {
+                    HiFiEmptyState(icon = Icons.Rounded.LibraryMusic, title = stringResource(R.string.jellyfin_list_empty))
+                }
+                else -> {
+                itemsIndexed(rows, key = { _, row -> row.joinToString("|") { it.key } }) { rowIndex, row ->
+                    if (grid) {
+                        Row(Modifier.fillMaxWidth().padding(top = if (rowIndex == 0) 12.dp else 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            row.forEach { item ->
+                                val visual = browseVisual(item, page, actions)
+                                MediaCard(
+                                    title = visual.title, subtitle = visual.subtitle, cover = visual.cover,
+                                    placeholder = visual.placeholder, width = cards.cardWidth, circle = visual.circle,
+                                    dimmed = visual.dimmed, onClick = visual.open, onLongClick = visual.hold
+                                )
+                            }
+                        }
+                    } else {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                            row.forEach { item ->
+                                Box(Modifier.weight(1f)) {
+                                    val visual = browseVisual(item, page, actions)
+                                    MediaRow(
+                                        title = visual.title, subtitle = visual.subtitle, cover = visual.cover,
+                                        placeholder = visual.placeholder, circle = visual.circle, dimmed = visual.dimmed,
+                                        chevron = true, onClick = visual.open, onLongClick = visual.hold
+                                    )
+                                }
+                            }
+                            if (row.size < rowColumns) {
+                                repeat(rowColumns - row.size) { Spacer(Modifier.weight(1f)) }
+                            }
+                        }
                     }
                 }
                 if (state.browse?.loadingMore == true) item(key = "more") {
                     Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) { HiFiActivityIndicator() }
                 }
+                }
             }
         }
-    }
     }
 }
 
-/**
- * A Jellyfin account's Favourites or Downloaded (gap (e), Library per account): Play / Shuffle and the tracks, played
- * in the account's own queue.
- */
+/** What a browse row or card shows for an item, and what a tap and a hold do. */
+private class BrowseVisual(
+    val title: String,
+    val subtitle: String?,
+    val cover: String?,
+    val placeholder: ImageVector,
+    val circle: Boolean,
+    val dimmed: Boolean,
+    val open: () -> Unit,
+    val hold: (() -> Unit)?
+)
+
 @Composable
-private fun TrackListPage(state: CatalogPageState, page: CatalogPage.Browse, contentBottom: Dp, actions: CatalogActions, currentTrackId: String?, isPlaying: Boolean) {
-    val back = rememberPredictiveBack(enabled = true, onBack = actions.onBack)
-    val tracks = state.tracks.orEmpty()
-    LazyColumn(
-        contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = contentBottom),
-        modifier = Modifier.fillMaxSize().predictiveBack(back).navigationBarsPadding()
-    ) {
-        item(key = "header") {
-            Column(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)) {
-                GlassCircleButton(onClick = actions.onBack, contentDescription = stringResource(R.string.cd_nazad)) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
-                }
-                Spacer(Modifier.height(12.dp))
-                Text(page.title, style = HiFiType.LargeTitle.copy(fontSize = 28.sp, lineHeight = 34.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(
-                    listOfNotNull(state.serverName, russianQuantityString(tracks.size, R.string.tracks_count_one, R.string.tracks_count_few, R.string.tracks_count_many))
-                        .joinToString(" · "),
-                    color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp)
-                )
-                if (tracks.isNotEmpty()) {
-                    Spacer(Modifier.height(14.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        org.tegro.yamp.presentation.hifi.MetalPillButton(
-                            stringResource(R.string.cd_slushat), { actions.onPlay(tracks, null, false) }, Modifier.weight(1f),
-                            icon = Icons.Rounded.PlayArrow, height = 48.dp
-                        )
-                        org.tegro.yamp.presentation.hifi.GlassPillButton(
-                            stringResource(R.string.media_shuffle), { actions.onPlay(tracks, null, true) }, Modifier.weight(1f),
-                            icon = Icons.Rounded.Shuffle, height = 48.dp
-                        )
-                    }
-                }
-            }
-        }
-        if (state.offline) item(key = "offline") { OfflineBanner(state.serverName, actions.onRetry) }
-        when {
-            state.isLoading -> item(key = "loading") { HiFiSkeletonRows(Modifier.padding(top = 12.dp), count = 6) }
-            state.failed && tracks.isEmpty() -> item(key = "failed") {
-                HiFiErrorState(onRetry = actions.onRetry, message = stringResource(R.string.catalog_load_failed))
-            }
-            tracks.isEmpty() -> item(key = "empty") {
-                HiFiEmptyState(
-                    icon = if (page.kind == BrowseKind.DOWNLOADED) Icons.Rounded.DownloadDone else Icons.Rounded.FavoriteBorder,
-                    title = stringResource(if (page.kind == BrowseKind.DOWNLOADED) R.string.library_downloaded_jellyfin_empty else R.string.jellyfin_list_empty)
-                )
-            }
-            else -> items(tracks, key = { it.ref.value }) { track ->
-                org.tegro.yamp.presentation.main.components.TrackItem(
-                    track = track,
-                    isPlaying = isPlaying && track.ref.id == currentTrackId,
-                    isLiked = false,
-                    onToggleLike = {},
-                    onClick = { actions.onPlay(tracks, track.ref.id, false) },
-                    showLike = false
-                )
-            }
-        }
+private fun browseVisual(item: BrowseItem, page: CatalogPage.Browse, actions: CatalogActions): BrowseVisual {
+    val account = page.account
+    val notConnected = stringResource(R.string.local_not_connected_short)
+    val hold = mediaHold(item)
+    return when (item) {
+        is BrowseItem.OfAlbum -> BrowseVisual(
+            title = item.album.title,
+            subtitle = item.album.artists.joinToString { it.name }.ifEmpty { item.album.year?.toString().orEmpty() }
+                .ifEmpty { null }?.let { if (item.album.available) it else "$it · $notConnected" },
+            cover = item.album.cover?.key,
+            placeholder = Icons.Rounded.Album,
+            circle = false,
+            dimmed = !item.album.available,
+            open = { actions.onOpen(CatalogPage.Album(item.album.ref.id, item.album.title, account)) },
+            hold = hold
+        )
+        is BrowseItem.OfArtist -> BrowseVisual(
+            title = item.artist.name, subtitle = null, cover = item.artist.cover?.key, placeholder = Icons.Rounded.Person,
+            circle = true, dimmed = false,
+            open = { actions.onOpen(CatalogPage.Artist(item.artist.ref.id, item.artist.name, account)) }, hold = hold
+        )
+        is BrowseItem.OfPlaylist -> BrowseVisual(
+            title = item.playlist.title,
+            subtitle = russianQuantityString(item.playlist.trackCount, R.string.tracks_count_one, R.string.tracks_count_few, R.string.tracks_count_many),
+            cover = item.playlist.cover?.key, placeholder = Icons.AutoMirrored.Rounded.PlaylistPlay, circle = false, dimmed = false,
+            open = { actions.onOpen(CatalogPage.Playlist(item.playlist.ref.id, item.playlist.title, account)) }, hold = null
+        )
+        is BrowseItem.OfGenre -> BrowseVisual(
+            title = item.genre.name, subtitle = null, cover = item.genre.cover?.key, placeholder = Icons.Rounded.LibraryMusic,
+            circle = false, dimmed = false,
+            open = { actions.onOpen(CatalogPage.Browse(BrowseKind.GENRE_ALBUMS, item.genre.name, account, item.genre.ref.id)) }, hold = null
+        )
     }
 }
 
@@ -215,66 +306,6 @@ private fun mediaHold(item: BrowseItem): (() -> Unit)? {
         else -> return null
     }
     return { menu.open(target) }
-}
-
-/** An album tile of a browse list. */
-@Composable
-private fun BrowseTile(item: BrowseItem, page: CatalogPage.Browse, actions: CatalogActions, width: Dp) {
-    val album = (item as? BrowseItem.OfAlbum)?.album ?: return
-    val hold = mediaHold(item)
-    // A local album: its volume when the same album is on two (per volume, decided after the boards); dimmed while
-    // that volume is not connected (D96)
-    val notConnected = stringResource(R.string.local_not_connected_short)
-    Column(
-        Modifier.fillMaxWidth().graphicsLayer { alpha = if (album.available) 1f else 0.42f }
-            .hifiPress({ actions.onOpen(CatalogPage.Album(album.ref.id, album.title, page.account)) }, onLongClick = hold)
-    ) {
-        Box(Modifier.fillMaxWidth()) { Cover(album.cover?.key, Icons.Rounded.Album, RoundedCornerShape(14.dp), width) }
-        Spacer(Modifier.height(6.dp))
-        Text(album.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(
-            listOfNotNull(
-                album.artists.joinToString { it.name }.ifEmpty { album.year?.toString().orEmpty() }.ifEmpty { null },
-                if (!album.available) notConnected else album.qualifier
-            ).joinToString(" · "),
-            color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-/** An artist, playlist or genre row of a browse list. */
-@Composable
-private fun BrowseRow(item: BrowseItem, page: CatalogPage.Browse, actions: CatalogActions) {
-    val account = page.account
-    val (title, subtitle, open) = when (item) {
-        is BrowseItem.OfArtist -> Triple(item.artist.name, null) { actions.onOpen(CatalogPage.Artist(item.artist.ref.id, item.artist.name, account)) }
-        is BrowseItem.OfPlaylist -> Triple(
-            item.playlist.title,
-            russianQuantityString(item.playlist.trackCount, R.string.tracks_count_one, R.string.tracks_count_few, R.string.tracks_count_many)
-        ) { actions.onOpen(CatalogPage.Playlist(item.playlist.ref.id, item.playlist.title, account)) }
-        is BrowseItem.OfGenre -> Triple(item.genre.name, null) {
-            actions.onOpen(CatalogPage.Browse(BrowseKind.GENRE_ALBUMS, item.genre.name, account, item.genre.ref.id))
-        }
-        is BrowseItem.OfAlbum -> Triple(item.album.title, null) { actions.onOpen(CatalogPage.Album(item.album.ref.id, item.album.title, account)) }
-    }
-    val hold = mediaHold(item)
-    Row(
-        Modifier.fillMaxWidth().height(64.dp).hifiPress(open, onLongClick = hold),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        when (item) {
-            is BrowseItem.OfArtist -> Cover(item.artist.cover?.key, Icons.Rounded.Person, CircleShape, ROW_COVER)
-            is BrowseItem.OfPlaylist -> Cover(item.playlist.cover?.key, Icons.AutoMirrored.Rounded.PlaylistPlay, RoundedCornerShape(10.dp), ROW_COVER)
-            is BrowseItem.OfGenre -> Cover(item.genre.cover?.key, Icons.Rounded.LibraryMusic, RoundedCornerShape(10.dp), ROW_COVER)
-            is BrowseItem.OfAlbum -> Cover(item.album.cover?.key, Icons.Rounded.Album, RoundedCornerShape(10.dp), ROW_COVER)
-        }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            subtitle?.let { Text(it, color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, maxLines = 1) }
-        }
-        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = Color.White.copy(alpha = 0.4f), modifier = Modifier.size(22.dp))
-    }
 }
 
 /** "Home Media isn't reachable…" over a Jellyfin page shown from the last visit; Retry asks at once. */
@@ -305,4 +336,3 @@ internal fun OfflineBanner(serverName: String?, onRetry: () -> Unit) {
     }
 }
 
-private val ROW_COVER = 48.dp

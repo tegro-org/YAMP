@@ -27,6 +27,7 @@ import org.tegro.yamp.domain.media.AlbumBrief
 import org.tegro.yamp.domain.media.Artist
 import org.tegro.yamp.domain.media.ArtistBrief
 import org.tegro.yamp.domain.media.Genre
+import org.tegro.yamp.domain.media.Playlist
 import org.tegro.yamp.domain.media.Track
 import org.tegro.yamp.domain.queue.MediaRef
 import org.tegro.yamp.domain.queue.TrackRef
@@ -184,6 +185,21 @@ class JellyfinLibraryScreenshotsTest {
         snap("jellyfin_browse_albums_head")
     }
 
+    /** S4 · the same albums in Grid: cards with centred captions. */
+    @Test
+    fun browseAlbumsGrid() {
+        show { CatalogPageScreen(browse(BrowseKind.ALBUMS, "Albums", albums.map(BrowseItem::OfAlbum)), null, false, emptySet(), 0.dp, actions, viewMode = org.tegro.yamp.domain.model.ViewMode.GRID) }
+        snap("jellyfin_browse_albums_grid")
+    }
+
+    /** S4 · the head unit in Grid: six cards a row. */
+    @Test
+    @Config(qualifiers = "w1280dp-h720dp-land-mdpi")
+    fun browseAlbumsHeadUnitGrid() {
+        show { CatalogPageScreen(browse(BrowseKind.ALBUMS, "Albums", albums.map(BrowseItem::OfAlbum)), null, false, emptySet(), 0.dp, actions, viewMode = org.tegro.yamp.domain.model.ViewMode.GRID) }
+        snap("jellyfin_browse_albums_head_grid")
+    }
+
     @Test
     fun browseArtistsAndGenres() {
         val artists = listOf("Harbor Lights", "Lumen Lane", "North Fields", "The Quiet Coast")
@@ -193,11 +209,147 @@ class JellyfinLibraryScreenshotsTest {
     }
 
     @Test
+    fun browseArtistsGrid() {
+        val artists = listOf("Harbor Lights", "Lumen Lane", "North Fields", "The Quiet Coast")
+            .mapIndexed { i, name -> BrowseItem.OfArtist(Artist(MediaRef(server, "artist", "ar$i"), name, cover = null)) }
+        show { CatalogPageScreen(browse(BrowseKind.ARTISTS, "Artists", artists), null, false, emptySet(), 0.dp, actions, viewMode = org.tegro.yamp.domain.model.ViewMode.GRID) }
+        snap("jellyfin_browse_artists_grid")
+    }
+
+    @Test
     fun browseGenres() {
         val genres = listOf("Ambient", "Celtic", "Electronica", "Folk", "Jazz")
             .mapIndexed { i, name -> BrowseItem.OfGenre(Genre(MediaRef(server, "genre", "g$i"), name, cover = null)) }
         show { CatalogPageScreen(browse(BrowseKind.GENRES, "Genres", genres), null, false, emptySet(), 0.dp, actions) }
         snap("jellyfin_browse_genres")
+    }
+
+    private val favTracks = listOf("Coastal Road", "Night Drive", "Sodium Lights", "Overpass", "Last Exit", "Home Before Dawn").mapIndexed { i, title ->
+        Track(TrackRef.of(server, "ft$i"), title, listOf(lumen), AlbumBrief(albums[0].ref, "Night Drive"), 241_000L + i * 13_000L, null, false)
+    }
+    private val playlists = listOf("Road trip" to 42, "Evening at home" to 28, "Discover weekly" to 30, "Long drives" to 64)
+        .mapIndexed { i, (title, n) -> Playlist(MediaRef(server, "playlist", "p$i"), title, n, cover = null, isPublic = false) }
+
+    private fun favouritesState() = CatalogPageState(
+        page = CatalogPage.Browse(BrowseKind.FAVOURITES, "Favourites", account), tracks = favTracks, isLoading = false, serverName = "Home Media"
+    )
+
+    @Test
+    fun browseFavourites() {
+        show { CatalogPageScreen(favouritesState(), null, false, emptySet(), 0.dp, actions) }
+        snap("jellyfin_favourites")
+    }
+
+    @Test
+    fun browseFavouritesGrid() {
+        show { CatalogPageScreen(favouritesState(), null, false, emptySet(), 0.dp, actions, viewMode = org.tegro.yamp.domain.model.ViewMode.GRID) }
+        snap("jellyfin_favourites_grid")
+    }
+
+    /** S4 · the account's Favourites in landscape: the one-line header and two columns of rows. */
+    @Test
+    @Config(qualifiers = "w915dp-h412dp-land-xhdpi")
+    fun browseFavouritesLandscape() {
+        show { CatalogPageScreen(favouritesState(), null, false, emptySet(), 0.dp, actions) }
+        snap("jellyfin_favourites_land")
+    }
+
+    /** S4 · the Playlists page in landscape: one header line, rows in columns. */
+    @Test
+    @Config(qualifiers = "w915dp-h412dp-land-xhdpi")
+    fun libraryPlaylistsLandscape() {
+        show {
+            LibraryScreen(
+                tracks = emptyList(), isLoading = false, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(),
+                downloadedTrackIds = emptySet(), downloadProgress = null, onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
+                onDownloadAllClick = {}, onCancelDownload = {}, onToggleLike = {},
+                playlists = listOf("Road trip" to 42, "Evening at home" to 28, "Discover weekly" to 30, "Long drives" to 64)
+                    .mapIndexed { i, (title, n) -> Playlist(MediaRef(server, "playlist", "p$i"), title, n, cover = null, isPublic = false) },
+                startSection = org.tegro.yamp.presentation.main.LibrarySection.PLAYLISTS,
+                sections = listOf(AccountLibrary(account, "yamp-dev", "Home Media", mapOf(LibraryRow.PLAYLISTS to 4)))
+            )
+        }
+        snap("library_playlists_land")
+    }
+
+    @Test
+    fun browsePlaylists() {
+        show { CatalogPageScreen(browse(BrowseKind.PLAYLISTS, "Playlists", playlists.map(BrowseItem::OfPlaylist)), null, false, emptySet(), 0.dp, actions) }
+        snap("jellyfin_playlists")
+    }
+
+    @Test
+    fun browsePlaylistsGrid() {
+        show { CatalogPageScreen(browse(BrowseKind.PLAYLISTS, "Playlists", playlists.map(BrowseItem::OfPlaylist)), null, false, emptySet(), 0.dp, actions, viewMode = org.tegro.yamp.domain.model.ViewMode.GRID) }
+        snap("jellyfin_playlists_grid")
+    }
+
+    @androidx.compose.runtime.Composable
+    private fun LikedScreen(grid: Boolean = false, landscape: Boolean = false) = LibraryScreen(
+        tracks = favTracks, isLoading = false, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(),
+        downloadedTrackIds = emptySet(), downloadProgress = null, onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
+        onDownloadAllClick = {}, onCancelDownload = {}, onToggleLike = {},
+        settings = org.tegro.yamp.presentation.main.components.SettingsUiState(
+            musicViewMode = if (grid) org.tegro.yamp.domain.model.ViewMode.GRID else org.tegro.yamp.domain.model.ViewMode.LIST
+        ),
+        startSection = org.tegro.yamp.presentation.main.LibrarySection.LIKED,
+        sections = listOf(AccountLibrary(account, "yamp-dev", "Home Media", mapOf(LibraryRow.LIKED to 6)))
+    )
+
+    /** S4 · Favourites (Liked) as rows: the unified header and the count. */
+    @Test
+    fun libraryLiked() {
+        show { LikedScreen() }
+        snap("library_liked")
+    }
+
+    /** S4 · Favourites as cards. */
+    @Test
+    fun libraryLikedGrid() {
+        show { LikedScreen(grid = true) }
+        snap("library_liked_grid")
+    }
+
+    /** S4 · Favourites in landscape: the buttons on the title row, the rows in two columns. */
+    @Test
+    @Config(qualifiers = "w915dp-h412dp-land-xhdpi")
+    fun libraryLikedLandscape() {
+        show { LikedScreen(landscape = true) }
+        snap("library_liked_land")
+    }
+
+    /** S4 · the Music tab's Playlists page (the account in context): rows or cards. */
+    @Test
+    fun libraryPlaylists() {
+        show {
+            LibraryScreen(
+                tracks = emptyList(), isLoading = false, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(),
+                downloadedTrackIds = emptySet(), downloadProgress = null, onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
+                onDownloadAllClick = {}, onCancelDownload = {}, onToggleLike = {},
+                playlists = listOf("Road trip" to 42, "Evening at home" to 28, "Discover weekly" to 30)
+                    .mapIndexed { i, (title, n) -> Playlist(MediaRef(server, "playlist", "p$i"), title, n, cover = null, isPublic = false) },
+                startSection = org.tegro.yamp.presentation.main.LibrarySection.PLAYLISTS,
+                sections = listOf(AccountLibrary(account, "yamp-dev", "Home Media", mapOf(LibraryRow.PLAYLISTS to 3)))
+            )
+        }
+        snap("library_playlists")
+    }
+
+    @Test
+    fun libraryPlaylistsGrid() {
+        show {
+            LibraryScreen(
+                tracks = emptyList(), isLoading = false, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(),
+                downloadedTrackIds = emptySet(), downloadProgress = null, onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
+                onDownloadAllClick = {}, onCancelDownload = {}, onToggleLike = {},
+                playlists = listOf("Road trip" to 42, "Evening at home" to 28, "Discover weekly" to 30)
+                    .mapIndexed { i, (title, n) -> Playlist(MediaRef(server, "playlist", "p$i"), title, n, cover = null, isPublic = false) },
+                settings = org.tegro.yamp.presentation.main.components.SettingsUiState(musicViewMode = org.tegro.yamp.domain.model.ViewMode.GRID),
+                startSection = org.tegro.yamp.presentation.main.LibrarySection.PLAYLISTS,
+                sections = listOf(AccountLibrary(account, "yamp-dev", "Home Media", mapOf(LibraryRow.PLAYLISTS to 3)))
+            )
+        }
+        snap("library_playlists_grid")
     }
 
     private val nightDrive = albums[0].copy(

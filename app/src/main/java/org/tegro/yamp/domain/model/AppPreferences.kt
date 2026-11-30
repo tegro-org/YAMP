@@ -9,6 +9,9 @@ enum class StartPage { LAST, WAVE, CAR }
 /** [AUTO] picks the light mode on weak devices, in battery saver and with animations off. */
 enum class AnimationMode { AUTO, FULL, MINIMUM }
 
+/** The Music library's look (S4): rows or cards. One setting for every library page, per device. */
+enum class ViewMode { LIST, GRID }
+
 /** My Wave tuning, as the server names it (rotor settings2). */
 enum class WaveDiversity(val wire: String) { FAVORITE("favorite"), DISCOVER("discover"), POPULAR("popular"), ANY("default") }
 enum class WaveMood(val wire: String) { ACTIVE("active"), FUN("fun"), CALM("calm"), SAD("sad"), ANY("all") }

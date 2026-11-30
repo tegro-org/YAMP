@@ -10,7 +10,8 @@ data class AdaptiveGridLayout(val columns: Int, val cardWidth: Dp)
  * Columns that fill [width] with cards near [baseCard] and no free space at the right.
  *
  * A leftover below half a card is absorbed by stretching the cards; half a card or more becomes one more column
- * (then the cards are a little narrower). [minCard]/[maxCard] and [minColumns]/[maxColumns] bound the result.
+ * (then the cards are a little narrower). [minCard]/[maxCard] and [minColumns]/[maxColumns] bound the result; at
+ * most six columns (S4: eight across the head unit was too dense at a large font).
  * Pure; unit-tested.
  */
 fun adaptiveGridLayout(
@@ -20,7 +21,7 @@ fun adaptiveGridLayout(
     minCard: Dp = 132.dp,
     maxCard: Dp = 220.dp,
     minColumns: Int = 2,
-    maxColumns: Int = 8
+    maxColumns: Int = 6
 ): AdaptiveGridLayout {
     val w = width.value
     val g = gap.value

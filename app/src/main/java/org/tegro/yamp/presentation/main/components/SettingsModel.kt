@@ -55,6 +55,8 @@ data class SettingsUiState(
     val likeGestures: Boolean = false,
     /** The Music tab's recently-added block (Jellyfin, This device). */
     val showRecentlyAdded: Boolean = true,
+    /** The Music library's rows or cards (S4). */
+    val musicViewMode: org.tegro.yamp.domain.model.ViewMode = org.tegro.yamp.domain.model.ViewMode.LIST,
     val equalizerAvailable: Boolean = false,
     /** Poweramp Equalizer is installed: Settings → Playback shows how to set it for a clean crossfade. */
     val powerampEqualizer: Boolean = false,
@@ -110,6 +112,7 @@ data class SettingsActions(
     val onPlayerNextThreeChange: (Boolean) -> Unit = {},
     val onLikeGesturesChange: (Boolean) -> Unit = {},
     val onShowRecentlyAddedChange: (Boolean) -> Unit = {},
+    val onMusicViewModeChange: (org.tegro.yamp.domain.model.ViewMode) -> Unit = {},
     val onOpenEqualizer: () -> Unit = {},
     val onOpenPowerampEqualizer: () -> Unit = {},
     val onStartMusicChange: (StartMusic) -> Unit = {},

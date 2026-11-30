@@ -28,6 +28,7 @@ class FakeSettingsRepository : SettingsRepository {
     override val swipeToCloseMiniPlayer = MutableStateFlow(false)
     override val carClock = MutableStateFlow(false)
     override val showRecentlyAdded = MutableStateFlow(true)
+    override val musicViewMode = MutableStateFlow(org.tegro.yamp.domain.model.ViewMode.LIST)
     override val animationMode = MutableStateFlow(AnimationMode.AUTO)
     override val normalizeVolume = MutableStateFlow(false)
     override val bluetoothAutoplay = MutableStateFlow(false)
@@ -62,6 +63,7 @@ class FakeSettingsRepository : SettingsRepository {
     override suspend fun setSwipeToCloseMiniPlayer(enabled: Boolean) { swipeToCloseMiniPlayer.value = enabled }
     override suspend fun setCarClock(enabled: Boolean) { carClock.value = enabled }
     override suspend fun setShowRecentlyAdded(enabled: Boolean) { showRecentlyAdded.value = enabled }
+    override suspend fun setMusicViewMode(value: org.tegro.yamp.domain.model.ViewMode) { musicViewMode.value = value }
     override suspend fun setAnimationMode(value: AnimationMode) { animationMode.value = value }
     override suspend fun setNormalizeVolume(enabled: Boolean) { normalizeVolume.value = enabled }
     override suspend fun setBluetoothAutoplay(enabled: Boolean) { bluetoothAutoplay.value = enabled }

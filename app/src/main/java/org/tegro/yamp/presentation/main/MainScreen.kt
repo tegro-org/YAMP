@@ -143,6 +143,7 @@ fun MainScreen(
     val streamQuality by viewModel.streamQuality.collectAsStateWithLifecycle()
     val linkState by viewModel.linkState.collectAsStateWithLifecycle()
     val catalogStack by catalogVm.stack.collectAsStateWithLifecycle()
+    val musicViewMode by viewModel.musicViewMode.collectAsStateWithLifecycle()
     // A Yandex account is signed in: the first tab is My Wave, else a plain Home (Jellyfin only)
     val isAuthorizedYandex by viewModel.isAuthorized.collectAsStateWithLifecycle()
     val radioStations by radioVm.stations.collectAsStateWithLifecycle()
@@ -382,7 +383,8 @@ fun MainScreen(
                                 actions = catalogActions,
                                 folderPins = folderPins,
                                 accountTags = allAccountTags,
-                                folderActions = folderActions
+                                folderActions = folderActions,
+                                viewMode = musicViewMode
                             )
                         } else when (tab) {
                             MainTab.HOME -> HomeTab(

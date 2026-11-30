@@ -229,6 +229,9 @@
     <string name="library_shuffle">Перемешать</string>
     <string name="library_liked">Мне нравится</string>
     <string name="library_downloaded">Скачанные</string>
+    <string name="playlists_count_one" tools:ignore="PluralsCandidate">%1$d playlist</string>
+    <string name="playlists_count_few" tools:ignore="PluralsCandidate">%1$d playlists</string>
+    <string name="playlists_count_many" tools:ignore="PluralsCandidate">%1$d playlists</string>
     <string name="library_playlists_row">Плейлисты</string>
     <string name="library_recent">Недавно добавленные</string>
     <string name="library_settings">Настройки</string>
@@ -376,6 +379,10 @@
     <string name="settings_g_player">Плеер</string>
     <string name="settings_g_look">Внешний вид</string>
     <string name="settings_g_music">Music</string>
+    <string name="settings_music_view_mode">View mode</string>
+    <string name="settings_music_view_mode_hint">Favourites, playlists, albums, artists and folders</string>
+    <string name="settings_music_view_list">List</string>
+    <string name="settings_music_view_grid">Grid</string>
     <string name="settings_show_recently_added">Show recently added</string>
     <string name="settings_show_recently_added_hint">The newest albums of each source on the Music tab</string>
     <string name="settings_g_version">Версия</string>
@@ -635,6 +642,7 @@
     <string name="jellyfin_duplicate_ok">OK</string>
     <string name="jellyfin_remove_confirm">Sign out of %1$s? Its queues stay hidden until you sign in to the same server and user again.</string>
     <string name="jellyfin_lib_albums">Albums</string>
+    <string name="jellyfin_lib_genres">Genres</string>
     <string name="jellyfin_lib_artists">Artists</string>
     <string name="jellyfin_lib_playlists">Playlists</string>
     <string name="jellyfin_page_offline">%1$s isn’t reachable. Shown from the last visit; retrying by itself.</string>

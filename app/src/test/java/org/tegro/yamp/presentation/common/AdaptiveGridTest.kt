@@ -14,7 +14,7 @@ class AdaptiveGridTest {
             val l = layout(width)
             val filled = l.columns * l.cardWidth.value + (l.columns - 1) * 14f
             assertEquals("width $width", width.toFloat(), filled, 0.01f)
-            assertTrue("width $width columns ${l.columns}", l.columns in 2..8)
+            assertTrue("width $width columns ${l.columns}", l.columns in 2..6)
         }
     }
 

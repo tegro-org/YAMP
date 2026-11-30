@@ -1,0 +1,220 @@
+package org.tegro.yamp.presentation.common
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import org.tegro.yamp.presentation.catalog.Cover
+import org.tegro.yamp.presentation.hifi.GlassCircleButton
+import org.tegro.yamp.presentation.hifi.HiFi
+import org.tegro.yamp.presentation.hifi.HiFiType
+import org.tegro.yamp.presentation.hifi.hifiPress
+
+/**
+ * The Music library's two looks (S4, docs/music-lists-scroll-and-album-grid.md §7): a row and a card, shared by
+ * Favourites, Playlists, Albums, Artists, Genres' albums and Folders — one caption style, centred, so the round
+ * artist card and the square ones read the same.
+ */
+
+/** A card: cover, 6 dp, the title, 2 dp, the subtitle — one line each, centred, ellipsized. */
+@Composable
+fun MediaCard(
+    title: String,
+    subtitle: String?,
+    cover: String?,
+    placeholder: ImageVector,
+    width: Dp,
+    circle: Boolean = false,
+    playing: Boolean = false,
+    /** A local album whose volume is not connected (D96): dimmed, its subtitle says so. */
+    dimmed: Boolean = false,
+    /** Drawn art instead of a cover image (the folder browser's plates). */
+    art: (@Composable () -> Unit)? = null,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null
+) {
+    Column(
+        Modifier
+            .width(width)
+            .graphicsLayer { alpha = if (dimmed) 0.42f else 1f }
+            .hifiPress(onClick, onLongClick = onLongClick)
+    ) {
+        Box {
+            if (art != null) art() else Cover(cover, placeholder, if (circle) CircleShape else RoundedCornerShape(16.dp), width)
+            if (playing) PlayingMark()
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            title, color = Color.White, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth()
+        )
+        if (!subtitle.isNullOrBlank()) {
+            Spacer(Modifier.height(2.dp))
+            Text(
+                subtitle, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp, lineHeight = 15.sp,
+                textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+/** The small equalizer on the cover's corner: this card is what plays. */
+@Composable
+private fun BoxScope.PlayingMark() {
+    Box(
+        Modifier
+            .align(Alignment.BottomStart)
+            .padding(start = 4.dp, bottom = 4.dp)
+            .size(20.dp)
+            .clip(CircleShape)
+            .background(Color(0xB806080E)),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = HiFi.Accent, modifier = Modifier.size(13.dp))
+    }
+}
+
+/** A row: 48 dp cover, the title and its subtitle, the trailing action, a chevron; 64 dp tall. */
+@Composable
+fun MediaRow(
+    title: String,
+    subtitle: String?,
+    cover: String?,
+    placeholder: ImageVector,
+    circle: Boolean = false,
+    playing: Boolean = false,
+    dimmed: Boolean = false,
+    chevron: Boolean = true,
+    last: Boolean = true,
+    trailing: (@Composable () -> Unit)? = null,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(64.dp)
+            .graphicsLayer { alpha = if (dimmed) 0.42f else 1f }
+            .hifiPress(onClick, onLongClick = onLongClick),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box {
+            Cover(cover, placeholder, if (circle) CircleShape else RoundedCornerShape(10.dp), 48.dp)
+            if (playing) PlayingMark()
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(
+            Modifier
+                .weight(1f)
+                .padding(end = 4.dp)
+        ) {
+            Text(
+                title, color = if (playing) HiFi.Accent else Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                lineHeight = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(subtitle, color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        trailing?.invoke()
+        if (chevron) {
+            Icon(
+                Icons.Rounded.ChevronRight, contentDescription = null,
+                tint = Color.White.copy(alpha = 0.4f), modifier = Modifier.size(22.dp)
+            )
+        }
+    }
+    if (!last) Spacer(Modifier.height(1.dp))
+}
+
+/**
+ * The header of every library page (S4): the back circle, the title on the same line, then the subtitle under the
+ * title — the account (or the server) and the count. It is the folder root's header, applied to the library pages the
+ * Jellyfin group used to draw with a taller one of its own.
+ */
+@Composable
+fun LibraryPageHeader(
+    title: String,
+    subtitle: String?,
+    onBack: () -> Unit,
+    backLabel: String,
+    modifier: Modifier = Modifier,
+    account: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    /** Landscape: Play / Shuffle on the title's own row, as the canvas draws them. */
+    actions: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)? = null,
+    /** Landscape (the folder pages' header, canvas `pf-land`): back · title · account · count on one line. */
+    inline: Boolean = false
+) {
+    Column(modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            GlassCircleButton(onClick = onBack, contentDescription = backLabel) {
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null,
+                    tint = Color.White, modifier = Modifier.size(22.dp)
+                )
+            }
+            Spacer(Modifier.width(14.dp))
+            Text(
+                title, style = HiFiType.LargeTitle.copy(fontSize = 28.sp, lineHeight = 34.sp),
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = if (inline) Modifier.weight(1f, fill = false) else Modifier.weight(1f)
+            )
+            if (inline && (subtitle != null || account != null)) {
+                Spacer(Modifier.width(14.dp))
+                account?.invoke()
+                if (subtitle != null) {
+                    Text(subtitle, color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Spacer(Modifier.weight(1f))
+            }
+            if (actions != null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) { actions() }
+            }
+            trailing?.invoke()
+        }
+        if (!inline && (subtitle != null || account != null)) {
+            Row(
+                Modifier.padding(start = 58.dp, top = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                account?.invoke()
+                if (subtitle != null) {
+                    Text(subtitle, color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}

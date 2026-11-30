@@ -129,6 +129,7 @@ import org.tegro.yamp.presentation.hifi.LocalHiFiLite
 import org.tegro.yamp.presentation.hifi.hifiGrain
 import android.os.SystemClock
 import android.widget.Toast
+import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.ui.platform.LocalContext
@@ -681,6 +682,13 @@ private fun ColumnScope.InterfacePage(state: SettingsUiState, actions: SettingsA
         )
     }
     SettingsGroup(stringResource(R.string.settings_g_music)) {
+        SegmentedRow(Icons.Rounded.ViewAgenda, stringResource(R.string.settings_music_view_mode), stringResource(R.string.settings_music_view_mode_hint)) {
+            HiFiSegmented(
+                options = listOf(stringResource(R.string.settings_music_view_list), stringResource(R.string.settings_music_view_grid)),
+                selectedIndex = state.musicViewMode.ordinal,
+                onSelect = { actions.onMusicViewModeChange(org.tegro.yamp.domain.model.ViewMode.entries[it]) }
+            )
+        }
         SwitchRow(Icons.Rounded.NewReleases, stringResource(R.string.settings_show_recently_added), stringResource(R.string.settings_show_recently_added_hint), state.showRecentlyAdded, actions.onShowRecentlyAddedChange)
     }
     SettingsGroup(stringResource(R.string.settings_g_player)) {

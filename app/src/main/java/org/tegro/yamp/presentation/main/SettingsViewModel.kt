@@ -63,7 +63,7 @@ class SettingsViewModel @Inject constructor(
     private data class Look(
         val startPage: StartPage, val expand: Boolean, val swipe: Boolean, val left: Boolean, val clock: Boolean,
         val carLayout: Boolean = false, val nextThree: Boolean = false, val likeGestures: Boolean = false,
-        val showRecent: Boolean = true
+        val showRecent: Boolean = true, val viewMode: org.tegro.yamp.domain.model.ViewMode = org.tegro.yamp.domain.model.ViewMode.LIST
     )
     private data class Scale(val auto: Boolean, val manual: Float, val animations: AnimationMode)
     private data class Library(val reserveMb: Int, val reserveUsed: Long, val cacheBytes: Long, val journal: PlaybackJournal.Snapshot = PlaybackJournal.Snapshot(), val diagnosticLog: Boolean = false, val anrWatchdog: Boolean = false, val groupQueues: Boolean = true, val streamCacheMb: Int = SettingsRepository.DEFAULT_STREAM_CACHE_MB, val streamCacheUsed: Long = 0L, val developerSection: Boolean = false, val allowNoPlus: Boolean = false)
@@ -90,6 +90,7 @@ class SettingsViewModel @Inject constructor(
         .combine(settings.playerNextThree) { look, three -> look.copy(nextThree = three) }
         .combine(settings.likeGestures) { look, gestures -> look.copy(likeGestures = gestures) }
         .combine(settings.showRecentlyAdded) { look, recent -> look.copy(showRecent = recent) }
+        .combine(settings.musicViewMode) { look, mode -> look.copy(viewMode = mode) }
 
     private val scale: Flow<Scale> = combine(settings.uiScaleAuto, settings.uiScaleManual, settings.animationMode, ::Scale)
 
@@ -152,6 +153,7 @@ class SettingsViewModel @Inject constructor(
             playerNextThree = l.nextThree,
             likeGestures = l.likeGestures,
             showRecentlyAdded = l.showRecent,
+            musicViewMode = l.viewMode,
             uiScaleAuto = sc.auto,
             uiScaleManual = sc.manual,
             animationMode = sc.animations
@@ -211,6 +213,8 @@ class SettingsViewModel @Inject constructor(
     fun setBluetoothAutoplay(enabled: Boolean) = save { setBluetoothAutoplay(enabled) }
     fun setSkipExplicit(enabled: Boolean) = save { setSkipExplicit(enabled) }
     fun setListeningHistory(enabled: Boolean) = save { setListeningHistory(enabled) }
+    fun setMusicViewMode(value: org.tegro.yamp.domain.model.ViewMode) = save { setMusicViewMode(value) }
+
     fun setShowRecentlyAdded(enabled: Boolean) = save { setShowRecentlyAdded(enabled) }
     fun setReserveMb(megabytes: Int) = save { setRoadReserveMb(megabytes) }
     fun setStreamCacheMb(megabytes: Int) = save { setStreamCacheMb(megabytes) }

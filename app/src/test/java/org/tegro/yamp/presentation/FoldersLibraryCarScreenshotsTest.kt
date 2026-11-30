@@ -151,6 +151,20 @@ class FoldersLibraryCarScreenshotsTest {
         snap("folders_level")
     }
 
+    /** S4 · the root in Grid: folder cards with the monogram plates. */
+    @Test
+    fun foldersRootGrid() {
+        show { FolderPageScreen(rootState(), pins, jfTag, 160.dp, actions, folderActions, viewMode = org.tegro.yamp.domain.model.ViewMode.GRID) }
+        snap("folders_root_grid")
+    }
+
+    /** S4 · a level in Grid: the head, then the subfolders as cards. */
+    @Test
+    fun foldersLevelGrid() {
+        show { FolderPageScreen(levelState, listOf(PinnedFolder("a4", "2009 — Дикие травы")), jfTag, 160.dp, actions, folderActions, viewMode = org.tegro.yamp.domain.model.ViewMode.GRID) }
+        snap("folders_level_grid")
+    }
+
     @Test
     fun folderMenu() {
         val target = MediaTarget(MediaRef(server, "folder", "12"), "Мельница & Хелависа - концерты", "Folder · 71 tracks", null, isArtist = false, account = account)

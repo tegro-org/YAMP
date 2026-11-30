@@ -317,6 +317,10 @@ class MainViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val likeGestures: StateFlow<Boolean> = settingsRepository.likeGestures
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    /** The Music library's List / Grid look (S4), for the catalog pages and the folder browser. */
+    val musicViewMode: StateFlow<org.tegro.yamp.domain.model.ViewMode> = settingsRepository.musicViewMode
+        .stateIn(viewModelScope, SharingStarted.Eagerly, org.tegro.yamp.domain.model.ViewMode.LIST)
     val carClock: StateFlow<Boolean> = settingsRepository.carClock
         .stateIn(viewModelScope, SharingStarted.Eagerly, true)
     val animationMode: StateFlow<AnimationMode?> = settingsRepository.animationMode
