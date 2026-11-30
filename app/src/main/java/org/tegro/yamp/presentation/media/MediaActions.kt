@@ -97,12 +97,6 @@ fun mediaMenuRows(target: MediaTarget, fitsActiveQueue: Boolean): List<MediaMenu
  * The car's album menu (canvas `ca-menu-*`): the phone menu's rows, but "Add to playlist…" only for Yandex (the car
  * has no Jellyfin playlist picker; board `ca-menu-jf-r`). Pure; unit-tested.
  */
-fun carMediaMenuRows(target: MediaTarget, fitsActiveQueue: Boolean): List<MediaMenuRow> =
-    mediaMenuRows(target, fitsActiveQueue)
-        .filter { it != MediaMenuRow.ADD_TO_PLAYLIST || target.provider == Provider.YANDEX }
-        // The car has no artist page: the phone menu keeps "Open artist".
-        .filter { it != MediaMenuRow.OPEN_ARTIST }
-
 /** "Add the artist": every album in release order, or the popular tracks. */
 enum class ArtistChoice { ALBUMS, POPULAR }
 

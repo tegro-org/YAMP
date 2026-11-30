@@ -313,8 +313,6 @@ fun MainScreen(
     val activeQueue by viewModel.activeQueue.collectAsStateWithLifecycle()
     // Home with Jellyfin groups scrolled past its hero: the mini player comes back (canvas `hj-home-c-scroll`)
     var homeHeroHidden by remember { mutableStateOf(false) }
-    // The car Library over the player (gap (f)): the account key it opened on ("" = the Yandex account in context)
-    var carLibraryFor by rememberSaveable { mutableStateOf<String?>(null) }
     // The mini-player stays out of the way on the first tab while that page already shows what plays (D49) — but a
     // catalog page over it is not that page, so the mini-player comes back there
     val showMini = currentTrack != null && (
@@ -490,7 +488,6 @@ fun MainScreen(
                             onQualityClick = { qualityDetails = viewModel.qualityDetails() },
                             onAccountQuality = { accountQualityFor = it },
                             coverModifier = Modifier.sharedCover(sharedScope, this, enabled = !lite && !track.isRadio),
-                            onMusic = { carLibraryFor = activeQueue?.queue?.account.orEmpty() },
                             onOpenAlbum = {
                                 val depth = catalogVm.stack.value.size
                                 catalogVm.openTrackAlbum(track)
@@ -505,25 +502,6 @@ fun MainScreen(
                             shown = transition.targetState == androidx.compose.animation.EnterExitState.Visible
                         )
                     }
-                }
-
-                carLibraryFor?.let { key ->
-                    val wheelLeft by viewModel.steeringWheelOnLeft.collectAsStateWithLifecycle()
-                    val queuesState by queuesVm.state.collectAsStateWithLifecycle()
-                    org.tegro.yamp.presentation.car.CarLibraryHost(
-                        accountKey = key.ifEmpty { null },
-                        controlsOnLeft = wheelLeft,
-                        accountTags = allAccountTags,
-                        nowPlaying = currentTrack?.let {
-                            org.tegro.yamp.presentation.car.CarNowPlaying(it.title, it.artists.joinToString { a -> a.name }, it.coverUri, isPlaying, it.ref)
-                        },
-                        queueRows = queuesState.queues,
-                        snackbar = snackbar,
-                        scope = mediaScope,
-                        onPlayPause = { viewModel.togglePlayPause() },
-                        onNext = { viewModel.playNext() },
-                        onClose = { carLibraryFor = null }
-                    )
                 }
 
                 // Playback and playlist errors ("no connection", "station unavailable"), above the mini-player
@@ -651,7 +629,6 @@ private fun PlayerHost(
     onQualityClick: () -> Unit,
     onAccountQuality: (Triple<String, String, Boolean>) -> Unit,
     coverModifier: Modifier,
-    onMusic: () -> Unit = {},
     /** ⋮ → the playing track's album page; the host collapses the player and opens the page. */
     onOpenAlbum: () -> Unit = {},
     /** ⋮ → the playing track's artist page. */
@@ -766,7 +743,6 @@ private fun PlayerHost(
         trackWaveSeed = waveSeed,
         onWaveTuningChange = viewModel::setWaveTuning,
         onBackToMyWave = viewModel::returnToMyWave,
-        onMusic = onMusic,
         onOpenAlbum = onOpenAlbum,
         onOpenArtist = onOpenArtist,
         shown = shown

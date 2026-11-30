@@ -349,7 +349,6 @@ internal fun WidePlayer(
     /** Opens with the ⋮ menu down (screenshots). */
     initialMoreOpen: Boolean = false,
     /** ⋮ → «Музыка» (the car layout, gap (f)). */
-    onMusic: () -> Unit = {},
     /** ⋮ → the playing track's album page (hidden when the track has no album ref). */
     onOpenAlbum: () -> Unit = {},
     /** ⋮ → the playing track's artist page (hidden when it names no artist with a ref). */
@@ -447,7 +446,7 @@ internal fun WidePlayer(
                         items = playerMenuItems(
                             likeGestures = !likeButtons, supportsLikes = track.supportsLikes, isRadio = isRadio,
                             waveActive = waveActive, canStartRadio = onTrackWave != null && track.supportsLikes, trackWave = trackWaveSeed != null,
-                            music = spec.car, canAddToPlaylist = track.ref.service != org.tegro.yamp.domain.account.Provider.LOCAL,
+                            canAddToPlaylist = track.ref.service != org.tegro.yamp.domain.account.Provider.LOCAL,
                             canOpenAlbum = track.album?.ref != null,
                             canOpenArtist = track.artists.any { it.ref != null && it.name.isNotBlank() }
                         ),
@@ -469,7 +468,6 @@ internal fun WidePlayer(
                         onLike = onLike,
                         onDislike = onDislikeWithUndo,
                         initialOpen = initialMoreOpen,
-                        onMusic = onMusic,
                         onOpenAlbum = onOpenAlbum,
                         onOpenArtist = onOpenArtist,
                         albumName = track.album?.title.orEmpty(),
@@ -895,7 +893,7 @@ private fun NextOne(next: Track, s: Float, spec: WideSpec, modifier: Modifier, o
 }
 
 /** What the player's ⋮ menu offers (user, 2026-11-18), in this order. */
-internal enum class PlayerMenuItem { TUNE, BACK_TO_WAVE, START_RADIO, OPEN_ALBUM, OPEN_ARTIST, SEARCH, SLEEP, ADD_TO_PLAYLIST, QUALITY, LIKE, DISLIKE, MUSIC }
+internal enum class PlayerMenuItem { TUNE, BACK_TO_WAVE, START_RADIO, OPEN_ALBUM, OPEN_ARTIST, SEARCH, SLEEP, ADD_TO_PLAYLIST, QUALITY, LIKE, DISLIKE }
 
 /**
  * The ⋮ menu of every player layout (canvas `pl-player-more`, `pl-land-more`, `plc-more`): "Tune the wave" on My Wave
@@ -913,7 +911,6 @@ internal fun playerMenuItems(
     waveActive: Boolean,
     canStartRadio: Boolean,
     trackWave: Boolean,
-    music: Boolean = false,
     /** False for a local file: "This device" has no playlists to add to (no M3U in Stage 1). */
     canAddToPlaylist: Boolean = true,
     /** The playing track resolves to an album page in its provider. */
@@ -940,7 +937,6 @@ internal fun playerMenuItems(
             add(PlayerMenuItem.DISLIKE)
         }
     }
-    if (music) add(PlayerMenuItem.MUSIC)
 }
 
 /** The ⋮ of the top row and its menu; the sleep timer opens a second level in the same menu. */
@@ -966,7 +962,6 @@ internal fun PlayerMoreButton(
     onLike: () -> Unit,
     onDislike: () -> Unit,
     initialOpen: Boolean,
-    onMusic: () -> Unit = {},
     onOpenAlbum: () -> Unit = {},
     onOpenArtist: () -> Unit = {},
     albumName: String = "",
@@ -1034,7 +1029,6 @@ internal fun PlayerMoreButton(
                             if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder
                         ) { close(); onLike() }
                         PlayerMenuItem.DISLIKE -> row(stringResource(R.string.cd_ne_nravitsya), Icons.Rounded.HeartBroken) { close(); onDislike() }
-                        PlayerMenuItem.MUSIC -> row(stringResource(R.string.player_menu_music), Icons.Rounded.LibraryMusic) { close(); onMusic() }
                     }
                 }
             }

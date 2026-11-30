@@ -46,12 +46,6 @@ import org.tegro.yamp.presentation.account.AddAccountChooser
 import org.tegro.yamp.presentation.account.JellyfinAccountRow
 import org.tegro.yamp.presentation.account.LocalAccountRow
 import org.tegro.yamp.presentation.account.providerAccountTags
-import org.tegro.yamp.presentation.car.CarLibraryCallbacks
-import org.tegro.yamp.presentation.car.CarLibraryScreen
-import org.tegro.yamp.presentation.car.CarLibraryState
-import org.tegro.yamp.presentation.car.CarNowPlaying
-import org.tegro.yamp.presentation.car.CarTab
-import org.tegro.yamp.presentation.car.CarTile
 import org.tegro.yamp.presentation.catalog.AccountLibrary
 import org.tegro.yamp.presentation.catalog.CatalogActions
 import org.tegro.yamp.presentation.catalog.CatalogPageState
@@ -311,53 +305,6 @@ class LocalScreenshotsTest {
         val page = FolderPage(null, "Folders", AccountId.local()).child(LocalRefs.folder(sd, "").id, "SD card").child(LocalRefs.folder(sd, "Music/YouTube").id, "YouTube")
         show { FolderPageScreen(CatalogPageState(page = page, folder = FolderLevel(emptyList(), untagged), isLoading = false), emptyList(), deviceTag, 160.dp, catalogActions, folderActions) }
         snap("local_folders_untagged")
-    }
-
-    // ── 5 · Car Library: This device's tabs ──────────────────────────────────────
-    private val carCallbacks = CarLibraryCallbacks({}, {}, {}, {}, {}, {}, { _, _ -> }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
-
-    @Composable
-    private fun Car(left: Boolean, tab: CarTab, tiles: List<CarTile>) = CarLibraryScreen(
-        state = CarLibraryState(AccountId.local(), tab, tiles, loading = false),
-        controlsOnLeft = left,
-        account = deviceTag,
-        accounts = tags,
-        nowPlaying = CarNowPlaying("Night Drive", "Lumen Lane", null, isPlaying = true),
-        panel = null,
-        queues = emptyList(),
-        callbacks = carCallbacks,
-        pressed = null
-    )
-
-    private val carVolumes = volumeFolders.map { CarTile.OfFolder(it, pinned = false) } +
-        listOf(CarTile.OfFolder(Folder(LocalRefs.folder(LocalVolume.PRIMARY, "Music/Audiobooks"), "Audiobooks", null, trackCount = 212), pinned = true))
-
-    @Test
-    @Config(qualifiers = "w1760dp-h720dp-land-mdpi")
-    fun carFoldersLeft() {
-        show { Car(left = true, tab = CarTab.FOLDERS, tiles = carVolumes) }
-        snap("local_car_folders_left")
-    }
-
-    @Test
-    @Config(qualifiers = "w1760dp-h720dp-land-mdpi")
-    fun carFoldersRight() {
-        show { Car(left = false, tab = CarTab.FOLDERS, tiles = carVolumes) }
-        snap("local_car_folders_right")
-    }
-
-    @Test
-    @Config(qualifiers = "w1760dp-h720dp-land-mdpi")
-    fun carAlbumsRight() {
-        fun a(title: String, artist: String?, qualifier: String? = null, available: Boolean = true) = CarTile.OfAlbum(
-            Album(LocalRefs.album(title + qualifier), title, listOfNotNull(artist).map { ArtistBrief(null, it) }, null, 2019, 10, qualifier = qualifier, available = available)
-        )
-        val tiles = listOf(
-            a("Copper Sky", "Hollow Pines", "SD card"), a("Copper Sky", "Hollow Pines", "USB “SANDISK”"), a("Field Notes", "Field Notes"),
-            a("Lumen Lane - Live", "Lumen Lane", available = false), a("Night Drive", "Lumen Lane"), a("YouTube", null), a("Дорога домой", "Северный ветер")
-        )
-        show { Car(left = false, tab = CarTab.ALBUMS, tiles = tiles) }
-        snap("local_car_albums_right")
     }
 
     // ── 7 · Queue: entries on an absent stick ────────────────────────────────────

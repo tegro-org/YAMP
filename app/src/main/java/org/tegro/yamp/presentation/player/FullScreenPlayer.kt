@@ -264,7 +264,6 @@ fun FullScreenPlayer(
     /** Opens with the wide layouts' ⋮ menu down (screenshots). */
     initialMoreOpen: Boolean = false,
     /** The car layout's ⋮ → «Музыка» (gap (f)): the car Library of the active queue's account. */
-    onMusic: () -> Unit = {},
     /** ⋮ → the playing track's album page (hidden when the track has no album ref). */
     onOpenAlbum: () -> Unit = {},
     /** ⋮ → the playing track's artist page (hidden when it names no artist with a ref). */
@@ -450,7 +449,6 @@ fun FullScreenPlayer(
                 onQuality = onAccountQuality,
                 onDislikeWithUndo = onDislikeGesture,
                 initialMoreOpen = initialMoreOpen,
-                onMusic = onMusic
             )
         } else {
             // Portrait (canvas `pl-player-*`, approved 2026-11-18): the top row ⋮ · queue (everything else in ⋮), the

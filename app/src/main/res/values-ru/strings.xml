@@ -292,21 +292,8 @@
     <string name="library_row_downloaded">Скачанное</string>
     <string name="library_row_folders">Папки</string>
     <string name="library_downloaded_jellyfin_empty">Пока ничего не скачано: избранное скачивается в «Настройки → Загрузки»</string>
-    <string name="player_menu_music">Музыка</string>
     <string name="track_menu_artist">Исполнитель: %1$s</string>
     <string name="track_menu_album">Альбом: %1$s</string>
-    <string name="car_filter">Фильтр</string>
-    <string name="car_add_to_queue">Добавить в очередь</string>
-    <string name="car_new_queue">Новая очередь</string>
-    <string name="car_new_queue_sub">«%1$s» · в аккаунте %2$s</string>
-    <string name="car_queues_only">Только очереди аккаунта %1$s — аккаунта альбома.</string>
-    <string name="car_added">Добавлено в «%1$s»</string>
-    <string name="car_library_empty">Здесь пока пусто</string>
-    <string name="car_account_pick">Аккаунт</string>
-    <string name="car_back_to_player">Назад к плееру</string>
-    <string name="car_add_to_end">В конец</string>
-    <string name="car_album_minutes">%1$d мин</string>
-    <string name="car_album_no_radio">Плейлисты и радио для Jellyfin появятся позже (этапы 5–6).</string>
     <!-- Android Auto browse tree (gap (d)) -->
     <string name="auto_albums">Альбомы</string>
     <string name="auto_play_all">Слушать всё</string>
@@ -332,7 +319,6 @@
     <string name="local_volume_phone">Телефон</string>
     <string name="local_not_connected">Не подключено — треки недоступны</string>
     <string name="local_not_connected_short">Не подключено</string>
-    <string name="local_tracks_unavailable">Треки недоступны</string>
     <string name="local_volume_not_connected">%1$s — не подключено</string>
     <string name="local_volume_not_connected_line">%1$s: не подключено</string>
     <string name="local_plays_again">Треки снова заиграют, когда хранилище подключат.</string>

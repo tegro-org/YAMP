@@ -64,10 +64,6 @@ class MediaActionsTest {
             ),
             mediaMenuRows(target, fitsActiveQueue = true)
         )
-        assertEquals(
-            listOf(MediaMenuRow.PLAY_NOW, MediaMenuRow.PLAY_NEXT, MediaMenuRow.ADD_TO_END, MediaMenuRow.ADD_TO_QUEUE, MediaMenuRow.ADD_TO_PLAYLIST, MediaMenuRow.START_RADIO),
-            carMediaMenuRows(target, fitsActiveQueue = true)
-        )
         // An artist page never offers "Open artist" for itself
         assertFalse(mediaMenuRows(target.copy(isArtist = true), fitsActiveQueue = true).contains(MediaMenuRow.OPEN_ARTIST))
     }
@@ -122,12 +118,4 @@ class MediaActionsTest {
         assertFalse(jellyfinAlbum.isFolder)
     }
 
-    @Test
-    fun `the car menu keeps Add to playlist for Yandex only`() {
-        assertEquals(
-            listOf(MediaMenuRow.PLAY_NOW, MediaMenuRow.PLAY_NEXT, MediaMenuRow.ADD_TO_END, MediaMenuRow.ADD_TO_QUEUE, MediaMenuRow.ADD_TO_PLAYLIST, MediaMenuRow.START_RADIO),
-            carMediaMenuRows(yandexAlbum, fitsActiveQueue = true)
-        )
-        assertEquals(listOf(MediaMenuRow.PLAY_NOW, MediaMenuRow.ADD_TO_QUEUE), carMediaMenuRows(jellyfinAlbum, fitsActiveQueue = false))
-    }
 }
