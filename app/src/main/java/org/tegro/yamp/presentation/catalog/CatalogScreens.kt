@@ -189,7 +189,7 @@ fun CatalogPageScreen(
                     Modifier
                         .fillMaxWidth()
                         .statusBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .padding(vertical = 8.dp)
                 ) {
                     LibraryPageHeader(
                         title = pageKind,
@@ -197,7 +197,6 @@ fun CatalogPageScreen(
                         backLabel = stringResource(R.string.cd_nazad),
                         inline = true,
                         onBack = actions.onBack,
-                        modifier = Modifier.padding(horizontal = 0.dp),
                         trailing = {
                             if (pageTarget != null && mediaMenu != null) MediaMenuButton { mediaMenu.open(pageTarget) }
                             else if (tracks.isNotEmpty() && !jellyfin) ListMenuButton(tracks, state.page.title, actions.onAddToEnd, radioSeedOf(state.page))
