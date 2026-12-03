@@ -24,12 +24,12 @@ class FakePlaybackCache : PlaybackCacheView {
     @Volatile
     var pushedUpcoming: List<String> = emptyList()
 
-    /** The track is complete in the cache under [account] in [quality]; [url] is what its stored stream says. */
-    fun put(account: String, trackId: String, quality: String, snapshot: TrackSnapshot? = null, playedAt: Long? = null, url: String = "https://stale.example/$trackId"): CachedTrack {
+    /** The track is complete in the cache under [account] in [quality]; [url] is what its stored stream says; [keepStream] false: it has none (a Jellyfin stream carries headers and is not kept). */
+    fun put(account: String, trackId: String, quality: String, snapshot: TrackSnapshot? = null, playedAt: Long? = null, url: String = "https://stale.example/$trackId", keepStream: Boolean = true): CachedTrack {
         val key = StreamCache.key(account, trackId, quality)
         val entry = CachedTrack(account, trackId, key, bytes = 1_000L, added = 1L, played = playedAt, snapshot = snapshot)
         entries[entry.prefixOf()] = entry
-        streams[key] = ResolvedStream(url, cacheKey = key)
+        if (keepStream) streams[key] = ResolvedStream(url, cacheKey = key)
         return entry
     }
 

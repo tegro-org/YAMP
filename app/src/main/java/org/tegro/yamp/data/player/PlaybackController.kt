@@ -2320,7 +2320,8 @@ class PlaybackController @Inject internal constructor(
     /**
      * Plays [copy], the track's one complete entry, from the cache at [startPositionMs]: its own stream and key, so the
      * player reads only the disk and never the link kept with it. The stream is in memory in the same run; after a
-     * restart it is read from the cache's database off the main thread. With no stream to go by [otherwise] runs (the
+     * restart it is read from the cache's database off the main thread, or rebuilt by the account's resolver (see
+     * [streamOfCopy]). With no stream to go by the entry goes and [otherwise] runs (the
      * next track on the device, unless the caller has a stream of its own to fall back on).
      */
     private fun playCached(
@@ -2342,7 +2343,7 @@ class PlaybackController @Inject internal constructor(
         }
         _isStarting.value = true
         currentPlayJob = scope.launch {
-            val stored = withContext(Dispatchers.IO) { playbackCache.storedStream(copy.key) }
+            val stored = streamOfCopy(track, copy)
             if (currentTrackNow()?.idString != track.idString) return@launch
             if (stored == null) {
                 playbackCache.remove(copy.key)
@@ -3125,8 +3126,19 @@ class PlaybackController @Inject internal constructor(
     private suspend fun copyStream(track: Track): ResolvedStream? {
         val account = accountOf(track)
         val copy = playbackCache.bestComplete(account?.value, track.idString, null, soundCompatible(account)) ?: return null
-        return playbackCache.rememberedStream(copy.key) ?: withContext(Dispatchers.IO) { playbackCache.storedStream(copy.key) }
+        return streamOfCopy(track, copy)
     }
+
+    /**
+     * The stream that plays [copy] from the cache: the one remembered in this run, else the one kept with the entry
+     * (a Yandex one; a stream with headers, as every Jellyfin one has, is not kept), else what the account's resolver
+     * rebuilds from the key on disk (offline it answers only for a complete key). Its key must be [copy]'s own, or
+     * the player would read another file; null when none matches.
+     */
+    private suspend fun streamOfCopy(track: Track, copy: CachedTrack): ResolvedStream? =
+        playbackCache.rememberedStream(copy.key)
+            ?: withContext(Dispatchers.IO) { playbackCache.storedStream(copy.key) }
+            ?: streams.forAccount(accountOf(track)).resolve(track.ref).getOrNull()?.takeIf { it.cacheKey == copy.key }
 
     /**
      * What the cache is told when a track starts or is readied as the next one (docs/playback-cache.md): what it is, so

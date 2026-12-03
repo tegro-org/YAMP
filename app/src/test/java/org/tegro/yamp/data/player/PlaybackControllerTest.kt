@@ -548,6 +548,9 @@ class PlaybackControllerTest {
     /** A Jellyfin account on server "srv1" and a controller that resolves its tracks (steps 23–25). */
     private fun jellyfinSetup(
         prefs: String,
+        resolved: (org.tegro.yamp.domain.queue.TrackRef) -> org.tegro.yamp.domain.provider.Outcome<org.tegro.yamp.domain.provider.ResolvedStream> = { track ->
+            org.tegro.yamp.domain.provider.Outcome.Ok(org.tegro.yamp.domain.provider.ResolvedStream("http://10.0.2.2:8096/Audio/${track.id}/universal"))
+        },
         midTrack: (Int?) -> org.tegro.yamp.domain.provider.MidTrackAction = { org.tegro.yamp.domain.provider.MidTrackAction.RESTART }
     ): Triple<PlaybackController, org.tegro.yamp.data.provider.jellyfin.JellyfinAccount, List<Track>> {
         val home = org.tegro.yamp.data.provider.jellyfin.JellyfinAccount(
@@ -562,8 +565,7 @@ class PlaybackControllerTest {
             override suspend fun resolve(
                 track: org.tegro.yamp.domain.queue.TrackRef,
                 prefs: org.tegro.yamp.domain.provider.StreamPrefs
-            ): org.tegro.yamp.domain.provider.Outcome<org.tegro.yamp.domain.provider.ResolvedStream> =
-                org.tegro.yamp.domain.provider.Outcome.Ok(org.tegro.yamp.domain.provider.ResolvedStream("http://10.0.2.2:8096/Audio/${track.id}/universal"))
+            ): org.tegro.yamp.domain.provider.Outcome<org.tegro.yamp.domain.provider.ResolvedStream> = resolved(track)
             override fun invalidate(track: org.tegro.yamp.domain.queue.TrackRef) = Unit
             override fun midTrackAction(track: org.tegro.yamp.domain.queue.TrackRef, httpCode: Int?) = midTrack(httpCode)
         }
@@ -617,6 +619,50 @@ class PlaybackControllerTest {
         assertEquals("http://10.0.2.2:8096/Audio/j2/universal", engine.played.lastOrNull()?.url)
         assertEquals("by its own key: the cache reads the disk, not the link", cache.key(home.id.value, "j2"), engine.played.lastOrNull()?.key)
         assertTrue("j1 is not on the device: never handed to the engine", engine.played.none { it.url?.endsWith("/j1/universal") == true })
+    }
+
+    @Test
+    fun offlineAJellyfinCopyWithNoStoredStreamPlaysThroughTheResolverAndKeepsItsEntry() {
+        // After a restart a Jellyfin entry has no stored stream (its headers are not kept): the resolver rebuilds it from the key on disk
+        lateinit var key: String
+        val (controller, home, jellyfinTracks) = jellyfinSetup("controller_jellyfin_rebuilt", resolved = { track ->
+            org.tegro.yamp.domain.provider.Outcome.Ok(org.tegro.yamp.domain.provider.ResolvedStream("http://10.0.2.2:8096/Audio/${track.id}/universal", cacheKey = key))
+        })
+        key = cache.put(home.id.value, "j2", "direct", keepStream = false).key
+        goOffline()
+
+        controller.playInAccount(home.id, jellyfinTracks, "j2")
+        controller.settle()
+
+        assertEquals("it starts, by its own key", key, engine.played.lastOrNull()?.key)
+        assertTrue("and its entry is kept", cache.removed.isEmpty())
+    }
+
+    @Test
+    fun offlineAJellyfinCopyWhoseResolverGivesAnotherKeyIsRemovedAndTheNextOnTheDevicePlays() {
+        offlineACopyTheResolverCannotRebuild { track ->
+            org.tegro.yamp.domain.provider.Outcome.Ok(org.tegro.yamp.domain.provider.ResolvedStream("http://10.0.2.2:8096/Audio/${track.id}/universal", cacheKey = "other|${track.id}|lossy-192"))
+        }
+    }
+
+    @Test
+    fun offlineAJellyfinCopyWhoseResolverFailsIsRemovedAndTheNextOnTheDevicePlays() {
+        offlineACopyTheResolverCannotRebuild {
+            org.tegro.yamp.domain.provider.Outcome.Err(org.tegro.yamp.domain.provider.ProviderError.Unavailable("offline, not on the device"))
+        }
+    }
+
+    private fun offlineACopyTheResolverCannotRebuild(answer: (org.tegro.yamp.domain.queue.TrackRef) -> org.tegro.yamp.domain.provider.Outcome<org.tegro.yamp.domain.provider.ResolvedStream>) {
+        val (controller, home, jellyfinTracks) = jellyfinSetup("controller_jellyfin_not_rebuilt", resolved = answer)
+        val first = cache.put(home.id.value, "j1", "direct", keepStream = false)
+        val second = cache.put(home.id.value, "j2", "direct")
+        goOffline()
+
+        controller.playInAccount(home.id, jellyfinTracks, "j1")
+        controller.settle()
+
+        assertEquals("the entry that cannot start goes", listOf(first.key), cache.removed.toList())
+        assertEquals("the next track on the device plays", second.key, engine.played.lastOrNull()?.key)
     }
 
     @Test
