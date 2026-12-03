@@ -14,7 +14,8 @@ import androidx.media3.datasource.TransferListener
  * Yandex streams carry none: their requests are unchanged.
  */
 object StreamHeaders {
-    private const val MAX_ENTRIES = 64
+    /** The keeper saves tracks ahead one after another, each with its own URL: the playing track's entry must outlast them. */
+    private const val MAX_ENTRIES = 1024
 
     private val byUrl = object : LinkedHashMap<String, Map<String, String>>(MAX_ENTRIES, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Map<String, String>>?) = size > MAX_ENTRIES

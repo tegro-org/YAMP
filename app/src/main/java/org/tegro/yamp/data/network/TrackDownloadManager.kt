@@ -189,7 +189,11 @@ class TrackDownloadManager @Inject constructor(
         // The locks stay in the map: dropping one while a job is about to take it would let two in again
         return trackLocks.getOrPut(trackId) { Mutex() }.withLock {
             val fetch = Fetch(url, quality, account, headers, http, cacheKey)
-            downloadNow(trackId, fetch, replace).also { ok -> if (ok && owner != null) addOwner(trackId, owner) }
+            downloadNow(trackId, fetch, replace).also { ok ->
+                if (ok && owner != null) addOwner(trackId, owner)
+                // A track is never both downloaded and cached (D-J): the copy it was fetched from is read, then its keys go
+                if (ok) runCatching { cachedStreams?.dropTrack(trackId) }
+            }
         }
     }
 

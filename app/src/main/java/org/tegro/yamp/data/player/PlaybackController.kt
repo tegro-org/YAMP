@@ -13,6 +13,8 @@ import org.tegro.yamp.domain.account.accountId
 import org.tegro.yamp.domain.model.WaveTuning
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import org.tegro.yamp.utils.CoverSize
+import org.tegro.yamp.utils.prefetchCovers
 import org.tegro.yamp.utils.toCoverUrl
 import org.tegro.yamp.R
 import androidx.core.net.toUri
@@ -129,7 +131,9 @@ class PlaybackController @Inject internal constructor(
     /** Local files (docs/phase-4d-local-files.md §4): whether a track's volume is mounted, and when that changes. */
     private val localPlayback: LocalPlayback = LocalPlayback.None,
     /** Which Yandex accounts have no Plus (D101): nothing of theirs starts, and what plays pauses. */
-    private val plusGate: org.tegro.yamp.data.account.PlusGate = org.tegro.yamp.data.account.PlusGate.None
+    private val plusGate: org.tegro.yamp.data.account.PlusGate = org.tegro.yamp.data.account.PlusGate.None,
+    /** Where the keeper saves the queue ahead of the next track (docs/playback-cache.md, "Prefetch"). */
+    private val aheadCache: AheadCache = AheadCache.None
 ) {
     /** The account context's API (the active queue's account, D56): My Wave and its tuning. */
     private val api: YandexMusicApi get() = clients.api(contextAccount)
@@ -377,6 +381,64 @@ class PlaybackController @Inject internal constructor(
 
     /** The app-made queue the offline mix plays in, so the queue the music left stays as it was (D35). */
     private var offlineMixQueueId: Long? = null
+
+    /**
+     * Fills the Playback cache with the queue ahead, for every provider, while the music plays: one track at a time, the
+     * stream the player would open on this network (docs/playback-cache.md, "Prefetch"). It runs only while the playing
+     * track has sound in hand: the two downloads must not compete. All of its cache work is on IO.
+     */
+    private val cacheKeeper = CacheKeeper(
+        scope = scope,
+        cache = aheadCache,
+        limitBytes = settingsRepository.streamCacheMb.map(StreamCache::bytesOf),
+        mayFill = combine(
+            playerRepository.isPlaying,
+            _linkState,
+            currentTrack,
+            queueManager.active
+        ) { playing, state, track, _ ->
+            playing && state == LinkState.GOOD && track != null && !track.isRadio &&
+                track.ref.service != org.tegro.yamp.domain.account.Provider.LOCAL &&
+                playbackAccount != null && !plusGate.blocks(gateAccount())
+        },
+        resolve = { track -> streams.forAccount(accountOf(track)).resolve(track.ref).getOrNull() },
+        streamNeedsTheLine = {
+            isBuffering.value || playerRepository.inTransition || progress.value < TRACK_SETTLE_MS ||
+                playerRepository.bufferedAheadMs < RESERVE_HEADROOM_MS
+        },
+        upcoming = ::upcomingTracks,
+        moreTracks = {
+            // The wave goes on after the queue; only a Yandex queue has one
+            if (active?.cursorTrack?.ref?.service == org.tegro.yamp.domain.account.Provider.YANDEX) wave.tracks.value.map { it.toTrack() } else emptyList()
+        },
+        accountOf = { accountOf(it)?.value },
+        isHeld = ::heldInCache,
+        isDownloaded = downloadManager::isKnownDownloaded,
+        isPlayingOrNext = ::isPlayingOrNext,
+        fetchMore = { wave.fetchMoreAwait() },
+        beforeSave = { noteInCache(it) },
+        report = { track, detail -> journal.record(PlaybackJournal.Kind.CACHE, track.title, detail) },
+        onStored = { prefetchCovers(context, listOf(it), listOf(CoverSize.Small, CoverSize.Medium, CoverSize.Large)) }
+    )
+
+    /**
+     * A complete copy of [track] as good as the one the player would open is in the cache (from memory): the keeper then
+     * leaves it. The wanted quality is known only for a link resolved lately; otherwise any copy counts, and a worse one
+     * is upgraded when the player resolves the track.
+     */
+    private fun heldInCache(track: Track): Boolean {
+        val account = accountOf(track)
+        val wanted = streams.forAccount(account).cached(track.ref)?.takeIf { !it.localFile }?.cacheKey?.let(CacheQuality::parse)?.quality
+        return playbackCache.bestComplete(account?.value, track.idString, wanted, soundCompatible(account)) != null
+    }
+
+    /** The track playing now or the one that plays next: the next-track cacher's, never the keeper's. */
+    private fun isPlayingOrNext(trackId: String): Boolean {
+        val queue = active ?: return false
+        if (queue.cursorTrack?.idString == trackId) return true
+        val next = nextAdvance(queue, manual = false) as? Advance.To ?: return false
+        return queue.tracks.getOrNull(next.index)?.idString == trackId
+    }
 
     /** The track History has open as sounding, and since when (elapsed time), for its played time. */
     private var heard: String? = null
@@ -655,6 +717,7 @@ class PlaybackController @Inject internal constructor(
         keepWaveShelfFilled()
         keepRadioShelfFilled()
         watchTheLink()
+        cacheKeeper.start()
 
         // Persist the position while playing so a killed process resumes close to where it stopped.
         scope.launch {
@@ -2569,6 +2632,8 @@ class PlaybackController @Inject internal constructor(
     private fun cachedMixTracks(): List<CachedTrack> =
         signedInAccounts().flatMap { account -> playbackCache.completeTracks(account.value, soundCompatible(account)) }.filter { it.snapshot != null }
 
+    private fun upcomingTracks(): List<Track> = active?.let { it.tracks.drop(it.cursorIndex + 1) }.orEmpty()
+
     /**
      * First failure of a track: retry it once with a fresh URL from the same position (expired links
      * after a long pause). Repeated failure: skip. Several broken tracks in a row: stop and tell the user.
@@ -3286,7 +3351,8 @@ class PlaybackController @Inject internal constructor(
 
         /** How many tracks from the cursor the cache is told not to give up. */
         private const val UPCOMING_PROTECTED = 100
-        /** The first half-minute of a track: its own, not the cache's. */
+        /** The first half-minute of a track: its own, not the keeper's. */
+        private const val TRACK_SETTLE_MS = 30_000L
         private const val STANDBY_POLL_MS = 500L
         /** `cache_values` key (owner [CacheDatabase.SHARED]) of the FM station on air, for the restore. */
         const val LIVE_STATION = "live_station"

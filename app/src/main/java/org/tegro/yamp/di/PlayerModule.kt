@@ -169,6 +169,12 @@ object PlayerModule {
     fun provideNextTrackFetch(cache: StreamCache): org.tegro.yamp.data.player.NextTrackFetch =
         org.tegro.yamp.data.player.NextTrackCacher(cache, CoroutineScope(SupervisorJob()), Dispatchers.IO)
 
+    /** Saves the queue ahead into the cache for the keeper (docs/playback-cache.md, "Prefetch"), off the main thread. */
+    @Provides
+    @Singleton
+    fun provideAheadCache(@ApplicationContext context: Context, cache: StreamCache): org.tegro.yamp.data.player.AheadCache =
+        org.tegro.yamp.data.player.AheadWriter(cache, java.io.File(context.cacheDir, "stream_ahead"))
+
     @Provides
     fun provideCachedStreams(cache: StreamCache): org.tegro.yamp.data.player.CachedStreams = cache
 

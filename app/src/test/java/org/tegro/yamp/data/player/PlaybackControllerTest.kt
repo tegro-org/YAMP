@@ -220,7 +220,8 @@ class PlaybackControllerTest {
         audioRouter: AudioRouterWatch = AudioRouterWatch.None,
         local: org.tegro.yamp.data.provider.local.LocalAccountStore? = null,
         localPlayback: LocalPlayback = LocalPlayback.None,
-        plusGate: org.tegro.yamp.data.account.PlusGate = this.plusGate
+        plusGate: org.tegro.yamp.data.account.PlusGate = this.plusGate,
+        ahead: AheadCache = AheadCache.None
     ): PlaybackController {
         val legacyImport = LegacySessionImport(store, cacheManager, RoomQueueStore(db.queueDao(), db.dao()), QueueTrackBridge(db.dao(), json))
         val controller = PlaybackController(
@@ -236,7 +237,8 @@ class PlaybackControllerTest {
             nextFetch,
             audioRouter,
             localPlayback,
-            plusGate
+            plusGate,
+            ahead
         )
         controllers += controller
         await { controller.awaitRestoredSession() }
@@ -2458,4 +2460,115 @@ class PlaybackControllerTest {
         await { }
         assertEquals("back to the user's crossfade", 3_000L, engine.crossfadeMs)
     }
+
+    // region The cache keeper (5a-1, step 4)
+
+    /** Waits on the test thread, in real time, until [condition] holds: the keeper's cache calls hop to IO and back. */
+    private fun until(what: String, condition: () -> Boolean) {
+        dispatcher.await(timeoutMs = 30_000) {
+            val deadline = System.currentTimeMillis() + 25_000
+            while (!condition()) {
+                check(System.currentTimeMillis() < deadline) { "never: $what" }
+                kotlinx.coroutines.delay(10)
+            }
+        }
+    }
+
+    private fun jellyfinQueue(): Triple<PlaybackController, org.tegro.yamp.data.provider.jellyfin.JellyfinAccount, List<Track>> = run {
+        val ahead = keeperCache
+        val home = org.tegro.yamp.data.provider.jellyfin.JellyfinAccount(
+            serverUrl = "http://10.0.2.2:8096", serverId = "srv1", serverName = "Home Media",
+            userId = "u1", userName = "alex", token = "t0k"
+        )
+        val store = org.tegro.yamp.data.provider.jellyfin.JellyfinAccountStore {
+            context.getSharedPreferences("controller_jellyfin_keeper", android.content.Context.MODE_PRIVATE)
+        }.apply { add(home) }
+        val streams = object : org.tegro.yamp.domain.provider.StreamResolver {
+            override fun cached(track: org.tegro.yamp.domain.queue.TrackRef): org.tegro.yamp.domain.provider.ResolvedStream? = null
+            override suspend fun resolve(
+                track: org.tegro.yamp.domain.queue.TrackRef,
+                prefs: org.tegro.yamp.domain.provider.StreamPrefs
+            ) = org.tegro.yamp.domain.provider.Outcome.Ok(
+                org.tegro.yamp.domain.provider.ResolvedStream(
+                    "http://10.0.2.2:8096/Audio/${track.id}/universal",
+                    headers = mapOf("Authorization" to "MediaBrowser Token=\"t0k\""),
+                    cacheKey = "${home.id.value}|${track.id}|direct"
+                )
+            )
+            override fun invalidate(track: org.tegro.yamp.domain.queue.TrackRef) = Unit
+        }
+        val controller = controller(jellyfin = store, otherStreams = { account -> streams.takeIf { account == home.id } }, ahead = ahead)
+        val refs = org.tegro.yamp.provider.jellyfin.JellyfinRefs("srv1")
+        val tracks = (1..5).map { n ->
+            Track(ref = refs.track("j$n"), title = "Song j$n", artists = emptyList(), album = null, durationMs = 180_000L, cover = null, explicit = false)
+        }
+        Triple(controller, home, tracks)
+    }
+
+    /** A saved key is complete in the index at once, as the real cache's is once its last byte is in. */
+    private val keeperCache = org.tegro.yamp.data.player.fakes.FakeAheadCache().also { saving ->
+        saving.onSaved = { key ->
+            val (account, track, quality) = key.split('|')
+            cache.put(account, track, quality)
+        }
+    }
+
+    @Test
+    fun theKeeperSavesAJellyfinQueueAheadButNotThePlayingOrTheNextTrack() {
+        val (controller, home, tracks) = jellyfinQueue()
+        controller.playInAccount(home.id, tracks, "j1")
+        controller.settle()
+        engine.sounds()
+        engine.progress.value = 40_000L
+        // The keeper looks at the line again every half second (virtual time)
+        passes(CacheKeeper.LINE_POLL_MS + 100)
+
+        until("j3 saved") { keeperCache.saved.size >= 1 }
+        passes(1_000)
+        until("j4 saved") { keeperCache.saved.size >= 2 }
+        passes(1_000)
+        until("j5 saved") { keeperCache.saved.size >= 3 }
+
+        assertEquals(
+            "the next track (j2) is the next-track cacher's, the playing one plays",
+            listOf("j3", "j4", "j5").map { "${home.id.value}|$it|direct" }, keeperCache.saved.toList()
+        )
+    }
+
+    @Test
+    fun theKeeperKeepsOffWhileThePlayingTrackHasNoSoundInHand() {
+        val (controller, home, tracks) = jellyfinQueue()
+        controller.playInAccount(home.id, tracks, "j1")
+        controller.settle()
+        engine.sounds()
+
+        // The first half-minute of a track is its own
+        engine.progress.value = 10_000L
+        passes(5_000)
+        await { }
+        assertTrue("nothing while the track has just started", keeperCache.saved.isEmpty())
+
+        engine.progress.value = 31_000L
+        passes(CacheKeeper.LINE_POLL_MS + 100)
+        until("saved once the track has settled") { keeperCache.saved.isNotEmpty() }
+        assertEquals("${home.id.value}|j3|direct", keeperCache.saved.first())
+    }
+
+    @Test
+    fun theKeeperSavesAYandexQueueAheadToo() {
+        val controller = controller(ahead = keeperCache)
+        controller.playTrack("1", playlist("1", "2", "3", "4"), PlaylistSource.LIBRARY)
+        controller.settle()
+        engine.sounds()
+        engine.progress.value = 40_000L
+        passes(CacheKeeper.LINE_POLL_MS + 100)
+
+        until("3 saved") { keeperCache.saved.size >= 1 }
+        passes(1_000)
+        until("4 saved") { keeperCache.saved.size >= 2 }
+
+        assertEquals(listOf("3", "4"), keeperCache.saved.map { it.split('|')[1] })
+    }
+
+    // endregion
 }

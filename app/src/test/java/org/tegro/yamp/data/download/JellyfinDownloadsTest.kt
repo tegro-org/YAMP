@@ -152,9 +152,13 @@ class JellyfinDownloadsTest {
 
     /** What the stream cache holds whole, by key (D91 decision 4). */
     private val wholeOnDisk = mutableMapOf<String, ByteArray>()
+    private val dropped = mutableListOf<String>()
     private val cached = object : org.tegro.yamp.data.player.CachedStreams {
         override fun completeStreamFor(keyPrefix: String) = null
         override fun openComplete(key: String) = wholeOnDisk[key]?.inputStream()
+        override fun dropTrack(trackId: String) {
+            dropped += trackId
+        }
     }
     private val convertedKey = "jellyfin@srv1/u1|item42|direct:flac-ogg"
 
@@ -206,6 +210,47 @@ class JellyfinDownloadsTest {
             assertTrue(downloads.downloadTrack("item42", url, headers = auth, http = jellyfinHttp, owner = home, cacheKey = convertedKey))
             assertEquals("fetched", 1, requests.size)
             assertArrayEquals(bytes, downloads.getLocalTrackFile("item42")!!.readBytes())
+        } finally {
+            streamCache.cache.release()
+            dir.deleteRecursively()
+        }
+    }
+
+    /** D-J: a track is never both downloaded and cached — a download that completes takes the track's cache keys with it. */
+    @Test
+    fun aDownloadThatCompletesDropsTheTracksCacheKeys() = runBlocking {
+        val downloads = TrackDownloadManager(context, shared, cachedStreams = cached)
+
+        assertTrue(downloads.downloadTrack("item42", url, headers = auth, http = jellyfinHttp, owner = home))
+        assertEquals(listOf("item42"), dropped)
+
+        status = 500
+        assertFalse(downloads.downloadTrack("item43", url, headers = auth, http = jellyfinHttp, owner = home))
+        assertEquals("a download that failed leaves the cache as it was", listOf("item42"), dropped)
+    }
+
+    /** The real cache: the copy it was fetched from is read first, then every key of the track is gone, whatever the account. */
+    @Test
+    fun theCacheHoldsNothingOfADownloadedTrack() = runBlocking {
+        val dir = File(context.cacheDir, "jf_dl_drop_${System.nanoTime()}")
+        val streamCache = org.tegro.yamp.data.player.StreamCache.createWithLimit(context, 10L * 1024 * 1024, dir)
+        try {
+            val set = androidx.media3.test.utils.FakeDataSet().apply { setData("https://jf.example/x", bytes) }
+            val keys = listOf(convertedKey, "other|item42|lossy-128", "other|item43|lossy-128")
+            for (key in keys) {
+                androidx.media3.datasource.cache.CacheWriter(
+                    streamCache.writingSource(androidx.media3.test.utils.FakeDataSource.Factory().setFakeDataSet(set).createDataSource()),
+                    androidx.media3.datasource.DataSpec.Builder().setUri(android.net.Uri.parse("https://jf.example/x")).setKey(key).build(),
+                    null, null
+                ).cache()
+            }
+            val downloads = TrackDownloadManager(context, shared, cachedStreams = streamCache)
+
+            assertTrue(downloads.downloadTrack("item42", url, headers = auth, http = jellyfinHttp, owner = home, cacheKey = convertedKey))
+            streamCache.awaitIdle()
+
+            assertEquals("copied from the cache, no request", 0, requests.size)
+            assertEquals("only the other track stays", setOf("other|item43|lossy-128"), streamCache.cache.keys)
         } finally {
             streamCache.cache.release()
             dir.deleteRecursively()

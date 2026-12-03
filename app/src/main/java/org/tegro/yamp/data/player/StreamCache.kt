@@ -63,6 +63,12 @@ fun interface CachedStreams {
      * for a download that would otherwise fetch it again; null unless all of it is there (never a partial entry).
      */
     fun openComplete(key: String): InputStream? = null
+
+    /**
+     * A download now holds [trackId] (D-J: a track is never both cached and downloaded): every key of it, of every account,
+     * goes, with its entry and row. A key a player has open goes when the player lets it go. No-op where nothing is cached.
+     */
+    fun dropTrack(trackId: String) = Unit
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -146,6 +152,10 @@ class StreamCache internal constructor(
 
     private fun playerClosed(key: String) {
         openKeys.computeIfPresent(key) { _, n -> if (n > 1) n - 1 else null }
+        if (dropWhenClosed.isNotEmpty() && !openKeys.containsKey(key)) {
+            val trackId = CacheQuality.parse(key)?.trackId
+            if (trackId != null && trackId in dropWhenClosed) post { dropKeysOf(trackId) }
+        }
     }
 
     /**
@@ -347,6 +357,50 @@ class StreamCache internal constructor(
         }
     }
 
+    /** Track ids a download took while a player had one of their keys open: dropped when it lets the key go. */
+    private val dropWhenClosed = ConcurrentHashMap.newKeySet<String>()
+
+    override fun dropTrack(trackId: String) {
+        dropWhenClosed += trackId
+        post { dropKeysOf(trackId) }
+    }
+
+    /**
+     * On IO: the keys of [trackId] that no player has open go with their entry and row; with one left open the track waits
+     * in [dropWhenClosed] (the playing track keeps reading its bytes to the end: it never loses them under the player).
+     */
+    private fun dropKeysOf(trackId: String) {
+        val keys = runCatching { cache.keys.filter { CacheQuality.parse(it)?.trackId == trackId } }.getOrDefault(emptyList())
+        var open = false
+        for (key in keys) {
+            if (openKeys.containsKey(key)) {
+                open = true
+                continue
+            }
+            streams.remove(key)
+            readTo.remove(key)
+            runCatching { cache.removeResource(key) }
+        }
+        if (open) return
+        dropWhenClosed -= trackId
+        index.removeIf { it.trackId == trackId }
+        tracks?.deleteTrack(trackId)
+        if (keys.isNotEmpty()) onIndex("dropped track $trackId: a download holds it")
+    }
+
+    /**
+     * Room for [expectedBytes] more within the limit, without giving up what is ahead: played tracks go first, then unplayed
+     * ones that are not upcoming ([keep] are the keeper's upcoming `account|track|` prefixes, beyond the protected ones the
+     * controller pushed). False when only the upcoming are left. Takes the cache's lock: not for the main thread.
+     */
+    fun makeRoomAhead(expectedBytes: Long, keep: Set<String>): Boolean = evictor.makeRoom(cache, expectedBytes, keep)
+
+    /** The cache is within its limit now (after a write ahead). */
+    fun fitsLimit(): Boolean = evictor.fits(0L)
+
+    /** The index is built: nothing is saved ahead before, it would not know what it holds. */
+    val indexReady: Boolean get() = index.loaded
+
     /**
      * The free-space floor: a track is saved ahead only while [expectedBytes] more would leave [MIN_FREE_BYTES] free,
      * at every cache size. The track being played still fills its own entry. Not for the main thread (it asks the disk).
@@ -441,6 +495,9 @@ class StreamCache internal constructor(
             field = value
             progressive.journal = value
         }
+
+    /** A whole stream fetched into [part] (the keeper's converted tracks) goes into the cache under its key: [importPart] with no reader. */
+    internal fun importWhole(stream: ResolvedStream, part: File, length: Long): Boolean = importPart(stream, part, length) { }
 
     /**
      * A converted stream's complete [part] goes into the cache under its key (one writer, its length known), with the
@@ -708,16 +765,33 @@ class StreamCache internal constructor(
         fun evictNow(cache: Cache) = synchronized(cache) { evict(cache, 0L, null) }
 
         /**
+         * Room for [required] more bytes without a player's stream asking: what the policy gives up goes, never an upcoming
+         * track ([keep] adds the keeper's whole upcoming queue to the ones the controller protects). False when it still
+         * does not fit.
+         */
+        fun makeRoom(cache: Cache, required: Long, keep: Set<String>): Boolean = synchronized(cache) {
+            evict(cache, required, null, keep)
+            fits(required)
+        }
+
+        /** [required] more bytes are within the limit now. */
+        @Synchronized
+        fun fits(required: Long): Boolean = maxBytes == Long.MAX_VALUE || size + required <= maxBytes
+
+        /**
          * Until the cache fits with [required] more bytes: the next track in [EvictionPolicy] order goes whole. The
          * upcoming tracks go only for a stream a player has open ([trigger]) that needs room: the cache cannot refuse
          * its write.
          */
         @Synchronized
-        private fun evict(cache: Cache, required: Long, trigger: String?) {
+        private fun evict(cache: Cache, required: Long, trigger: String?, keep: Set<String> = emptySet()) {
             val limit = maxBytes
             if (limit == Long.MAX_VALUE || size + required <= limit) return
             val ctx = context
-            val upcoming = ctx.upcoming()
+            val upcoming = if (keep.isEmpty()) ctx.upcoming() else buildMap {
+                putAll(ctx.upcoming())
+                keep.forEach { putIfAbsent(it, Int.MAX_VALUE) }
+            }
             val allowUpcoming = trigger != null && ctx.playerHolds(trigger)
             val tried = HashSet<String>()
             while (size + required > limit) {
@@ -786,8 +860,8 @@ class StreamCache internal constructor(
         /** The last keys a player opened that are kept as the playing and the next track. */
         private const val RECENT_KEYS = 3
 
-        /** How many tracks' play time and snapshot wait for their entry ([Told]). */
-        private const val TOLD_TRACKS = 16
+        /** How many tracks' play time and snapshot wait for their entry ([Told]): the keeper tells one for every track it saves ahead. */
+        private const val TOLD_TRACKS = 256
         private const val IDLE_ROUNDS = 3
         private const val BYTES_PER_KBPS_SECOND = 125L
         private const val MS_PER_SECOND = 1000L
