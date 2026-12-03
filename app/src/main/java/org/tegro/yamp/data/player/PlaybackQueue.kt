@@ -10,7 +10,7 @@ data class SleepTimerState(val endsAtElapsedMs: Long?, val atEndOfTrack: Boolean
 
 /** What to do when the stream of the current track fails. */
 enum class Recovery {
-    /** The stream does not get through, but the road reserve has this track: go on from the same second. */
+    /** The stream does not get through, but the Playback cache has this track: go on from the same second. */
     RESUME_FROM_COPY,
     /** No connection and the track is not on the device: go on with what is. */
     CONTINUE_OFFLINE,

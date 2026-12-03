@@ -649,4 +649,59 @@ class StreamCacheIndexTest {
         sc.awaitIdle()
         assertNotNull(sc.bestComplete("acc", "1", null))
     }
+
+    // --- What the controller tells a track that is not complete yet (5a-1, step 3) ---
+
+    @Test
+    fun aTrackToldBeforeItIsCompleteGetsItsPlayTimeAndSnapshotWhenItIs() {
+        val sc = cache()
+        val snapshot = TrackSnapshot("yandex:track:1", "Song", "Artist", "Album", "cover", 180_000L)
+        // The controller tells the track when it starts, a few seconds before its last byte is on disk
+        sc.setSnapshot("acc", "1", snapshot)
+        sc.markPlayed("acc", "1")
+        sc.awaitIdle()
+        assertNull("nothing complete yet", sc.bestComplete("acc", "1", null))
+
+        store(sc, key(1))
+
+        val entry = sc.bestComplete("acc", "1", null)!!
+        assertEquals(snapshot, entry.snapshot)
+        assertNotNull("played: it goes before the tracks nobody heard", entry.played)
+        val row = dao.cacheRows().single()
+        assertEquals("Song", row.title)
+        assertNotNull(row.lastPlayedAt)
+    }
+
+    @Test
+    fun aBetterCopyThatCompletesKeepsWhatWasToldOfTheTrack() {
+        val sc = cache()
+        store(sc, key(1, "mp3-128"))
+        sc.setSnapshot("acc", "1", TrackSnapshot("yandex:track:1", "Song", "Artist"))
+        sc.markPlayed("acc", "1")
+        sc.awaitIdle()
+
+        store(sc, key(1, "flac-1411"))
+
+        val entry = sc.bestComplete("acc", "1", null)!!
+        assertEquals(key(1, "flac-1411"), entry.key)
+        assertEquals("Song", entry.snapshot?.title)
+        assertNotNull(entry.played)
+    }
+
+    @Test
+    fun theStreamKeptWithAnEntryIsReadAfterARestartAndNotBefore() {
+        val sc = cache()
+        val key = key(1)
+        store(sc, key)
+        sc.remember(ResolvedStream(uriOf(key), cacheKey = key, quality = StreamQuality("mp3", 320)))
+        assertEquals("in memory in this run", uriOf(key), sc.rememberedStream(key)?.uri)
+
+        val again = restart(sc)
+
+        assertNull("a new run has nothing in memory", again.rememberedStream(key))
+        val stored = again.storedStream(key)!!
+        assertEquals(uriOf(key), stored.uri)
+        assertEquals(key, stored.cacheKey)
+        assertEquals("then it is in memory", uriOf(key), again.rememberedStream(key)?.uri)
+    }
 }

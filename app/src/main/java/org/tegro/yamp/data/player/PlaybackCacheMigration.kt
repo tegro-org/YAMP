@@ -76,8 +76,8 @@ object PlaybackCacheMigration {
      * contents are not imported (no account in the key, another format); the cache refills as the music plays. The
      * flag is set last and only when the directory is gone, so a crash or a failed delete is retried at the next start.
      *
-     * Not run yet: the reserve still works until step 3 of 5a-1 stops it, and this would drop its files and reset its
-     * limit under it.
+     * Run once at startup, from the cache's creation ([org.tegro.yamp.di.PlayerModule]), since step 3 of 5a-1 stopped the
+     * reserve: nothing reads its files or its setting any more.
      */
     suspend fun removeRoadReserve(context: Context, store: DataStore<Preferences> = context.dataStore) {
         if (store.data.first()[MIGRATED] == true) return

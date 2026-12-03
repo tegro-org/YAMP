@@ -35,9 +35,6 @@ interface NextTrackFetch {
     /** Every byte of [stream] is on disk. */
     fun isOnDisk(stream: ResolvedStream): Boolean
 
-    /** What of [trackId] (played under [account]) is on disk already, whatever link it came by. */
-    fun cachedState(account: String?, trackId: String): StreamCache.CachedState = StreamCache.CachedState.NONE
-
     /** The controller's link (D91): a converted stream's restart is held while there is none. */
     fun linkChanged(up: Boolean) = Unit
 
@@ -101,9 +98,6 @@ class NextTrackCacher(
 
     override fun isOnDisk(stream: ResolvedStream): Boolean =
         stream.cacheKey?.let { streamCache.isComplete(it) || downloads.isComplete(it) } == true
-
-    override fun cachedState(account: String?, trackId: String): StreamCache.CachedState =
-        streamCache.cachedState(StreamCache.keyPrefix(account, trackId))
 
     override fun linkChanged(up: Boolean) = downloads.linkChanged(up)
 

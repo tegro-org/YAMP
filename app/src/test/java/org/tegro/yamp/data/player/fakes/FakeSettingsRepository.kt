@@ -6,7 +6,7 @@ import org.tegro.yamp.domain.model.StartMusic
 import org.tegro.yamp.domain.model.StartPage
 import org.tegro.yamp.domain.repository.SettingsRepository
 
-/** Every setting as a state flow the test can change; defaults as in the app, except no road reserve and no log file. */
+/** Every setting as a state flow the test can change; defaults as in the app, except no log file. */
 class FakeSettingsRepository : SettingsRepository {
     override val isDarkTheme = MutableStateFlow(true)
     override val autoDownloadLikedTracks = MutableStateFlow(false)
@@ -17,8 +17,6 @@ class FakeSettingsRepository : SettingsRepository {
     override val uiScaleAuto = MutableStateFlow(SettingsRepository.DEFAULT_UI_SCALE_AUTO)
     override val uiScaleManual = MutableStateFlow(SettingsRepository.DEFAULT_UI_SCALE)
     override val skippedUpdateVersion = MutableStateFlow<String?>(null)
-    /** 0: the reserve keeper stays idle; the road reserve has its own tests. */
-    override val roadReserveMb = MutableStateFlow(0)
     override val streamCacheMb = MutableStateFlow(SettingsRepository.DEFAULT_STREAM_CACHE_MB)
     override val compatibleSound = MutableStateFlow<Boolean?>(null)
     override val startMusic = MutableStateFlow(StartMusic.OFF)
@@ -53,7 +51,6 @@ class FakeSettingsRepository : SettingsRepository {
     override suspend fun setUiScaleAuto(enabled: Boolean) { uiScaleAuto.value = enabled }
     override suspend fun setUiScaleManual(scale: Float) { uiScaleManual.value = scale }
     override suspend fun setSkippedUpdateVersion(version: String?) { skippedUpdateVersion.value = version }
-    override suspend fun setRoadReserveMb(megabytes: Int) { roadReserveMb.value = megabytes }
     override suspend fun setStreamCacheMb(megabytes: Int) { streamCacheMb.value = megabytes }
     override suspend fun setCompatibleSound(enabled: Boolean) { compatibleSound.value = enabled }
     override suspend fun setStartMusic(value: StartMusic) { startMusic.value = value }

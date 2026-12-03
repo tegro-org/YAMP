@@ -8,7 +8,6 @@ import org.tegro.yamp.data.network.TrackDownloadManager
 import org.tegro.yamp.data.player.PlaybackController
 import org.tegro.yamp.data.player.PlaybackJournal
 import org.tegro.yamp.data.player.SoundMode
-import org.tegro.yamp.data.provider.yandex.reserve.RoadReserve
 import org.tegro.yamp.domain.model.AnimationMode
 import org.tegro.yamp.domain.model.StartMusic
 import org.tegro.yamp.domain.model.StartPage
@@ -21,6 +20,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -35,7 +35,6 @@ class SettingsViewModel @Inject constructor(
     private val settings: SettingsRepository,
     private val soundMode: SoundMode,
     private val playbackController: PlaybackController,
-    private val roadReserve: RoadReserve,
     private val downloadManager: TrackDownloadManager,
     private val downloadScheduler: DownloadScheduler,
     private val storage: org.tegro.yamp.data.download.DownloadStorage,
@@ -66,7 +65,7 @@ class SettingsViewModel @Inject constructor(
         val showRecent: Boolean = true, val viewMode: org.tegro.yamp.domain.model.ViewMode = org.tegro.yamp.domain.model.ViewMode.LIST
     )
     private data class Scale(val auto: Boolean, val manual: Float, val animations: AnimationMode)
-    private data class Library(val reserveMb: Int, val reserveUsed: Long, val cacheBytes: Long, val journal: PlaybackJournal.Snapshot = PlaybackJournal.Snapshot(), val diagnosticLog: Boolean = false, val anrWatchdog: Boolean = false, val groupQueues: Boolean = true, val streamCacheMb: Int = SettingsRepository.DEFAULT_STREAM_CACHE_MB, val streamCacheUsed: Long = 0L, val developerSection: Boolean = false, val allowNoPlus: Boolean = false)
+    private data class Library(val cacheBytes: Long, val journal: PlaybackJournal.Snapshot = PlaybackJournal.Snapshot(), val diagnosticLog: Boolean = false, val anrWatchdog: Boolean = false, val groupQueues: Boolean = true, val streamCacheMb: Int = SettingsRepository.DEFAULT_STREAM_CACHE_MB, val streamCacheUsed: Long = 0L, val developerSection: Boolean = false, val allowNoPlus: Boolean = false)
 
     private val sound: Flow<Sound> = combine(
         combine(effectiveCompatible, settings.crossfadeMs, settings.normalizeVolume) { c, f, n -> Sound(c, f, n, StartMusic.OFF, false, false) },
@@ -98,9 +97,7 @@ class SettingsViewModel @Inject constructor(
     private val streamCacheTick = kotlinx.coroutines.flow.MutableStateFlow(0)
 
     private val library: Flow<Library> = combine(
-        combine(settings.roadReserveMb, roadReserve.usedBytes, downloadManager.cacheSizeBytes) { mb, used, cache ->
-            Library(mb, used, cache)
-        },
+        downloadManager.cacheSizeBytes.map { cache -> Library(cache) },
         journal.state,
         settings.diagnosticLog,
         settings.groupQueuesByAccount,
@@ -132,8 +129,6 @@ class SettingsViewModel @Inject constructor(
             bluetoothAutoplay = s.bluetooth,
             skipExplicit = s.explicit,
             listeningHistory = s.history,
-            reserveMb = lib.reserveMb,
-            reserveUsedBytes = lib.reserveUsed,
             streamCacheMb = lib.streamCacheMb,
             streamCacheUsedBytes = lib.streamCacheUsed,
             cacheSizeBytes = lib.cacheBytes,
@@ -216,17 +211,12 @@ class SettingsViewModel @Inject constructor(
     fun setMusicViewMode(value: org.tegro.yamp.domain.model.ViewMode) = save { setMusicViewMode(value) }
 
     fun setShowRecentlyAdded(enabled: Boolean) = save { setShowRecentlyAdded(enabled) }
-    fun setReserveMb(megabytes: Int) = save { setRoadReserveMb(megabytes) }
     fun setStreamCacheMb(megabytes: Int) = save { setStreamCacheMb(megabytes) }
     fun clearStreamCache() {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             streamCache.clear()
             streamCacheTick.value++
         }
-    }
-
-    fun clearReserve() {
-        viewModelScope.launch { roadReserve.clear() }
     }
 
     fun upgradeDownloads() {

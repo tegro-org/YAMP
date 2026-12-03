@@ -598,7 +598,7 @@ private fun ColumnScope.PlaybackPage(state: SettingsUiState, actions: SettingsAc
     }
     SettingsNote(stringResource(R.string.settings_wave_tuning_note))
     SettingsGroup(stringResource(R.string.settings_group_reserve)) {
-        // The road reserve still works, with its setting hidden until 5a-1 folds it into this cache (RoadReserveRows)
+        // One cache: the road reserve is folded into it (RoadReserveRows is left for the Storage page's rows, 5a-1 step 5)
         StreamCacheRows(state.streamCacheMb, actions.onStreamCacheChange, state.streamCacheUsedBytes, actions.onClearStreamCache)
     }
     SettingsGroup(stringResource(R.string.settings_group_downloads)) {

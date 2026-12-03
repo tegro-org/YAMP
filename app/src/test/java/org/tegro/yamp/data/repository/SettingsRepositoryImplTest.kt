@@ -1,17 +1,22 @@
 package org.tegro.yamp.data.repository
 
 import android.app.Application
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.tegro.yamp.data.player.PlaybackCacheMigration
 import org.tegro.yamp.data.player.StreamCache
 import org.tegro.yamp.domain.repository.SettingsRepository
 
@@ -91,5 +96,18 @@ class SettingsRepositoryImplTest {
         assertEquals(0L, StreamCache.bytesOf(0))
         assertEquals(1024L * 1024 * 1024, StreamCache.bytesOf(1024))
         assertEquals(20L * 1024 * 1024 * 1024, StreamCache.bytesOf(20480))
+    }
+
+    @Test
+    fun theRoadReserveSizeIsNotASettingAnyMoreAndTheCleanupLeavesNoTraceOfIt() = runBlocking {
+        val reserveSize = intPreferencesKey("road_reserve_mb")
+        assertFalse("not in the defaults", "road_reserve_mb" in repository.allSettings.first())
+        context.dataStore.edit { it[reserveSize] = 1024 }
+
+        PlaybackCacheMigration.removeRoadReserve(context)
+
+        assertNull(context.dataStore.data.first()[reserveSize])
+        assertFalse("road_reserve_mb" in repository.allSettings.first())
+        assertTrue(context.dataStore.data.first()[booleanPreferencesKey("playback_cache_migrated")] == true)
     }
 }

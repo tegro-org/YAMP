@@ -80,7 +80,7 @@ class StreamCache internal constructor(
     private val indexDispatcher: CoroutineDispatcher = defaultIndexDispatcher(),
     private val clock: () -> Long = System::currentTimeMillis,
     private val freeBytes: () -> Long = { freeSpaceOf(dir) }
-) : CachedStreams {
+) : CachedStreams, PlaybackCacheView {
 
     /** The downloads of converted streams (D91): they read through [wrap] as route 2 and are imported here when complete. */
     val progressive = ProgressiveDownloads(partsDir, downloadSource, ::importPart)
@@ -152,7 +152,7 @@ class StreamCache internal constructor(
      * The tracks ahead of the cursor as `account|track|` prefixes ([keyPrefix]), the playing one first: they are not
      * evicted, the playing and the next one never. The controller pushes it when the cursor or the queue changes.
      */
-    fun setUpcoming(prefixes: List<String>) {
+    override fun setUpcoming(prefixes: List<String>) {
         upcoming = buildMap { prefixes.forEachIndexed { at, prefix -> putIfAbsent(prefix, at) } }
     }
 
@@ -239,13 +239,18 @@ class StreamCache internal constructor(
         val now = clock()
         when {
             existing == null || existing.key == key -> {
-                val entry = CachedTrack(parsed.account, parsed.trackId, key, length, existing?.added ?: now, existing?.played, existing?.snapshot)
+                val told = pendingOf(parsed.prefix)
+                val entry = CachedTrack(
+                    parsed.account, parsed.trackId, key, length, existing?.added ?: now,
+                    existing?.played ?: told?.played, existing?.snapshot ?: told?.snapshot
+                )
                 if (entry == existing) return
                 index.put(entry)
                 tracks?.upsert(entry.toRow())
             }
             CacheQuality.isBetter(parsed.quality, existing.quality) -> {
-                val entry = CachedTrack(parsed.account, parsed.trackId, key, length, now, existing.played, existing.snapshot)
+                val told = pendingOf(parsed.prefix)
+                val entry = CachedTrack(parsed.account, parsed.trackId, key, length, now, existing.played ?: told?.played, existing.snapshot ?: told?.snapshot)
                 index.put(entry)
                 tracks?.upsert(entry.toRow())
                 dropWorse(existing.key)
@@ -264,7 +269,7 @@ class StreamCache internal constructor(
     }
 
     /** The one complete copy of a track if it is as good as [wanted] (a quality) or better; [wanted] null takes whatever is there. Memory only. */
-    fun bestComplete(account: String?, trackId: String, wanted: String?, soundCompatible: Boolean = false): CachedTrack? {
+    override fun bestComplete(account: String?, trackId: String, wanted: String?, soundCompatible: Boolean): CachedTrack? {
         if (!enabled || !index.loaded) return null
         val entry = index.get(keyPrefix(account, trackId)) ?: return null
         if (soundCompatible && CacheQuality.isLossless(entry.quality)) return null
@@ -273,37 +278,55 @@ class StreamCache internal constructor(
     }
 
     /** A copy that plays is on disk: complete, and in compatible sound ([soundCompatible]) not lossless. Memory only. */
-    fun hasPlayable(account: String?, trackId: String, soundCompatible: Boolean = false): Boolean =
+    override fun hasPlayable(account: String?, trackId: String, soundCompatible: Boolean): Boolean =
         bestComplete(account, trackId, null, soundCompatible) != null
 
     /** The complete tracks of [account], for the offline mix. Memory only. */
-    fun completeTracks(account: String, soundCompatible: Boolean = false): List<CachedTrack> =
+    override fun completeTracks(account: String, soundCompatible: Boolean): List<CachedTrack> =
         if (!enabled || !index.loaded) emptyList()
         else index.all().filter { it.account == account && !(soundCompatible && CacheQuality.isLossless(it.quality)) }
 
-    /** A track starts: its play time is kept, which puts it first among those that go. On IO, in order with the other index changes. */
-    fun markPlayed(account: String?, trackId: String) {
+    /**
+     * What the controller told of tracks that are not complete yet (the one playing, the next): their play time and what
+     * they are, kept until the entry is made (a few at a time: the playing, the next and the ones just left).
+     */
+    private class Told(val played: Long?, val snapshot: TrackSnapshot?)
+
+    private val told = object : LinkedHashMap<String, Told>(TOLD_TRACKS, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Told>): Boolean = size > TOLD_TRACKS
+    }
+
+    private fun pendingOf(prefix: String): Told? = synchronized(told) { told[prefix] }
+
+    /**
+     * A track starts: its play time is kept, which puts it first among those that go. The index and the row change on IO,
+     * in order with the other index changes; a track that is not complete yet gets it when it is ([told]).
+     */
+    override fun markPlayed(account: String?, trackId: String) {
         val prefix = keyPrefix(account, trackId)
+        val at = clock()
+        synchronized(told) { told[prefix] = Told(at, told[prefix]?.snapshot) }
         post {
             val entry = index.get(prefix) ?: return@post
-            val at = clock()
             index.put(entry.copy(played = at))
             tracks?.markPlayed(entry.account, entry.trackId, at)
         }
     }
 
-    /** What a cached track is (the offline mix shows it): kept with the entry and its row. On IO. */
-    fun setSnapshot(account: String?, trackId: String, snapshot: TrackSnapshot) {
+    /** What a cached track is (the offline mix shows it): kept with the entry and its row, or until the entry is made. On IO. */
+    override fun setSnapshot(account: String?, trackId: String, snapshot: TrackSnapshot) {
         val prefix = keyPrefix(account, trackId)
+        synchronized(told) { told[prefix] = Told(told[prefix]?.played, snapshot) }
         post {
             val entry = index.get(prefix) ?: return@post
+            if (entry.snapshot == snapshot) return@post
             index.put(entry.copy(snapshot = snapshot))
             tracks?.setSnapshot(entry.account, entry.trackId, snapshot.ref, snapshot.title, snapshot.artist, snapshot.album, snapshot.coverUrl, snapshot.durationMs)
         }
     }
 
     /** [key] goes with its entry and row (a copy that failed). On IO. */
-    fun remove(key: String) {
+    override fun remove(key: String) {
         post {
             streams.remove(key)
             readTo.remove(key)
@@ -347,6 +370,13 @@ class StreamCache internal constructor(
 
     /** The last stream seen for a key: a track whose bytes are all on disk plays from it with no fresh link. */
     private val streams = ConcurrentHashMap<String, ResolvedStream>()
+
+    override fun rememberedStream(key: String): ResolvedStream? = streams[key]
+
+    override fun storedStream(key: String): ResolvedStream? = streams[key] ?: run {
+        val stored = runCatching { cache.getContentMetadata(key).get(META_STREAM, null as String?) }.getOrNull()
+        stored?.let { StoredStream.decode(it, key) }?.also { streams[key] = it }
+    }
 
     /** Told the key each time a track is handed out from disk with no link (the journal's `CACHE offline start`). */
     @Volatile
@@ -460,11 +490,7 @@ class StreamCache internal constructor(
             ?: run {
                 // After a restart: what was kept with the entry in the cache's database
                 val keys = runCatching { cache.keys.filter { it.startsWith(keyPrefix) } }.getOrDefault(emptyList())
-                keys.firstNotNullOfOrNull { key ->
-                    if (!isComplete(key)) return@firstNotNullOfOrNull null
-                    val stored = runCatching { cache.getContentMetadata(key).get(META_STREAM, null as String?) }.getOrNull()
-                    stored?.let { StoredStream.decode(it, key) }?.also { streams[key] = it }
-                }
+                keys.firstNotNullOfOrNull { key -> if (isComplete(key)) storedStream(key) else null }
             }
         found?.cacheKey?.let { key -> onOfflineStart?.invoke(key) }
         return found
@@ -759,6 +785,9 @@ class StreamCache internal constructor(
 
         /** The last keys a player opened that are kept as the playing and the next track. */
         private const val RECENT_KEYS = 3
+
+        /** How many tracks' play time and snapshot wait for their entry ([Told]). */
+        private const val TOLD_TRACKS = 16
         private const val IDLE_ROUNDS = 3
         private const val BYTES_PER_KBPS_SECOND = 125L
         private const val MS_PER_SECOND = 1000L

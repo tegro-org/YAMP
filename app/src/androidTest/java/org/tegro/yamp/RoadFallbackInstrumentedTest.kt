@@ -8,10 +8,18 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.tegro.yamp.data.dto.ArtistDto
 import org.tegro.yamp.data.dto.TrackDetailsDto
+import android.net.Uri
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.FileDataSource
+import androidx.media3.datasource.cache.CacheWriter
 import org.tegro.yamp.data.network.TrackPreloadManager
+import org.tegro.yamp.data.player.OfflineMix
+import org.tegro.yamp.data.player.StreamCache
+import org.tegro.yamp.domain.provider.ResolvedStream
+import org.tegro.yamp.domain.provider.StreamQuality
 import org.tegro.yamp.data.player.LinkState
 import org.tegro.yamp.data.player.PlaylistSource
-import org.tegro.yamp.data.provider.yandex.reserve.RoadReserve
 import org.tegro.yamp.presentation.main.MainViewModel
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonPrimitive
@@ -28,8 +36,10 @@ import kotlin.math.sin
 
 /**
  * The real player with the network really turned off: what plays when, and what happens when it comes
- * back. No account is needed: the tracks in the reserve are generated here.
+ * back. The tracks in the Playback cache are generated here, under the account the player is in (an account signed in
+ * on the device keeps the offline-mix case working: the mix reads the caches of the signed-in accounts).
  */
+@UnstableApi
 @RunWith(AndroidJUnit4::class)
 class RoadFallbackInstrumentedTest {
 
@@ -37,7 +47,8 @@ class RoadFallbackInstrumentedTest {
     private val context = instrumentation.targetContext
     private lateinit var scenario: ActivityScenario<MainActivity>
     private lateinit var vm: MainViewModel
-    private lateinit var reserve: RoadReserve
+    private lateinit var controller: Any
+    private lateinit var cache: StreamCache
 
     private fun shell(command: String) {
         instrumentation.uiAutomation.executeShellCommand(command).close()
@@ -64,11 +75,22 @@ class RoadFallbackInstrumentedTest {
         durationMs = 60_000
     )
 
-    /** A minute of a quiet tone: a real file for the real player. */
-    private fun addToReserve(vararg tracks: TrackDetailsDto) = runBlocking {
+    /** The account the player keeps its cache entries under (`none` with nobody signed in). */
+    private fun accountKey(): String? = (controller.javaClass.getMethod("getPlayingAccount").invoke(controller) as org.tegro.yamp.domain.account.AccountId?)?.value
+
+    /**
+     * A minute of a quiet tone: a real file for the real player, complete in the Playback cache as an MP3 192 under the
+     * account's key, named so that the offline mix can show it.
+     */
+    private fun addToCache(vararg tracks: TrackDetailsDto) = runBlocking {
         for (track in tracks) {
-            val temp = File(context.cacheDir, "${track.idString}.wav").apply { writeBytes(toneWav(seconds = 60)) }
-            assertTrue(reserve.adopt(track, temp, TrackPreloadManager.StreamQuality("mp3", 192)))
+            val file = File(context.filesDir, "${track.idString}.wav").apply { writeBytes(toneWav(seconds = 60)) }
+            val uri = Uri.fromFile(file)
+            val key = StreamCache.key(accountKey(), track.idString, "mp3-192")
+            CacheWriter(cache.writingSource(FileDataSource()), DataSpec.Builder().setUri(uri).setKey(key).build(), null, null).cache()
+            cache.remember(ResolvedStream(uri.toString(), quality = StreamQuality("mp3", 192), cacheKey = key))
+            cache.setSnapshot(accountKey(), track.idString, OfflineMix.snapshotOf(track.toTrack()))
+            waitUntil(10_000, "${track.idString} is complete in the cache") { cache.hasPlayable(accountKey(), track.idString) }
         }
     }
 
@@ -100,23 +122,24 @@ class RoadFallbackInstrumentedTest {
         setNetwork(true)
         scenario = ActivityScenario.launch(MainActivity::class.java)
         scenario.onActivity { vm = ViewModelProvider(it)[MainViewModel::class.java] }
-        // The reserve the player itself plays from (the settings page holds the same singleton)
-        val controller = MainViewModel::class.java.getDeclaredField("playbackController").run {
+        // The cache the player itself plays from (the settings page holds the same singleton)
+        controller = MainViewModel::class.java.getDeclaredField("playbackController").run {
             isAccessible = true
             get(vm)!!
         }
-        reserve = controller.javaClass.getDeclaredField("reserve").run {
+        cache = controller.javaClass.getDeclaredField("playbackCache").run {
             isAccessible = true
-            get(controller) as RoadReserve
+            get(controller) as StreamCache
         }
-        runBlocking { reserve.clear() }
+        cache.clear()
     }
 
     @After
     fun tearDown() {
         setNetwork(true)
         instrumentation.runOnMainSync { vm.stopAndClearPlayer() }
-        runBlocking { reserve.clear() }
+        cache.clear()
+        context.filesDir.listFiles { f -> f.name.endsWith(".wav") }?.forEach { it.delete() }
         scenario.close()
     }
 
@@ -131,9 +154,9 @@ class RoadFallbackInstrumentedTest {
     }
 
     @Test
-    fun noConnectionPlaysTheReserveCopyAndSaysItsQuality() {
+    fun noConnectionPlaysTheCachedCopyAndSaysItsQuality() {
         val a = track("road_a")
-        addToReserve(a)
+        addToCache(a)
         goOffline()
 
         play(a, listOf(a))
@@ -147,7 +170,7 @@ class RoadFallbackInstrumentedTest {
         val missing = track("road_missing")
         val a = track("road_a")
         val b = track("road_b")
-        addToReserve(a, b)
+        addToCache(a, b)
         val queue = listOf(missing, a, b)
         goOffline()
 
@@ -162,11 +185,11 @@ class RoadFallbackInstrumentedTest {
     }
 
     @Test
-    fun withTheQueueOutOfReachTheRestOfTheReservePlaysThenTheQueueComesBack() {
+    fun withTheQueueOutOfReachTheRestOfTheCachePlaysThenTheQueueComesBack() {
         val x = track("road_x")
         val y = track("road_y")
         val saved = track("road_saved")
-        addToReserve(saved)
+        addToCache(saved)
         goOffline()
 
         play(x, listOf(x, y))
@@ -190,7 +213,7 @@ class RoadFallbackInstrumentedTest {
         waitUntil(10_000, "no spinner stuck") { !vm.isBuffering.value }
 
         // The next track appears on the device; the connection comes back: the music continues unasked
-        addToReserve(z)
+        addToCache(z)
         setNetwork(true)
         waitUntil(60_000, "the connection is back") { vm.linkState.value == LinkState.GOOD }
         assertPlaysAudibly(z.idString)
@@ -199,8 +222,8 @@ class RoadFallbackInstrumentedTest {
     @Test
     fun aDropMidTrackContinuesFromTheCopyAtTheSameSecond() {
         val a = track("road_stream")
-        addToReserve(a)
-        // A better stream than the copy: the track starts from the network, as with a good link
+        addToCache(a)
+        // A better stream than the copy (MP3 320 over the cached 192): the track starts from the network, as with a good link
         val preload = MainViewModel::class.java.getDeclaredField("playbackController").run {
             isAccessible = true
             get(vm)

@@ -119,14 +119,15 @@ class TrackPreloadManager @Inject constructor(
     }
 
     /**
-     * The ordinary stream the service offers this app, for the road reserve: full tracks only (without a
-     * subscription there are just previews, so null), and only what download-info lists.
+     * The ordinary stream the service offers this app: full tracks only (without a subscription there are just
+     * previews, so null), and only what download-info lists. Nothing calls it since the road reserve stopped (5a-1,
+     * step 3); the cache keeper (step 4) takes the playback quality instead and this goes then.
      */
     override suspend fun resolveOrdinaryStream(trackId: String, account: AccountId?): ResolvedStream? = withContext(Dispatchers.IO) {
         try {
             val forAccount = accountOf(account)
             val offered = clients.api(forAccount).getTrackDownloadInfo(trackId).result.orEmpty()
-            // An economy account's reserve takes its economy variant: the reserve saves traffic, it doesn't spend more
+            // An economy account takes its economy variant: it saves traffic, it doesn't spend more
             val order = if (soundMode.economyFor(forAccount)) StreamVariants.economy(offered) else StreamVariants.ranked(offered)
             order.filter { !it.preview }.firstNotNullOfOrNull { variant ->
                 resolveXmlToStreamUrl(clients.http(forAccount), variant.downloadInfoUrl, variant.codec)?.let { url ->
@@ -169,6 +170,8 @@ class TrackPreloadManager @Inject constructor(
 
     /** Main-thread friendly [playableCopy]: answers from memory. */
     override fun hasPlayableCopy(trackId: String): Boolean = downloadManager.isKnownDownloaded(trackId) && !isSilentCopy(trackId)
+
+    override fun isCompatibleSound(account: AccountId?): Boolean = soundMode.compatibleFor(accountOf(account))
 
     private fun isSilentCopy(trackId: String): Boolean =
         soundMode.compatible.value && downloadManager.downloadedQuality(trackId)?.isLossless == true

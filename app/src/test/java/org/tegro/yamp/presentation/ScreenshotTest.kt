@@ -362,7 +362,7 @@ class ScreenshotTest {
 
     private val settingsState = org.tegro.yamp.presentation.main.components.SettingsUiState(
         accountName = "Тестовый Аккаунт", hasPlus = true, crashReports = 0,
-        crossfadeMs = 3000, reserveMb = 100, reserveUsedBytes = 64L * 1024 * 1024, cacheSizeBytes = 1_288_000_000L,
+        crossfadeMs = 3000, cacheSizeBytes = 1_288_000_000L,
         equalizerAvailable = true,
         storage = org.tegro.yamp.data.download.StorageStatus(cardAvailable = true, onCard = false, cardFreeBytes = 21_400_000_000L)
     )

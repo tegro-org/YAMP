@@ -144,6 +144,10 @@ object PlayerModule {
             }
         }
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            // The road reserve is folded into this cache: its files and its size setting go once (5a-1, step 3)
+            runCatching { org.tegro.yamp.data.player.PlaybackCacheMigration.removeRoadReserve(context) }
+        }
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             // Older builds' playing-track copies and partial entries of streams with no length can never complete
             cache.dropStaleEntries()
             // The track index is built here, once (D-J): a track that is already a download leaves the cache; a Jellyfin
@@ -167,6 +171,10 @@ object PlayerModule {
 
     @Provides
     fun provideCachedStreams(cache: StreamCache): org.tegro.yamp.data.player.CachedStreams = cache
+
+    /** What the controller asks of the cache: the track index, from memory (docs/playback-cache.md). */
+    @Provides
+    fun providePlaybackCacheView(cache: StreamCache): org.tegro.yamp.data.player.PlaybackCacheView = cache
 
     @Provides
     @Singleton

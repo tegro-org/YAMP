@@ -26,7 +26,10 @@ class FakeTrackUrlResolver : TrackUrlResolver {
 
     fun url(trackId: String) = "https://stream.example/$trackId.mp3"
 
-    override fun qualityOf(trackId: String): TrackPreloadManager.StreamQuality? = null
+    /** What the stream of a track is (the quality part of its cache key); none: unknown, key "default". */
+    val qualities = mutableMapOf<String, TrackPreloadManager.StreamQuality>()
+
+    override fun qualityOf(trackId: String): TrackPreloadManager.StreamQuality? = qualities[trackId]
     override fun offeredOf(trackId: String): String? = null
     override fun getResolvedUrl(trackId: String, account: AccountId?): String? = null
 
@@ -40,6 +43,10 @@ class FakeTrackUrlResolver : TrackUrlResolver {
     override suspend fun resolveOrdinaryStream(trackId: String, account: AccountId?): TrackPreloadManager.ResolvedStream? = null
     override fun playableCopy(trackId: String): File? = null
     override fun hasPlayableCopy(trackId: String): Boolean = trackId in copies
+
+    /** The account's sound is compatible: a lossless copy in the cache is not offered. */
+    var compatibleSound = false
+    override fun isCompatibleSound(account: AccountId?): Boolean = compatibleSound
 
     override fun evictUrl(trackId: String, account: AccountId?) {
         evicted += trackId

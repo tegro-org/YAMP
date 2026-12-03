@@ -335,8 +335,6 @@ internal fun LibraryTab(
             onBluetoothAutoplayChange = settingsVm::setBluetoothAutoplay,
             onSkipExplicitChange = settingsVm::setSkipExplicit,
             onListeningHistoryChange = settingsVm::setListeningHistory,
-            onReserveChange = settingsVm::setReserveMb,
-            onClearReserve = settingsVm::clearReserve,
             onStreamCacheChange = settingsVm::setStreamCacheMb,
             onClearStreamCache = settingsVm::clearStreamCache,
             onDownloadAll = { viewModel.downloadAllLikedTracks() },

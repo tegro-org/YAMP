@@ -21,7 +21,8 @@ import javax.inject.Singleton
  * Yandex streams (docs/phase-3-providers.md step 4, D74) over [TrackUrlResolver] — the upstream-hot
  * `TrackPreloadManager` stays as it is (A3); this only says what it found in the neutral terms.
  *
- * Order: a downloaded or reserve copy on the device, a link resolved earlier and still fresh, then the network.
+ * Order: a downloaded copy on the device, a link resolved earlier and still fresh, then the network; with no link to
+ * be had, a track whose bytes are all in the Playback cache.
  * FM stations (`radio_…`) are not resolved here — their stream is the station's own URL.
  */
 class YandexStreamResolver internal constructor(
@@ -60,7 +61,7 @@ class YandexStreamResolver internal constructor(
         cached(track)?.let { return Outcome.Ok(it) }
         if (id.startsWith(RADIO_PREFIX)) return Outcome.Err(ProviderError.NotFound)
         val url = links.getOrFetchUrl(id, account)?.takeIf { it.isNotBlank() }
-            ?: return streamCache.completeStreamFor(org.tegro.yamp.data.player.StreamCache.keyPrefix(account?.value, id))
+            ?: return withContext(dispatchers.io) { streamCache.completeStreamFor(org.tegro.yamp.data.player.StreamCache.keyPrefix(account?.value, id)) }
                 ?.let { Outcome.Ok(it) }
                 ?: Outcome.Err(ProviderError.Unavailable("no stream link"))
         // Kept with the cache entry: once all its bytes are on disk it plays offline, also after a restart

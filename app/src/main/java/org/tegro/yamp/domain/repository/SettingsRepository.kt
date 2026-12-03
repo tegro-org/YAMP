@@ -32,8 +32,6 @@ interface SettingsRepository {
     val uiScaleManual: Flow<Float>
     /** The update the user chose to skip ("1.9.3"); the launch check does not offer it again. */
     val skippedUpdateVersion: Flow<String?>
-    /** The road reserve in megabytes, one of [ROAD_RESERVE_SIZES_MB]; 0 turns it off. */
-    val roadReserveMb: Flow<Int>
 
     /** The Music tab's «Недавно добавленные» block (Jellyfin and This device). */
     val showRecentlyAdded: Flow<Boolean>
@@ -50,7 +48,6 @@ interface SettingsRepository {
     suspend fun setUiScaleAuto(enabled: Boolean)
     suspend fun setUiScaleManual(scale: Float)
     suspend fun setSkippedUpdateVersion(version: String?)
-    suspend fun setRoadReserveMb(megabytes: Int)
     suspend fun setShowRecentlyAdded(enabled: Boolean)
     suspend fun setMusicViewMode(value: org.tegro.yamp.domain.model.ViewMode)
 
@@ -219,7 +216,6 @@ interface SettingsRepository {
         const val DEFAULT_UI_SCALE = 1.0f
         const val MIN_UI_SCALE = 0.5f
         const val MAX_UI_SCALE = 2.0f
-        const val DEFAULT_ROAD_RESERVE_MB = 100
         const val DEFAULT_STREAM_CACHE_MB = 5120
         /** The stream cache has no size limit (`StreamCache.bytesOf` turns it into `Long.MAX_VALUE`). */
         const val UNLIMITED_CACHE_MB = -1
@@ -238,6 +234,8 @@ interface SettingsRepository {
             stored == 2048 -> 5120
             else -> 0
         }
+
+        /** The sizes of the road reserve's row, which step 5 of 5a-1 replaces with the Storage page; the reserve itself is gone. */
         val ROAD_RESERVE_SIZES_MB = listOf(0, 100, 300, 500, 1024)
     }
 }

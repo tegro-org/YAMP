@@ -31,6 +31,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNotEquals
 import org.tegro.yamp.domain.repository.PlaybackFailure
+import org.tegro.yamp.data.player.TrackSnapshot
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -65,7 +66,6 @@ import org.tegro.yamp.data.queue.QueueManager
 import org.tegro.yamp.data.provider.yandex.queue.QueueTrackBridge
 import org.tegro.yamp.data.queue.RoomQueueStore
 import org.tegro.yamp.data.repository.RadioRepository
-import org.tegro.yamp.data.provider.yandex.reserve.RoadReserve
 import org.tegro.yamp.di.DispatcherProvider
 import org.tegro.yamp.domain.queue.MediaRef
 import org.tegro.yamp.domain.queue.QueueKind
@@ -131,6 +131,8 @@ class PlaybackControllerTest {
     private val settings = FakeSettingsRepository()
     private val engine = FakePlayerRepository(context)
     private val nextFetch = org.tegro.yamp.data.player.fakes.FakeNextTrackFetch()
+    /** The Playback cache's index: a test makes tracks complete in it ([FakePlaybackCache.put]). */
+    private val cache = org.tegro.yamp.data.player.fakes.FakePlaybackCache()
     private val resolver = FakeTrackUrlResolver()
     private val store = PlaybackStateStore(context, json)
     /**
@@ -225,7 +227,7 @@ class PlaybackControllerTest {
             context, clients, auth, engine,
             TrackDownloadManager(context, client), resolver, cacheManager, org.tegro.yamp.data.provider.radio.FmRadio(context, RadioRepository(context)),
             queueManager, legacyImport, db.dao(),
-            settings, NetworkMonitor(context), RoadReserve(context, client, json),
+            settings, NetworkMonitor(context), cache,
             journal, DiagnosticLog(context, settings), history,
             org.tegro.yamp.data.account.AccountContext(auth, queueManager, jellyfin, local),
             org.tegro.yamp.data.provider.StreamResolvers { account ->
@@ -606,13 +608,14 @@ class PlaybackControllerTest {
     fun offlineAJellyfinTrackAllInTheDiskCachePlaysAndOneNotThereIsPassedOver() {
         // gap (b): with no connection, a fully cached Jellyfin stream plays by its key; a track not on the device is skipped
         val (controller, home, jellyfinTracks) = jellyfinSetup("controller_jellyfin_offline")
-        nextFetch.cached["j2"] = org.tegro.yamp.data.player.StreamCache.CachedState.COMPLETE
+        cache.put(home.id.value, "j2", "direct", url = "http://10.0.2.2:8096/Audio/j2/universal")
         goOffline()
 
         controller.playInAccount(home.id, jellyfinTracks, "j1")
         controller.settle()
 
         assertEquals("http://10.0.2.2:8096/Audio/j2/universal", engine.played.lastOrNull()?.url)
+        assertEquals("by its own key: the cache reads the disk, not the link", cache.key(home.id.value, "j2"), engine.played.lastOrNull()?.key)
         assertTrue("j1 is not on the device: never handed to the engine", engine.played.none { it.url?.endsWith("/j1/universal") == true })
     }
 
@@ -800,14 +803,14 @@ class PlaybackControllerTest {
 
     /**
      * b85 checkpoint: a next track already on disk (the one just left by a skip back) is ready at once — even while the
-     * engine is still settling, when the preload itself waits; its start on disk is ready too, the rest fills in.
+     * engine is still settling, when the preload itself waits. The cache index says so, from memory (5a-1, step 3).
      */
     @Test
     fun aNextTrackAlreadyOnDiskIsReadyAtOnceAfterASkipBack() {
         val controller = controller()
         val tracks = playlist("1", "2", "3")
         controller.playing("2", tracks)
-        nextFetch.cached["2"] = org.tegro.yamp.data.player.StreamCache.CachedState.COMPLETE
+        cache.put(account, "2", "mp3-192")
         engine.unsettled = true
 
         controller.playPrev()
@@ -815,11 +818,313 @@ class PlaybackControllerTest {
 
         assertEquals("1", controller.currentTrack.value?.idString)
         assertEquals(org.tegro.yamp.domain.player.NextTrack.Ready("2", onDisk = true), controller.nextTrack.value)
+    }
 
-        nextFetch.cached["3"] = org.tegro.yamp.data.player.StreamCache.CachedState.START
+    // --- The Playback cache decides where a track's bytes come from (5a-1, step 3; docs/playback-cache.md) ---
+
+    /** The signed-in Yandex account's key (`yandex:<uid>`): what a stream and its cache entry are kept under. */
+    private val account = "yandex:1001"
+
+    /** A wait past the controller's link-stall watchdog (6 s). */
+    private val LINK_STALL_PLUS = 7_000L
+
+    private fun snapshot(id: String) = TrackSnapshot("yandex:track:$id", "Track $id", "Artist $id", durationMs = 200_000L)
+
+    @Test
+    fun offlineACachedYandexTrackPlaysFromTheCacheByItsOwnKeyWithNoLink() {
+        val controller = controller()
+        val tracks = playlist("1", "2")
+        val copy = cache.put(account, "1", "mp3-192")
+        goOffline()
+
+        controller.playTrack("1", tracks, PlaylistSource.LIBRARY)
+        controller.settle()
+
+        val played = engine.played.single()
+        assertEquals("1", played.trackId)
+        assertEquals("its own key: the cache reads the disk, never the link kept with it", copy.key, played.key)
+        assertTrue("no link was asked for", resolver.fetched.isEmpty())
+        assertEquals("from the start of the track", 0L, played.positionMs)
+    }
+
+    @Test
+    fun theColdOfflineStartReadsTheStreamKeptWithTheEntryOffTheMainThreadAndPlaysIt() {
+        val controller = controller()
+        val tracks = playlist("1")
+        val copy = cache.put(account, "1", "mp3-192")
+        cache.inMemory = false
+        goOffline()
+
+        controller.playTrack("1", tracks, PlaylistSource.LIBRARY)
+        // the read hops to the real IO dispatcher: wait for it to land rather than for virtual time
+        await { while (engine.played.isEmpty()) kotlinx.coroutines.delay(5) }
+        controller.settle()
+
+        assertEquals("the stream was read from the cache's database once", 1, cache.storedReads.get())
+        assertEquals(copy.key, engine.played.single().key)
+    }
+
+    @Test
+    fun offlineATrackNotInTheCacheIsPassedOverToTheNextOneThatIs() {
+        val controller = controller()
+        val tracks = playlist("1", "2")
+        val second = cache.put(account, "2", "mp3-192")
+        goOffline()
+
+        controller.playTrack("1", tracks, PlaylistSource.LIBRARY)
+        controller.settle()
+
+        assertEquals(listOf("2"), engine.played.map { it.trackId })
+        assertEquals(second.key, engine.played.single().key)
+    }
+
+    @Test
+    fun theCacheIsOffAndNothingIsOnTheDevice() {
+        val controller = controller()
+        val tracks = playlist("1")
+        goOffline()
+
+        controller.playTrack("1", tracks, PlaylistSource.LIBRARY)
+        controller.settle()
+
+        assertTrue("nothing to play, nothing handed to the engine", engine.played.isEmpty())
+    }
+
+    @Test
+    fun onlineACompleteCopyOfAnotherKeyAsGoodOrBetterPlaysInsteadOfTheStream() {
+        val controller = controller()
+        val tracks = playlist("1")
+        // The stream of the account's quality now is MP3 192; the cache holds the MP3 320 (saved on Wi-Fi)
+        resolver.qualities["1"] = org.tegro.yamp.data.network.TrackPreloadManager.StreamQuality("mp3", 192)
+        val copy = cache.put(account, "1", "mp3-320")
+
+        controller.playTrack("1", tracks, PlaylistSource.LIBRARY)
+        controller.settle()
+
+        assertEquals(copy.key, engine.played.single().key)
+    }
+
+    @Test
+    fun onlineAWorseCopyIsNoReasonToSkipTheStream() {
+        val controller = controller()
+        val tracks = playlist("1")
+        resolver.qualities["1"] = org.tegro.yamp.data.network.TrackPreloadManager.StreamQuality("flac", 1411)
+        cache.put(account, "1", "mp3-320")
+
+        controller.playTrack("1", tracks, PlaylistSource.LIBRARY)
+        controller.settle()
+
+        val played = engine.played.single()
+        assertEquals(resolver.url("1"), played.url)
+        assertEquals("the stream's own key, which the cache replaces the worse copy under", "$account|1|flac-1411", played.key)
+    }
+
+    @Test
+    fun onlineACompleteCopyOfTheStreamsOwnKeyIsReadByTheStreamWithNoReopen() {
+        val controller = controller()
+        val tracks = playlist("1")
+        resolver.qualities["1"] = org.tegro.yamp.data.network.TrackPreloadManager.StreamQuality("mp3", 192)
+        cache.put(account, "1", "mp3-192")
+
+        controller.playTrack("1", tracks, PlaylistSource.LIBRARY)
+        controller.settle()
+
+        val played = engine.played.single()
+        assertEquals("the resolved stream: route 1 of the cache reads its key from disk", resolver.url("1"), played.url)
+        assertEquals("$account|1|mp3-192", played.key)
+    }
+
+    @Test
+    fun aLosslessCopyIsNotOfferedInCompatibleSound() {
+        val controller = controller()
+        val tracks = playlist("1")
+        resolver.compatibleSound = true
+        cache.put(account, "1", "flac-1411")
+        goOffline()
+
+        controller.playTrack("1", tracks, PlaylistSource.LIBRARY)
+        controller.settle()
+
+        assertTrue("it would play silent: not on the device", engine.played.isEmpty())
+    }
+
+    @Test
+    fun aStreamThatFailsOnTheNetworkContinuesFromTheSameSecondFromTheCopyOfAnotherKey() {
+        val controller = controller()
+        val tracks = playlist("1", "2")
+        // Streaming the account's best (FLAC); only the economy copy (saved on mobile data) is in the cache
+        resolver.qualities["1"] = org.tegro.yamp.data.network.TrackPreloadManager.StreamQuality("mp3", 128)
+        controller.playing("1", tracks)
+        val copy = cache.put(account, "1", "mp3-320")
+        engine.progress.value = 42_000L
+
+        engine.fail("1", 42_000L, "ERROR_CODE_IO_NETWORK_CONNECTION_FAILED")
+        controller.settle()
+
+        val resumed = engine.played.single()
+        assertEquals(copy.key, resumed.key)
+        assertEquals("from the same second", 42_000L, resumed.positionMs)
+    }
+
+    @Test
+    fun aStallWithTheCopyOfAnotherKeyReopensFromItAndOneOnTheKeyItReadsDoesNot() {
+        val controller = controller()
+        val tracks = playlist("1", "2")
+        resolver.qualities["1"] = org.tegro.yamp.data.network.TrackPreloadManager.StreamQuality("mp3", 128)
+        resolver.qualities["2"] = org.tegro.yamp.data.network.TrackPreloadManager.StreamQuality("mp3", 128)
+        controller.playing("1", tracks)
+        // The playing key is complete: it reads the disk, a stall is not the link and a reopen would only restart it
+        cache.put(account, "1", "mp3-128")
+        engine.progress.value = 20_000L
+        engine.isBuffering.value = true
+        controller.settle()
+        passes(LINK_STALL_PLUS)
+        assertTrue("no reopen", engine.played.isEmpty())
+        engine.isBuffering.value = false
+        controller.settle()
+
+        // Another key is complete: the stall reopens from it at the second the music stood still
+        cache.put(account, "1", "mp3-320")
+        engine.isBuffering.value = true
+        controller.settle()
+        passes(LINK_STALL_PLUS)
+
+        val reopened = engine.played.single()
+        assertEquals("$account|1|mp3-320", reopened.key)
+        assertEquals(20_000L, reopened.positionMs)
+    }
+
+    @Test
+    fun aCachedCopyThatDoesNotPlayIsRemovedFromTheCache() {
+        val controller = controller()
+        val tracks = playlist("1", "2")
+        val copy = cache.put(account, "1", "mp3-192")
+        goOffline()
+        controller.playTrack("1", tracks, PlaylistSource.LIBRARY)
+        controller.settle()
+        engine.sounds()
+
+        engine.fail("1", 3_000L, "ERROR_CODE_DECODING_FAILED")
+        controller.settle()
+
+        assertEquals(listOf(copy.key), cache.removed)
+    }
+
+    @Test
+    fun offlineTheMixIsBuiltFromEveryAccountsCompleteTracksOnePerTrackAndEachPlaysThroughItsOwnKey() {
+        val (controller, home, jellyfinTracks) = jellyfinSetup("controller_mix_accounts")
+        val second = org.tegro.yamp.domain.model.UserAccount(uid = "1002", login = "passenger", token = "token2")
+        auth.allAccounts.value = auth.allAccounts.value + second
+        val jellyfinRef = jellyfinTracks[0].ref.value
+        cache.put(account, "5", "mp3-192", snapshot("5"))
+        // The same track cached under the other Yandex account too: it is one track
+        cache.put("yandex:1002", "5", "mp3-192", snapshot("5"))
+        cache.put("yandex:1002", "6", "mp3-192", snapshot("6"))
+        cache.put(home.id.value, "j1", "direct", TrackSnapshot(jellyfinRef, "Song j1", "", durationMs = 180_000L), url = "http://10.0.2.2:8096/Audio/j1/universal")
+        // A cached track no snapshot names cannot be shown
+        cache.put(account, "7", "mp3-192")
+        goOffline()
+
+        controller.playTrack("1", playlist("1", "2"), PlaylistSource.LIBRARY)
+        controller.settle()
+
+        val mix = controller.activeQueue.value!!
+        assertEquals(PlaybackController.OFFLINE_MIX_ORIGIN, mix.queue.origin)
+        assertEquals(setOf("5", "6", "j1"), mix.tracks.map { it.ref.id }.toSet())
+        assertEquals("one entry per track", 3, mix.tracks.size)
+        val keyOf = mapOf(
+            "5" to cache.key(account, "5"), "6" to cache.key("yandex:1002", "6"), "j1" to cache.key(home.id.value, "j1")
+        )
+        val first = engine.played.last()
+        assertEquals("the first plays through its own account's key", keyOf[first.trackId], first.key)
+        // The others come in turn, each through its own key: the Jellyfin one is not played by the Yandex context
+        repeat(2) {
+            engine.sounds()
+            controller.playNext()
+            controller.settle()
+            val played = engine.played.last()
+            assertEquals("${played.trackId} through its own account's key", keyOf[played.trackId], played.key)
+        }
+        assertEquals("every track of the mix played once", setOf("5", "6", "j1"), engine.played.map { it.trackId }.toSet())
+    }
+
+    @Test
+    fun aNetworkFailureWithNothingCachedOfTheTrackGoesToTheMixOfWhatIsCachedElsewhere() {
+        val controller = controller()
+        val tracks = playlist("1", "2")
+        resolver.urls["9"] = resolver.url("9")
+        cache.put(account, "9", "mp3-192", snapshot("9"))
+        controller.playing("1", tracks)
+
+        engine.fail("1", 8_000L, "ERROR_CODE_IO_NETWORK_CONNECTION_FAILED")
+        controller.settle()
+
+        assertEquals(PlaybackController.OFFLINE_MIX_ORIGIN, controller.activeQueue.value!!.queue.origin)
+        assertEquals("9", engine.played.last().trackId)
+        assertEquals("the copy plays (as good as the stream's own key)", cache.key(account, "9"), engine.played.last().key)
+    }
+
+    @Test
+    fun aNetworkFailureWithNothingCachedAtAllIsRetriedAsBefore() {
+        val controller = controller()
+        val tracks = playlist("1", "2")
+        controller.playing("1", tracks)
+
+        engine.fail("1", 8_000L, "ERROR_CODE_IO_NETWORK_CONNECTION_FAILED")
+        controller.settle()
+
+        assertTrue("no mix: nothing is cached", controller.activeQueue.value!!.queue.origin != PlaybackController.OFFLINE_MIX_ORIGIN)
+    }
+
+    @Test
+    fun theCacheIsToldWhatPlaysWhatComesNextAndWhatToKeep() {
+        val controller = controller()
+        val tracks = playlist("1", "2", "3")
+
         controller.playTrack("2", tracks, PlaylistSource.LIBRARY)
         controller.settle()
-        assertEquals("its start on disk: a skip to it sounds at once", org.tegro.yamp.domain.player.NextTrack.Ready("3", onDisk = false), controller.nextTrack.value)
+
+        val prefix = { id: String -> org.tegro.yamp.data.player.StreamCache.keyPrefix(account, id) }
+        assertEquals("the playing track and the ones after it, in order: none of them is given up", listOf(prefix("2"), prefix("3")), cache.pushedUpcoming)
+        assertEquals("the track that starts is marked played", listOf(prefix("2")), cache.played)
+        assertEquals("and named, so the offline mix can show it", "Track 2", cache.snapshots[prefix("2")]?.title)
+        assertEquals("yandex:track:2", cache.snapshots[prefix("2")]?.ref)
+    }
+
+    @Test
+    fun theNextTrackIsNamedInTheCacheWhenItIsReadied() {
+        val controller = controller()
+        val tracks = playlist("1", "2")
+        controller.playing("1", tracks)
+        engine.progress.value = 5_000L
+
+        engine.prepareNextTrackEvent.tryEmit(Unit)
+        controller.settle()
+        passes(1_000L)
+
+        val key = org.tegro.yamp.data.player.StreamCache.keyPrefix(account, "2")
+        assertEquals("Track 2", cache.snapshots[key]?.title)
+        assertTrue("not marked played before it plays", key !in cache.played)
+    }
+
+    @Test
+    fun theStandbyOfferedOfflineIsTheCachedCopyByItsOwnKey() {
+        val controller = controller()
+        val tracks = playlist("1", "2")
+        val next = cache.put(account, "2", "mp3-192")
+        controller.playing("1", tracks)
+        goOffline()
+        resolver.fetched.clear()
+        engine.calls.clear()
+
+        engine.prepareNextTrackEvent.tryEmit(Unit)
+        controller.settle()
+        passes(1_000L)
+
+        val standby = engine.calls.last { it.name == "prepareNextTrack" }
+        assertEquals("2", standby.trackId)
+        assertEquals(next.key, standby.key)
+        assertTrue("no link was asked for", resolver.fetched.none { it == "2" })
     }
 
     /**

@@ -26,7 +26,6 @@ class SettingsRepositoryImpl @Inject constructor(
     private val defaults = linkedMapOf(
         "dark_theme" to "true",
         "auto_download_liked" to "false",
-        "road_reserve_mb" to SettingsRepository.DEFAULT_ROAD_RESERVE_MB.toString(),
         "crossfade_ms" to SettingsRepository.DEFAULT_CROSSFADE_MS.toString(),
         "play_pause_ms" to SettingsRepository.DEFAULT_PLAY_PAUSE_MS.toString(),
         "seek_ms" to SettingsRepository.DEFAULT_SEEK_MS.toString(),
@@ -39,7 +38,6 @@ class SettingsRepositoryImpl @Inject constructor(
 
     private val DARK_THEME_KEY = booleanPreferencesKey("dark_theme")
     private val AUTO_DOWNLOAD_KEY = booleanPreferencesKey("auto_download_liked")
-    private val ROAD_RESERVE_MB_KEY = androidx.datastore.preferences.core.intPreferencesKey("road_reserve_mb")
     /** The whole-seconds crossfade of older builds: read when no [CROSSFADE_MS_KEY] is stored yet. */
     private val LEGACY_CROSSFADE_SECONDS_KEY = androidx.datastore.preferences.core.intPreferencesKey("crossfade_seconds")
     private val CROSSFADE_MS_KEY = androidx.datastore.preferences.core.intPreferencesKey("crossfade_ms")
@@ -49,10 +47,6 @@ class SettingsRepositoryImpl @Inject constructor(
 
     override val isDarkTheme: Flow<Boolean> = context.dataStore.data.map { prefs ->
         prefs[DARK_THEME_KEY] ?: true
-    }
-
-    override val roadReserveMb: Flow<Int> = context.dataStore.data.map { prefs ->
-        prefs[ROAD_RESERVE_MB_KEY] ?: SettingsRepository.DEFAULT_ROAD_RESERVE_MB
     }
 
     override val autoDownloadLikedTracks: Flow<Boolean> = context.dataStore.data.map { prefs ->
@@ -169,12 +163,6 @@ class SettingsRepositoryImpl @Inject constructor(
     override suspend fun setStreamCacheMb(megabytes: Int) {
         context.dataStore.edit { prefs ->
             prefs[STREAM_CACHE_MB_KEY] = SettingsRepository.cacheSizeFromStored(megabytes)
-        }
-    }
-
-    override suspend fun setRoadReserveMb(megabytes: Int) {
-        context.dataStore.edit { prefs ->
-            prefs[ROAD_RESERVE_MB_KEY] = megabytes
         }
     }
 

@@ -13,11 +13,6 @@ import org.tegro.yamp.domain.account.accountId
 import org.tegro.yamp.domain.model.WaveTuning
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
-import org.tegro.yamp.utils.prefetchCovers
-import org.tegro.yamp.utils.CoverSize
-import org.tegro.yamp.data.provider.yandex.reserve.RoadReserve
-import org.tegro.yamp.data.provider.yandex.reserve.ReservePolicy
-import org.tegro.yamp.data.provider.yandex.reserve.ReserveKeeper
 import org.tegro.yamp.utils.toCoverUrl
 import org.tegro.yamp.R
 import androidx.core.net.toUri
@@ -119,7 +114,8 @@ class PlaybackController @Inject internal constructor(
     private val cacheDao: CacheDao,
     private val settingsRepository: org.tegro.yamp.domain.repository.SettingsRepository,
     private val networkMonitor: org.tegro.yamp.data.network.NetworkMonitor,
-    private val reserve: RoadReserve,
+    /** The Playback cache's track index (docs/playback-cache.md): what is on the device, from memory. */
+    private val playbackCache: PlaybackCacheView,
     private val journal: PlaybackJournal,
     private val diagnosticLog: org.tegro.yamp.data.diagnostics.DiagnosticLog,
     private val history: org.tegro.yamp.data.history.ListeningHistory,
@@ -179,6 +175,8 @@ class PlaybackController @Inject internal constructor(
 
     init {
         queueManager.active.onEach { refreshDerivedState() }.launchIn(scope + Dispatchers.Unconfined)
+        // The cache is told which tracks it must not give up whenever the cursor or the queue changes (never I/O: a memory swap)
+        queueManager.active.onEach { pushUpcoming(it) }.launchIn(scope)
         liveStation.onEach { refreshDerivedState() }.launchIn(scope + Dispatchers.Unconfined)
         localPlayback.changes.onEach { onVolumesChanged() }.launchIn(scope)
     }
@@ -358,6 +356,12 @@ class PlaybackController @Inject internal constructor(
     @Volatile
     private var blockedStreamHost: String? = null
     private var playingCopyId: String? = null
+    /** The cache entry that plays [playingCopyId]'s copy: what goes if it does not play. */
+    private var playingCopyKey: String? = null
+    /** The cache key the playing track's stream reads; null for a file, or while not known (the warm standby's). */
+    private var playingStreamKey: String? = null
+    /** The key the standby's stream of a track reads (null: a file): what [playingStreamKey] becomes when it takes over. */
+    private var standbyStreamKey: Pair<String, String?>? = null
     /** Nothing on the device to play: the music continues by itself once the connection is back. */
     private var waitingForConnection = false
     /** What the music left for a mix of what is on the device, to go back to once the connection is good. */
@@ -373,31 +377,6 @@ class PlaybackController @Inject internal constructor(
 
     /** The app-made queue the offline mix plays in, so the queue the music left stays as it was (D35). */
     private var offlineMixQueueId: Long? = null
-
-    private val reserveKeeper = ReserveKeeper(
-        scope = scope,
-        reserve = reserve,
-        limitMb = settingsRepository.roadReserveMb,
-        mayFill = combine(
-            playerRepository.isPlaying,
-            _linkState,
-            currentTrack,
-            authRepository.isAuthorized()
-        ) { playing, state, track, signedIn ->
-            playing && signedIn && state == LinkState.GOOD && track?.isRadio != true
-        },
-        resolve = { trackId -> preloadManager.resolveOrdinaryStream(trackId, playbackAccount) },
-        // The reserve fills only while the playing track has sound in hand: the two downloads must not compete
-        streamNeedsTheLine = {
-            isBuffering.value || playerRepository.inTransition || progress.value < TRACK_SETTLE_MS ||
-                playerRepository.bufferedAheadMs < RESERVE_HEADROOM_MS
-        },
-        upcoming = { upcomingTracks().toYandexTracks() },
-        moreTracks = { wave.tracks.value },
-        isDownloaded = preloadManager::hasPlayableCopy,
-        fetchMore = { wave.fetchMoreAwait() },
-        onStored = { prefetchCovers(context, listOf(it.toTrack()), listOf(CoverSize.Small, CoverSize.Medium, CoverSize.Large)) }
-    )
 
     /** The track History has open as sounding, and since when (elapsed time), for its played time. */
     private var heard: String? = null
@@ -437,7 +416,35 @@ class PlaybackController @Inject internal constructor(
      * — the active one — while its account is signed in.
      */
     private val playbackAccount: AccountId?
-        get() = jellyfinQueueAccount() ?: contextAccount
+        get() = mixAccountOf(active?.cursorTrack) ?: jellyfinQueueAccount() ?: contextAccount
+
+    /**
+     * The account [track] plays under: the queue's, except in the offline mix, which holds tracks of every signed-in
+     * account's cache (docs/playback-cache.md, "Offline mix") and plays each through its own.
+     */
+    private fun accountOf(track: Track): AccountId? = mixAccountOf(track) ?: playbackAccount
+
+    /**
+     * In the offline mix only: the account whose cache holds [track] — a Jellyfin track's server account, a Yandex
+     * track's context account unless only another Yandex account has it cached. Null elsewhere. Memory only.
+     */
+    private fun mixAccountOf(track: Track?): AccountId? {
+        if (track == null || active?.queue?.origin != OFFLINE_MIX_ORIGIN) return null
+        accountContext.accountOf(track.ref)?.let { return it }
+        val own = contextAccount
+        val id = track.idString
+        if (own != null && playbackCache.hasPlayable(own.value, id)) return own
+        return yandexAccounts().firstOrNull { playbackCache.hasPlayable(it.value, id) } ?: own
+    }
+
+    /** The signed-in accounts of every service, the context account first: whose caches the offline mix reads. */
+    private fun signedInAccounts(): List<AccountId> =
+        (listOfNotNull(contextAccount) + yandexAccounts() + accountContext.otherAccounts().map { it.first }).distinct()
+
+    private fun yandexAccounts(): List<AccountId> = authRepository.getAllAccounts().map { it.accountId() }
+
+    /** A copy plays only in sound the device can decode: a lossless one is silent in compatible sound (D-I, "Playable"). */
+    private fun soundCompatible(account: AccountId?): Boolean = preloadManager.isCompatibleSound(account)
 
     /** [playbackAccount] for the Jellyfin play reports (step 26). */
     val playingAccount: AccountId? get() = playbackAccount
@@ -648,7 +655,6 @@ class PlaybackController @Inject internal constructor(
         keepWaveShelfFilled()
         keepRadioShelfFilled()
         watchTheLink()
-        reserveKeeper.start()
 
         // Persist the position while playing so a killed process resumes close to where it stopped.
         scope.launch {
@@ -1306,8 +1312,7 @@ class PlaybackController @Inject internal constructor(
         waitingForConnection = false
         returnPoint = null
         leaveStation()
-        // The reserve was saved under the leaving account's subscription
-        reserve.clear()
+        // Its cached songs go with the sign-out (StreamCache.removeAccount, from the session that signs it out)
         // A later sign-in to this account loads its state again, even as the first account entered
         followedAccount = null
         recentPlayedTrackIds.clear()
@@ -1820,7 +1825,7 @@ class PlaybackController @Inject internal constructor(
 
         val trackId = track.idString
         recordTrackPlayed(trackId)
-        reserve.markPlayed(trackId)
+        noteInCache(track, played = true)
         // The next track is about to change: a write of another track stops; this one's may finish (D86)
         if (nextFetch.writingTrackId != trackId) nextFetch.cancel()
         setNext(NextTrack.None)
@@ -2074,13 +2079,13 @@ class PlaybackController @Inject internal constructor(
             playLocal(track, crossfade, startPositionMs, pickAt)
             return
         }
-        // Offline, a stream all in the disk cache plays like a copy: the resolver hands it by its key (gap b)
-        val downloaded = preloadManager.hasPlayableCopy(trackId) || isOffline() && fullyCached(trackId)
-        if (downloaded) {
+        // A download plays first, whatever the link: the resolver hands the file (a track is never cached and downloaded)
+        if (preloadManager.hasPlayableCopy(trackId)) {
             publishQuality(trackId)
             streamingTrackId = null
             streamingHost = null
             playingCopyId = null
+            playingStreamKey = null
             // The resolver hands the copy (a disk check, off the main thread); a copy gone since (the card was
             // taken out) gives the stream instead of a failure (upstream Н2)
             currentPlayJob = scope.launch {
@@ -2089,14 +2094,15 @@ class PlaybackController @Inject internal constructor(
             }
             return
         }
-        when (RoadPlan.originFor(currentLink(), link.mayTryStream(), reserve.has(trackId))) {
+        // Offline, or on a weak link that may not try the stream, a track whose bytes are all in the cache plays from there
+        when (RoadPlan.originFor(currentLink(), link.mayTryStream(), fullyCached(track))) {
             TrackOrigin.UNAVAILABLE -> {
                 _isStarting.value = false
                 queueOp { skipToNextOnDeviceNow(track) }
                 return
             }
             TrackOrigin.COPY -> {
-                playCopy(track, crossfade, startPositionMs, pickAt)
+                playFromCache(track, crossfade, startPositionMs, pickAt)
                 return
             }
             TrackOrigin.STREAM -> Unit
@@ -2120,6 +2126,7 @@ class PlaybackController @Inject internal constructor(
             // The warm standby's link is the engine's: its host is not known here
             streamingHost = null
             playingCopyId = null
+            playingStreamKey = standbyStreamKey?.takeIf { it.first == trackId }?.second
             playerRepository.playTrack(trackId, null, title, artist, coverUrl, crossfade, startPositionMs, pickAt)
             return
         }
@@ -2261,14 +2268,25 @@ class PlaybackController @Inject internal constructor(
         }
     }
 
-    /** The stream, unless the reserve holds as good a copy: then it starts at once and costs no traffic. */
+    /**
+     * The stream, unless the cache holds a complete copy of another key that is as good or better: then it starts from
+     * there at once and costs no traffic. A complete copy of the stream's own key needs nothing: the player reads it from
+     * disk (route 1 of [StreamCache]); a worse copy is no reason to skip the stream, which replaces it once complete.
+     */
     private fun playStreamOrEqualCopy(track: Track, stream: ResolvedStream, crossfade: Boolean, startPositionMs: Long, pickAt: Long) {
         val trackId = track.idString
-        val copy = reserve.qualityOf(trackId)
-        if (copy != null && RoadPlan.copyIsEnough(preloadManager.qualityOf(trackId), copy)) {
-            playCopy(track, crossfade, startPositionMs, pickAt)
+        val key = stream.cacheKey.takeIf { !stream.localFile }
+        val parsed = key?.let(CacheQuality::parse)
+        val copy = parsed?.let { playbackCache.bestComplete(it.account, it.trackId, it.quality, soundCompatible(accountOf(track))) }
+        if (copy != null && copy.key != key) {
+            playCached(track, copy, crossfade, startPositionMs, pickAt) { startStream(track, stream, crossfade, startPositionMs, pickAt) }
             return
         }
+        startStream(track, stream, crossfade, startPositionMs, pickAt)
+    }
+
+    private fun startStream(track: Track, stream: ResolvedStream, crossfade: Boolean, startPositionMs: Long, pickAt: Long) {
+        val trackId = track.idString
         onDiskTrackId.value = trackId.takeIf { stream.localFile || it == lastOnDiskId }
         publishQuality(trackId)
         // Another provider's stream says its own quality when it knows it (Jellyfin: never, the server picks per file)
@@ -2278,6 +2296,7 @@ class PlaybackController @Inject internal constructor(
         streamingTrackId = trackId
         streamingHost = streamHostOf(stream.uri)
         playingCopyId = null
+        playingStreamKey = stream.cacheKey.takeIf { !stream.localFile }
         playerRepository.playTrack(trackId, stream.copy(durationMs = track.durationMs), track.title, track.artists.firstOrNull()?.name, coverUrlFor(track), crossfade, startPositionMs, pickAt)
     }
 
@@ -2286,23 +2305,68 @@ class PlaybackController @Inject internal constructor(
         if (it.scheme == "http" || it.scheme == "https") it.host else null
     }
 
-    private fun playCopy(track: Track, crossfade: Boolean, startPositionMs: Long, pickAt: Long = 0L) {
-        val trackId = track.idString
-        onDiskTrackId.value = trackId
-        val file = reserve.fileOf(trackId)
-        if (file == null) {
-            scope.launch { reserve.remove(trackId) }
+    /** [track] from its complete copy in the cache, whatever its quality; none (it went since) → the next track on the device. */
+    private fun playFromCache(track: Track, crossfade: Boolean, startPositionMs: Long, pickAt: Long = 0L) {
+        val account = accountOf(track)
+        val copy = playbackCache.bestComplete(account?.value, track.idString, null, soundCompatible(account))
+        if (copy == null) {
             _isStarting.value = false
             queueOp { skipToNextOnDeviceNow(track) }
             return
         }
+        playCached(track, copy, crossfade, startPositionMs, pickAt)
+    }
+
+    /**
+     * Plays [copy], the track's one complete entry, from the cache at [startPositionMs]: its own stream and key, so the
+     * player reads only the disk and never the link kept with it. The stream is in memory in the same run; after a
+     * restart it is read from the cache's database off the main thread. With no stream to go by [otherwise] runs (the
+     * next track on the device, unless the caller has a stream of its own to fall back on).
+     */
+    private fun playCached(
+        track: Track,
+        copy: CachedTrack,
+        crossfade: Boolean,
+        startPositionMs: Long,
+        pickAt: Long = 0L,
+        otherwise: () -> Unit = {
+            _isStarting.value = false
+            queueOp { skipToNextOnDeviceNow(track) }
+        }
+    ) {
         currentPlayJob?.cancel()
+        val remembered = playbackCache.rememberedStream(copy.key)
+        if (remembered != null) {
+            startCached(track, copy, remembered, crossfade, startPositionMs, pickAt)
+            return
+        }
         _isStarting.value = true
-        _streamQuality.value = reserve.qualityOf(trackId)?.let { context.getString(R.string.quality_stream, it.codec.uppercase(), it.bitrateKbps) }
+        currentPlayJob = scope.launch {
+            val stored = withContext(Dispatchers.IO) { playbackCache.storedStream(copy.key) }
+            if (currentTrackNow()?.idString != track.idString) return@launch
+            if (stored == null) {
+                playbackCache.remove(copy.key)
+                otherwise()
+            } else {
+                startCached(track, copy, stored, crossfade, startPositionMs, pickAt)
+            }
+        }
+    }
+
+    private fun startCached(track: Track, copy: CachedTrack, stream: ResolvedStream, crossfade: Boolean, startPositionMs: Long, pickAt: Long) {
+        val trackId = track.idString
+        onDiskTrackId.value = trackId
+        _isStarting.value = true
+        _streamQuality.value = stream.quality?.let {
+            if (it.codec.startsWith("flac", ignoreCase = true)) "FLAC · LOSSLESS" else context.getString(R.string.quality_stream, it.codec.uppercase(), it.bitrateKbps)
+        }
         streamingTrackId = null
         streamingHost = null
         playingCopyId = trackId
-        playerRepository.playTrack(trackId, ResolvedStream(file.toUri().toString(), localFile = true), track.title, track.artists.firstOrNull()?.name, coverUrlFor(track), crossfade, startPositionMs, pickAt)
+        playingCopyKey = copy.key
+        playingStreamKey = copy.key
+        if (isOffline()) journal.record(PlaybackJournal.Kind.CACHE, track.title, "offline start, track ${org.tegro.yamp.data.diagnostics.logId(trackId)}")
+        playerRepository.playTrack(trackId, stream.copy(durationMs = track.durationMs), track.title, track.artists.firstOrNull()?.name, coverUrlFor(track), crossfade, startPositionMs, pickAt)
     }
 
     /** The music has stood still long enough to matter: go on from the copy if there is one, and find out why. */
@@ -2317,9 +2381,12 @@ class PlaybackController @Inject internal constructor(
         // A converted stream only waits for its download (D91): a copy or a reopen would restart the track
         if (streams.forAccount(playbackAccount).cached(track.ref)?.progressive == true) return
         val trackId = track.idString
-        if (!reserve.has(trackId)) return
+        val account = accountOf(track)
+        val copy = playbackCache.bestComplete(account?.value, trackId, null, soundCompatible(account)) ?: return
+        // The key it plays is complete: it reads from disk already, a reopen would only restart it (key not known: the same)
+        if (copy.key == playingStreamKey || playingStreamKey == null) return
         val position = if (playerRepository.currentTrackId.value == trackId) progress.value else restoredPositionMs.value
-        playCopy(track, crossfade = false, startPositionMs = position)
+        playCached(track, copy, crossfade = false, startPositionMs = position)
     }
 
     /**
@@ -2493,11 +2560,13 @@ class PlaybackController @Inject internal constructor(
         }
     }
 
-    /** The reserve or a copy to go on with: what the offline mix plays. */
+    /** What the offline mix plays: a complete cached track of any signed-in account that is named, or a download. */
     private fun deviceHasMusic(): Boolean =
-        reserve.entries.value.isNotEmpty() || libraryTracks.any { preloadManager.hasPlayableCopy(it.idString) }
+        cachedMixTracks().isNotEmpty() || libraryTracks.any { preloadManager.hasPlayableCopy(it.idString) }
 
-    private fun upcomingTracks(): List<Track> = active?.let { it.tracks.drop(it.cursorIndex + 1) }.orEmpty()
+    /** The complete tracks of every signed-in account's cache that can be shown (a snapshot names them). Memory only. */
+    private fun cachedMixTracks(): List<CachedTrack> =
+        signedInAccounts().flatMap { account -> playbackCache.completeTracks(account.value, soundCompatible(account)) }.filter { it.snapshot != null }
 
     /**
      * First failure of a track: retry it once with a fresh URL from the same position (expired links
@@ -2552,7 +2621,8 @@ class PlaybackController @Inject internal constructor(
         val copyFailed = playingCopyId == failure.trackId && failure.reason != URL_RESOLVE && failure.reason != TRACK_UNAVAILABLE
         if (copyFailed) {
             playingCopyId = null
-            scope.launch { reserve.remove(failure.trackId) }
+            playingCopyKey?.let(playbackCache::remove)
+            playingCopyKey = null
         }
         // The link, not the track: a network error on a stream the app plays (never a Jellyfin or local one)
         val networkFailure = PlaybackQueue.isNetworkFailure(failure.reason) && !copyFailed && current.isStreamed
@@ -2563,7 +2633,7 @@ class PlaybackController @Inject internal constructor(
             // A track the service marks unavailable gets no link a second time either
             alreadyRetried = retriedTrackId == failure.trackId || failure.reason == TRACK_UNAVAILABLE,
             failedTracksInARow = consecutiveFailedTracks + 1,
-            hasCopy = !copyFailed && reserve.has(failure.trackId),
+            hasCopy = !copyFailed && fullyCached(current),
             weakLink = _linkState.value == LinkState.WEAK,
             slowness = PlaybackQueue.isSlowness(failure.reason),
             fromDownload = failure.download,
@@ -2577,7 +2647,7 @@ class PlaybackController @Inject internal constructor(
         when (action) {
             Recovery.RESUME_FROM_COPY -> {
                 retriedTrackId = null
-                playCopy(current, crossfade = false, startPositionMs = failure.positionMs)
+                playFromCache(current, crossfade = false, startPositionMs = failure.positionMs)
             }
             Recovery.CONTINUE_OFFLINE -> {
                 // The link dropped mid-track: not a broken track, continue with what is on the device
@@ -2658,27 +2728,30 @@ class PlaybackController @Inject internal constructor(
 
     private fun currentLink(): LinkState = if (isOffline()) LinkState.NONE else link.state
 
-    private fun isOnDevice(trackId: String): Boolean = preloadManager.hasPlayableCopy(trackId) || reserve.has(trackId) || fullyCached(trackId)
+    private fun isOnDevice(track: Track): Boolean = preloadManager.hasPlayableCopy(track.idString) || fullyCached(track)
 
     /**
-     * Every byte of a Jellyfin track's stream is in the disk cache: it plays with no connection (gap b) — its
-     * resolver rebuilds the stream by its key. A Yandex one needs the signed link seen earlier, which a restart loses.
+     * A complete copy of the track plays from the Playback cache (any provider, any quality, in sound the device can
+     * decode): what the cache index says, from memory. It plays with no connection or on a link too weak to stream; a
+     * Yandex copy needs no link either, the stream kept with the entry carries what it needs.
      */
-    private fun fullyCached(trackId: String): Boolean = playbackAccount?.provider == org.tegro.yamp.domain.account.Provider.JELLYFIN &&
-        nextFetch.cachedState(playbackAccount?.value, trackId) == StreamCache.CachedState.COMPLETE
+    private fun fullyCached(track: Track): Boolean {
+        val account = accountOf(track)
+        return playbackCache.hasPlayable(account?.value, track.idString, soundCompatible(account))
+    }
 
     /**
-     * No connection and the queue has nothing more on the device: the rest of the reserve (what has not
-     * been heard first), then the downloads, shuffled, in a queue of their own so the one the music left stays
-     * as it was. With nothing at all the music waits for the connection.
+     * No connection and the queue has nothing more on the device: the complete cached tracks of every signed-in
+     * account (what has not been heard first), then the downloads, shuffled, in a queue of their own so the one the
+     * music left stays as it was. With nothing at all the music waits for the connection.
      */
     private suspend fun playOfflineMixNow(
         leaving: ReturnPoint,
         emptyMessage: Int = R.string.msg_offline_no_downloads,
         playingMessage: Int? = null
     ) {
-        val reserved = ReservePolicy.playOrder(reserve.entries.value.values) { it in recentPlayedTrackIds }
-            .map { it.track.toTrack() }
+        val reserved = OfflineMix.playOrder(cachedMixTracks()) { it in recentPlayedTrackIds }
+            .mapNotNull { entry -> entry.snapshot?.let(OfflineMix::trackOf) }
             .filterNot { preloadManager.hasPlayableCopy(it.idString) }
         val downloaded = libraryTracks.filter { preloadManager.hasPlayableCopy(it.idString) }.shuffled()
         val mix = (reserved + downloaded).distinctBy { it.idString }
@@ -2727,7 +2800,7 @@ class PlaybackController @Inject internal constructor(
         }
         val queue = active
         if (queue != null) {
-            val next = PlaybackQueue.nextMatching(queue.tracks, queue.cursorIndex) { isOnDevice(it.idString) }
+            val next = PlaybackQueue.nextMatching(queue.tracks, queue.cursorIndex) { isOnDevice(it) }
             if (next != null) {
                 startEntry(queue.entries[next].entryId, crossfade = true, startPositionMs = 0L)
                 return
@@ -2781,21 +2854,26 @@ class PlaybackController @Inject internal constructor(
         val nextId = track.idString
         nextTitle = track.title
         if (_nextTrack.value !is NextTrack.Ready || _nextTrack.value.trackId != nextId) setNext(NextTrack.Loading(nextId))
+        noteInCache(track)
         scope.launch {
             val ref = track.ref
+            val account = accountOf(track)
             val stream = when {
                 // A local file: on the device whatever the link (§9)
-                ref.service == org.tegro.yamp.domain.account.Provider.LOCAL -> streams.forAccount(playbackAccount).resolve(ref).getOrNull()
+                ref.service == org.tegro.yamp.domain.account.Provider.LOCAL -> streams.forAccount(account).resolve(ref).getOrNull()
                 // The resolver hands the downloaded copy first
-                preloadManager.hasPlayableCopy(nextId) -> streams.forAccount(playbackAccount).resolve(ref).getOrNull()
-                currentLink() == LinkState.NONE && fullyCached(nextId) -> streams.forAccount(playbackAccount).resolve(ref).getOrNull()
-                RoadPlan.originFor(currentLink(), link.mayTryStream(), reserve.has(nextId)) == TrackOrigin.COPY -> copyStream(nextId)
+                preloadManager.hasPlayableCopy(nextId) -> streams.forAccount(account).resolve(ref).getOrNull()
+                // Offline, or on a weak link: the complete copy in the cache, from the index
+                RoadPlan.originFor(currentLink(), link.mayTryStream(), fullyCached(track)) == TrackOrigin.COPY -> copyStream(track)
                 currentLink() == LinkState.NONE -> null
-                else -> streams.forAccount(playbackAccount).resolve(ref).getOrNull()?.let { stream ->
-                    val copy = reserve.qualityOf(nextId)
-                    if (copy != null && RoadPlan.copyIsEnough(preloadManager.qualityOf(nextId), copy)) copyStream(nextId) ?: stream else stream
+                else -> streams.forAccount(account).resolve(ref).getOrNull()?.let { stream ->
+                    // As good a copy of another key plays instead of the stream; the stream's own key is read from disk anyway
+                    val parsed = stream.cacheKey.takeIf { !stream.localFile }?.let(CacheQuality::parse)
+                    val copy = parsed?.let { playbackCache.bestComplete(it.account, it.trackId, it.quality, soundCompatible(account)) }
+                    if (copy != null && copy.key != stream.cacheKey) copyStream(track) ?: stream else stream
                 }
             }
+            standbyStreamKey = nextId to stream?.takeIf { !it.localFile }?.cacheKey
             if (stream == null) {
                 if (_nextTrack.value.trackId == nextId) setNext(NextTrack.Failed(nextId, if (currentLink() == LinkState.NONE) "offline" else "no link"))
                 return@launch
@@ -2811,19 +2889,16 @@ class PlaybackController @Inject internal constructor(
     }
 
     /**
-     * [track]'s bytes on disk decide its Next state before anything is fetched: all of them → ready (on disk); its
-     * start → ready, the rest is filled in by the preload; none → nothing changes here.
+     * [track]'s bytes on disk decide its Next state before anything is fetched: all of them in the cache → ready (on
+     * disk); otherwise nothing changes here.
      */
     private fun nextReadyFromDisk(track: Track) {
         if (track.isRadio || sleep.endsWithTrack) return
         val nextId = track.idString
-        val ready = when (nextFetch.cachedState(playbackAccount?.value, nextId)) {
-            StreamCache.CachedState.COMPLETE -> NextTrack.Ready(nextId, onDisk = true)
-            StreamCache.CachedState.START -> NextTrack.Ready(nextId, onDisk = false)
-            StreamCache.CachedState.NONE -> return
-        }
+        // From the index (memory): the start of a partly cached track no longer shows it ready, the standby does once it is up
+        if (!fullyCached(track)) return
         nextTitle = track.title
-        setNext(ready)
+        setNext(NextTrack.Ready(nextId, onDisk = true))
     }
 
     /** The next track no longer holds (the queue changed): its warm player, its disk write and its state go. */
@@ -3046,8 +3121,36 @@ class PlaybackController @Inject internal constructor(
         }
     }
 
-    private fun copyStream(trackId: String): ResolvedStream? =
-        reserve.fileOf(trackId)?.toUri()?.toString()?.let { ResolvedStream(it, localFile = true) }
+    /** The stream that plays [track]'s complete copy from the cache with its own key (no link); null when there is none. */
+    private suspend fun copyStream(track: Track): ResolvedStream? {
+        val account = accountOf(track)
+        val copy = playbackCache.bestComplete(account?.value, track.idString, null, soundCompatible(account)) ?: return null
+        return playbackCache.rememberedStream(copy.key) ?: withContext(Dispatchers.IO) { playbackCache.storedStream(copy.key) }
+    }
+
+    /**
+     * What the cache is told when a track starts or is readied as the next one (docs/playback-cache.md): what it is, so
+     * the offline mix can name it, and (for the playing one) when it was played, which puts it first among those that
+     * go. A track that is not complete yet gets both when it is.
+     */
+    private fun noteInCache(track: Track, played: Boolean = false) {
+        if (track.isRadio || track.ref.service == org.tegro.yamp.domain.account.Provider.LOCAL) return
+        val account = accountOf(track)?.value
+        playbackCache.setSnapshot(account, track.idString, OfflineMix.snapshotOf(track))
+        if (played) playbackCache.markPlayed(account, track.idString)
+    }
+
+    /**
+     * The playing track and the ones after it are not given up by the cache: pushed whenever the cursor or the queue
+     * changes ([UPCOMING_PROTECTED] tracks at most). A radio station or a file on the device is not in the cache.
+     */
+    private fun pushUpcoming(queue: ActiveQueue?) {
+        val tracks = queue?.let { it.tracks.drop(it.cursorIndex).take(UPCOMING_PROTECTED) }.orEmpty()
+        playbackCache.setUpcoming(
+            tracks.filterNot { it.isRadio || it.ref.service == org.tegro.yamp.domain.account.Provider.LOCAL }
+                .map { StreamCache.keyPrefix(accountOf(it)?.value, it.idString) }
+        )
+    }
 
     private fun recordTrackPlayed(trackId: String) {
         val snapshot = recentPlayedTrackIds.record(trackId) ?: return
@@ -3166,10 +3269,12 @@ class PlaybackController @Inject internal constructor(
         /** [PlaybackJournal.Kind.WAVE]'s detail: why the wave got nothing new. */
         const val WAVE_STUCK_OFFLINE = "offline"
         const val WAVE_STUCK_NOTHING_NEW = "nothing_new"
-        /** Sound the playing track must have ahead before the road reserve may use the line. */
+        /** Sound the playing track must have ahead before the next track is readied beside it. */
         const val RESERVE_HEADROOM_MS = 20_000L
+
+        /** How many tracks from the cursor the cache is told not to give up. */
+        private const val UPCOMING_PROTECTED = 100
         /** The first half-minute of a track: its own, not the cache's. */
-        private const val TRACK_SETTLE_MS = 30_000L
         private const val STANDBY_POLL_MS = 500L
         /** `cache_values` key (owner [CacheDatabase.SHARED]) of the FM station on air, for the restore. */
         const val LIVE_STATION = "live_station"

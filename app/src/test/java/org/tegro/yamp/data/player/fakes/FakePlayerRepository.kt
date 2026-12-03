@@ -15,7 +15,10 @@ import org.tegro.yamp.domain.repository.PlayerRepository
  * is the moment audio renders, [fail] a player error on the loaded track.
  */
 class FakePlayerRepository(private val context: Context) : PlayerRepository, org.tegro.yamp.data.player.SessionPlayers {
-    data class Call(val name: String, val trackId: String? = null, val url: String? = null, val positionMs: Long? = null, val pick: Boolean = false)
+    data class Call(val name: String, val trackId: String? = null, val url: String? = null, val positionMs: Long? = null, val pick: Boolean = false) {
+        /** The stream's cache key (what the cache reads); not part of a call's identity. */
+        var key: String? = null
+    }
 
     /** Tracks the standby holds ready ([isWarm]). */
     val warm = mutableSetOf<String>()
@@ -85,7 +88,7 @@ class FakePlayerRepository(private val context: Context) : PlayerRepository, org
         startPositionMs: Long,
         pickAtMs: Long
     ) {
-        calls += Call("playTrack", trackId, stream?.uri.orEmpty(), startPositionMs, pick = pickAtMs > 0L)
+        calls += Call("playTrack", trackId, stream?.uri.orEmpty(), startPositionMs, pick = pickAtMs > 0L).also { it.key = stream?.cacheKey }
         currentTrackId.value = trackId
         soundingTrackId.value = null
         progress.value = startPositionMs
@@ -96,7 +99,7 @@ class FakePlayerRepository(private val context: Context) : PlayerRepository, org
     override fun isWarm(trackId: String): Boolean = trackId in warm
 
     override fun prepareNextTrack(trackId: String, stream: org.tegro.yamp.domain.provider.ResolvedStream, title: String?, artist: String?, coverUrl: String?) {
-        calls += Call("prepareNextTrack", trackId, stream.uri)
+        calls += Call("prepareNextTrack", trackId, stream.uri).also { it.key = stream.cacheKey }
     }
 
     override fun setTrackGains(gains: Map<String, Float>) {

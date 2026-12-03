@@ -29,11 +29,17 @@ internal interface TrackUrlResolver {
     /** The ordinary (MP3/AAC) stream, for copies that must play on every decoder. */
     suspend fun resolveOrdinaryStream(trackId: String, account: AccountId? = null): TrackPreloadManager.ResolvedStream?
 
-    /** The downloaded or reserve file that can play, if one exists. */
+    /** The downloaded file that can play, if one exists (a cached copy is the Playback cache index's, not this). */
     fun playableCopy(trackId: String): File?
 
     /** Main-thread friendly: a playable copy is known to exist. */
     fun hasPlayableCopy(trackId: String): Boolean
+
+    /**
+     * Compatible sound for [account] on the network in use: a lossless copy would play silent, so the Playback cache
+     * offers none (the same rule as for a downloaded file, [hasPlayableCopy]). From memory.
+     */
+    fun isCompatibleSound(account: AccountId?): Boolean = false
 
     /** Forgets a link that failed, so the next request resolves afresh. */
     fun evictUrl(trackId: String, account: AccountId? = null)
