@@ -40,4 +40,18 @@ class ListColumnsTest {
         assertEquals(2, of(1760 - 64 - 320 - 24, besidePanel = true))
         assertEquals(2, of(1920 - 64 - 320 - 24, besidePanel = true))
     }
+
+    @Test
+    fun `an album or artist page asks with the plain rule, its head sits above the list`() {
+        assertEquals(1, of(412 - 32))        // phone portrait: unchanged
+        assertEquals(2, of(960 - 48))        // phone landscape
+        assertEquals(3, of(1760 - 64))       // head unit
+        assertEquals(1, of(659 - 32))        // a foldable's inner display, portrait: 627 dp fits only one 320 dp row with its gap
+    }
+
+    @Test
+    fun `the folders root beside its pins asks with the width left of them`() {
+        assertEquals(1, of(960 - 48 - 280 - 49, besidePanel = true))   // phone landscape
+        assertEquals(2, of(1760 - 64 - 280 - 49, besidePanel = true))  // head unit
+    }
 }

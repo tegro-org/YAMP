@@ -172,7 +172,7 @@ fun CatalogPageScreen(
     val holdAlbum: (Album) -> (() -> Unit)? = { album -> mediaMenu?.let { m -> { m.open(org.tegro.yamp.presentation.media.MediaTarget.of(album, albumWord)) } } }
     val isLandscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
         android.content.res.Configuration.ORIENTATION_LANDSCAPE
-    val playlistColumns = org.tegro.yamp.presentation.common.ListColumns.of(
+    val trackColumns = org.tegro.yamp.presentation.common.ListColumns.of(
         (org.tegro.yamp.utils.currentWindowSizeDp().widthDp - 32).dp
     )
 
@@ -297,38 +297,25 @@ fun CatalogPageScreen(
                 if (isArtist && tracks.isNotEmpty()) {
                     item(key = "popular_title") { SectionTitle(stringResource(R.string.catalog_popular_tracks)) }
                 }
-                // S4: an opened playlist's tracks flow in as many columns as the width takes; album and artist pages stay
-                if (state.page is CatalogPage.Playlist) {
-                    itemsIndexed(tracks.chunked(playlistColumns), key = { _, row -> row.joinToString("|") { "t" + it.id } }, contentType = { _, _ -> "track_row" }) { index, row ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                            row.forEach { track ->
-                                Box(Modifier.weight(1f).padding(horizontal = 8.dp).appearOnce(appearance, track.id, index)) {
-                                    TrackItem(
-                                        track = track,
-                                        isPlaying = isPlaying && track.id == currentTrackId,
-                                        isLiked = track.id in likedTrackIds,
-                                        onToggleLike = { actions.onToggleLike(track) },
-                                        onClick = { actions.onPlay(tracks, track.id, false) },
-                                        showLike = !jellyfin
-                                    )
-                                }
+                // S4 / 5a-2: every track list — an opened playlist, an album, an artist's popular tracks — flows in as many
+                // columns as the page's width takes (ListColumns; portrait phone: one). The head sits above the list, so
+                // the plain rule applies, not the beside-a-panel one.
+                itemsIndexed(tracks.chunked(trackColumns), key = { _, row -> row.joinToString("|") { "t" + it.id } }, contentType = { _, _ -> "track_row" }) { index, row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                        row.forEach { track ->
+                            Box(Modifier.weight(1f).padding(horizontal = 8.dp).appearOnce(appearance, track.id, index)) {
+                                // A Jellyfin track has no likes yet (P5): no heart; its ⋮ menu has the queue actions (step 25)
+                                TrackItem(
+                                    track = track,
+                                    isPlaying = isPlaying && track.id == currentTrackId,
+                                    isLiked = track.id in likedTrackIds,
+                                    onToggleLike = { actions.onToggleLike(track) },
+                                    onClick = { actions.onPlay(tracks, track.id, false) },
+                                    showLike = !jellyfin
+                                )
                             }
-                            if (row.size < playlistColumns) repeat(playlistColumns - row.size) { Spacer(Modifier.weight(1f)) }
                         }
-                    }
-                } else {
-                    itemsIndexed(tracks, key = { _, t -> "t" + t.id }, contentType = { _, _ -> "track" }) { index, track ->
-                        Box(Modifier.padding(horizontal = 8.dp).appearOnce(appearance, track.id, index)) {
-                            // A Jellyfin track has no likes yet (P5): no heart; its ⋮ menu has the queue actions (step 25)
-                            TrackItem(
-                                track = track,
-                                isPlaying = isPlaying && track.id == currentTrackId,
-                                isLiked = track.id in likedTrackIds,
-                                onToggleLike = { actions.onToggleLike(track) },
-                                onClick = { actions.onPlay(tracks, track.id, false) },
-                                showLike = !jellyfin
-                            )
-                        }
+                        if (row.size < trackColumns) repeat(trackColumns - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
                 val albums = state.artist?.albums.orEmpty()
