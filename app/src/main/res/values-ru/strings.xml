@@ -119,6 +119,8 @@
     <string name="settings_stream_cache_size">Кэш потока</string>
     <string name="settings_stream_cache_hint">Прослушанные и следующие треки хранятся на диске: «Назад» и «Далее» срабатывают сразу, даже после обрыва связи</string>
     <string name="settings_stream_cache_clear">Очистить кэш потока</string>
+    <string name="settings_playback_cache_unlimited">Без ограничений</string>
+    <string name="settings_playback_cache_used_unlimited">Заполнено %1$s</string>
     <string name="next_state_ready">Следующий трек готов</string>
     <string name="next_state_loading">Следующий трек загружается</string>
     <string name="next_state_failed">Не загрузился — нажмите, чтобы повторить</string>

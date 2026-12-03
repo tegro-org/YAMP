@@ -152,9 +152,10 @@ interface CacheDao {
     entities = [
         TrackEntity::class, ListItemEntity::class, ValueEntity::class,
         org.tegro.yamp.data.queue.QueueEntity::class, org.tegro.yamp.data.queue.QueueEntryEntity::class,
-        org.tegro.yamp.data.history.HistoryEntity::class
+        org.tegro.yamp.data.history.HistoryEntity::class,
+        StoredTrackEntity::class, DownloadOriginEntity::class, DownloadMemberEntity::class
     ],
-    version = 5
+    version = 6
 )
 abstract class CacheDatabase : RoomDatabase() {
     abstract fun dao(): CacheDao
@@ -171,7 +172,7 @@ abstract class CacheDatabase : RoomDatabase() {
         /** One database per process, also for tests that build their own cache manager. */
         fun get(context: Context): CacheDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, CacheDatabase::class.java, "music_cache.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .build()
                 .also { instance = it }
         }
@@ -228,6 +229,37 @@ abstract class CacheDatabase : RoomDatabase() {
             override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_queues_account` ON `queues` (`account`)")
                 db.execSQL("ALTER TABLE `history` ADD COLUMN `account` TEXT")
+            }
+        }
+
+        /**
+         * v5 → v6: the shared track index (D-J; docs/playback-cache.md, docs/downloads.md): `stored_tracks`,
+         * `download_origins` and `download_members`, all of them now so that later steps add rows, not columns. Only
+         * CREATEs, the SQL is Room's own export (`schemas/…/6.json`). A migration cannot see files or the Keystore
+         * accounts, so the rows are filled in code (the cache's reconcile and the downloads' backfill).
+         */
+        val MIGRATION_5_6 = object : androidx.room.migration.Migration(5, 6) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `stored_tracks` (`account` TEXT NOT NULL, `trackId` TEXT NOT NULL, `ref` TEXT NOT NULL, " +
+                        "`kind` TEXT NOT NULL, `location` TEXT NOT NULL, `state` TEXT NOT NULL, `bytes` INTEGER NOT NULL DEFAULT 0, " +
+                        "`fetchAccount` TEXT, `title` TEXT NOT NULL, `artist` TEXT NOT NULL, `album` TEXT, `coverUrl` TEXT, " +
+                        "`durationMs` INTEGER, `cacheKey` TEXT, `lastPlayedAt` INTEGER, `updatedAt` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`account`, `trackId`))"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_stored_tracks_kind_state` ON `stored_tracks` (`kind`, `state`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `download_origins` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`account` TEXT NOT NULL, `type` TEXT NOT NULL, `itemRef` TEXT NOT NULL, `expand` TEXT, " +
+                        "`title` TEXT NOT NULL, `subtitle` TEXT, `coverUrl` TEXT, `createdAt` INTEGER NOT NULL)"
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_download_origins_key` ON `download_origins` (`account`, `type`, `itemRef`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `download_members` (`originId` INTEGER NOT NULL, `trackId` TEXT NOT NULL, " +
+                        "`position` INTEGER NOT NULL, PRIMARY KEY(`originId`, `trackId`), " +
+                        "FOREIGN KEY(`originId`) REFERENCES `download_origins`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_download_members_trackId` ON `download_members` (`trackId`)")
             }
         }
     }

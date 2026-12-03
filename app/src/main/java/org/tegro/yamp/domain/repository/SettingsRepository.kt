@@ -54,7 +54,10 @@ interface SettingsRepository {
     suspend fun setShowRecentlyAdded(enabled: Boolean)
     suspend fun setMusicViewMode(value: org.tegro.yamp.domain.model.ViewMode)
 
-    /** The on-disk stream cache in megabytes (D86), one of [STREAM_CACHE_SIZES_MB]; 0 turns it off. */
+    /**
+     * The on-disk stream cache in megabytes (D86), one of [STREAM_CACHE_SIZES_MB]; 0 turns it off, [UNLIMITED_CACHE_MB]
+     * grows until the storage runs out. A value stored by an older build is mapped on read ([cacheSizeFromStored]).
+     */
     val streamCacheMb: Flow<Int>
     suspend fun setStreamCacheMb(megabytes: Int)
 
@@ -217,8 +220,24 @@ interface SettingsRepository {
         const val MIN_UI_SCALE = 0.5f
         const val MAX_UI_SCALE = 2.0f
         const val DEFAULT_ROAD_RESERVE_MB = 100
-        const val DEFAULT_STREAM_CACHE_MB = 500
-        val STREAM_CACHE_SIZES_MB = listOf(0, 250, 500, 1024, 2048)
+        const val DEFAULT_STREAM_CACHE_MB = 5120
+        /** The stream cache has no size limit (`StreamCache.bytesOf` turns it into `Long.MAX_VALUE`). */
+        const val UNLIMITED_CACHE_MB = -1
+        /** Off · 1 · 5 · 10 · 20 GB · Unlimited (docs/playback-cache.md). */
+        val STREAM_CACHE_SIZES_MB = listOf(0, 1024, 5120, 10240, 20480, UNLIMITED_CACHE_MB)
+
+        /**
+         * The size an older build stored, as one of [STREAM_CACHE_SIZES_MB]: rounded up (250, 500 and 1024 → 1 GB, 2048 →
+         * 5 GB), a value never set takes the 5 GB default, anything else is Off. The stored number is never rewritten,
+         * so a downgrade still reads a value it knows.
+         */
+        fun cacheSizeFromStored(stored: Int?): Int = when {
+            stored == null -> DEFAULT_STREAM_CACHE_MB
+            stored in STREAM_CACHE_SIZES_MB -> stored
+            stored == 250 || stored == 500 -> 1024
+            stored == 2048 -> 5120
+            else -> 0
+        }
         val ROAD_RESERVE_SIZES_MB = listOf(0, 100, 300, 500, 1024)
     }
 }

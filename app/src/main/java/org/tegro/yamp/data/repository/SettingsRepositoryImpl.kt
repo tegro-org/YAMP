@@ -163,12 +163,12 @@ class SettingsRepositoryImpl @Inject constructor(
     }
 
     override val streamCacheMb: Flow<Int> = context.dataStore.data.map { prefs ->
-        prefs[STREAM_CACHE_MB_KEY] ?: SettingsRepository.DEFAULT_STREAM_CACHE_MB
+        SettingsRepository.cacheSizeFromStored(prefs[STREAM_CACHE_MB_KEY])
     }
 
     override suspend fun setStreamCacheMb(megabytes: Int) {
         context.dataStore.edit { prefs ->
-            prefs[STREAM_CACHE_MB_KEY] = megabytes.coerceAtLeast(0)
+            prefs[STREAM_CACHE_MB_KEY] = SettingsRepository.cacheSizeFromStored(megabytes)
         }
     }
 

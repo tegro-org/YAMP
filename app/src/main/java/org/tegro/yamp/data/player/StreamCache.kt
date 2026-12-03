@@ -20,6 +20,7 @@ import androidx.media3.datasource.cache.ContentMetadata
 import androidx.media3.datasource.cache.ContentMetadataMutations
 import androidx.media3.datasource.cache.SimpleCache
 import org.tegro.yamp.domain.provider.ResolvedStream
+import org.tegro.yamp.domain.repository.SettingsRepository
 import java.io.File
 import java.io.InputStream
 import java.util.TreeSet
@@ -383,12 +384,17 @@ class StreamCache internal constructor(
     }
 
     companion object {
-        const val DEFAULT_MB = 500
         private const val MB = 1024L * 1024L
 
-        fun bytesOf(mb: Int): Long = mb.coerceAtLeast(0) * MB
+        /** The limit in bytes of a size setting: 0 is off, [SettingsRepository.UNLIMITED_CACHE_MB] has no limit. */
+        fun bytesOf(mb: Int): Long = if (mb == SettingsRepository.UNLIMITED_CACHE_MB) Long.MAX_VALUE else mb.coerceAtLeast(0) * MB
 
-        fun create(context: Context, maxMb: Int = DEFAULT_MB, dir: File = File(context.cacheDir, "stream_cache")): StreamCache =
+        /**
+         * The cache lives in the app's files (not `cacheDir`: the system would wipe it under storage pressure).
+         * It opens with no limit: the cache evicts each span it finds as it initializes, so a limit below what is
+         * on disk would trim the cache before the setting is read; the setting then applies its size ([maxBytes]).
+         */
+        fun create(context: Context, maxMb: Int = SettingsRepository.UNLIMITED_CACHE_MB, dir: File = PlaybackCacheMigration.streamCacheDir(context)): StreamCache =
             createWithLimit(context, bytesOf(maxMb), dir, File(context.cacheDir, "stream_parts"))
 
         internal fun createWithLimit(

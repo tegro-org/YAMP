@@ -121,6 +121,8 @@ object PlayerModule {
         journal: org.tegro.yamp.data.player.PlaybackJournal,
         quality: org.tegro.yamp.data.player.AccountQualityStore
     ): StreamCache {
+        // Before the cache opens (it must never be open on both paths): one rename, the rest is on IO below
+        val move = org.tegro.yamp.data.player.PlaybackCacheMigration.moveStreamCache(context)
         val cache = StreamCache.create(context)
         fun trackOf(key: String) = key.split('|').getOrNull(1) ?: "?"
         cache.onOfflineStart = { key ->
@@ -131,6 +133,12 @@ object PlayerModule {
         }
         // On a metered network the next track's conversion is downloaded after the playing one's (D91)
         cache.progressive.metered = { quality.isMetered() }
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            if (move != org.tegro.yamp.data.player.PlaybackCacheMigration.Move.NOTHING) {
+                journal.record(org.tegro.yamp.data.player.PlaybackJournal.Kind.CACHE, detail = "stream cache to app files: $move")
+                org.tegro.yamp.data.player.PlaybackCacheMigration.removeOldStreamCache(context)
+            }
+        }
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             // Older builds' playing-track copies and partial entries of streams with no length can never complete
             cache.dropStaleEntries()

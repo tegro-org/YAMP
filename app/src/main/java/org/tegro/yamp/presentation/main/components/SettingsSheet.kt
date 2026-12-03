@@ -384,9 +384,9 @@ private fun playbackSummary(state: SettingsUiState): String {
     val quality = stringResource(if (state.compatibleSound) R.string.settings_sound_compatible else R.string.settings_sound_max)
     val crossfade = if (state.crossfadeMs == 0) stringResource(R.string.settings_summary_off) else transitionLengthLabel(state.crossfadeMs)
     val cache = when {
-        state.reserveMb == 0 -> stringResource(R.string.settings_summary_off)
-        state.reserveMb >= 1024 -> stringResource(R.string.settings_reserve_gb, state.reserveMb / 1024)
-        else -> stringResource(R.string.settings_reserve_mb, state.reserveMb)
+        state.streamCacheMb == 0 -> stringResource(R.string.settings_summary_off)
+        state.streamCacheMb == SettingsRepository.UNLIMITED_CACHE_MB -> stringResource(R.string.settings_playback_cache_unlimited)
+        else -> stringResource(R.string.settings_reserve_gb, state.streamCacheMb / 1024)
     }
     return stringResource(R.string.settings_summary_playback, quality.unbroken(), crossfade.unbroken(), cache.unbroken())
 }
@@ -598,7 +598,7 @@ private fun ColumnScope.PlaybackPage(state: SettingsUiState, actions: SettingsAc
     }
     SettingsNote(stringResource(R.string.settings_wave_tuning_note))
     SettingsGroup(stringResource(R.string.settings_group_reserve)) {
-        RoadReserveRows(state.reserveMb, actions.onReserveChange, state.reserveUsedBytes, actions.onClearReserve)
+        // The road reserve still works, with its setting hidden until 5a-1 folds it into this cache (RoadReserveRows)
         StreamCacheRows(state.streamCacheMb, actions.onStreamCacheChange, state.streamCacheUsedBytes, actions.onClearStreamCache)
     }
     SettingsGroup(stringResource(R.string.settings_group_downloads)) {
