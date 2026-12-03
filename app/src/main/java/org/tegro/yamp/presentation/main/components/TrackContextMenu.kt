@@ -32,6 +32,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -149,6 +151,7 @@ fun TrackContextMenu(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = org.tegro.yamp.presentation.hifi.HiFiDialogDefaults.Container,
+        dragHandle = { org.tegro.yamp.presentation.hifi.HiFiDialogDefaults.SheetHandle() },
         properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false)
     ) {
         org.tegro.yamp.presentation.hifi.AppScale(appDensity) {
@@ -156,9 +159,11 @@ fun TrackContextMenu(
             if (pickerStepsBack) picking = false
             else scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() }
         }
+        // Scrolls when the sheet is shorter than the rows (a landscape phone, the head unit); the padding is inside the scroll
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(bottom = 32.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = if (pickerStepsBack) 12.dp else 24.dp, end = 24.dp, top = 4.dp)) {

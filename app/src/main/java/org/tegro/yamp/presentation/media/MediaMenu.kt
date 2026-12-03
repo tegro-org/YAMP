@@ -237,6 +237,7 @@ internal fun MediaMenuSheet(target: MediaTarget, rows: List<MediaMenuRow>, onDis
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = HiFiDialogDefaults.Container,
+        dragHandle = { HiFiDialogDefaults.SheetHandle() },
         properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false)
     ) {
         org.tegro.yamp.presentation.hifi.AppScale(appDensity) {
@@ -250,7 +251,8 @@ internal fun MediaMenuSheet(target: MediaTarget, rows: List<MediaMenuRow>, onDis
 @Composable
 internal fun MediaMenuContent(target: MediaTarget, rows: List<MediaMenuRow>, onRow: (MediaMenuRow) -> Unit) {
     // Scrolls when the landscape sheet is shorter than the rows (2026-11-30): a folder's menu has more rows than fit
-    Column(Modifier.fillMaxWidth().padding(bottom = 28.dp).verticalScroll(rememberScrollState())) {
+    // The bottom padding is inside the scroll: outside it the last row stopped 28 dp short of the sheet's edge
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 28.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 8.dp)) {
             if (target.isFolder) {
                 org.tegro.yamp.presentation.folders.FolderArt(target.title, target.cover, 56.dp, radius = 12.dp)

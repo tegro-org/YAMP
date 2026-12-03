@@ -23,6 +23,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -58,6 +59,23 @@ object HiFiDialogDefaults {
         focusedPlaceholderColor = HiFi.TextTertiary,
         unfocusedPlaceholderColor = HiFi.TextTertiary
     )
+
+    /**
+     * The bottom sheets' drag handle. Material's own spends 48 dp above the content, which is half of a landscape or head-unit
+     * sheet, so there it is a thin 4 dp bar with 10 dp above and 6 dp below (canvas `Sheet`); portrait keeps Material's.
+     */
+    @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+    @Composable
+    fun SheetHandle() {
+        if (androidx.compose.ui.platform.LocalConfiguration.current.orientation != android.content.res.Configuration.ORIENTATION_LANDSCAPE) {
+            androidx.compose.material3.BottomSheetDefaults.DragHandle()
+        } else {
+            Box(
+                Modifier.padding(top = 10.dp, bottom = 6.dp).size(width = 32.dp, height = 4.dp).clip(CircleShape)
+                    .background(androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
+            )
+        }
+    }
 }
 
 enum class HiFiDialogActionKind { Primary, Danger, Quiet }

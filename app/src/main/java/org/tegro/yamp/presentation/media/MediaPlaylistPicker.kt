@@ -51,6 +51,7 @@ internal fun MediaPlaylistPicker(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = HiFiDialogDefaults.Container,
+        dragHandle = { HiFiDialogDefaults.SheetHandle() },
         properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false)
     ) {
         org.tegro.yamp.presentation.hifi.AppScale(appDensity) {
