@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,9 +28,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -105,7 +109,12 @@ private fun BoxScope.PlayingMark() {
     }
 }
 
-/** A row: 48 dp cover, the title and its subtitle, the trailing action, a chevron; 64 dp tall. */
+/**
+ * A row: 48 dp cover, the title and its subtitle, the trailing action, a chevron; 64 dp tall. The folder pages use it
+ * too (5a-3): [art] draws the folder plate instead of a cover, [match] lights the filter's hit in the title,
+ * [subtitleContent] carries the pin mark or the "not connected" warning, [onPlay] is the round play action and
+ * [divider] the hairline under the text block.
+ */
 @Composable
 fun MediaRow(
     title: String,
@@ -118,44 +127,80 @@ fun MediaRow(
     chevron: Boolean = true,
     last: Boolean = true,
     trailing: (@Composable () -> Unit)? = null,
+    /** Drawn art instead of a cover image (the folder browser's plates). */
+    art: (@Composable () -> Unit)? = null,
+    /** The part of [title] to light (the folder filter's match); blank = none. */
+    match: String = "",
+    /** The whole subtitle line when it is more than text; replaces [subtitle]. */
+    subtitleContent: (@Composable () -> Unit)? = null,
+    /** An optional play action at the row's end, before the chevron. */
+    onPlay: (() -> Unit)? = null,
+    playLabel: String = "",
+    /** A hairline under the text block (the folder lists draw it); the other lists leave the 1 dp gap empty. */
+    divider: Boolean = false,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null
 ) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .height(64.dp)
-            .graphicsLayer { alpha = if (dimmed) 0.42f else 1f }
-            .hifiPress(onClick, onLongClick = onLongClick),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box {
-            Cover(cover, placeholder, if (circle) CircleShape else RoundedCornerShape(10.dp), 48.dp)
-            if (playing) PlayingMark()
-        }
-        Spacer(Modifier.width(14.dp))
-        Column(
+    // One column: a caller that puts the row in a Box would draw the hairline over the row's top, not under it
+    Column {
+        Row(
             Modifier
-                .weight(1f)
-                .padding(end = 4.dp)
+                .fillMaxWidth()
+                .height(64.dp)
+                .graphicsLayer { alpha = if (dimmed) 0.42f else 1f }
+                .hifiPress(onClick, onLongClick = onLongClick),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                title, color = if (playing) HiFi.Accent else Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
-                lineHeight = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
-            )
-            if (!subtitle.isNullOrBlank()) {
-                Text(subtitle, color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Box {
+                if (art != null) art() else Cover(cover, placeholder, if (circle) CircleShape else RoundedCornerShape(10.dp), 48.dp)
+                if (playing) PlayingMark()
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(
+                Modifier
+                    .weight(1f)
+                    .padding(end = 4.dp)
+            ) {
+                Text(
+                    highlighted(title, match), color = if (playing) HiFi.Accent else Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                    lineHeight = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+                if (subtitleContent != null) {
+                    subtitleContent()
+                } else if (!subtitle.isNullOrBlank()) {
+                    Text(subtitle, color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            trailing?.invoke()
+            if (onPlay != null) {
+                GlassCircleButton(onClick = onPlay, contentDescription = playLabel) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+                }
+            }
+            if (chevron) {
+                Icon(
+                    Icons.Rounded.ChevronRight, contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.4f), modifier = Modifier.size(22.dp)
+                )
             }
         }
-        trailing?.invoke()
-        if (chevron) {
-            Icon(
-                Icons.Rounded.ChevronRight, contentDescription = null,
-                tint = Color.White.copy(alpha = 0.4f), modifier = Modifier.size(22.dp)
-            )
+        if (!last) {
+            if (divider) Box(Modifier.fillMaxWidth().padding(start = 62.dp).height(1.dp).background(HiFi.Hairline))
+            else Spacer(Modifier.height(1.dp))
         }
     }
-    if (!last) Spacer(Modifier.height(1.dp))
+}
+
+/** [text] with [match] lit (a filter's hit); plain when [match] is blank or absent. */
+private fun highlighted(text: String, match: String) = buildAnnotatedString {
+    val i = if (match.isBlank()) -1 else text.indexOf(match.trim(), ignoreCase = true)
+    if (i < 0) {
+        append(text)
+    } else {
+        append(text.substring(0, i))
+        withStyle(SpanStyle(color = Color.White, background = Color(0x730A6CFF))) { append(text.substring(i, i + match.trim().length)) }
+        append(text.substring(i + match.trim().length))
+    }
 }
 
 /**
@@ -177,8 +222,17 @@ fun LibraryPageHeader(
     /** Landscape (the folder pages' header, canvas `pf-land`): back · title · account · count on one line. */
     inline: Boolean = false,
     /** The page's own side padding; 0 when the caller already pads the whole page (one padding, never two). */
-    horizontalPadding: Dp = 16.dp
+    horizontalPadding: Dp = 16.dp,
+    /** The folder levels' path (5a-3): takes the title's place; the title and the subtitle are not drawn. */
+    breadcrumbs: (@Composable () -> Unit)? = null,
+    /**
+     * A filter field (5a-3). [inline]: on the title's line, left of the actions and the menu (the caller sets its
+     * width); otherwise under the subtitle, full width.
+     */
+    filter: (@Composable () -> Unit)? = null
 ) {
+    // the account · count line: under the title in portrait; breadcrumbs replace the title and carry none
+    val hasSubline = breadcrumbs == null && (subtitle != null || account != null)
     Column(modifier.fillMaxWidth().padding(horizontal = horizontalPadding)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             GlassCircleButton(onClick = onBack, contentDescription = backLabel) {
@@ -187,8 +241,10 @@ fun LibraryPageHeader(
                     tint = Color.White, modifier = Modifier.size(22.dp)
                 )
             }
-            Spacer(Modifier.width(14.dp))
-            if (inline) {
+            Spacer(Modifier.width(if (breadcrumbs != null) 10.dp else 14.dp))
+            if (breadcrumbs != null) {
+                Box(Modifier.weight(1f)) { breadcrumbs() }
+            } else if (inline) {
                 // the title and its subtitle take the free space together, so the actions and the menu stay at the
                 // page's right edge (a weighted title and a weighted spacer would split the space in half)
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
@@ -199,6 +255,7 @@ fun LibraryPageHeader(
                     if (subtitle != null || account != null) {
                         Spacer(Modifier.width(14.dp))
                         account?.invoke()
+                        if (account != null && subtitle != null) Spacer(Modifier.width(6.dp))
                         if (subtitle != null) {
                             Text(subtitle, color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
@@ -210,12 +267,18 @@ fun LibraryPageHeader(
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
                 )
             }
+            if (inline && filter != null) {
+                Spacer(Modifier.width(12.dp))
+                filter()
+                if (trailing != null) Spacer(Modifier.width(8.dp))
+            }
             if (actions != null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) { actions() }
             }
+            if (breadcrumbs != null && trailing != null) Spacer(Modifier.width(8.dp))
             trailing?.invoke()
         }
-        if (!inline && (subtitle != null || account != null)) {
+        if (!inline && hasSubline) {
             Row(
                 Modifier.padding(start = 58.dp, top = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -226,6 +289,10 @@ fun LibraryPageHeader(
                     Text(subtitle, color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
+        }
+        if (!inline && filter != null) {
+            Spacer(Modifier.height(14.dp))
+            filter()
         }
     }
 }
