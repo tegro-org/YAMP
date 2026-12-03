@@ -2,8 +2,11 @@ package org.tegro.yamp.data.cache
 
 import androidx.room.ColumnInfo
 import androidx.room.Entity
+import androidx.room.Dao
 import androidx.room.ForeignKey
 import androidx.room.Index
+import androidx.room.Query
+import androidx.room.Upsert
 
 /**
  * The one index of what is kept on the device (cache DB v6, D-J; docs/playback-cache.md, docs/downloads.md): a copy is
@@ -82,3 +85,47 @@ data class DownloadMemberEntity(
     val trackId: String,
     val position: Int
 )
+
+/**
+ * The `CACHE` rows of [StoredTrackEntity] (docs/playback-cache.md, "Data model"). Blocking calls: the Playback cache
+ * writes them on its own IO dispatcher, never on the main thread (Room refuses it).
+ */
+@Dao
+interface StoredTrackDao {
+    @Query("SELECT * FROM stored_tracks WHERE kind = 'CACHE'")
+    fun cacheRows(): List<StoredTrackEntity>
+
+    @Query("SELECT trackId FROM stored_tracks WHERE kind = 'DOWNLOAD'")
+    fun downloadedIds(): List<String>
+
+    @Upsert
+    fun upsert(row: StoredTrackEntity)
+
+    @Upsert
+    fun upsertAll(rows: List<StoredTrackEntity>)
+
+    /** A row goes only while it still points at [cacheKey]: a newer key written meanwhile stays. */
+    @Query("DELETE FROM stored_tracks WHERE kind = 'CACHE' AND account = :account AND trackId = :trackId AND cacheKey = :cacheKey")
+    fun deleteIfKey(account: String, trackId: String, cacheKey: String)
+
+    @Query("DELETE FROM stored_tracks WHERE kind = 'CACHE' AND account = :account AND trackId = :trackId")
+    fun delete(account: String, trackId: String)
+
+    @Query("DELETE FROM stored_tracks WHERE kind = 'CACHE' AND trackId = :trackId")
+    fun deleteTrack(trackId: String)
+
+    @Query("DELETE FROM stored_tracks WHERE kind = 'CACHE' AND account = :account")
+    fun deleteAccount(account: String)
+
+    @Query("DELETE FROM stored_tracks WHERE kind = 'CACHE'")
+    fun deleteAllCache()
+
+    @Query("UPDATE stored_tracks SET lastPlayedAt = :at WHERE kind = 'CACHE' AND account = :account AND trackId = :trackId")
+    fun markPlayed(account: String, trackId: String, at: Long)
+
+    @Query(
+        "UPDATE stored_tracks SET ref = :ref, title = :title, artist = :artist, album = :album, coverUrl = :coverUrl, " +
+            "durationMs = :durationMs WHERE kind = 'CACHE' AND account = :account AND trackId = :trackId"
+    )
+    fun setSnapshot(account: String, trackId: String, ref: String, title: String, artist: String, album: String?, coverUrl: String?, durationMs: Long?)
+}

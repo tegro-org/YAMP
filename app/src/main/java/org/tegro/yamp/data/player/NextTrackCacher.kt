@@ -125,6 +125,12 @@ class NextTrackCacher(
         }
         writingTrackId = trackId
         job = scope.launch(io) {
+            // The free-space floor (D-A, revised): below it the track is not saved ahead; the warm player streams it as it
+            // would with the cache off, and the track still fills its own entry once it plays. Asked here, on IO.
+            if (!streamCache.hasRoomAhead(streamCache.expectedBytes(stream))) {
+                if (writingTrackId == trackId) writingTrackId = null
+                return@launch
+            }
             val spec = DataSpec.Builder()
                 .setUri(EncrawDataSourceFactory.networkUri(stream.uri.toUri()))
                 .setKey(key)

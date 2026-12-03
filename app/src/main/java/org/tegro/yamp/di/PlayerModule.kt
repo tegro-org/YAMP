@@ -119,14 +119,18 @@ object PlayerModule {
         @ApplicationContext context: Context,
         settings: org.tegro.yamp.domain.repository.SettingsRepository,
         journal: org.tegro.yamp.data.player.PlaybackJournal,
-        quality: org.tegro.yamp.data.player.AccountQualityStore
+        quality: org.tegro.yamp.data.player.AccountQualityStore,
+        downloads: javax.inject.Provider<org.tegro.yamp.data.network.TrackDownloadManager>
     ): StreamCache {
         // Before the cache opens (it must never be open on both paths): one rename, the rest is on IO below
         val move = org.tegro.yamp.data.player.PlaybackCacheMigration.moveStreamCache(context)
-        val cache = StreamCache.create(context)
+        val cache = StreamCache.create(context, tracks = org.tegro.yamp.data.cache.CacheDatabase.get(context).storedTracks())
         fun trackOf(key: String) = key.split('|').getOrNull(1) ?: "?"
         cache.onOfflineStart = { key ->
             journal.record(org.tegro.yamp.data.player.PlaybackJournal.Kind.CACHE, detail = "offline start, track ${trackOf(key)}")
+        }
+        cache.onIndex = { detail ->
+            journal.record(org.tegro.yamp.data.player.PlaybackJournal.Kind.CACHE, detail = "index: $detail")
         }
         cache.onProgressive = { key, detail ->
             journal.record(org.tegro.yamp.data.player.PlaybackJournal.Kind.CACHE, detail = "progressive ${trackOf(key)}: $detail")
@@ -142,6 +146,14 @@ object PlayerModule {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             // Older builds' playing-track copies and partial entries of streams with no length can never complete
             cache.dropStaleEntries()
+            // The track index is built here, once (D-J): a track that is already a download leaves the cache; a Jellyfin
+            // download is one of its server's tracks, a Yandex one of any account
+            cache.start { account, trackId ->
+                val manager = downloads.get()
+                val owners = manager.ownersOf(trackId)
+                (owners.isEmpty() || org.tegro.yamp.data.provider.jellyfin.JellyfinOnDevice.sameServer(owners, org.tegro.yamp.domain.account.AccountId(account))) &&
+                    manager.isTrackDownloaded(trackId)
+            }
             settings.streamCacheMb.collect { cache.maxBytes = StreamCache.bytesOf(it) }
         }
         return cache

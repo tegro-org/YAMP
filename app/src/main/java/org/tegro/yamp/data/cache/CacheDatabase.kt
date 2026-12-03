@@ -161,6 +161,7 @@ abstract class CacheDatabase : RoomDatabase() {
     abstract fun dao(): CacheDao
     abstract fun queueDao(): org.tegro.yamp.data.queue.QueueDao
     abstract fun historyDao(): org.tegro.yamp.data.history.HistoryDao
+    abstract fun storedTracks(): StoredTrackDao
 
     companion object {
         /** Owner of the lists every account shares (charts). Never a sanitized folder name. */
