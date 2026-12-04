@@ -349,6 +349,21 @@ class PlaybackController @Inject internal constructor(
     /** Tracks that got no link lately: the track's trouble or the link's (R7). */
     private val unresolved = UnresolvedTracks(android.os.SystemClock::elapsedRealtime)
     private val _linkState = MutableStateFlow(LinkState.GOOD)
+    private val _networkPresent = MutableStateFlow(true)
+    /** The provider of the last track: an account switch resets the reachability the previous provider gave. */
+    private var linkProvider: String? = null
+
+    /** Why the music cannot go on, for the banner (`null` when it can): network absent, or the server unreachable. */
+    val linkProblem: StateFlow<LinkProblem?> = kotlinx.coroutines.flow.combine(
+        _linkState, _networkPresent, currentTrack
+    ) { state, network, track ->
+        when {
+            state != LinkState.NONE || track == null -> null
+            // A local track needs no network: nothing to warn about
+            track.ref.service == org.tegro.yamp.domain.account.Provider.LOCAL -> null
+            else -> LinkProblem(network = network)
+        }
+    }.stateIn(scope, kotlinx.coroutines.flow.SharingStarted.Eagerly, null)
     /** How the music gets through right now: the "Слабая связь" and "Нет связи" labels. */
     val linkState: StateFlow<LinkState> = _linkState.asStateFlow()
 
@@ -1038,6 +1053,16 @@ class PlaybackController @Inject internal constructor(
     }
 
     fun play() {
+        // A Play in the offline mix, with the link back, returns to the queue it left (the banner's «Повторить»):
+        // that check suspends, so only that case goes through the queue operation
+        if (returnPoint != null) {
+            queueOp {
+                if (returnFromOfflineMixNow()) return@queueOp
+                plusGate.awaitReady()
+                playNow()
+            }
+            return
+        }
         // The developer option is read from preferences: a Play that comes before it waits for it (D101)
         if (!plusGate.isReady) {
             queueOp { plusGate.awaitReady(); playNow() }
@@ -1078,9 +1103,13 @@ class PlaybackController @Inject internal constructor(
                 return
             }
         }
-        // Nothing loaded (restored session or stopped player): start the current track where it was left.
+        // Nothing loaded (restored session or stopped player): start the current track where it was left. A user's
+        // Play is the link check itself (2026-12-04): it tries the stream instead of taking a stale "offline".
         playerRepository.riseOnNextStart()
-        resolveAndPlay(current, crossfade = false, startPositionMs = restoredPositionMs.value)
+        resolveAndPlay(
+            current, crossfade = false, startPositionMs = restoredPositionMs.value,
+            pickAt = android.os.SystemClock.elapsedRealtime()
+        )
     }
 
     /**
@@ -2114,6 +2143,11 @@ class PlaybackController @Inject internal constructor(
 
     private fun resolveAndPlay(track: Track, crossfade: Boolean, startPositionMs: Long, pickAt: Long = 0L) {
         if (plusRefuses(gateAccount(), track.title)) return
+        // What the previous provider's server answered says nothing about this one (2026-12-04)
+        if (track.ref.provider != linkProvider) {
+            linkProvider = track.ref.provider
+            updateLink { onProviderChanged() }
+        }
         currentPlayJob?.cancel()
         // Its first wait for data is its start, not a stop mid-track
         heardTrack.onStart()
@@ -2158,17 +2192,21 @@ class PlaybackController @Inject internal constructor(
             return
         }
         // Offline, or on a weak link that may not try the stream, a track whose bytes are all in the cache plays from there
-        when (RoadPlan.originFor(currentLink(), link.mayTryStream(), fullyCached(track))) {
-            TrackOrigin.UNAVAILABLE -> {
+        val origin = RoadPlan.originFor(currentLink(), link.mayTryStream(), fullyCached(track))
+        // A user's Play or pick is the check itself (2026-12-04): with the phone online, a stale "server unreachable"
+        // never sends the music to the offline mix — the request runs and tells (success → the provider is back).
+        val userAsked = pickAt > 0L && networkMonitor.isCurrentlyConnected()
+        when {
+            origin == TrackOrigin.COPY -> {
+                playFromCache(track, crossfade, startPositionMs, pickAt)
+                return
+            }
+            origin == TrackOrigin.UNAVAILABLE && !userAsked -> {
                 _isStarting.value = false
                 queueOp { skipToNextOnDeviceNow(track) }
                 return
             }
-            TrackOrigin.COPY -> {
-                playFromCache(track, crossfade, startPositionMs, pickAt)
-                return
-            }
-            TrackOrigin.STREAM -> Unit
+            else -> Unit
         }
 
         // Instant start when the URL is already resolved
@@ -2510,14 +2548,29 @@ class PlaybackController @Inject internal constructor(
         }
     }
 
-    /** Connected, and the service answers (a second try: one connection can fail on a very slow, busy link). */
-    private suspend fun serverAnswersNow(): Boolean = networkMonitor.isCurrentlyConnected() &&
-        (networkMonitor.isYandexReachable(SERVER_CHECK_TIMEOUT_MS) || networkMonitor.isYandexReachable(SERVER_CHECK_TIMEOUT_MS))
+    /**
+     * The server of the queue's own provider answers: Yandex's service, the Jellyfin server the streams came from, or
+     * — for a local queue — nothing to ask. Asking Yandex about a Jellyfin queue is what kept the app "offline" for
+     * hours on a network where only Yandex was unreachable (2026-12-04).
+     */
+    private suspend fun providerAnswers(timeoutMs: Int = SERVER_CHECK_TIMEOUT_MS): Boolean =
+        when (playbackAccount?.provider) {
+            org.tegro.yamp.domain.account.Provider.LOCAL -> true
+            org.tegro.yamp.domain.account.Provider.JELLYFIN -> {
+                val host = blockedStreamHost ?: streamingHost
+                host == null || networkMonitor.isReachable(host, timeoutMs)
+            }
+            else -> networkMonitor.isYandexReachable(timeoutMs)
+        }
 
-    /** The link is back: connected, the service answers, and a stream host found silent answers too. */
+    /** Connected, and the provider's server answers (a second try: one connection can fail on a slow, busy link). */
+    private suspend fun serverAnswersNow(): Boolean = networkMonitor.isCurrentlyConnected() &&
+        (providerAnswers() || providerAnswers())
+
+    /** The link is back: connected, the provider's server answers, and a stream host found silent answers too. */
     private suspend fun serverAnswersAgain(): Boolean {
         val blocked = blockedStreamHost
-        return networkMonitor.isCurrentlyConnected() && networkMonitor.isYandexReachable(SERVER_CHECK_TIMEOUT_MS) &&
+        return networkMonitor.isCurrentlyConnected() && providerAnswers() &&
             (blocked == null || streamServerAnswers(blocked))
     }
 
@@ -2539,7 +2592,10 @@ class PlaybackController @Inject internal constructor(
 
     /** The system's word on the network, the check of the server while it is out of reach, and coming back. */
     private fun watchTheLink() {
-        networkMonitor.isConnectedFlow.onEach { present -> updateLink { onNetwork(present) } }.launchIn(scope)
+        networkMonitor.isConnectedFlow.onEach { present ->
+            _networkPresent.value = present
+            updateLink { onNetwork(present) }
+        }.launchIn(scope)
         scope.launch {
             _linkState.collectLatest { state ->
                 if (state == LinkState.GOOD && waitingForConnection) {
@@ -2551,6 +2607,7 @@ class PlaybackController @Inject internal constructor(
                     // A stream host found silent must answer too: the service alone is not the music
                     if (serverAnswersAgain()) {
                         blockedStreamHost = null
+                        // Only the provider's reachability: presence has one owner, the connectivity monitor
                         updateLink(LinkReason.SERVER_ANSWERED) { onServerReachable() }
                     }
                 }
@@ -2790,7 +2847,14 @@ class PlaybackController @Inject internal constructor(
         }
     }
 
-    private fun isOffline(): Boolean = !networkMonitor.isCurrentlyConnected() || link.state == LinkState.NONE
+    private fun isOffline(): Boolean {
+        val connected = networkMonitor.isCurrentlyConnected()
+        // A missed connectivity callback must not keep the app offline while the phone is online: the system's own
+        // answer heals the tracker here (2026-12-04: one false at start-up kept a Jellyfin queue from advancing).
+        if (connected && !link.networkSeen) updateLink { onNetwork(true) }
+        _networkPresent.value = connected
+        return !connected || link.state == LinkState.NONE
+    }
 
     private fun currentLink(): LinkState = if (isOffline()) LinkState.NONE else link.state
 
@@ -2811,6 +2875,11 @@ class PlaybackController @Inject internal constructor(
      * account (what has not been heard first), then the downloads, shuffled, in a queue of their own so the one the
      * music left stays as it was. With nothing at all the music waits for the connection.
      */
+    /** The banner's «Слушать скачанное»: the same mix the automatic fallback uses, asked for explicitly. */
+    fun playOfflineMix() = queueOp {
+        playOfflineMixNow(ReturnPoint(active?.queue?.id, active?.cursorEntry?.entryId, wave = false))
+    }
+
     private suspend fun playOfflineMixNow(
         leaving: ReturnPoint,
         emptyMessage: Int = R.string.msg_offline_no_downloads,

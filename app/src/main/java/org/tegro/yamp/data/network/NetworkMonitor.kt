@@ -6,6 +6,9 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -15,6 +18,11 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import javax.inject.Inject
 import javax.inject.Singleton
+
+/** How often a fresh "offline" state is re-asked before the app trusts it (a missed callback heals in seconds). */
+private const val OFFLINE_RECHECK_MS = 5_000L
+/** How many such asks: fifty seconds of grace after going offline; after that the callbacks and a user action carry it. */
+private const val OFFLINE_RECHECKS = 10
 
 @Singleton
 class NetworkMonitor @Inject constructor(
@@ -36,43 +44,57 @@ class NetworkMonitor @Inject constructor(
     }
 
     val isConnectedFlow: Flow<Boolean> = callbackFlow {
+        // The last value sent, so the re-check below only speaks when the answer changed.
+        val last = java.util.concurrent.atomic.AtomicBoolean(true)
+        var recheck: kotlinx.coroutines.Job? = null
+        fun emit(value: Boolean) {
+            if (last.getAndSet(value) == value) return
+            trySend(value)
+            recheck?.cancel()
+            // A short, bounded re-ask after going offline: enough to heal a missed callback (the one that kept the app
+            // "offline" for hours on 2026-12-04), and nothing after that — the callbacks and a user action carry it.
+            if (!value) recheck = launch {
+                repeat(OFFLINE_RECHECKS) {
+                    delay(OFFLINE_RECHECK_MS)
+                    if (isCurrentlyConnected()) {
+                        emit(true)
+                        return@launch
+                    }
+                }
+            }
+        }
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 super.onAvailable(network)
-                trySend(true)
+                emit(true)
             }
 
-            // The default network: moving from Wi-Fi to mobile data only replaces it, and this comes when
-            // there is no network left at all
+            // The default network changed (Wi-Fi → mobile, a VPN going away) or went away: ask the system instead of
+            // assuming "gone" — a replaced network is still a network (2026-12-04: a VPN loss sent "gone" and the app
+            // stayed offline for hours although the phone was online).
             override fun onLost(network: Network) {
                 super.onLost(network)
-                trySend(false)
+                emit(isCurrentlyConnected())
+            }
+
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                super.onCapabilitiesChanged(network, caps)
+                if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) emit(true)
             }
         }
 
         try {
             connectivityManager.registerDefaultNetworkCallback(callback)
-
-            // Initial state
-            val activeNetwork = connectivityManager.activeNetwork
-            if (activeNetwork != null) {
-                val caps = connectivityManager.getNetworkCapabilities(activeNetwork)
-                val hasInternet = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
-                trySend(hasInternet)
-            } else {
-                trySend(false)
+            // The state now; a false taken while the default network is being chosen is corrected by the re-check
+            // below within seconds (2026-12-04: one false at start-up and no callback ever came, for hours).
+            emit(isCurrentlyConnected())
+            awaitClose {
+                runCatching { connectivityManager.unregisterNetworkCallback(callback) }
             }
         } catch (e: Exception) {
             android.util.Log.e("NetworkMonitor", "Unexpected error", e)
-            trySend(true) // Fallback to true if we can't check
-        }
-
-        awaitClose {
-            try {
-                connectivityManager.unregisterNetworkCallback(callback)
-            } catch (e: Exception) {
-                android.util.Log.e("NetworkMonitor", "Unexpected error", e)
-            }
+            emit(true) // Fallback to true if we can't check
+            awaitClose { }
         }
     }.distinctUntilChanged()
 

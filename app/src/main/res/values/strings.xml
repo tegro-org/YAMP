@@ -312,7 +312,10 @@
     </plurals>
     <string name="state_error_title">Не удалось загрузить</string>
     <string name="state_error_message">Проверьте подключение. Как только сеть появится, приложение повторит само.</string>
-    <string name="state_retry">Повторить</string>
+    <string name="link_problem_network">Нет сети — музыка идёт из скачанного</string>
+<string name="link_problem_server">Сервер не отвечает</string>
+<string name="link_problem_retry">Повторить</string>
+<string name="state_retry">Повторить</string>
     <string name="state_loading">Загрузка</string>
     <string name="library_empty_title">Здесь пока пусто</string>
     <string name="library_empty_message">Отмечайте треки сердечком — они появятся в «Моей музыке».</string>

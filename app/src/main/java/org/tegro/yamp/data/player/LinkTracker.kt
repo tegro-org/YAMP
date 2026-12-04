@@ -3,6 +3,12 @@ package org.tegro.yamp.data.player
 import org.tegro.yamp.data.provider.yandex.network.StreamVariants
 import org.tegro.yamp.data.network.TrackPreloadManager.StreamQuality
 
+/**
+ * Why the music cannot go on, for the banner: [network] false = the phone has no network, true = the queue's own
+ * server does not answer while the network is there.
+ */
+data class LinkProblem(val network: Boolean)
+
 /** How well the music gets through: what the screens say and where the next track comes from. */
 enum class LinkState {
     GOOD,
@@ -38,6 +44,9 @@ internal class LinkTracker(private val now: () -> Long) {
     private var networkPresent = true
     private var serverReachable = true
     private var weakSinceMs: Long? = null
+
+    /** Whether the system's network is there (the controller re-asks it when this says no, 2026-12-04). */
+    val networkSeen: Boolean get() = networkPresent
 
     /** Why the link is in the state it is: the last trouble or the check that ended it. */
     var lastReason: LinkReason? = null
@@ -81,6 +90,15 @@ internal class LinkTracker(private val now: () -> Long) {
     fun onStreamsBlocked() {
         serverReachable = false
         lastReason = LinkReason.STREAMS_BLOCKED
+        weakSinceMs = null
+    }
+
+    /**
+     * Another provider's queue: what the previous provider answered says nothing about this one, so its reachability
+     * starts as unknown (optimistic — the next request tells).
+     */
+    fun onProviderChanged() {
+        serverReachable = true
         weakSinceMs = null
     }
 
