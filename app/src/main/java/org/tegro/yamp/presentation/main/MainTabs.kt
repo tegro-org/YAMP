@@ -92,6 +92,8 @@ internal fun HomeTab(
     progress: () -> Long,
     isLandscape: Boolean,
     contentBottom: Dp,
+    /** No mini-player: only the tabs sit at the bottom, so on a side the page's right column may reach the edge. */
+    clearBottomEdge: Boolean = false,
     onOpenPlayer: (() -> Unit)?,
     /** The empty queue's card sends the user to Library or Search. */
     onOpenTab: (MainTab) -> Unit = {},
@@ -150,6 +152,7 @@ internal fun HomeTab(
             }
         },
         contentBottom = bottom,
+        clearBottomEdge = clearBottomEdge,
         tuning = tuning,
         trackWaveSeed = remember(seed, wavePage, pagePlays) { seed?.takeIf { wavePage && pagePlays } },
         onTune = { tuneOpen = true },

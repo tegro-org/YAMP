@@ -37,6 +37,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -159,18 +163,36 @@ fun FloatingGlassDock(
 
 /**
  * Lists fade out before they reach the dock: rows showing through the tabs are hard to read at a glance.
- * Draws only, so touches pass through to the page.
+ * With no mini-player the dock is the tabs alone, so the scrim covers only them and fades out sideways, leaving the
+ * rest of the bottom edge clear ([tabsOnly]). Draws only, so touches pass through to the page.
  */
 @Composable
-fun DockScrim(modifier: Modifier = Modifier) {
+fun DockScrim(modifier: Modifier = Modifier, tabsOnly: Boolean = false) {
     val navigationBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val widthDp = org.tegro.yamp.utils.currentWindowSizeDp().widthDp
+    val vertical = Brush.verticalGradient(0f to Color.Transparent, 0.45f to HiFi.Scrim, 1f to HiFi.Scrim)
+    if (!tabsOnly) {
+        Box(modifier.fillMaxWidth().height(navigationBar + DockClearance + 36.dp).background(vertical))
+        return
+    }
     Box(
         modifier
-            .fillMaxWidth()
+            .width((dockTabsWidth(widthDp) + 16 + DockScrimFade.value.toInt()).dp)
             .height(navigationBar + DockClearance + 36.dp)
-            .background(Brush.verticalGradient(0f to Color.Transparent, 0.45f to HiFi.Scrim, 1f to HiFi.Scrim))
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .background(vertical)
+            .drawWithContent {
+                drawContent()
+                val fade = DockScrimFade.toPx()
+                drawRect(
+                    Brush.horizontalGradient(0f to Color.Black, (size.width - fade) / size.width to Color.Black, 1f to Color.Transparent),
+                    blendMode = BlendMode.DstIn
+                )
+            }
     )
 }
+
+private val DockScrimFade = 64.dp
 
 /** Five roomy tabs on a head unit, tighter on a phone on its side, and never all of a very narrow window. */
 internal fun dockTabsWidth(windowWidthDp: Int): Int = when {

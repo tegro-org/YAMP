@@ -389,6 +389,7 @@ fun MainScreen(
                         } else when (tab) {
                             MainTab.HOME -> HomeTab(
                                 viewModel, now, progress, isLandscape, contentBottom,
+                                clearBottomEdge = !showMini,
                                 onOpenPlayer = if (currentTrack != null) openPlayer else null,
                                 onOpenTab = navigate,
                                 onOpenPage = { catalogVm.open(it) },
@@ -437,7 +438,7 @@ fun MainScreen(
                         }
                     }
                     if (isLandscape) {
-                        DockScrim(Modifier.align(Alignment.BottomCenter))
+                        DockScrim(Modifier.align(Alignment.BottomStart), tabsOnly = !showMini)
                         FloatingGlassDock(
                             currentRoute = currentTab.route,
                             onNavigate = navigate,
