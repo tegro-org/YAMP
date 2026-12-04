@@ -119,6 +119,7 @@ import org.tegro.yamp.R
 import org.tegro.yamp.presentation.account.AccountMark
 import org.tegro.yamp.presentation.account.AccountTag
 import org.tegro.yamp.domain.media.Track
+import org.tegro.yamp.presentation.common.artistAlbumLine
 import org.tegro.yamp.presentation.common.artistNames
 import org.tegro.yamp.presentation.common.coverUri
 import org.tegro.yamp.presentation.common.id
@@ -654,8 +655,9 @@ private fun QueueTexts(track: Track, bold: Boolean, modifier: Modifier, absent: 
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+        // "Artist · Album"; a track on an absent volume keeps today's "Artist · … not connected" without the album
         Text(
-            track.artistNames + (absent?.let { " · " + stringResource(R.string.local_volume_not_connected_line, it) } ?: ""),
+            if (absent != null) track.artistNames + " · " + stringResource(R.string.local_volume_not_connected_line, absent) else track.artistAlbumLine,
             color = Color.White.copy(alpha = 0.62f),
             fontSize = 13.sp,
             lineHeight = 18.sp,

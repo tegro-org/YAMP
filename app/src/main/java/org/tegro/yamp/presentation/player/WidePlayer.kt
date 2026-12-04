@@ -109,6 +109,7 @@ import org.tegro.yamp.presentation.car.CarSwipeThreshold
 import org.tegro.yamp.presentation.car.LocalCarClock
 import org.tegro.yamp.presentation.car.carSwipeStep
 import org.tegro.yamp.presentation.common.artistNames
+import org.tegro.yamp.presentation.common.artistAlbumLine
 import org.tegro.yamp.presentation.common.autoScrollTitle
 import org.tegro.yamp.presentation.common.coverUri
 import org.tegro.yamp.presentation.common.id
@@ -646,7 +647,7 @@ internal fun WideLabels(track: Track, caption: String, s: Float, spec: WideSpec,
                 modifier = Modifier.fillMaxWidth().autoScrollTitle()
             )
             Text(
-                if (shown.isRadio) stringResource(R.string.mini_player_live) else shown.artistNames.ifEmpty { stringResource(R.string.player_unknown_artist) },
+                if (shown.isRadio) stringResource(R.string.mini_player_live) else shown.artistAlbumLine.ifEmpty { stringResource(R.string.player_unknown_artist) },
                 color = Color.White.copy(alpha = 0.70f),
                 fontSize = (spec.artist * s).sp,
                 lineHeight = (spec.artist * 1.25f * s).sp,
@@ -875,18 +876,20 @@ private fun NextOne(next: Track, s: Float, spec: WideSpec, modifier: Modifier, o
             modifier = Modifier.size(h * 0.68f).clip(RoundedCornerShape(h * 0.16f)).background(HiFi.Placeholder)
         )
         Spacer(Modifier.width(h * 0.19f))
-        // «ДАЛЕЕ» and the title as one block, centred beside the thumbnail, lines kept tight
+        // "» title" over the artist as one block, centred beside the thumbnail, lines kept tight
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(h * 0.04f, Alignment.CenterVertically)) {
-            val caps = (spec.nextCaps * s).sp
             val title = (spec.cardTitle * 1.3f * s).sp
-            Text(
-                stringResource(R.string.car_next).uppercase(), color = Color.White.copy(alpha = 0.62f), fontSize = caps,
-                lineHeight = caps * 1.15f, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.14.em, maxLines = 1
+            val artist = (spec.cardArtist * 1.3f * s).sp
+            NextTitleLine(
+                next.title.ifEmpty { stringResource(R.string.bez_nazvaniya) }, fontSize = title, lineHeight = title * 1.15f,
+                iconSize = with(LocalDensity.current) { title.toDp() * 1.15f }
             )
-            Text(
-                next.title.ifEmpty { stringResource(R.string.bez_nazvaniya) }, color = Color.White, fontSize = title,
-                lineHeight = title * 1.15f, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis
-            )
+            if (next.artistNames.isNotEmpty()) {
+                Text(
+                    next.artistNames, color = Color.White.copy(alpha = 0.66f), fontSize = artist, lineHeight = artist * 1.15f,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+            }
         }
         Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null, tint = Color.White.copy(alpha = 0.62f), modifier = Modifier.size(h * 0.34f))
     }

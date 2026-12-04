@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.KeyboardDoubleArrowRight
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.ui.draw.clip
@@ -102,6 +103,7 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import org.tegro.yamp.R
 import org.tegro.yamp.domain.media.Track
+import org.tegro.yamp.presentation.common.artistAlbumLine
 import org.tegro.yamp.presentation.common.artistNames
 import org.tegro.yamp.presentation.common.autoScrollTitle
 import org.tegro.yamp.presentation.common.coverUri
@@ -431,7 +433,7 @@ internal fun TitleRow(
                 modifier = Modifier.fillMaxWidth().autoScrollTitle()
             )
             Text(
-                text = track.artistNames.ifEmpty { stringResource(if (track.isRadio) R.string.car_source_radio else R.string.player_unknown_artist) },
+                text = track.artistAlbumLine.ifEmpty { stringResource(if (track.isRadio) R.string.car_source_radio else R.string.player_unknown_artist) },
                 color = Color.White.copy(alpha = 0.70f),
                 fontSize = if (compact) 15.sp else 17.sp,
                 lineHeight = 22.sp,
@@ -531,7 +533,34 @@ private fun TimeReadout(progress: () -> Long, durationMs: Long, scrub: Float?, s
 
 // --- "Далее" plate -----------------------------------------------------------------------------------
 
-/** What plays next, on a glass plate; information only — a tap opens the queue. */
+/**
+ * The next song's title behind a » that says "next" (no caption): one line, ellipsis. Shared by the phone plate and the
+ * wide layouts' row.
+ */
+@Composable
+internal fun NextTitleLine(title: String, fontSize: androidx.compose.ui.unit.TextUnit, lineHeight: androidx.compose.ui.unit.TextUnit, iconSize: androidx.compose.ui.unit.Dp) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+            Icons.Rounded.KeyboardDoubleArrowRight,
+            contentDescription = stringResource(R.string.car_next),
+            tint = Color.White.copy(alpha = 0.62f),
+            modifier = Modifier.size(iconSize)
+        )
+        Spacer(Modifier.width(iconSize / 4))
+        Text(
+            text = title,
+            color = Color.White,
+            fontSize = fontSize,
+            lineHeight = lineHeight,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+/** What plays next, on a glass plate: "» title" over the artist; information only — a tap opens the queue. */
 @Composable
 internal fun NextPlate(next: Track, onClick: () -> Unit) {
     val context = LocalContext.current
@@ -564,26 +593,18 @@ internal fun NextPlate(next: Track, onClick: () -> Unit) {
                 .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(10.dp))
         )
         Column(Modifier.weight(1f)) {
-            Text(
-                text = stringResource(R.string.full_player_dalee),
-                color = Color.White.copy(alpha = 0.66f),
-                fontSize = 10.sp,
-                lineHeight = 13.sp,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 0.18.em
-            )
-            Text(
-                text = buildAnnotatedString {
-                    withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = Color.White)) { append(title) }
-                    if (artist.isNotEmpty()) {
-                        withStyle(SpanStyle(fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.70f))) { append(" · $artist") }
-                    }
-                },
-                fontSize = 15.sp,
-                lineHeight = 20.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            NextTitleLine(title, fontSize = 15.sp, lineHeight = 20.sp, iconSize = 18.dp)
+            if (artist.isNotEmpty()) {
+                Text(
+                    text = artist,
+                    color = Color.White.copy(alpha = 0.70f),
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
         Icon(
             Icons.AutoMirrored.Rounded.KeyboardArrowRight,
