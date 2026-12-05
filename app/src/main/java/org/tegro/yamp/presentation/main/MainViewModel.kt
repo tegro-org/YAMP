@@ -112,6 +112,9 @@ class MainViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, SettingsRepository.DEFAULT_STEERING_WHEEL_ON_LEFT)
     val linkState = playbackController.linkState
 
+    /** Why the music cannot go on (network / server), for the banner; null when it can. */
+    val linkProblem = playbackController.linkProblem
+
     // endregion
 
     // region Playback state
@@ -362,6 +365,12 @@ class MainViewModel @Inject constructor(
     // endregion
 
     fun playNext() = playbackController.playNext()
+
+    /** The banner's «Слушать скачанное». */
+    fun playOfflineMix() = playbackController.playOfflineMix()
+
+    /** The banner's «Повторить»: another try at the current track, the check of the link included. */
+    fun retryPlay() = playbackController.play()
 
     fun playPrev() = playbackController.playPrev()
 

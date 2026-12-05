@@ -31,6 +31,29 @@ class RoadLogicTest {
     }
 
     @Test
+    fun theTrackerSaysWhetherItSeesTheSystemNetwork() {
+        assertTrue(link.networkSeen)
+        link.onNetwork(false)
+        assertFalse(link.networkSeen)
+        link.onNetwork(true)
+        assertTrue(link.networkSeen)
+        assertEquals(LinkState.GOOD, link.state)
+    }
+
+    @Test
+    fun anotherProvidersQueueForgetsTheOldServersReachability() {
+        // A Jellyfin server was silent: the link is NONE for that queue
+        link.onTrouble(reachable = false)
+        assertEquals(LinkState.NONE, link.state)
+        // Switching to another provider's queue: its reachability is unknown, not inherited (2026-12-04)
+        link.onProviderChanged()
+        assertEquals(LinkState.GOOD, link.state)
+        // …but a missing network still counts
+        link.onNetwork(false)
+        assertEquals(LinkState.NONE, link.state)
+    }
+
+    @Test
     fun aStallWithTheServerInReachIsAWeakLink() {
         link.onTrouble(reachable = true)
         assertEquals(LinkState.WEAK, link.state)

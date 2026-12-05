@@ -88,6 +88,7 @@ import org.tegro.yamp.presentation.queues.QueueSwitcherHost
 import org.tegro.yamp.presentation.queues.QueueSwitcherLauncher
 import org.tegro.yamp.presentation.queues.QueueSwitcherViewModel
 import org.tegro.yamp.presentation.main.components.MainTab
+import org.tegro.yamp.presentation.main.components.LinkProblemBanner
 import org.tegro.yamp.presentation.main.components.MiniPlayer
 import org.tegro.yamp.presentation.main.components.TrackMenuLauncher
 import org.tegro.yamp.presentation.player.FullScreenPlayer
@@ -142,6 +143,7 @@ fun MainScreen(
     val favoriteStationIds by radioVm.favoriteStationIds.collectAsStateWithLifecycle()
     val streamQuality by viewModel.streamQuality.collectAsStateWithLifecycle()
     val linkState by viewModel.linkState.collectAsStateWithLifecycle()
+    val linkProblem by viewModel.linkProblem.collectAsStateWithLifecycle()
     val catalogStack by catalogVm.stack.collectAsStateWithLifecycle()
     val musicViewMode by viewModel.musicViewMode.collectAsStateWithLifecycle()
     // A Yandex account is signed in: the first tab is My Wave, else a plain Home (Jellyfin only)
@@ -504,6 +506,19 @@ fun MainScreen(
                             shown = transition.targetState == androidx.compose.animation.EnterExitState.Visible
                         )
                     }
+                }
+
+                // A queue that cannot go on (no network, or its server silent): a sticky banner with the two choices
+                linkProblem?.let { problem ->
+                    LinkProblemBanner(
+                        problem = problem,
+                        onRetry = { viewModel.retryPlay() },
+                        onOffline = { viewModel.playOfflineMix() },
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(start = 16.dp, end = 16.dp, bottom = 104.dp)
+                    )
                 }
 
                 // Playback and playlist errors ("no connection", "station unavailable"), above the mini-player
