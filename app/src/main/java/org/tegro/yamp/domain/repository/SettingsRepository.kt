@@ -87,6 +87,13 @@ interface SettingsRepository {
     val startMusic: Flow<StartMusic>
     suspend fun setStartMusic(value: StartMusic)
 
+    /**
+     * Head-unit start (`docs/hu-claim-probe.md`): a short silent start on a cold launch makes YAMP the unit's active
+     * player, so the steering-wheel keys and its card come to it. Only with [startMusic] Off.
+     */
+    val claimMediaOnStart: Flow<Boolean>
+    suspend fun setClaimMediaOnStart(enabled: Boolean)
+
     /** Which page the app opens on; [lastTab] is remembered for [StartPage.LAST]. */
     val startPage: Flow<StartPage>
     suspend fun setStartPage(value: StartPage)

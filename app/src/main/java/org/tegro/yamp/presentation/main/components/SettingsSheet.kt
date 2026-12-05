@@ -591,6 +591,10 @@ private fun ColumnScope.PlaybackPage(state: SettingsUiState, actions: SettingsAc
             SettingsHint(stringResource(R.string.settings_start_music_note))
         }
         SwitchRow(Icons.Rounded.Bluetooth, stringResource(R.string.settings_bluetooth), stringResource(R.string.settings_bluetooth_hint), state.bluetoothAutoplay, actions.onBluetoothAutoplayChange)
+        SwitchRow(
+            Icons.Rounded.PlayCircle, stringResource(R.string.settings_claim_media),
+            stringResource(R.string.settings_claim_media_hint), state.claimMediaOnStart, actions.onClaimMediaOnStartChange
+        )
     }
     SettingsGroup(stringResource(R.string.settings_g_content)) {
         SwitchRow(Icons.Rounded.Explicit, stringResource(R.string.settings_explicit), stringResource(R.string.settings_explicit_hint), state.skipExplicit, actions.onSkipExplicitChange)

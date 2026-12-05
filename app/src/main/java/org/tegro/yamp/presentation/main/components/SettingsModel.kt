@@ -67,6 +67,8 @@ data class SettingsUiState(
     val startMusic: StartMusic = StartMusic.OFF,
     /** A Yandex account is signed in: only then is there a wave for "Music on launch" to start. */
     val hasYandex: Boolean = true,
+    /** Head-unit start: a short silent start claims the unit's player (only with [startMusic] Off). */
+    val claimMediaOnStart: Boolean = false,
     val bluetoothAutoplay: Boolean = false,
     val skipExplicit: Boolean = false,
     val listeningHistory: Boolean = true,
@@ -114,6 +116,7 @@ data class SettingsActions(
     val onOpenEqualizer: () -> Unit = {},
     val onOpenPowerampEqualizer: () -> Unit = {},
     val onStartMusicChange: (StartMusic) -> Unit = {},
+    val onClaimMediaOnStartChange: (Boolean) -> Unit = {},
     val onBluetoothAutoplayChange: (Boolean) -> Unit = {},
     val onSkipExplicitChange: (Boolean) -> Unit = {},
     val onListeningHistoryChange: (Boolean) -> Unit = {},

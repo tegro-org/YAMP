@@ -19,6 +19,7 @@ import org.tegro.yamp.utils.toCoverUrl
 import org.tegro.yamp.R
 import androidx.core.net.toUri
 import android.content.Context
+import android.media.AudioManager
 import android.util.Log
 import android.widget.Toast
 import org.tegro.yamp.data.cache.CacheDao
@@ -875,6 +876,32 @@ class PlaybackController @Inject internal constructor(
 
     /** Returns once the saved session (track, queue, position) is back, so "continue" has something to continue. */
     suspend fun awaitRestoredSession() = sessionRestored.await()
+
+    /**
+     * Head-unit start (`docs/hu-claim-probe.md`): on a cold launch with "Music on launch" off, plays a very short
+     * silent clip on the session's player so the unit hands the wheel keys and its card to YAMP; the queue stays as
+     * it was, paused. Never over something that already sounds.
+     */
+    suspend fun claimSessionAtStart() {
+        val audio = context.getSystemService(AudioManager::class.java)
+        if (audio?.isMusicActive == true) {
+            diagnosticLog.event("CLAIM", "skipped: another player is sounding")
+            return
+        }
+        val track = currentTrackNow()
+        if (track == null) {
+            diagnosticLog.event("CLAIM", "skipped: no track to show")
+            return
+        }
+        val result = playerRepository.claimMediaSession(
+            title = track.title,
+            artist = track.artists.firstOrNull()?.name,
+            coverUrl = coverUrlFor(track)?.toString(),
+            durationMs = track.durationMs ?: 0L,
+            positionMs = restoredPositionMs.value
+        )
+        diagnosticLog.event("CLAIM", result.detail)
+    }
 
     /**
      * Ends every coroutine of the controller and waits for them. The app never calls it (the singleton lives as

@@ -425,6 +425,8 @@
     <string name="settings_start_music_note">Plays right away, without pressing Play. «My Wave» starts the wave of the first Yandex account in Settings → Accounts (reorder them to choose); without a Yandex account the last queue resumes. With «Open: Player» in Interface, the head unit shows the player at once.</string>
     <string name="settings_bluetooth">Bluetooth машины</string>
     <string name="settings_bluetooth_hint">Включать музыку при подключении к машине, пока приложение запущено</string>
+    <string name="settings_claim_media">Стать активным плеером при запуске</string>
+    <string name="settings_claim_media_hint">Короткая тишина при холодном старте: магнитола отдаёт кнопки руля и карточку плеера YAMP. Только при выключенной «Музыке при запуске»</string>
     <string name="settings_explicit">Без ненормативной лексики</string>
     <string name="settings_explicit_hint">Пропускать треки 18+ в волне и при переходе к следующему</string>
     <string name="settings_wave_tuning_note">Характер, настроение и язык «Моей волны» — на экране волны.</string>

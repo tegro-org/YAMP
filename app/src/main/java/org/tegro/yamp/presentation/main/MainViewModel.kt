@@ -350,9 +350,13 @@ class MainViewModel @Inject constructor(
         if (!hasAnyAccount.value || !playRequests.claimLaunchStart(launch)) return
         viewModelScope.launch {
             val mode = settingsRepository.startMusic.first()
-            if (mode == StartMusic.OFF) return@launch
             playbackController.awaitRestoredSession()
             if (playbackController.isPlaying.value) return@launch
+            if (mode == StartMusic.OFF) {
+                // Head unit: a short silent start makes YAMP the unit's player (docs/hu-claim-probe.md)
+                if (settingsRepository.claimMediaOnStart.first()) playbackController.claimSessionAtStart()
+                return@launch
+            }
             // "My Wave" is the first signed-in Yandex account's wave (D35, revised); with none the last queue resumes
             when (val action = StartMusicPlan.action(mode, signedInAccounts.current())) {
                 StartMusicPlan.Action.Resume -> playbackController.play()

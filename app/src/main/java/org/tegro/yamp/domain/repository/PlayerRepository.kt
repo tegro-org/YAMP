@@ -6,6 +6,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import org.tegro.yamp.domain.provider.ResolvedStream
 
+/** What the start-up claim did, for the journal (`docs/hu-claim-probe.md`). */
+data class ClaimResult(val sounded: Boolean, val elapsedMs: Long, val detail: String)
+
 /**
  * Playback failure of the active track; [positionMs] lets the controller retry from the same place. [download]: it came
  * from a converted stream's download that already restarted what it could (D91).
@@ -172,6 +175,16 @@ interface PlayerRepository {
     fun triggerSkipPrev()
     fun stop()
     fun release()
+
+    /**
+     * Head-unit start (`docs/hu-claim-probe.md`): plays a silent clip carrying [title]/[artist]/[coverUrl] for the
+     * moment it takes the audio output to start, so the unit hands its player to YAMP; the clip stays paused after.
+     * Never changes the queue, the history or the current track — the controller's own queue is untouched, and the
+     * next Play replaces the clip with the real track.
+     */
+    suspend fun claimMediaSession(
+        title: String?, artist: String?, coverUrl: String?, durationMs: Long, positionMs: Long
+    ): ClaimResult = ClaimResult(sounded = false, elapsedMs = 0, detail = "not supported")
 }
 
 /** [PlayerRepository.seekLock] of an engine that never locks seeking. */

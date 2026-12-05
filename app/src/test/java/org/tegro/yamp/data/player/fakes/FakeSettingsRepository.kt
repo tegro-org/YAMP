@@ -20,6 +20,7 @@ class FakeSettingsRepository : SettingsRepository {
     override val streamCacheMb = MutableStateFlow(SettingsRepository.DEFAULT_STREAM_CACHE_MB)
     override val compatibleSound = MutableStateFlow<Boolean?>(null)
     override val startMusic = MutableStateFlow(StartMusic.OFF)
+    override val claimMediaOnStart = MutableStateFlow(false)
     override val startPage = MutableStateFlow(StartPage.LAST)
     override val lastTab = MutableStateFlow<String?>(null)
     override val expandPlayerOnPlay = MutableStateFlow(false)
@@ -53,6 +54,7 @@ class FakeSettingsRepository : SettingsRepository {
     override suspend fun setSkippedUpdateVersion(version: String?) { skippedUpdateVersion.value = version }
     override suspend fun setStreamCacheMb(megabytes: Int) { streamCacheMb.value = megabytes }
     override suspend fun setCompatibleSound(enabled: Boolean) { compatibleSound.value = enabled }
+    override suspend fun setClaimMediaOnStart(enabled: Boolean) { claimMediaOnStart.value = enabled }
     override suspend fun setStartMusic(value: StartMusic) { startMusic.value = value }
     override suspend fun setStartPage(value: StartPage) { startPage.value = value }
     override suspend fun setLastTab(route: String) { lastTab.value = route }

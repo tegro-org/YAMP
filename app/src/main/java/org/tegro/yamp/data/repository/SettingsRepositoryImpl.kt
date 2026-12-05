@@ -189,6 +189,10 @@ class SettingsRepositoryImpl @Inject constructor(
     override val startMusic = startMusicPref.first
     override suspend fun setStartMusic(value: StartMusic) = startMusicPref.second(value)
 
+    private val claimMediaPref = bool("claim_media_on_start", false)
+    override val claimMediaOnStart = claimMediaPref.first
+    override suspend fun setClaimMediaOnStart(enabled: Boolean) = claimMediaPref.second(enabled)
+
     private val startPagePref = choice("start_page", StartPage.WAVE)
     override val startPage = startPagePref.first
     override suspend fun setStartPage(value: StartPage) = startPagePref.second(value)

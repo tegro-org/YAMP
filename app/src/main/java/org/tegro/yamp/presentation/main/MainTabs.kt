@@ -336,6 +336,7 @@ internal fun LibraryTab(
             onOpenPowerampEqualizer = settingsVm::openPowerampEqualizer,
             onStartMusicChange = settingsVm::setStartMusic,
             onBluetoothAutoplayChange = settingsVm::setBluetoothAutoplay,
+            onClaimMediaOnStartChange = settingsVm::setClaimMediaOnStart,
             onSkipExplicitChange = settingsVm::setSkipExplicit,
             onListeningHistoryChange = settingsVm::setListeningHistory,
             onStreamCacheChange = settingsVm::setStreamCacheMb,

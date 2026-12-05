@@ -5,6 +5,7 @@ import android.os.SystemClock
 import android.util.Log
 import org.tegro.yamp.data.player.OutputGain
 import androidx.media3.common.MediaItem
+import androidx.media3.exoplayer.source.SilenceMediaSource
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -501,6 +502,58 @@ class PlayerRepositoryImpl(
                 }
             }
         })
+    }
+
+    /**
+     * Plays a silent clip on the session's player with the current track's metadata, waits for the audio output to run,
+     * and leaves it paused. The unit's latch is the real audio output (probe variants A/B failed, 100 ms of silence
+     * worked), so this is the whole "become the active player" trick. The controller's queue is not touched: the next
+     * Play resolves and sets the real track over this clip.
+     */
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    override suspend fun claimMediaSession(
+        title: String?, artist: String?, coverUrl: String?, durationMs: Long, positionMs: Long
+    ): org.tegro.yamp.domain.repository.ClaimResult {
+        val player = activePlayer
+        if (inTransition || outgoingPlayer != null || player.isPlaying) {
+            return org.tegro.yamp.domain.repository.ClaimResult(false, 0, "skipped: the player is busy")
+        }
+        // The claim looks exactly like the paused track: its duration and position are the song's, so the unit's
+        // card keeps the same progress bar it shows for a paused song; only the samples are silence.
+        val durationUs = (if (durationMs > 0) durationMs else CLAIM_SILENCE_MS) * 1_000L
+        val position = positionMs.coerceIn(0L, durationUs / 1_000L)
+        val metadata = androidx.media3.common.MediaMetadata.Builder()
+            .setIsBrowsable(false)
+            .setIsPlayable(true)
+            .setDurationMs(durationUs / 1_000L)
+            .apply {
+                title?.let { setTitle(it) }
+                artist?.let { setArtist(it) }
+                coverUrl?.let { u -> runCatching { setArtworkUri(u.toUri()) } }
+            }
+            .build()
+        val source = SilenceMediaSource.Factory()
+            .setDurationUs(durationUs)
+            .createMediaSource()
+        val item = MediaItem.Builder()
+            .setMediaId(SilenceMediaSource.MEDIA_ID)
+            .setMediaMetadata(metadata)
+            .build()
+        if (source.canUpdateMediaItem(item)) source.updateMediaItem(item)
+        val started = SystemClock.elapsedRealtime()
+        player.setMediaSource(source)
+        player.prepare()
+        player.play()
+        while (!player.isPlaying && SystemClock.elapsedRealtime() - started < CLAIM_START_MAX_MS) delay(WAIT_STEP_MS)
+        val sounded = player.isPlaying
+        val waited = SystemClock.elapsedRealtime() - started
+        val state = player.playbackState
+        val error = player.playerError?.errorCodeName
+        player.seekTo(position)
+        player.pause()
+        refreshPlaybackState()
+        val detail = if (sounded) "played after $waited ms" else "no audio after $waited ms (state=$state, error=$error)"
+        return org.tegro.yamp.domain.repository.ClaimResult(sounded, waited, detail)
     }
 
     private fun refreshPlaybackState() {
@@ -1898,6 +1951,10 @@ class PlayerRepositoryImpl(
 
     companion object {
         private const val TAG = "PlayerRepositoryImpl"
+        /** The claim's silent clip when the track's length is unknown: long enough that the wait never runs into its end. */
+        private const val CLAIM_SILENCE_MS = 60_000L
+        /** The audio output must start within this: past it the claim is given up and the queue put back. */
+        private const val CLAIM_START_MAX_MS = 600L
         const val CROSSFADE_DURATION_MS = 3000L
         const val PLAY_PAUSE_DURATION_MS = 1000L
         const val SEEK_DURATION_MS = 500L

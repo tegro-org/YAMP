@@ -57,6 +57,7 @@ class SettingsViewModel @Inject constructor(
         val compatible: Boolean, val crossfade: Int, val normalize: Boolean, val startMusic: StartMusic,
         val bluetooth: Boolean, val explicit: Boolean, val history: Boolean = true,
         val duck: Boolean = false, val resumeQuiet: Boolean = false, val fadeThenRise: Boolean = false, val hasYandex: Boolean = true,
+        val claimMedia: Boolean = false,
         val playPause: Int = SettingsRepository.DEFAULT_PLAY_PAUSE_MS, val seek: Int = SettingsRepository.DEFAULT_SEEK_MS
     )
     private data class Look(
@@ -71,8 +72,8 @@ class SettingsViewModel @Inject constructor(
         combine(effectiveCompatible, settings.crossfadeMs, settings.normalizeVolume) { c, f, n -> Sound(c, f, n, StartMusic.OFF, false, false) },
         combine(settings.startMusic, settings.bluetoothAutoplay, settings.skipExplicit, settings.listeningHistory) { s, b, e, h ->
             Sound(false, 0, false, s, b, e, h)
-        }
-    ) { sound, rest -> sound.copy(startMusic = rest.startMusic, bluetooth = rest.bluetooth, explicit = rest.explicit, history = rest.history) }
+        }.combine(settings.claimMediaOnStart) { sound, claim -> sound.copy(claimMedia = claim) }
+    ) { sound, rest -> sound.copy(startMusic = rest.startMusic, bluetooth = rest.bluetooth, explicit = rest.explicit, history = rest.history, claimMedia = rest.claimMedia) }
         .combine(combine(settings.duckForAnnouncements, settings.resumeWhenQuiet, ::Pair)) { sound, (duck, quiet) ->
             sound.copy(duck = duck, resumeQuiet = quiet)
         }
@@ -126,6 +127,7 @@ class SettingsViewModel @Inject constructor(
             audioRouterActive = audioRouter.active.value,
             startMusic = s.startMusic,
             hasYandex = s.hasYandex,
+            claimMediaOnStart = s.claimMedia,
             bluetoothAutoplay = s.bluetooth,
             skipExplicit = s.explicit,
             listeningHistory = s.history,
@@ -206,6 +208,7 @@ class SettingsViewModel @Inject constructor(
     }
     fun setStartMusic(value: StartMusic) = save { setStartMusic(value) }
     fun setBluetoothAutoplay(enabled: Boolean) = save { setBluetoothAutoplay(enabled) }
+    fun setClaimMediaOnStart(enabled: Boolean) = save { setClaimMediaOnStart(enabled) }
     fun setSkipExplicit(enabled: Boolean) = save { setSkipExplicit(enabled) }
     fun setListeningHistory(enabled: Boolean) = save { setListeningHistory(enabled) }
     fun setMusicViewMode(value: org.tegro.yamp.domain.model.ViewMode) = save { setMusicViewMode(value) }
