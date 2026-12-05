@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <cache-path name="diag" path="diag/" />
+    <!-- The active-player probe's journal (files/probe.log) goes to the share sheet -->
+    <files-path name="probe" path="." />
+</paths>
