@@ -28,5 +28,9 @@ val Track.coverUri: String? get() = cover?.key
 /** The artists' names, comma-separated; empty when the track names none. */
 val Track.artistNames: String get() = artists.joinToString { it.name }
 
+/** "Artist · Album" — the artist alone when the album is unknown, the album alone when no artist is named; empty when neither. */
+val Track.artistAlbumLine: String
+    get() = listOf(artistNames, album?.title.orEmpty().trim()).filter { it.isNotEmpty() }.joinToString(" · ")
+
 /** A playlist's cover as the image helpers take it; null without one. */
 val Playlist.coverUri: String? get() = cover?.key

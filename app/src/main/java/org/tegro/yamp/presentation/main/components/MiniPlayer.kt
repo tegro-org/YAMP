@@ -61,7 +61,8 @@ import coil3.request.crossfade
 import org.tegro.yamp.presentation.hifi.hifiSoftShadow
 import org.tegro.yamp.R
 import org.tegro.yamp.domain.media.Track
-import org.tegro.yamp.presentation.common.artistNames
+import org.tegro.yamp.presentation.common.artistAlbumLine
+import org.tegro.yamp.presentation.common.autoScrollTitle
 import org.tegro.yamp.presentation.common.coverUri
 import org.tegro.yamp.presentation.common.id
 import org.tegro.yamp.presentation.common.isRadio
@@ -274,14 +275,17 @@ fun MiniPlayer(
                             )
                         }
                     } else {
+                        // A line that fits stays still; a long "Artist · Album" scrolls like the player's title
                         Text(
-                            text = track.artistNames.ifEmpty { stringResource(R.string.player_unknown_artist) },
+                            text = track.artistAlbumLine.ifEmpty { stringResource(R.string.player_unknown_artist) },
                             color = HiFi.TextSecondary,
                             fontSize = 17.sp,
                             lineHeight = 24.sp,
                             letterSpacing = 0.5.sp,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Clip,
+                            softWrap = false,
+                            modifier = Modifier.fillMaxWidth().autoScrollTitle()
                         )
                     }
                 }

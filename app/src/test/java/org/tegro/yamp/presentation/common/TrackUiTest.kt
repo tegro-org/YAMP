@@ -60,4 +60,19 @@ class TrackUiTest {
         )
         assertFalse(jellyfin.supportsLikes)
     }
+
+    @Test
+    fun theLineUnderATitleIsArtistAndAlbumWhicheverAreKnown() {
+        fun track(artists: List<String>, album: String?) = org.tegro.yamp.domain.media.Track(
+            ref = org.tegro.yamp.domain.queue.TrackRef.of("jellyfin@srv1", "j1"), title = "Song",
+            artists = artists.map { org.tegro.yamp.domain.media.ArtistBrief(null, it) },
+            album = album?.let { org.tegro.yamp.domain.media.AlbumBrief(null, it) },
+            durationMs = 1000, cover = null, explicit = false
+        )
+        assertEquals("A, B · Album", track(listOf("A", "B"), "Album").artistAlbumLine)
+        assertEquals("A", track(listOf("A"), null).artistAlbumLine)
+        assertEquals("A", track(listOf("A"), "  ").artistAlbumLine)
+        assertEquals("Album", track(emptyList(), "Album").artistAlbumLine)
+        assertEquals("", track(emptyList(), null).artistAlbumLine)
+    }
 }

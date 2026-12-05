@@ -125,7 +125,10 @@ class QueueScreenshotsTest {
     private fun snapScreen(name: String) = captureScreenRoboImage("src/test/screenshots/$name.png", options)
 
     private fun track(id: String, title: String, artist: String) =
-        TrackDetailsDto(id = JsonPrimitive(id), title = title, artists = listOf(ArtistDto(name = artist)), durationMs = 215_000)
+        TrackDetailsDto(
+            id = JsonPrimitive(id), title = title, artists = listOf(ArtistDto(name = artist)),
+            albums = listOf(org.tegro.yamp.data.dto.TrackAlbumDto(id = JsonPrimitive("1"), title = "Wish You Were Here")), durationMs = 215_000
+        )
 
     /** The fixture tracks as screens show them (phase 3 step 12–15). */
     private val shown get() = tracks.map { it.toTrack() }

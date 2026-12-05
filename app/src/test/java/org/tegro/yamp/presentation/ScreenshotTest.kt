@@ -660,7 +660,7 @@ class ScreenshotTest {
     private fun Docked(route: String, mini: Boolean = true, page: @Composable () -> Unit) {
         Box(Modifier.fillMaxSize()) {
             page()
-            DockScrim(Modifier.align(Alignment.BottomCenter))
+            DockScrim(Modifier.align(Alignment.BottomStart), tabsOnly = !mini)
             FloatingGlassDock(
                 currentRoute = route,
                 onNavigate = {},
@@ -735,7 +735,7 @@ class ScreenshotTest {
                     waveTrack = shown[0], isPlaying = true, isLoading = false, isLiked = true, progress = { 70_000L },
                     shelf = waveShelfOf(true, shown.drop(1), emptyList()), shimmer = false,
                     onPlayPause = {}, onLike = {}, onDislike = {}, onOpenPlayer = {}, onShelfClick = {},
-                    contentBottom = DockClearance
+                    contentBottom = DockClearance, clearBottomEdge = true
                 )
             }
         }

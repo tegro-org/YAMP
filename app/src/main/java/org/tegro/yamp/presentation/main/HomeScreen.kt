@@ -166,6 +166,8 @@ fun HomeScreen(
     onOpenPlayer: (() -> Unit)?,
     onShelfClick: (Track) -> Unit,
     contentBottom: Dp = 100.dp,
+    /** Landscape without a mini-player: the tabs are the only thing at the bottom, so the right column keeps no dock clearance. */
+    clearBottomEdge: Boolean = false,
     tuning: WaveTuning = WaveTuning(),
     trackWaveSeed: Track? = null,
     onTune: () -> Unit = {},
@@ -223,10 +225,12 @@ fun HomeScreen(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(start = 20.dp, end = 24.dp, top = 12.dp, bottom = contentBottom),
+                .padding(start = 20.dp, end = 24.dp, top = 12.dp, bottom = if (clearBottomEdge) 12.dp else contentBottom),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+            // The dock's tabs stand under this column either way
+            val tabsClearance = if (clearBottomEdge) (contentBottom - 12.dp).coerceAtLeast(0.dp) else 0.dp
+            Column(Modifier.weight(1f).fillMaxHeight().padding(bottom = tabsClearance), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (controlsOnLeft) {
                     // Left-hand: the queue dropdown and the chips sit at the screen's left edge, over the knob's
                     // column — not at the left end of the right-hand column
