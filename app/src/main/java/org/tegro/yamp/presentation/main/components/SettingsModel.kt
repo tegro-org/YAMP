@@ -9,7 +9,7 @@ import org.tegro.yamp.domain.model.StartPage
 import org.tegro.yamp.data.player.PlaybackJournal
 
 /** The pages of the settings: a short root list and one page per section. */
-enum class SettingsPage { ACCOUNT, PLAYBACK, PLAYER, INTERFACE, ABOUT, DEVELOPER }
+enum class SettingsPage { ACCOUNT, PLAYBACK, STORAGE, PLAYER, INTERFACE, ABOUT, DEVELOPER }
 
 /** Everything the settings show, in one value: the sheet draws it and calls [SettingsActions]. */
 @Immutable

@@ -115,12 +115,25 @@
     <string name="queue_account_caption">аккаунт %1$s</string>
     <string name="account_management_all_live">Все аккаунты работают одновременно. Каждая очередь принадлежит аккаунту, в котором создана.</string>
     <string name="settings_logout_note">Очереди аккаунта скрываются и вернутся, когда вы снова войдёте в него; его загрузки удаляются.</string>
-    <!-- On-disk stream cache (D86) -->
-    <string name="settings_stream_cache_size">Кэш потока</string>
-    <string name="settings_stream_cache_hint">Прослушанные и следующие треки хранятся на диске: «Назад» и «Далее» срабатывают сразу, даже после обрыва связи</string>
-    <string name="settings_stream_cache_clear">Очистить кэш потока</string>
+    <!-- Playback cache (docs/playback-cache.md): Settings -> Storage -->
+    <string name="settings_section_storage">Хранилище</string>
+    <string name="settings_summary_storage">Кэш %1$s</string>
+    <string name="settings_playback_cache_group">Кэш воспроизведения</string>
+    <string name="settings_playback_cache_size">Размер кэша</string>
+    <string name="settings_playback_cache_hint">Следующие треки сохраняются заранее и играют, когда связь слабая или её нет; прослушанные остаются для «Назад»</string>
+    <string name="settings_playback_cache_off">Выкл</string>
+    <string name="settings_playback_cache_gb">%1$d ГБ</string>
     <string name="settings_playback_cache_unlimited">Без ограничений</string>
+    <string name="settings_playback_cache_unlimited_hint">Растёт, пока не закончится место (1 ГБ остаётся свободным)</string>
+    <string name="settings_playback_cache_estimate_off">Кэш выключен</string>
+    <string name="settings_playback_cache_estimate_1">Примерно 100 треков, около 6 часов</string>
+    <string name="settings_playback_cache_estimate_5">Примерно 500 треков, около 30 часов</string>
+    <string name="settings_playback_cache_estimate_10">Примерно 1000 треков, около 60 часов</string>
+    <string name="settings_playback_cache_estimate_20">Примерно 2000 треков, около 120 часов</string>
+    <string name="settings_playback_cache_used">Заполнено %1$s из %2$s</string>
     <string name="settings_playback_cache_used_unlimited">Заполнено %1$s</string>
+    <string name="settings_playback_cache_clear">Очистить кэш</string>
+    <string name="settings_playback_cache_note">Кэш наполняется, пока играет музыка, и расходует мобильный трафик. Скачанные треки он не занимает и не трогает.</string>
     <string name="next_state_ready">Следующий трек готов</string>
     <string name="next_state_loading">Следующий трек загружается</string>
     <string name="next_state_failed">Не загрузился — нажмите, чтобы повторить</string>
