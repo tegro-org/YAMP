@@ -47,11 +47,12 @@ internal fun TrackMenuHost(
     onDismiss: () -> Unit,
     onLeavePlayer: () -> Unit
 ) {
-    val yandexPlaylists by playlistsVm.playlists.collectAsStateWithLifecycle()
-    val otherPlaylists by playlistsVm.pickerPlaylists.collectAsStateWithLifecycle()
-    // The picker lists the track's own account's playlists (D84): Yandex's, or its Jellyfin server's
-    LaunchedEffect(request.track.ref) { playlistsVm.loadPickerFor(request.track) }
-    val playlists = playlistsVm.pickerFor(request.track, yandexPlaylists, otherPlaylists)
+    val pickerPlaylists by playlistsVm.pickerPlaylists.collectAsStateWithLifecycle()
+    // Playlist actions go to the account of the queue the menu was opened from when the track fits it, else the context's
+    val account = viewModel.activeQueue.collectAsStateWithLifecycle().value?.queue?.account?.let { org.tegro.yamp.domain.account.AccountId(it) }
+    // The picker lists the target account's playlists, whichever provider it is (D84)
+    LaunchedEffect(request.track.ref, account) { playlistsVm.loadPickerFor(request.track, account) }
+    val playlists = pickerPlaylists.orEmpty()
     val playNextDone = stringResource(R.string.track_menu_play_next_done)
     val scope = rememberCoroutineScope()
     val track = request.track
@@ -69,9 +70,11 @@ internal fun TrackMenuHost(
             scope.launch { snackbar.showSnackbar(playNextDone) }
         },
         onToggleLike = { viewModel.toggleLike(track) },
-        onAddTo = { playlistsVm.addTracks(it, listOf(track)) },
-        onCreatePlaylist = { playlistsVm.createWith(it, listOf(track)) },
-        canAddToPlaylist = playlistsVm.canAddToPlaylist(track),
+        onAddTo = { playlistsVm.addTracks(it, listOf(track), account) },
+        onCreatePlaylist = { playlistsVm.createWith(it, listOf(track), account) },
+        canAddToPlaylist = playlistsVm.canAddToPlaylist(track, account),
+        canCreatePlaylist = playlistsVm.canCreatePlaylist(org.tegro.yamp.domain.queue.MediaRef.parse(track.ref.value), account),
+        canRemoveFromPlaylist = request.playlist?.let { org.tegro.yamp.domain.provider.PlaylistOp.REMOVE in playlistsVm.supportsFor(it) } ?: false,
         onRemoveFromPlaylist = { request.playlist?.let { playlistsVm.removeTrack(it, track.id) } },
         onTrackWave = { viewModel.waveOrRadio(track) { queueSwitcher?.open(QueueSwitcherRequest.StartRadio.of(track)) } },
         waveActive = viewModel.waveActive.collectAsStateWithLifecycle().value,

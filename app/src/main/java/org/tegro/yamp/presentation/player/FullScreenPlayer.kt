@@ -225,6 +225,8 @@ fun FullScreenPlayer(
     onSleepAtEndOfTrack: () -> Unit = {},
     onCancelSleepTimer: () -> Unit = {},
     onAddToPlaylist: () -> Unit = {},
+    /** The playing track's account can take it into a playlist (its capability's ADD): the ⋮ menu's "Add to playlist". */
+    canAddToPlaylist: Boolean = true,
     onTrackWave: (() -> Unit)? = null,
     /** D54: the title row's wave button is "Start radio" off My Wave. */
     waveActive: Boolean = true,
@@ -446,6 +448,7 @@ fun FullScreenPlayer(
                 onSleepAtEndOfTrack = onSleepAtEndOfTrack,
                 onCancelSleepTimer = onCancelSleepTimer,
                 onAddToPlaylist = onAddToPlaylist,
+                canAddToPlaylist = canAddToPlaylist,
                 onQuality = onAccountQuality,
                 onDislikeWithUndo = onDislikeGesture,
                 initialMoreOpen = initialMoreOpen,
@@ -470,7 +473,7 @@ fun FullScreenPlayer(
                         items = playerMenuItems(
                             likeGestures = likeGestures, supportsLikes = track.supportsLikes, isRadio = track.isRadio,
                             waveActive = waveActive, canStartRadio = onTrackWave != null && track.supportsLikes, trackWave = trackWaveSeed != null,
-                            canAddToPlaylist = track.ref.service != org.tegro.yamp.domain.account.Provider.LOCAL,
+                            canAddToPlaylist = canAddToPlaylist,
                             canOpenAlbum = track.album?.ref != null,
                             canOpenArtist = track.artists.any { it.ref != null && it.name.isNotBlank() }
                         ),

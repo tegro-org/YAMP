@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.tegro.yamp.data.account.AccountContext
@@ -18,6 +20,7 @@ import org.tegro.yamp.data.provider.jellyfin.JellyfinAccountStore
 import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.account.Provider
 import org.tegro.yamp.domain.media.Album
+import org.tegro.yamp.domain.provider.PlaylistOp
 import org.tegro.yamp.domain.provider.getOrNull
 import org.tegro.yamp.domain.account.accountId
 import org.tegro.yamp.domain.repository.AuthRepository
@@ -32,14 +35,27 @@ enum class LibraryRow { LIKED, PLAYLISTS, ALBUMS, ARTISTS, GENRES, DOWNLOADED, F
  * has no library genres. "This device" (canvas `lo-lib`): Favourites (once there are some) · Playlists (once there are
  * some — no M3U in Stage 1) · Albums · Artists · Genres (once there are some) · Folders, no Downloaded (everything is
  * on the device). Pure.
+ *
+ * Playlists (5a-4): shown while the account has playlists **or can create one** ([canCreatePlaylist]: its
+ * `PlaylistEdit.supports` has CREATE), so an empty account reaches its page and the «+»; it hides only for an account
+ * with none that cannot create (a read-only Jellyfin server). A count not known yet shows the row, as before.
  */
-fun libraryRows(provider: Provider, counts: Map<LibraryRow, Int> = emptyMap()): List<LibraryRow> = when (provider) {
+fun libraryRows(
+    provider: Provider,
+    counts: Map<LibraryRow, Int> = emptyMap(),
+    canCreatePlaylist: Boolean = false
+): List<LibraryRow> = when (provider) {
     Provider.JELLYFIN -> LibraryRow.entries.filter { row ->
-        if (row == LibraryRow.GENRES) (counts[row] ?: 0) > 0 else true
+        when (row) {
+            LibraryRow.GENRES -> (counts[row] ?: 0) > 0
+            LibraryRow.PLAYLISTS -> canCreatePlaylist || (counts[row] ?: 1) > 0
+            else -> true
+        }
     }
     Provider.LOCAL -> LibraryRow.entries.filter { row ->
         when (row) {
-            LibraryRow.LIKED, LibraryRow.PLAYLISTS, LibraryRow.GENRES -> (counts[row] ?: 0) > 0
+            LibraryRow.PLAYLISTS -> canCreatePlaylist || (counts[row] ?: 0) > 0
+            LibraryRow.LIKED, LibraryRow.GENRES -> (counts[row] ?: 0) > 0
             LibraryRow.DOWNLOADED -> false
             else -> true
         }
@@ -66,7 +82,7 @@ fun librarySections(
     val place = order.withIndex().associate { (i, key) -> key to i }
     return (yandex.map { it.copy(inContext = it.account == context) } + jellyfin)
         .withIndex().sortedBy { (i, section) -> place[section.account.value] ?: (order.size + i) }.map { it.value }
-        .map { section -> counted[section.account]?.let { section.copy(counts = it.counts, recent = it.recent, local = it.local) } ?: section }
+        .map { section -> counted[section.account]?.let { section.copy(counts = it.counts, recent = it.recent, local = it.local, canCreatePlaylist = it.canCreatePlaylist) } ?: section }
 }
 
 /**
@@ -86,9 +102,11 @@ data class AccountLibrary(
      */
     val inContext: Boolean = false,
     /** "This device": the scan in progress and the volumes not connected (canvas `lo-lib`, the status line). */
-    val local: org.tegro.yamp.data.provider.local.LocalOverview? = null
+    val local: org.tegro.yamp.data.provider.local.LocalOverview? = null,
+    /** The account's playlist capability has CREATE (5a-4): its Playlists row stays at 0. */
+    val canCreatePlaylist: Boolean = false
 ) {
-    val rows: List<LibraryRow> get() = libraryRows(account.provider ?: Provider.YANDEX, counts)
+    val rows: List<LibraryRow> get() = libraryRows(account.provider ?: Provider.YANDEX, counts, canCreatePlaylist)
 }
 
 /**
@@ -97,17 +115,37 @@ data class AccountLibrary(
  * is away); the Yandex likes, playlists and downloads are the main view model's and are filled in by the tab.
  */
 @HiltViewModel
-class JellyfinLibraryViewModel @Inject constructor(
+class JellyfinLibraryViewModel internal constructor(
     private val accounts: JellyfinAccountStore,
     private val registry: ProviderRegistry,
     private val accountContext: AccountContext,
     private val authRepository: AuthRepository,
     private val downloads: TrackDownloadManager,
-    private val playbackController: PlaybackController,
     private val playRequests: PlayRequests,
     private val signedIn: org.tegro.yamp.data.account.SignedInAccounts,
-    private val localOverview: org.tegro.yamp.data.provider.local.LocalOverviewModel
+    /** "This device" at a glance ([org.tegro.yamp.data.provider.local.LocalOverviewModel.overview]). */
+    private val localOverview: StateFlow<org.tegro.yamp.data.provider.local.LocalOverview>,
+    /** Starts a queue of [tracks] in [account] (the player's `playInAccount`). */
+    private val playInAccount: (AccountId, List<org.tegro.yamp.domain.media.Track>) -> Unit
 ) : ViewModel() {
+
+    // Narrow seams instead of the player and the local model themselves, so a test can build this view model (the
+    // initialisation order mattered once: a property declared after `init` crashed the first open of the Music tab).
+    @Inject
+    constructor(
+        accounts: JellyfinAccountStore,
+        registry: ProviderRegistry,
+        accountContext: AccountContext,
+        authRepository: AuthRepository,
+        downloads: TrackDownloadManager,
+        playbackController: PlaybackController,
+        playRequests: PlayRequests,
+        signedIn: org.tegro.yamp.data.account.SignedInAccounts,
+        localOverview: org.tegro.yamp.data.provider.local.LocalOverviewModel
+    ) : this(
+        accounts, registry, accountContext, authRepository, downloads, playRequests, signedIn,
+        localOverview.overview, { account, tracks -> playbackController.playInAccount(account, tracks, null) }
+    )
 
     private val _sections = MutableStateFlow<List<AccountLibrary>>(emptyList())
     val sections: StateFlow<List<AccountLibrary>> = _sections.asStateFlow()
@@ -118,6 +156,12 @@ class JellyfinLibraryViewModel @Inject constructor(
     private var lastRefreshAt = 0L
     private var refreshInFlight = 0
 
+    /**
+     * A write to an account's library (a playlist made or deleted, 5a-4) counts again: the rows show the new numbers
+     * without waiting for the next refresh. One watcher per signed-in account. Declared before `init`: its first collect runs at once.
+     */
+    private val changeWatchers = mutableMapOf<AccountId, kotlinx.coroutines.Job>()
+
     init {
         viewModelScope.launch {
             combine(authRepository.allAccounts, accountContext.user, accounts.accounts, signedIn.accounts) { yandex, user, jellyfin, ordered ->
@@ -127,13 +171,14 @@ class JellyfinLibraryViewModel @Inject constructor(
                     // Then the other services: Jellyfin, and "This device" while it exists (D92)
                     jellyfin = jellyfin.map { AccountLibrary(it.id, it.userName, it.serverName.ifBlank { JELLYFIN_SERVICE }) } +
                         ordered.filter { it.provider == Provider.LOCAL }
-                            .map { AccountLibrary(it.id, it.displayName, it.displayName, local = localOverview.overview.value) },
+                            .map { AccountLibrary(it.id, it.displayName, it.displayName, local = localOverview.value) },
                     known = _sections.value,
                     order = ordered.map { it.id.value }
                 )
             }.collect { sections ->
                 val fresh = sections.map { it.account } != _sections.value.map { it.account }
                 _sections.value = sections
+                watchChanges(sections.map { it.account })
                 // Only a changed set of accounts asks again; the context moving between them does not
                 if (fresh) refresh()
             }
@@ -141,13 +186,25 @@ class JellyfinLibraryViewModel @Inject constructor(
         // "This device": its status line follows the scan and the volumes; a scan's result changes its counts
         viewModelScope.launch {
             var tracks = -1
-            localOverview.overview.collect { overview ->
+            localOverview.collect { overview ->
                 val local = AccountId.local()
                 _sections.update { list -> list.map { if (it.account == local) it.copy(local = overview) else it } }
                 if (overview.tracks != tracks) {
                     tracks = overview.tracks
                     if (_sections.value.any { it.account == local }) load(local)
                 }
+            }
+        }
+    }
+
+    @OptIn(kotlinx.coroutines.FlowPreview::class)
+    private fun watchChanges(current: List<AccountId>) {
+        changeWatchers.keys.filter { it !in current }.forEach { changeWatchers.remove(it)?.cancel() }
+        current.filter { it !in changeWatchers }.forEach { account ->
+            val provider = registry.provider(account) ?: return@forEach
+            changeWatchers[account] = viewModelScope.launch {
+                // a scan ticks the signal in bursts: one count after it settles
+                provider.changes.drop(1).debounce(WATCH_SETTLE_MS).collect { load(account) }
             }
         }
     }
@@ -178,6 +235,8 @@ class JellyfinLibraryViewModel @Inject constructor(
 
     private suspend fun load(account: AccountId) {
         val provider = registry.provider(account) ?: return
+        val canCreate = provider.playlistEdit?.supports?.contains(PlaylistOp.CREATE) == true
+        _sections.update { list -> list.map { if (it.account == account) it.copy(canCreatePlaylist = canCreate) else it } }
         provider.browse?.counts()?.getOrNull()?.let { c ->
             put(account, mapOf(LibraryRow.ALBUMS to c.albums, LibraryRow.ARTISTS to c.artists, LibraryRow.PLAYLISTS to c.playlists, LibraryRow.GENRES to c.genres))
         }
@@ -207,7 +266,7 @@ class JellyfinLibraryViewModel @Inject constructor(
             }.filter { it.available }
             if (liked.isEmpty()) return@launch
             playRequests.userStarted()
-            playbackController.playInAccount(account, if (shuffle) liked.shuffled() else liked, null)
+            playInAccount(account, if (shuffle) liked.shuffled() else liked)
         }
     }
 
@@ -220,6 +279,7 @@ class JellyfinLibraryViewModel @Inject constructor(
 
     private companion object {
         const val RECENT = 6
+        const val WATCH_SETTLE_MS = 750L
         const val YANDEX_SERVICE = "Yandex"
         const val JELLYFIN_SERVICE = "Jellyfin"
     }

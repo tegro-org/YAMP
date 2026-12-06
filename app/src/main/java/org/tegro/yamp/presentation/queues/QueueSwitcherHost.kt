@@ -67,6 +67,9 @@ private sealed interface QueueDialog {
     data class Removed(val row: QueueRowState) : QueueDialog
     data class Rename(val row: QueueRowState) : QueueDialog
     data class Delete(val row: QueueRowState) : QueueDialog
+
+    /** "Save as playlist" (5a-4): the name of the new playlist, asked with the queue's own name filled in. */
+    data class SaveAs(val row: QueueRowState, val owner: org.tegro.yamp.domain.account.AccountId) : QueueDialog
 }
 
 /**
@@ -80,6 +83,7 @@ fun QueueSwitcherHost(viewModel: QueueSwitcherViewModel, snackbar: SnackbarHostS
     var dialog by remember(request) { mutableStateOf<QueueDialog?>(null) }
     val scope = rememberCoroutineScope()
     val resources = LocalResources.current
+    val playlistsVm: org.tegro.yamp.presentation.main.PlaylistsViewModel = androidx.hilt.navigation.compose.hiltViewModel()
     val adding = request as? QueueSwitcherRequest.AddTo
     val radio = request as? QueueSwitcherRequest.StartRadio
     val car = (request as? QueueSwitcherRequest.Switch)?.car == true || radio?.car == true
@@ -155,6 +159,9 @@ fun QueueSwitcherHost(viewModel: QueueSwitcherViewModel, snackbar: SnackbarHostS
         )
         is QueueDialog.Menu -> {
             val copyName = stringResource(R.string.queue_duplicate_name, open.row.name)
+            // The queue's owner account must be able to create playlists, else no row (a read-only Jellyfin server)
+            val owner = (open.row.account ?: state.contextAccount)?.let { org.tegro.yamp.domain.account.AccountId(it) }
+            val canSave = !open.removed && owner != null && org.tegro.yamp.domain.provider.PlaylistOp.CREATE in playlistsVm.supports(owner)
             QueueMenuSheet(
                 // The live row, so the Keep switch follows its own taps
                 row = state.queues.firstOrNull { it.id == open.row.id } ?: open.row,
@@ -170,6 +177,7 @@ fun QueueSwitcherHost(viewModel: QueueSwitcherViewModel, snackbar: SnackbarHostS
                 },
                 onDelete = { dialog = QueueDialog.Delete(open.row) },
                 onKeepHistory = { on -> viewModel.setKeepHistory(open.row.id, on) },
+                onSaveAsPlaylist = if (canSave && owner != null) ({ dialog = QueueDialog.SaveAs(open.row, owner) }) else null,
                 removed = open.removed,
                 mark = if (open.removed) state.removedTagOf(open.row.account) else null,
                 removedAccountName = open.row.account?.let { state.removedNames[it] },
@@ -198,6 +206,20 @@ fun QueueSwitcherHost(viewModel: QueueSwitcherViewModel, snackbar: SnackbarHostS
             },
             onDismiss = { dialog = null }
         )
+        is QueueDialog.SaveAs -> org.tegro.yamp.presentation.main.components.PlaylistNameDialog(
+            title = stringResource(R.string.playlist_new),
+            confirmLabel = stringResource(R.string.playlist_create),
+            initialName = open.row.name,
+            onConfirm = { title ->
+                dialog = null
+                scope.launch {
+                    val tracks = viewModel.queueTracks(open.row.id).orEmpty()
+                    val result = playlistsVm.saveQueueAsPlaylist(open.owner, title, tracks)
+                    savedMessage(resources, title, result)?.let { snackbar.showSnackbar(it) }
+                }
+            },
+            onDismiss = { dialog = null }
+        )
         is QueueDialog.Delete -> DeleteQueueDialog(
             name = open.row.name,
             trackCount = open.row.total,
@@ -208,4 +230,16 @@ fun QueueSwitcherHost(viewModel: QueueSwitcherViewModel, snackbar: SnackbarHostS
             onDismiss = { dialog = null }
         )
     }
+}
+
+/** What the snackbar says after "Save as playlist": all saved, or how many of the queue's tracks fitted; failures were said already. */
+internal fun savedMessage(
+    resources: android.content.res.Resources,
+    title: String,
+    result: org.tegro.yamp.presentation.main.SaveAsPlaylistResult
+): String? = when (result) {
+    org.tegro.yamp.presentation.main.SaveAsPlaylistResult.NotSaved -> null
+    is org.tegro.yamp.presentation.main.SaveAsPlaylistResult.Saved ->
+        if (result.saved == result.total) resources.getString(R.string.playlist_msg_created, title)
+        else resources.getQuantityString(R.plurals.playlist_msg_saved_partial, result.total, result.saved, result.total)
 }

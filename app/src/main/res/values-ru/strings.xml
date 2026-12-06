@@ -481,4 +481,20 @@
     <string name="plus_notice_title">Аккаунт %1$s добавлен</string>
     <string name="plus_notice_text">Музыка и FM-радио Яндекса в нём не будут играть, пока подписка не активна. Лайки, плейлисты и очереди сохраняются.</string>
     <string name="plus_notice_ok">Понятно</string>
+    <string name="playlist_msg_forbidden">Менять этот плейлист может только владелец</string>
+    <string name="playlist_msg_unsupported">Сервер не поддерживает это действие</string>
+    <string name="playlist_delete_row">Удалить</string>
+    <string name="playlist_delete_confirm">Удалить плейлист «%1$s»? Это нельзя отменить.</string>
+    <string name="cd_playlist_new">Новый плейлист</string>
+    <string name="playlist_readonly_hint">Эта версия сервера не поддерживает правку плейлистов</string>
+    <string name="playlist_readonly_no_plus">Правка плейлистов требует подписки Яндекс Плюс</string>
+    <string name="playlist_msg_unavailable">Яндекс не разрешает это действие для этого аккаунта. Проверьте подписку Плюс</string>
+    <string name="playlists_empty">Плейлистов пока нет. Нажмите «+», чтобы создать.</string>
+    <string name="playlist_save_as">Сохранить как плейлист</string>
+    <plurals name="playlist_msg_saved_partial">
+        <item quantity="one">Сохранено %1$d из %2$d трека</item>
+        <item quantity="few">Сохранено %1$d из %2$d треков</item>
+        <item quantity="many">Сохранено %1$d из %2$d треков</item>
+        <item quantity="other">Сохранено %1$d из %2$d треков</item>
+    </plurals>
 </resources>

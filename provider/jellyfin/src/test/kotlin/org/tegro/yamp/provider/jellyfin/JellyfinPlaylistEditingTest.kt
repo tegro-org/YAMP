@@ -19,6 +19,7 @@ import org.tegro.yamp.domain.provider.Outcome
 import org.tegro.yamp.domain.provider.PlaylistEdit
 import org.tegro.yamp.domain.provider.PlaylistOp
 import org.tegro.yamp.domain.provider.PlaylistSlot
+import org.tegro.yamp.domain.provider.PlaylistUnavailableReason
 import org.tegro.yamp.domain.provider.ProviderError
 import org.tegro.yamp.domain.queue.MediaRef
 import org.tegro.yamp.domain.queue.TrackRef
@@ -217,6 +218,7 @@ class JellyfinPlaylistEditingTest {
         listOf(null, "", "garbage", "10.7.7").forEach { version ->
             val r = rig(version)
             assertTrue(r.editor.supports.isEmpty())
+            assertEquals("$version", PlaylistUnavailableReason.SERVER_VERSION, r.editor.unavailableReason)
             assertEquals(ProviderError.Unsupported(PlaylistOp.CREATE), error(r.editor.create("x", listOf(track("x")))))
             assertEquals(ProviderError.Unsupported(PlaylistOp.ADD), error(r.editor.add(playlist, listOf(track("x")))))
             assertEquals(ProviderError.Unsupported(PlaylistOp.REMOVE), error(r.editor.remove(playlist, listOf(slot(0, "a")))))
@@ -231,6 +233,7 @@ class JellyfinPlaylistEditingTest {
     @Test
     fun `a 10_8 server cannot rename or change visibility and is not asked to`() = runTest {
         val r = rig("10.8.13")
+        assertNull("not read-only: no reason", r.editor.unavailableReason)
         assertEquals(ProviderError.Unsupported(PlaylistOp.RENAME), error(r.editor.rename(playlist, "x")))
         assertEquals(ProviderError.Unsupported(PlaylistOp.SET_PUBLIC), error(r.editor.setPublic(playlist, true)))
         assertTrue(r.server.requests.isEmpty())
@@ -247,8 +250,10 @@ class JellyfinPlaylistEditingTest {
         val editor = JellyfinPlaylistEditor(lib) { version }
 
         assertTrue(editor.supports.isEmpty())
+        assertEquals(PlaylistUnavailableReason.SERVER_VERSION, editor.unavailableReason)
         version = "12.4.0"
         assertEquals(PlaylistOp.entries.toSet(), editor.supports)
+        assertNull(editor.unavailableReason)
         assertTrue(editor.delete(playlist) is Outcome.Ok)
     }
 

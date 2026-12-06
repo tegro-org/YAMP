@@ -82,7 +82,6 @@ class YandexPlaylistEditingTest {
     private val cache = PlaylistCacheManager(context, json)
     private val library = LibraryRepository(clients, auth, cache)
     private val repository = UserPlaylistsRepository(clients, auth, library, cache)
-    private val playlists = YandexPlaylists(repository)
 
     private fun providerOf(account: AccountId) =
         YandexProvider(account, NoStreams, library, repository, SearchRepository(clients), CatalogRepository(clients))
@@ -164,20 +163,23 @@ class YandexPlaylistEditingTest {
     }
 
     @Test
-    fun theContextScreensEditTheContextAccountWithTheExplicitAccount() = runBlocking {
-        val created = playlists.create("Via the screens", thenAdd = track("7"))!!
+    fun theRepositoryEditsTheContextAccountItIsGivenAndKeepsTheScreensList() = runBlocking {
+        val created = repository.create(one, "Via the repository")
+        repository.addTrack(one, created, track("7"))
+        val createdRef = created.toPlaylist()!!.ref
         assertEquals("the new playlist is the context's", listOf(created.title, "Мой плейлист"), repository.playlists.value.map { it.title })
-        assertEquals(listOf("7"), server.list("101", kindOf(created.ref)).trackIds())
+        assertEquals(listOf("7"), server.list("101", kindOf(createdRef)).trackIds())
 
-        assertTrue(playlists.rename(listOne, "Renamed on screen"))
-        assertTrue(playlists.setPublic(listOne, true))
-        assertEquals(UserPlaylistsRepository.AddTrackResult.ADDED, playlists.addTrack(listOne, track("3")))
-        assertEquals(1, playlists.addTracks(listOne, listOf(track("4"), track("3"))))
-        assertTrue(playlists.removeTrack(listOne, "1"))
-        assertTrue(playlists.reorder(listOne, listOf("4", "3", "2"), listOf("2", "4", "3")))
+        fun listed(ref: MediaRef) = repository.playlists.value.first { it.toPlaylist()?.ref == ref }
+        repository.rename(one, listed(listOne), "Renamed on screen")
+        repository.setPublic(one, listed(listOne), true)
+        assertEquals(UserPlaylistsRepository.AddTrackResult.ADDED, repository.addTrack(one, listed(listOne), track("3")))
+        assertEquals(1, repository.addTracks(one, listed(listOne), listOf(track("4"), track("3"))))
+        repository.removeTrack(one, listed(listOne), "1")
+        repository.reorder(one, listed(listOne), listOf("4", "3", "2"), listOf("2", "4", "3"))
         assertEquals(listOf("2", "4", "3"), server.list("101").trackIds())
         assertEquals("Renamed on screen", server.list("101").title)
-        assertTrue(playlists.delete(created.ref))
+        repository.delete(one, listed(createdRef))
 
         assertTrue("the second account was never written: ${server.writes}", server.writes.none { it.startsWith("202 ") })
         assertEquals(listOf("Renamed on screen"), repository.playlists.value.map { it.title })
@@ -293,6 +295,47 @@ class YandexPlaylistEditingTest {
 
         assertEquals("after all of it the list is as it was", listOf("1", "2"), server.list("101").trackIds())
         assertEquals("Мой плейлист", repository.playlists.value.single().title)
+    }
+
+    @Test
+    fun http451IsUnavailableForEveryWriteAndEveryRead() = runBlocking {
+        // An account without Plus: the service refuses all of its requests with 451 (reads and edits alike)
+        val refused = ProviderError.Unavailable(REASON_REFUSED)
+        assertEquals(refused, providerErrorOf(HttpException(retrofit2.Response.error<Any>(451, "".toResponseBody()))))
+        assertEquals(refused, editErrorOf(HttpException(retrofit2.Response.error<Any>(451, "".toResponseBody()))))
+
+        server.failChange = HttpException(retrofit2.Response.error<Any>(451, "".toResponseBody()))
+        assertEquals(Outcome.Err(refused), editOne.add(listOne, listOf(track("3"))))
+        assertEquals(Outcome.Err(refused), editOne.remove(listOne, listOf(slot(0, "1"))))
+        server.failChange = null
+        server.failRename = HttpException(retrofit2.Response.error<Any>(451, "".toResponseBody()))
+        assertEquals(Outcome.Err(refused), editOne.rename(listOne, "x"))
+    }
+
+    @Test
+    fun anAccountTheGateRefusesCanEditNothingAndSaysWhy() = runBlocking {
+        var blocked = true
+        val gated = YandexProvider(one, NoStreams, library, repository, SearchRepository(clients), CatalogRepository(clients)) { blocked }
+        val edit = gated.playlistEdit!!
+
+        assertTrue("read-only", edit.supports.isEmpty())
+        assertEquals(org.tegro.yamp.domain.provider.PlaylistUnavailableReason.NO_SUBSCRIPTION, edit.unavailableReason)
+        server.writes.clear()
+        assertEquals(Outcome.Err(ProviderError.Unsupported(PlaylistOp.CREATE)), edit.create("x", emptyList()))
+        assertEquals(Outcome.Err(ProviderError.Unsupported(PlaylistOp.RENAME)), edit.rename(listOne, "x"))
+        assertTrue("nothing reached the service: ${server.writes}", server.writes.isEmpty())
+
+        // The gate is asked at each call: Plus found later, the same provider edits again
+        blocked = false
+        assertEquals(PlaylistOp.entries.toSet(), edit.supports)
+        assertEquals(null, edit.unavailableReason)
+        assertEquals(Outcome.Ok(Unit), edit.rename(listOne, "Renamed"))
+    }
+
+    @Test
+    fun aProviderWithoutAGateKeepsAllOperations() {
+        assertEquals(PlaylistOp.entries.toSet(), editOne.supports)
+        assertEquals(null, editOne.unavailableReason)
     }
 
     @Test

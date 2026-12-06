@@ -6,6 +6,7 @@ import org.tegro.yamp.domain.provider.Outcome
 import org.tegro.yamp.domain.provider.PlaylistEdit
 import org.tegro.yamp.domain.provider.PlaylistOp
 import org.tegro.yamp.domain.provider.PlaylistSlot
+import org.tegro.yamp.domain.provider.PlaylistUnavailableReason
 import org.tegro.yamp.domain.provider.gated
 import org.tegro.yamp.domain.queue.MediaRef
 
@@ -21,6 +22,10 @@ class JellyfinPlaylistEditor(
 ) : PlaylistEdit {
 
     override val supports: Set<PlaylistOp> get() = opsFor(serverVersion())
+
+    /** An old or unreadable server version is the only reason this account can be read-only. */
+    override val unavailableReason: PlaylistUnavailableReason? get() =
+        if (supports.isEmpty()) PlaylistUnavailableReason.SERVER_VERSION else null
 
     override suspend fun create(title: String, tracks: List<Track>): Outcome<Playlist> = gated(PlaylistOp.CREATE) {
         lib.createPlaylist(title, tracks.map { it.ref.id }, sendPrivate = knowsVisibility(serverVersion()))

@@ -385,12 +385,14 @@ internal fun LibraryTab(
         onClosePlaylist = { playlistsVm.close() },
         onPlayPlaylist = { playlistsVm.play(it) },
         onPlaylistTrackClick = { playlistsVm.playTrack(it) },
-        onCreatePlaylist = { playlistsVm.create(it) },
+        onCreatePlaylist = { playlistsVm.create(it, account = playlistsVm.contextAccount()) },
         onRenamePlaylist = { playlist, title -> playlistsVm.rename(playlist, title) },
         onDeletePlaylist = { playlistsVm.delete(it) },
         onReorderPlaylist = { playlist, shown, new -> playlistsVm.reorder(playlist, shown, new) },
         onSetPlaylistPublic = { playlist, public -> playlistsVm.setPublic(playlist, public) },
         onAddToEnd = viewModel::addToEnd,
+        playlistOps = playlistsVm.supportsFor(openedPlaylist?.playlist),
+        playlistsReason = playlistsVm.unavailableReasonFor(openedPlaylist?.playlist),
         historyCount = historyState.weekCount,
         historyPage = { modifier, contentBottom, onBack ->
             org.tegro.yamp.presentation.history.HistoryScreen(

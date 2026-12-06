@@ -78,6 +78,7 @@ import coil3.compose.AsyncImage
 import org.tegro.yamp.presentation.hifi.GlassPillButton
 import org.tegro.yamp.presentation.hifi.MetalPillButton
 import org.tegro.yamp.R
+import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.media.Album
 import org.tegro.yamp.domain.media.Track
 import org.tegro.yamp.presentation.common.id
@@ -96,7 +97,13 @@ class CatalogActions(
     /** Any page of the stack — a Jellyfin page names its account (step 22). */
     val onOpen: (CatalogPage) -> Unit = {},
     /** The browse list on top wants its next page. */
-    val onLoadMore: () -> Unit = {}
+    val onLoadMore: () -> Unit = {},
+    /** What [account]'s playlists support (its `PlaylistEdit.supports`): the Playlists page's «+», row menu and hint. */
+    val playlistOps: (AccountId) -> Set<org.tegro.yamp.domain.provider.PlaylistOp> = { org.tegro.yamp.domain.provider.PlaylistOp.entries.toSet() },
+    /** Why [account]'s playlist editing is off (the capability's `unavailableReason`): picks the page's hint. */
+    val playlistReason: (AccountId) -> org.tegro.yamp.domain.provider.PlaylistUnavailableReason? = { null },
+    /** The Playlists page's «+»: a new playlist on that page's account. */
+    val onCreatePlaylist: (AccountId, String) -> Unit = { _, _ -> }
 )
 
 /** The page on top of the catalog stack: an artist or an album. Back returns to the previous page. */

@@ -10,6 +10,7 @@ import org.tegro.yamp.domain.provider.Outcome
 import org.tegro.yamp.domain.provider.PlaylistEdit
 import org.tegro.yamp.domain.provider.PlaylistOp
 import org.tegro.yamp.domain.provider.PlaylistSlot
+import org.tegro.yamp.domain.provider.PlaylistUnavailableReason
 import org.tegro.yamp.domain.provider.ProviderError
 import org.tegro.yamp.domain.provider.gated
 import org.tegro.yamp.domain.queue.MediaRef
@@ -17,16 +18,21 @@ import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * One Yandex account's playlist editing (docs/playlist-editing.md): [UserPlaylistsRepository]'s edits for [account],
- * whichever account the screens show. Everything is supported. A new playlist is private. Removing and moving go by
+ * whichever account the screens show. Everything is supported, unless the Plus gate refuses the account (read-only, reason NO_SUBSCRIPTION). A new playlist is private. Removing and moving go by
  * position and are checked against the server's current list (the repository's diff and revision handling):
  * a playlist that changed meanwhile, like a slot that no longer matches, is a [ProviderError.Conflict].
  */
 class YandexPlaylistEditor(
     private val account: AccountId,
-    private val repository: UserPlaylistsRepository
+    private val repository: UserPlaylistsRepository,
+    /** The Plus gate refuses this account (D101): the service answers every request of it with 451, so nothing is offered. */
+    private val blockedByPlus: () -> Boolean = { false }
 ) : PlaylistEdit {
 
-    override val supports: Set<PlaylistOp> = PlaylistOp.entries.toSet()
+    override val supports: Set<PlaylistOp> get() = if (blockedByPlus()) emptySet() else PlaylistOp.entries.toSet()
+
+    override val unavailableReason: PlaylistUnavailableReason? get() =
+        if (blockedByPlus()) PlaylistUnavailableReason.NO_SUBSCRIPTION else null
 
     override suspend fun create(title: String, tracks: List<Track>): Outcome<Playlist> = gated(PlaylistOp.CREATE) {
         edited {

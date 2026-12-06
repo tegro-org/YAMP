@@ -66,6 +66,7 @@ import org.tegro.yamp.presentation.common.id
 import org.tegro.yamp.presentation.common.isRadio
 import org.tegro.yamp.presentation.account.AccountViewModel
 import org.tegro.yamp.presentation.catalog.CatalogActions
+import org.tegro.yamp.presentation.catalog.CatalogPage
 import org.tegro.yamp.presentation.catalog.CatalogPageScreen
 import org.tegro.yamp.presentation.catalog.CatalogViewModel
 import org.tegro.yamp.presentation.crash.CrashLogViewModel
@@ -256,7 +257,7 @@ fun MainScreen(
     var mediaMenu by remember { mutableStateOf<org.tegro.yamp.presentation.media.MediaTarget?>(null) }
     val mediaMenuLauncher = remember { org.tegro.yamp.presentation.media.MediaMenuLauncher { mediaMenu = it } }
     val mediaScope = androidx.compose.runtime.rememberCoroutineScope()
-    val catalogActions = remember(catalogVm, viewModel) {
+    val catalogActions = remember(catalogVm, viewModel, playlistsVm) {
         CatalogActions(
             // A page the player's ⋮ opened closes onto the player, not onto the screen the player came from
             onBack = {
@@ -271,7 +272,10 @@ fun MainScreen(
             onOpen = { catalogVm.open(it) },
             onLoadMore = { catalogVm.loadMore() },
             onToggleLike = { viewModel.toggleLike(it) },
-            onAddToEnd = viewModel::addToEnd
+            onAddToEnd = viewModel::addToEnd,
+            playlistOps = playlistsVm::supports,
+            playlistReason = playlistsVm::unavailableReason,
+            onCreatePlaylist = { account, title -> playlistsVm.create(title, account = account) }
         )
     }
     val folderActions = remember(catalogVm) {
@@ -376,18 +380,34 @@ fun MainScreen(
                         ) { (depthNow, catalogTop) ->
                         pageStates.SaveableStateProvider("${tab.route}:" + (if (catalogTop != null) "page:${depthNow - 1}:${catalogTop.page}" else "root")) {
                         if (catalogTop != null) {
-                            CatalogPageScreen(
-                                state = catalogTop,
-                                currentTrackId = now.trackId,
-                                isPlaying = isPlaying,
-                                likedTrackIds = likedTrackIds,
-                                contentBottom = contentBottom,
-                                actions = catalogActions,
-                                folderPins = folderPins,
-                                accountTags = allAccountTags,
-                                folderActions = folderActions,
-                                viewMode = musicViewMode
-                            )
+                            val pageScreen: @Composable () -> Unit = {
+                                CatalogPageScreen(
+                                    state = catalogTop,
+                                    currentTrackId = now.trackId,
+                                    isPlaying = isPlaying,
+                                    likedTrackIds = likedTrackIds,
+                                    contentBottom = contentBottom,
+                                    actions = catalogActions,
+                                    folderPins = folderPins,
+                                    accountTags = allAccountTags,
+                                    folderActions = folderActions,
+                                    viewMode = musicViewMode
+                                )
+                            }
+                            // A playlist of any account is edited from the same screen (5a-4), by what its account supports
+                            if (catalogTop.page is CatalogPage.Playlist) {
+                                CatalogPlaylistPage(
+                                    state = catalogTop,
+                                    playlistsVm = playlistsVm,
+                                    actions = catalogActions,
+                                    currentTrackId = now.trackId,
+                                    isPlaying = isPlaying,
+                                    likedTrackIds = likedTrackIds,
+                                    contentBottom = contentBottom,
+                                    accountName = allAccountTags.firstOrNull { it.key == catalogTop.page.account.value }?.name,
+                                    fallback = pageScreen
+                                )
+                            } else pageScreen()
                         } else when (tab) {
                             MainTab.HOME -> HomeTab(
                                 viewModel, now, progress, isLandscape, contentBottom,
@@ -489,6 +509,10 @@ fun MainScreen(
                                 chosenTab = MainTab.SEARCH
                             },
                             onAddToPlaylist = { trackMenu = TrackMenuRequest(track, null, pickPlaylist = true) },
+                            // The ⋮ menu's "Add to playlist": whenever the track's account can take it (This device too)
+                            canAddToPlaylist = playlistsVm.canAddToPlaylist(
+                                track, activeQueue?.queue?.account?.let { org.tegro.yamp.domain.account.AccountId(it) }
+                            ),
                             onQualityClick = { qualityDetails = viewModel.qualityDetails() },
                             onAccountQuality = { accountQualityFor = it },
                             coverModifier = Modifier.sharedCover(sharedScope, this, enabled = !lite && !track.isRadio),
@@ -643,6 +667,7 @@ private fun PlayerHost(
     onCollapse: () -> Unit,
     onSearch: () -> Unit,
     onAddToPlaylist: () -> Unit,
+    canAddToPlaylist: Boolean,
     onQualityClick: () -> Unit,
     onAccountQuality: (Triple<String, String, Boolean>) -> Unit,
     coverModifier: Modifier,
@@ -721,6 +746,7 @@ private fun PlayerHost(
         onSleepAtEndOfTrack = { viewModel.setSleepAtEndOfTrack() },
         onCancelSleepTimer = { viewModel.cancelSleepTimer() },
         onAddToPlaylist = onAddToPlaylist,
+        canAddToPlaylist = canAddToPlaylist,
         onQualityClick = onQualityClick,
         onAccountQuality = {
             val key = activeQueue?.queue?.account

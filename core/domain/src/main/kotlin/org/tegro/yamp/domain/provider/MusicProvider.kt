@@ -70,6 +70,9 @@ interface Library {
 /** What a [PlaylistEdit] may be able to do; [PlaylistEdit.supports] says which, per account. */
 enum class PlaylistOp { CREATE, ADD, REMOVE, MOVE, RENAME, SET_PUBLIC, DELETE }
 
+/** Why a read-only [PlaylistEdit] cannot edit: the UI picks its one-line hint by it (docs/playlist-editing.md). */
+enum class PlaylistUnavailableReason { SERVER_VERSION, NO_SUBSCRIPTION }
+
 /** "The track I saw at this position" of a playlist: positions are not unique keys, duplicates are allowed. */
 data class PlaylistSlot(val index: Int, val track: MediaRef)
 
@@ -81,6 +84,9 @@ data class PlaylistSlot(val index: Int, val track: MediaRef)
 interface PlaylistEdit {
     /** What this account can do; empty means read-only. Computed per account (a server version, a device list). */
     val supports: Set<PlaylistOp>
+
+    /** Why [supports] is empty, when there is a particular reason; null when it is not empty or there is none. */
+    val unavailableReason: PlaylistUnavailableReason? get() = null
 
     /** A new, private playlist holding [tracks]. */
     suspend fun create(title: String, tracks: List<Track>): Outcome<Playlist>

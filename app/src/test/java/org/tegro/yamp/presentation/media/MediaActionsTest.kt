@@ -118,4 +118,35 @@ class MediaActionsTest {
         assertFalse(jellyfinAlbum.isFolder)
     }
 
+
+    private val playlist = org.tegro.yamp.domain.media.Playlist(MediaRef("jellyfin@srv", "playlist", "p1"), "Road trip", 42, null, false)
+    private val account = AccountId.jellyfin("srv", "u")
+
+    private fun playlistTarget(ops: Set<org.tegro.yamp.domain.provider.PlaylistOp>) = MediaTarget.of(playlist, "Playlist · 42 tracks", account, ops)
+
+    @Test
+    fun `a playlist's menu is the queue actions, then Rename and Delete by what its account supports, never Download or radio`() {
+        val all = org.tegro.yamp.domain.provider.PlaylistOp.entries.toSet()
+        assertEquals(
+            listOf(MediaMenuRow.PLAY_NOW, MediaMenuRow.PLAY_NEXT, MediaMenuRow.ADD_TO_END, MediaMenuRow.ADD_TO_QUEUE, MediaMenuRow.RENAME, MediaMenuRow.DELETE),
+            mediaMenuRows(playlistTarget(all), fitsActiveQueue = true)
+        )
+        // Jellyfin 10.8: delete but no rename; a read-only server: the queue actions only
+        assertEquals(
+            listOf(MediaMenuRow.PLAY_NOW, MediaMenuRow.ADD_TO_QUEUE, MediaMenuRow.DELETE),
+            mediaMenuRows(playlistTarget(all - org.tegro.yamp.domain.provider.PlaylistOp.RENAME), fitsActiveQueue = false)
+        )
+        assertEquals(
+            listOf(MediaMenuRow.PLAY_NOW, MediaMenuRow.PLAY_NEXT, MediaMenuRow.ADD_TO_END, MediaMenuRow.ADD_TO_QUEUE),
+            mediaMenuRows(playlistTarget(emptySet()), fitsActiveQueue = true)
+        )
+    }
+
+    @Test
+    fun `Add to playlist follows the capability, not the provider`() {
+        val local = MediaTarget(MediaRef("local", "album", "a"), "Album", "Album", null, isArtist = false)
+        assertFalse(MediaMenuRow.ADD_TO_PLAYLIST in mediaMenuRows(local, fitsActiveQueue = true, canAddToPlaylist = false))
+        assertTrue(MediaMenuRow.ADD_TO_PLAYLIST in mediaMenuRows(local, fitsActiveQueue = true, canAddToPlaylist = true))
+        assertFalse(MediaMenuRow.ADD_TO_PLAYLIST in mediaMenuRows(yandexAlbum, fitsActiveQueue = true, canAddToPlaylist = false))
+    }
 }

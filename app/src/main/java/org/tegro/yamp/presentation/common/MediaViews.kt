@@ -16,7 +16,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
@@ -28,6 +30,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import org.tegro.yamp.R
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -295,4 +299,45 @@ fun LibraryPageHeader(
             filter()
         }
     }
+}
+
+/** The «+» of a Playlists page's header (5a-4): the trailing slot's circle, left of a ⋮ where the page has one. */
+@Composable
+fun NewPlaylistButton(onClick: () -> Unit) {
+    GlassCircleButton(onClick = onClick, contentDescription = stringResource(R.string.cd_playlist_new)) {
+        Icon(Icons.Rounded.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
+    }
+}
+
+/** The hint's text for a read-only account: the capability's reason picks it, never the provider (docs/playlist-editing.md). */
+@androidx.annotation.StringRes
+fun playlistReadonlyHint(reason: org.tegro.yamp.domain.provider.PlaylistUnavailableReason?): Int = when (reason) {
+    org.tegro.yamp.domain.provider.PlaylistUnavailableReason.NO_SUBSCRIPTION -> R.string.playlist_readonly_no_plus
+    else -> R.string.playlist_readonly_hint
+}
+
+/** One line under a Playlists page's header: what the account cannot do (a server too old to edit, no Plus). */
+@Composable
+fun PlaylistsPageNote(text: String, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Rounded.Info, contentDescription = null, tint = HiFi.TextTertiary, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(10.dp))
+        Text(text, color = HiFi.TextSecondary, fontSize = 13.sp)
+    }
+}
+
+/**
+ * The empty Playlists page says "Tap + to create one" only where there is a «+» ([PlaylistOp.CREATE] supported); a
+ * read-only page shows the hint under its header and nothing else.
+ */
+fun showsPlaylistsEmptyNote(empty: Boolean, ops: Set<org.tegro.yamp.domain.provider.PlaylistOp>): Boolean =
+    empty && org.tegro.yamp.domain.provider.PlaylistOp.CREATE in ops
+
+/** "No playlists yet. Tap + to create one." — plain text under the header, like the canvas's empty Playlists page. */
+@Composable
+fun PlaylistsEmptyNote(modifier: Modifier = Modifier) {
+    Text(
+        stringResource(R.string.playlists_empty), color = HiFi.TextSecondary, fontSize = 14.sp,
+        modifier = modifier.fillMaxWidth().padding(top = 18.dp)
+    )
 }

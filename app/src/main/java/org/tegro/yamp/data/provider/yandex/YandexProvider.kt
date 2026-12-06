@@ -40,7 +40,9 @@ class YandexProvider(
     private val libraryRepository: LibraryRepository,
     private val playlistsRepository: UserPlaylistsRepository,
     private val searchRepository: SearchRepository,
-    private val catalogRepository: CatalogRepository
+    private val catalogRepository: CatalogRepository,
+    /** The Plus gate's own predicate for this account (D101), asked at each call so a later "Plus found" takes effect. */
+    private val blockedByPlus: (AccountId) -> Boolean = { false }
 ) : MusicProvider {
 
     override val library: Library = object : Library {
@@ -57,7 +59,7 @@ class YandexProvider(
         }
     }
 
-    override val playlistEdit: PlaylistEdit = YandexPlaylistEditor(account, playlistsRepository)
+    override val playlistEdit: PlaylistEdit = YandexPlaylistEditor(account, playlistsRepository) { blockedByPlus(account) }
 
     /** Ticks after every playlist write of this account (the repository's `publish`), whichever account is shown. */
     override val changes: StateFlow<Int> get() = playlistsRepository.changesOf(account)
@@ -144,6 +146,8 @@ internal fun providerErrorOf(e: Throwable): ProviderError = when (e) {
         HTTP_UNAUTHORIZED, HTTP_FORBIDDEN -> ProviderError.Unauthorized
         HTTP_NOT_FOUND -> ProviderError.NotFound
         HTTP_TOO_MANY -> ProviderError.RateLimited
+        // The service refuses the account itself (no Plus subscription): every request answers 451
+        HTTP_UNAVAILABLE_FOR_LEGAL_REASONS -> ProviderError.Unavailable(REASON_REFUSED)
         else -> ProviderError.Server(e.code())
     }
     else -> ProviderError.Unknown(e.message)
@@ -157,3 +161,7 @@ private const val HTTP_UNAUTHORIZED = 401
 private const val HTTP_FORBIDDEN = 403
 private const val HTTP_NOT_FOUND = 404
 private const val HTTP_TOO_MANY = 429
+private const val HTTP_UNAVAILABLE_FOR_LEGAL_REASONS = 451
+
+/** [ProviderError.Unavailable.reason] of an HTTP 451: Yandex refuses the account (no subscription). */
+internal const val REASON_REFUSED = "refused by the service"

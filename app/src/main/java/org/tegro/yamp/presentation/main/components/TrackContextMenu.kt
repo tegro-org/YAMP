@@ -22,6 +22,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.height
 import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -117,7 +119,11 @@ fun TrackContextMenu(
      */
     fitsActiveQueue: Boolean = true,
     /** The track's own account can take it into a playlist (Yandex; a signed-in Jellyfin server). */
-    canAddToPlaylist: Boolean = track.ref.service == org.tegro.yamp.domain.account.Provider.YANDEX
+    canAddToPlaylist: Boolean = track.ref.service == org.tegro.yamp.domain.account.Provider.YANDEX,
+    /** The account can create a playlist: the picker's «+» row. */
+    canCreatePlaylist: Boolean = canAddToPlaylist,
+    /** The opened playlist's account can remove from it (REMOVE): "Remove from playlist". */
+    canRemoveFromPlaylist: Boolean = true
 ) {
     // A Jellyfin track (step 25): queue actions and its server's playlists — likes come in P5, its radio
     // (Instant Mix) in P6, its artist/album pages from the menu with the merged Library
@@ -202,9 +208,7 @@ fun TrackContextMenu(
 
             if (picking) {
                 LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
-                    item(key = "new") {
-                        ContextMenuItem(icon = Icons.Default.Add, text = stringResource(R.string.playlist_new)) { naming = true }
-                    }
+                    if (canCreatePlaylist) item(key = "new") { NewPlaylistPickerRow { naming = true } }
                     items(playlists.filter { it.ref != inPlaylist?.ref }, key = { it.ref.value }) { playlist ->
                         PlaylistPickerRow(playlist) {
                             onAddTo(playlist)
@@ -250,7 +254,7 @@ fun TrackContextMenu(
                         picking = true
                     }
                 }
-                if (inPlaylist != null) {
+                if (inPlaylist != null && canRemoveFromPlaylist) {
                     ContextMenuItem(Icons.Default.PlaylistRemove, stringResource(R.string.track_menu_remove_from_playlist)) {
                         onRemoveFromPlaylist()
                         onDismiss()
@@ -282,40 +286,67 @@ fun TrackContextMenu(
 }
 }
 
+/** One row of the Add-to-playlist picker: a 46 dp tile at the left, the title and a line under it, 64 dp high. */
 @Composable
-internal fun PlaylistPickerRow(playlist: Playlist, onClick: () -> Unit) {
+private fun PickerRow(onClick: () -> Unit, tile: @Composable () -> Unit, title: String, subtitle: String? = null) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .height(64.dp)
             .clickable(onClick = onClick)
-            .padding(horizontal = 24.dp, vertical = 8.dp),
+            .padding(horizontal = 24.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(HiFi.SteelLight),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null, tint = Color.White.copy(alpha = 0.35f), modifier = Modifier.size(22.dp))
-            AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current).cover(playlist.coverUri, CoverSize.Small).build(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
+        tile()
         Spacer(modifier = Modifier.width(16.dp))
         Column {
-            Text(playlist.title, color = Color.White, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                russianQuantityString(playlist.trackCount, R.string.tracks_count_one, R.string.tracks_count_few, R.string.tracks_count_many),
-                color = Color.White.copy(alpha = 0.6f),
-                fontSize = 12.sp
-            )
+            Text(title, color = Color.White, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (subtitle != null) Text(subtitle, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
         }
     }
+}
+
+/** The playlist cover tile of the picker rows: 46 dp, corners 10 dp, filled like the placeholder cover. */
+@Composable
+private fun PickerTile(content: @Composable BoxScope.() -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(46.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(HiFi.SteelLight),
+        contentAlignment = Alignment.Center,
+        content = content
+    )
+}
+
+@Composable
+internal fun PlaylistPickerRow(playlist: Playlist, onClick: () -> Unit) {
+    PickerRow(
+        onClick = onClick,
+        tile = {
+            PickerTile {
+                Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null, tint = Color.White.copy(alpha = 0.35f), modifier = Modifier.size(22.dp))
+                AsyncImage(
+                    model = ImageRequest.Builder(LocalContext.current).cover(playlist.coverUri, CoverSize.Small).build(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        },
+        title = playlist.title,
+        subtitle = russianQuantityString(playlist.trackCount, R.string.tracks_count_one, R.string.tracks_count_few, R.string.tracks_count_many)
+    )
+}
+
+/** "New playlist" as a normal row of the picker: a «+» tile like the covers', the label under the playlists' titles. */
+@Composable
+internal fun NewPlaylistPickerRow(onClick: () -> Unit) {
+    PickerRow(
+        onClick = onClick,
+        tile = { PickerTile { Icon(Icons.Default.Add, contentDescription = null, tint = Color.White.copy(alpha = 0.75f), modifier = Modifier.size(24.dp)) } },
+        title = stringResource(R.string.playlist_new)
+    )
 }
 
 /** A row of a menu sheet: the track menu's and the queue menu's. */

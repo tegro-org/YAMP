@@ -63,8 +63,14 @@ class MediaActionsViewModel @Inject constructor(
     /** Whether the active queue can take [target]'s tracks (D84): "Play next" and "Add to end" show only then. */
     fun fitsActiveQueue(target: MediaTarget): Boolean {
         val active = playbackController.activeQueue.value ?: return true
-        return target.ref.fitsQueueOf(active.queue.account?.let(::AccountId))
+        val activeAccount = active.queue.account?.let(::AccountId)
+        // A playlist knows its account: another Yandex account's list does not fit the active queue of a different one
+        if (otherAccountsPlaylist(target, activeAccount)) return false
+        return target.ref.fitsQueueOf(activeAccount)
     }
+
+    private fun otherAccountsPlaylist(target: MediaTarget, active: AccountId?): Boolean =
+        target.isPlaylist && target.account != null && active != null && target.account != active
 
     /**
      * An album's action at once; an artist's after the dialog ([chooseArtist] opens it). [onAddTo] opens the queue
@@ -80,7 +86,11 @@ class MediaActionsViewModel @Inject constructor(
         onAddToPlaylist: (List<Track>) -> Unit = {}
     ) {
         viewModelScope.launch {
-            val tracks = if (target.isFolder) folderTracks(target) else albumTracks(target.ref)
+            val tracks = when {
+                target.isFolder -> folderTracks(target)
+                target.isPlaylist -> playlistTracks(target)
+                else -> albumTracks(target.ref)
+            }
             if (tracks.isNullOrEmpty()) onFailed() else apply(target, action, tracks, onAddTo, onDone, onAddToPlaylist)
         }
     }
@@ -131,6 +141,7 @@ class MediaActionsViewModel @Inject constructor(
         val what = when {
             target.isArtist -> "artist"
             target.isFolder -> "folder"
+            target.isPlaylist -> "playlist"
             else -> "album"
         }
         journal.record(PlaybackJournal.Kind.TAP, target.title, "${action.name.lowercase()} $what: ${tracks.size} tracks")
@@ -139,7 +150,8 @@ class MediaActionsViewModel @Inject constructor(
                 playRequests.userStarted()
                 val account = target.account ?: accountOf(target.ref)
                 val queue = if (action == MediaAction.SHUFFLE) tracks.shuffled() else tracks
-                if (account != null && account.provider != Provider.YANDEX) playbackController.playInAccount(account, queue, null)
+                // Another service's, or another Yandex account's (not the context): its own queue
+                if (account != null && (account.provider != Provider.YANDEX || account != accountContext.current())) playbackController.playInAccount(account, queue, null)
                 else playbackController.playFrom(queue, PlaylistSource.SEARCH, null)
             }
             MediaAction.PLAY_NEXT -> {
@@ -159,6 +171,12 @@ class MediaActionsViewModel @Inject constructor(
     private suspend fun folderTracks(target: MediaTarget): List<Track>? {
         val account = target.account ?: accountOf(target.ref) ?: return null
         return (registry.provider(account)?.folders?.tracks(target.ref) as? Outcome.Ok)?.value
+    }
+
+    /** A playlist's tracks through its page's account (5a-4: any account's playlists have this menu). */
+    private suspend fun playlistTracks(target: MediaTarget): List<Track>? {
+        val account = target.account ?: accountOf(target.ref) ?: return null
+        return (registry.provider(account)?.library?.playlistTracks(target.ref) as? Outcome.Ok)?.value
     }
 
     private suspend fun albumTracks(ref: MediaRef): List<Track>? =

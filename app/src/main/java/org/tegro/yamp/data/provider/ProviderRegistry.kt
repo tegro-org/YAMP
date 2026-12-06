@@ -59,7 +59,9 @@ class ProviderRegistry @Inject constructor(
     private val onDevice: org.tegro.yamp.data.provider.jellyfin.JellyfinOnDevice? = null,
     /** "This device" (docs/phase-4d-local-files.md §8): its provider, present while it has a source; null in tests without it. */
     private val local: org.tegro.yamp.data.provider.local.LocalProvider? = null,
-    private val localAccount: org.tegro.yamp.data.provider.local.LocalAccountStore? = null
+    private val localAccount: org.tegro.yamp.data.provider.local.LocalAccountStore? = null,
+    /** The Plus gate (D101): a refused Yandex account's provider offers no playlist editing; none in tests that do not need it. */
+    private val plusGate: org.tegro.yamp.data.account.PlusGate = org.tegro.yamp.data.account.PlusGate.None
 ) : StreamResolvers {
 
     private val resolvers = ConcurrentHashMap<String, StreamResolver>()
@@ -141,7 +143,8 @@ class ProviderRegistry @Inject constructor(
     private fun providerOf(account: AccountId): MusicProvider = providers.getOrPut(account.value) {
         YandexProvider(
             account, forAccount(account),
-            libraryRepository, playlistsRepository, searchRepository, catalogRepository
+            libraryRepository, playlistsRepository, searchRepository, catalogRepository,
+            blockedByPlus = plusGate::blocks
         )
     }
 }

@@ -22,6 +22,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -112,18 +114,19 @@ fun MediaMenuHost(
     var loaded by remember(target) { mutableStateOf<List<org.tegro.yamp.domain.media.Track>?>(null) }
     var chosen by remember(target) { mutableStateOf<org.tegro.yamp.domain.media.Playlist?>(null) }
     var newTitle by remember(target) { mutableStateOf<String?>(null) }
-    val yandexPlaylists by playlistsVm.playlists.collectAsStateWithLifecycle()
-    val otherPlaylists by playlistsVm.pickerPlaylists.collectAsStateWithLifecycle()
+    var renaming by remember(target) { mutableStateOf(false) }
+    var deleting by remember(target) { mutableStateOf(false) }
+    val pickerPlaylists by playlistsVm.pickerPlaylists.collectAsStateWithLifecycle()
     val onAddToPlaylist: (List<org.tegro.yamp.domain.media.Track>) -> Unit = { tracks -> loaded = tracks }
     val startPicking = {
-        playlistsVm.loadPickerFor(target.ref)
+        playlistsVm.loadPickerFor(target.ref, target.account)
         picking = true
     }
     androidx.compose.runtime.LaunchedEffect(loaded, chosen, newTitle) {
         val tracks = loaded ?: return@LaunchedEffect
         when {
-            chosen != null -> playlistsVm.addTracks(chosen!!, tracks)
-            newTitle != null -> playlistsVm.createWith(newTitle!!, tracks)
+            chosen != null -> playlistsVm.addTracks(chosen!!, tracks, target.account)
+            newTitle != null -> playlistsVm.createWith(newTitle!!, tracks, target.account)
             else -> return@LaunchedEffect
         }
         onDismiss()
@@ -131,8 +134,8 @@ fun MediaMenuHost(
     if (picking && !naming) {
         MediaPlaylistPicker(
             title = target.title,
-            playlists = if (target.provider == org.tegro.yamp.domain.account.Provider.JELLYFIN) otherPlaylists
-            else playlistsVm.pickerFor(target.ref, yandexPlaylists, otherPlaylists),
+            playlists = pickerPlaylists.orEmpty(),
+            canCreate = playlistsVm.canCreatePlaylist(target.ref, target.account),
             onNew = { naming = true },
             onPick = { picking = false; chosen = it; if (loaded == null) say(resources.getString(R.string.media_loading)) },
             onDismiss = { picking = false; onDismiss() }
@@ -148,10 +151,28 @@ fun MediaMenuHost(
         )
     }
 
+    val playlist = target.playlist
+    if (renaming && playlist != null) {
+        org.tegro.yamp.presentation.main.components.PlaylistNameDialog(
+            title = stringResource(R.string.playlist_rename),
+            confirmLabel = stringResource(R.string.playlist_save),
+            initialName = playlist.title,
+            onConfirm = { name -> renaming = false; playlistsVm.rename(playlist, name, target.account); onDismiss() },
+            onDismiss = { renaming = false; onDismiss() }
+        )
+    }
+    if (deleting && playlist != null) {
+        org.tegro.yamp.presentation.main.components.DeletePlaylistDialog(
+            playlistTitle = playlist.title,
+            onConfirm = { deleting = false; playlistsVm.delete(playlist, target.account); onDismiss() },
+            onDismiss = { deleting = false; onDismiss() }
+        )
+    }
+
     if (menuOpen) {
         MediaMenuSheet(
             target = target,
-            rows = mediaMenuRows(target, fits),
+            rows = mediaMenuRows(target, fits, playlistsVm.canAddToPlaylist(target.ref, target.account)),
             onDismiss = { menuOpen = false; if (dialog == null) onDismiss() },
             onRow = { row ->
                 menuOpen = false
@@ -168,6 +189,8 @@ fun MediaMenuHost(
                         vm.togglePin(target)
                         onDismiss()
                     }
+                    MediaMenuRow.RENAME -> renaming = true
+                    MediaMenuRow.DELETE -> deleting = true
                     MediaMenuRow.ADD_TO_PLAYLIST -> {
                         if (target.isArtist) vm.chooseArtist(target, MediaAction.ADD_TO_PLAYLIST)
                         else {
@@ -210,6 +233,25 @@ fun MediaMenuHost(
     }
 }
 
+/**
+ * A long press (or ⋮) on a playlist row of [account]'s Playlists page: opens its menu (canvas `p5-pl-menu`) with what
+ * [ops] (the account's capability) allows. Null where no menu is provided (previews, tests).
+ */
+@Composable
+fun rememberPlaylistHold(
+    account: org.tegro.yamp.domain.account.AccountId?,
+    ops: Set<org.tegro.yamp.domain.provider.PlaylistOp>
+): (org.tegro.yamp.domain.media.Playlist) -> (() -> Unit)? {
+    val menu = LocalMediaMenu.current ?: return { null }
+    val resources = androidx.compose.ui.platform.LocalResources.current
+    return { playlist ->
+        {
+            val subtitle = resources.getString(R.string.media_playlist_word) + " · " + resources.getQuantityTextOrPlural(playlist.trackCount)
+            menu.open(MediaTarget.of(playlist, subtitle, account, ops))
+        }
+    }
+}
+
 /** "Added: 12 tracks" — the tracks count in the app's wording. */
 private fun android.content.res.Resources.getQuantityTextOrPlural(count: Int): String {
     val index = org.tegro.yamp.utils.russianPluralIndex(count)
@@ -224,7 +266,7 @@ internal fun MediaMenuRow.action(): MediaAction? = when (this) {
     MediaMenuRow.ADD_TO_END -> MediaAction.ADD_TO_END
     MediaMenuRow.ADD_TO_QUEUE, MediaMenuRow.START_RADIO, MediaMenuRow.PIN, MediaMenuRow.UNPIN -> MediaAction.ADD_TO_QUEUE
     MediaMenuRow.ADD_TO_PLAYLIST -> MediaAction.ADD_TO_PLAYLIST
-    MediaMenuRow.OPEN_ARTIST -> null
+    MediaMenuRow.OPEN_ARTIST, MediaMenuRow.RENAME, MediaMenuRow.DELETE -> null
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -258,7 +300,7 @@ internal fun MediaMenuContent(target: MediaTarget, rows: List<MediaMenuRow>, onR
                 org.tegro.yamp.presentation.folders.FolderArt(target.title, target.cover, 56.dp, radius = 12.dp)
             } else Cover(
                 uri = target.cover,
-                placeholder = if (target.isArtist) Icons.Rounded.Person else Icons.Rounded.Album,
+                placeholder = if (target.isArtist) Icons.Rounded.Person else if (target.isPlaylist) Icons.AutoMirrored.Rounded.PlaylistPlay else Icons.Rounded.Album,
                 shape = if (target.isArtist) CircleShape else RoundedCornerShape(12.dp),
                 size = 56.dp
             )
@@ -289,6 +331,8 @@ internal fun MediaMenuContent(target: MediaTarget, rows: List<MediaMenuRow>, onR
                 MediaMenuRow.SHUFFLE -> MenuRow(Icons.Rounded.Shuffle, stringResource(R.string.media_shuffle)) { onRow(row) }
                 MediaMenuRow.PIN -> MenuRow(Icons.Rounded.PushPin, stringResource(R.string.folders_pin)) { onRow(row) }
                 MediaMenuRow.UNPIN -> MenuRow(Icons.Outlined.PushPin, stringResource(R.string.folders_unpin)) { onRow(row) }
+                MediaMenuRow.RENAME -> MenuRow(Icons.Rounded.Edit, stringResource(R.string.playlist_rename)) { onRow(row) }
+                MediaMenuRow.DELETE -> MenuRow(Icons.Rounded.Delete, stringResource(R.string.playlist_delete_row), danger = true) { onRow(row) }
             }
         }
         if (target.isArtist) {
@@ -302,7 +346,7 @@ internal fun MediaMenuContent(target: MediaTarget, rows: List<MediaMenuRow>, onR
 }
 
 @Composable
-private fun MenuRow(icon: ImageVector, text: String, note: String? = null, onClick: () -> Unit) {
+private fun MenuRow(icon: ImageVector, text: String, note: String? = null, danger: Boolean = false, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -310,10 +354,10 @@ private fun MenuRow(icon: ImageVector, text: String, note: String? = null, onCli
             .padding(horizontal = 24.dp, vertical = if (note != null) 10.dp else 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, contentDescription = null, tint = Color.White.copy(alpha = 0.75f))
+        Icon(icon, contentDescription = null, tint = if (danger) HiFi.Danger else Color.White.copy(alpha = 0.75f))
         Spacer(Modifier.width(16.dp))
         Column {
-            Text(text, fontSize = 16.sp, color = Color.White)
+            Text(text, fontSize = 16.sp, color = if (danger) HiFi.Danger else Color.White)
             if (note != null) Text(note, fontSize = 13.sp, color = HiFi.TextTertiary)
         }
     }

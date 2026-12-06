@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
@@ -28,7 +26,7 @@ import org.tegro.yamp.R
 import org.tegro.yamp.domain.media.Playlist
 import org.tegro.yamp.presentation.hifi.HiFi
 import org.tegro.yamp.presentation.hifi.HiFiDialogDefaults
-import org.tegro.yamp.presentation.main.components.ContextMenuItem
+import org.tegro.yamp.presentation.main.components.NewPlaylistPickerRow
 import org.tegro.yamp.presentation.main.components.PlaylistPickerRow
 
 /**
@@ -42,7 +40,9 @@ internal fun MediaPlaylistPicker(
     playlists: List<Playlist>?,
     onNew: () -> Unit,
     onPick: (Playlist) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    /** The account can create a playlist: the «+» row. */
+    canCreate: Boolean = true
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
@@ -56,14 +56,20 @@ internal fun MediaPlaylistPicker(
     ) {
         org.tegro.yamp.presentation.hifi.AppScale(appDensity) {
             BackHandler { scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() } }
-            MediaPlaylistPickerContent(title, playlists, onNew, onPick)
+            MediaPlaylistPickerContent(title, playlists, onNew, onPick, canCreate)
         }
     }
 }
 
 /** The picker's content; separate so the goldens draw it. */
 @Composable
-internal fun MediaPlaylistPickerContent(title: String, playlists: List<Playlist>?, onNew: () -> Unit, onPick: (Playlist) -> Unit) {
+internal fun MediaPlaylistPickerContent(
+    title: String,
+    playlists: List<Playlist>?,
+    onNew: () -> Unit,
+    onPick: (Playlist) -> Unit,
+    canCreate: Boolean = true
+) {
     Column(Modifier.fillMaxWidth().padding(bottom = 28.dp)) {
         Text(
             stringResource(R.string.track_context_menu_dobavit_v_pleylist),
@@ -76,7 +82,7 @@ internal fun MediaPlaylistPickerContent(title: String, playlists: List<Playlist>
             modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 2.dp, bottom = 8.dp)
         )
         LazyColumn(Modifier.heightIn(max = 460.dp)) {
-            item(key = "new") { ContextMenuItem(icon = Icons.Default.Add, text = stringResource(R.string.playlist_new)) { onNew() } }
+            if (canCreate) item(key = "new") { NewPlaylistPickerRow(onNew) }
             if (playlists == null) {
                 item(key = "loading") {
                     Text(

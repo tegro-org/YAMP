@@ -111,7 +111,7 @@
     <string name="playlist_rename">Переименовать</string>
     <string name="playlist_save">Сохранить</string>
     <string name="playlist_delete">Удалить плейлист</string>
-    <string name="playlist_delete_confirm">Плейлист «%1$s» будет удалён из вашей медиатеки Яндекс Музыки.</string>
+    <string name="playlist_delete_confirm">Delete playlist “%1$s”? This can’t be undone.</string>
     <string name="playlist_delete_button">Удалить</string>
     <string name="playlist_msg_added">Добавлено в «%1$s»</string>
     <string name="playlist_msg_already">Уже есть в «%1$s»</string>
@@ -120,6 +120,19 @@
     <string name="playlist_msg_renamed">Плейлист переименован в «%1$s»</string>
     <string name="playlist_msg_deleted">Плейлист «%1$s» удалён</string>
     <string name="playlist_msg_failed">Не удалось изменить плейлист. Проверьте подключение</string>
+    <string name="playlist_msg_forbidden">Only the owner can change this playlist</string>
+    <string name="playlist_msg_unsupported">This server does not support this action</string>
+    <string name="playlist_delete_row">Delete</string>
+    <string name="cd_playlist_new">New playlist</string>
+    <string name="playlist_readonly_hint">This server version does not support editing playlists</string>
+    <string name="playlist_readonly_no_plus">Editing playlists needs a Yandex Plus subscription</string>
+    <string name="playlist_msg_unavailable">Yandex refuses this action for this account. Check its Plus subscription</string>
+    <string name="playlists_empty">No playlists yet. Tap + to create one.</string>
+    <string name="playlist_save_as">Save as playlist</string>
+    <plurals name="playlist_msg_saved_partial">
+        <item quantity="one">Saved %1$d of %2$d track</item>
+        <item quantity="other">Saved %1$d of %2$d tracks</item>
+    </plurals>
     <string name="download_upgrade_title">Улучшение качества скачанных треков</string>
     <string name="quality_offline_known">%1$s · %2$d кбит/с · офлайн</string>
     <string name="quality_details_title">Качество звука</string>

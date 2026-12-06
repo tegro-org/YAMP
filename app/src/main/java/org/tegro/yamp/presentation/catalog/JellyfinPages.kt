@@ -56,6 +56,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.tegro.yamp.R
 import org.tegro.yamp.presentation.common.LibraryPageHeader
+import org.tegro.yamp.presentation.common.NewPlaylistButton
+import org.tegro.yamp.presentation.common.PlaylistsEmptyNote
+import org.tegro.yamp.presentation.common.PlaylistsPageNote
+import org.tegro.yamp.presentation.common.playlistReadonlyHint
+import org.tegro.yamp.presentation.common.showsPlaylistsEmptyNote
+import org.tegro.yamp.domain.provider.PlaylistOp
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import org.tegro.yamp.presentation.common.ListColumns
 import org.tegro.yamp.presentation.common.MediaCard
 import org.tegro.yamp.presentation.common.MediaRow
@@ -109,6 +118,20 @@ fun BrowsePageScreen(
         else -> null
     }
     val subtitle = listOfNotNull(state.serverName ?: accountName, count).joinToString(" · ").ifEmpty { null }
+    // The Playlists page (5a-4): what the page's account can do decides the «+», the row menu and the old-server hint
+    val playlistsPage = page.kind == BrowseKind.PLAYLISTS
+    val ops = remember(page.account, state.browse) { if (playlistsPage) actions.playlistOps(page.account) else emptySet() }
+    val canCreate = PlaylistOp.CREATE in ops
+    var naming by remember { mutableStateOf(false) }
+    if (naming) {
+        org.tegro.yamp.presentation.main.components.PlaylistNameDialog(
+            title = stringResource(R.string.playlist_new),
+            confirmLabel = stringResource(R.string.playlist_create),
+            onConfirm = { actions.onCreatePlaylist(page.account, it); naming = false },
+            onDismiss = { naming = false }
+        )
+    }
+    val holdPlaylist = org.tegro.yamp.presentation.media.rememberPlaylistHold(page.account, ops)
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val cards = remember(maxWidth) { adaptiveGridLayout(maxWidth - 32.dp, gap = 12.dp) }
@@ -147,8 +170,12 @@ fun BrowsePageScreen(
                         onBack = actions.onBack,
                         inline = landscape,
                         horizontalPadding = 0.dp,
-                        actions = if (isTracks && tracks.isNotEmpty() && landscape) { { playButtons(false) } } else null
+                        actions = if (isTracks && tracks.isNotEmpty() && landscape) { { playButtons(false) } } else null,
+                        trailing = if (playlistsPage && canCreate) { { NewPlaylistButton { naming = true } } } else null
                     )
+                    if (playlistsPage && !canCreate && !state.isLoading) {
+                        PlaylistsPageNote(stringResource(playlistReadonlyHint(actions.playlistReason(page.account))))
+                    }
                     if (isTracks && tracks.isNotEmpty() && !landscape) {
                         Spacer(Modifier.height(14.dp))
                         Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -206,6 +233,8 @@ fun BrowsePageScreen(
                         }
                     }
                 }
+                // A read-only page shows its hint (under the header) and no "Tap + to create"
+                items.isEmpty() && playlistsPage -> if (showsPlaylistsEmptyNote(true, ops)) item(key = "empty") { PlaylistsEmptyNote(Modifier.padding(horizontal = 4.dp)) }
                 items.isEmpty() -> item(key = "empty") {
                     HiFiEmptyState(icon = Icons.Rounded.LibraryMusic, title = stringResource(R.string.jellyfin_list_empty))
                 }
@@ -214,7 +243,7 @@ fun BrowsePageScreen(
                     if (grid) {
                         Row(Modifier.fillMaxWidth().padding(top = if (rowIndex == 0) 12.dp else 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             row.forEach { item ->
-                                val visual = browseVisual(item, page, actions)
+                                val visual = browseVisual(item, page, actions, holdPlaylist)
                                 MediaCard(
                                     title = visual.title, subtitle = visual.subtitle, cover = visual.cover,
                                     placeholder = visual.placeholder, width = cards.cardWidth, circle = visual.circle,
@@ -226,7 +255,7 @@ fun BrowsePageScreen(
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                             row.forEach { item ->
                                 Box(Modifier.weight(1f)) {
-                                    val visual = browseVisual(item, page, actions)
+                                    val visual = browseVisual(item, page, actions, holdPlaylist)
                                     MediaRow(
                                         title = visual.title, subtitle = visual.subtitle, cover = visual.cover,
                                         placeholder = visual.placeholder, circle = visual.circle, dimmed = visual.dimmed,
@@ -262,7 +291,12 @@ private class BrowseVisual(
 )
 
 @Composable
-private fun browseVisual(item: BrowseItem, page: CatalogPage.Browse, actions: CatalogActions): BrowseVisual {
+private fun browseVisual(
+    item: BrowseItem,
+    page: CatalogPage.Browse,
+    actions: CatalogActions,
+    holdPlaylist: (org.tegro.yamp.domain.media.Playlist) -> (() -> Unit)?
+): BrowseVisual {
     val account = page.account
     val notConnected = stringResource(R.string.local_not_connected_short)
     val hold = mediaHold(item)
@@ -287,7 +321,7 @@ private fun browseVisual(item: BrowseItem, page: CatalogPage.Browse, actions: Ca
             title = item.playlist.title,
             subtitle = russianQuantityString(item.playlist.trackCount, R.string.tracks_count_one, R.string.tracks_count_few, R.string.tracks_count_many),
             cover = item.playlist.cover?.key, placeholder = Icons.AutoMirrored.Rounded.PlaylistPlay, circle = false, dimmed = false,
-            open = { actions.onOpen(CatalogPage.Playlist(item.playlist.ref.id, item.playlist.title, account)) }, hold = null
+            open = { actions.onOpen(CatalogPage.Playlist(item.playlist.ref.id, item.playlist.title, account)) }, hold = holdPlaylist(item.playlist)
         )
         is BrowseItem.OfGenre -> BrowseVisual(
             title = item.genre.name, subtitle = null, cover = item.genre.cover?.key, placeholder = Icons.Rounded.LibraryMusic,
@@ -297,7 +331,7 @@ private fun browseVisual(item: BrowseItem, page: CatalogPage.Browse, actions: Ca
     }
 }
 
-/** A long press on an album or an artist: its actions (canvas am-search-album-jf); null for playlists and genres. */
+/** A long press on an album or an artist: its actions (canvas am-search-album-jf); null for genres (a playlist's is [rememberPlaylistHold]). */
 @Composable
 private fun mediaHold(item: BrowseItem): (() -> Unit)? {
     val menu = org.tegro.yamp.presentation.media.LocalMediaMenu.current ?: return null

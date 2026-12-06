@@ -29,6 +29,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -227,10 +228,39 @@ class CatalogViewModel @Inject constructor(
         load(top.page)
     }
 
-    fun back() = _stack.update { it.dropLast(1) }
+    fun back() {
+        _stack.update { it.dropLast(1) }
+        pruneWatchers()
+    }
 
     fun closeAll() {
         _stack.value = emptyList()
+        pruneWatchers()
+    }
+
+    /**
+     * A Playlists page follows its account's `changes` (5a-4): an edit made anywhere — this page's «+», a row menu, the
+     * opened playlist, Save as playlist — reloads the list in place. One watcher per page on the stack.
+     */
+    private val watchers = mutableMapOf<CatalogPage, Job>()
+
+    private fun watchPlaylists(page: CatalogPage.Browse) {
+        if (page.kind != BrowseKind.PLAYLISTS || watchers.containsKey(page)) return
+        val provider = registry.provider(page.account) ?: return
+        watchers[page] = viewModelScope.launch {
+            // The signal's current value is the load that just happened; each later tick is a write
+            provider.changes.drop(1).collect {
+                val loaded = browse(page, null)
+                if (loaded is Outcome.Ok) {
+                    replace(page) { it.copy(browse = BrowseList(loaded.value.items, loaded.value.next), failed = false, isLoading = false) }
+                }
+            }
+        }
+    }
+
+    private fun pruneWatchers() {
+        val open = _stack.value.map { it.page }.toSet()
+        watchers.keys.filter { it !in open }.forEach { watchers.remove(it)?.cancel() }
     }
 
     /** Plays [tracks] from [trackId] (or the first one, shuffled if asked). */
@@ -336,6 +366,7 @@ class CatalogViewModel @Inject constructor(
                 level.orMissing().mapState { l -> { s -> s.copy(folder = l) } }
             }
         }
+        if (loaded is Outcome.Ok && page is CatalogPage.Browse) watchPlaylists(page)
         val offline = isOffline(page)
         replace(page) { state ->
             when (loaded) {

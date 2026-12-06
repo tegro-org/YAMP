@@ -141,6 +141,9 @@ class QueueSwitcherViewModel @Inject constructor(
 
     fun clear(queueId: Long) = playbackController.clearQueue(queueId)
 
+    /** The tracks of [queueId] as stored, for "Save as playlist" (5a-4); null when the queue is gone. */
+    suspend fun queueTracks(queueId: Long): List<org.tegro.yamp.domain.media.Track>? = playbackController.peekQueue(queueId)?.tracks
+
     /** The picker's row: the tracks of the open [QueueSwitcherRequest.AddTo] go to [queueId]. */
     fun addTo(queueId: Long) {
         val tracks = (mode.value as? QueueSwitcherRequest.AddTo)?.tracks ?: return

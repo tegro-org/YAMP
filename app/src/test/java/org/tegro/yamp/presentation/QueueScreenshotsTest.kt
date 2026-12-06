@@ -161,8 +161,15 @@ class QueueScreenshotsTest {
 
     @Test
     fun queueMenu() {
-        show { QueueMenuSheet(row = queues[1], side = PanelSide.RIGHT, onRename = {}, onDuplicate = {}, onClear = {}, onDelete = {}, onDismiss = {}) }
+        show { QueueMenuSheet(row = queues[1], side = PanelSide.RIGHT, onRename = {}, onDuplicate = {}, onClear = {}, onDelete = {}, onSaveAsPlaylist = {}, onDismiss = {}) }
         snapScreen("queue_menu")
+    }
+
+    /** The queue's owner account cannot create playlists (a read-only server): no "Save as playlist". */
+    @Test
+    fun queueMenuNoSave() {
+        show { QueueMenuSheet(row = queues[1], side = PanelSide.RIGHT, onRename = {}, onDuplicate = {}, onClear = {}, onDelete = {}, onDismiss = {}) }
+        snapScreen("queue_menu_nosave")
     }
 
     @Test

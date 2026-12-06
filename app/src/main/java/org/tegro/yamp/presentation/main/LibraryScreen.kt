@@ -172,6 +172,10 @@ fun LibraryScreen(
     onReorderPlaylist: (Playlist, List<String>, List<String>) -> Unit = { _, _, _ -> },
     onSetPlaylistPublic: (Playlist, Boolean) -> Unit = { _, _ -> },
     onAddToEnd: (List<Track>) -> Unit = {},
+    /** What the context account's playlists support (`PlaylistEdit.supports`): the «+», the row menu, the opened playlist's ⋮. */
+    playlistOps: Set<org.tegro.yamp.domain.provider.PlaylistOp> = org.tegro.yamp.domain.provider.PlaylistOp.entries.toSet(),
+    /** Why [playlistOps] is empty (`PlaylistEdit.unavailableReason`): picks the Playlists page's hint. */
+    playlistsReason: org.tegro.yamp.domain.provider.PlaylistUnavailableReason? = null,
     /** Rows of the last seven days, on the "History" row. */
     historyCount: Int = 0,
     /** The History page (D46), given the page modifier, the bottom clearance and the way back. */
@@ -235,7 +239,8 @@ fun LibraryScreen(
             onDelete = { onDeletePlaylist(openedPlaylist.playlist) },
             onReorder = { shown, new -> onReorderPlaylist(openedPlaylist.playlist, shown, new) },
             onSetPublic = { onSetPlaylistPublic(openedPlaylist.playlist, it) },
-            onAddToEnd = onAddToEnd
+            onAddToEnd = onAddToEnd,
+            ops = playlistOps
         )
         }
         return
@@ -520,6 +525,9 @@ fun LibraryScreen(
                 columns = columns,
                 viewMode = settings.musicViewMode,
                 accountName = contextAccount,
+                account = sections.firstOrNull { it.inContext }?.account,
+                ops = playlistOps,
+                reason = playlistsReason,
                 contentPadding = listPadding,
                 onBack = { sectionName = null },
                 onOpen = onOpenPlaylist,
@@ -796,6 +804,9 @@ private fun PlaylistsPage(
     columns: Int,
     viewMode: ViewMode,
     accountName: String?,
+    account: org.tegro.yamp.domain.account.AccountId?,
+    ops: Set<org.tegro.yamp.domain.provider.PlaylistOp>,
+    reason: org.tegro.yamp.domain.provider.PlaylistUnavailableReason?,
     contentPadding: PaddingValues,
     onBack: () -> Unit,
     onOpen: (Playlist) -> Unit,
@@ -810,6 +821,8 @@ private fun PlaylistsPage(
             onDismiss = { naming = false }
         )
     }
+    val canCreate = org.tegro.yamp.domain.provider.PlaylistOp.CREATE in ops
+    val hold = org.tegro.yamp.presentation.media.rememberPlaylistHold(account, ops)
     val wide = org.tegro.yamp.utils.currentWindowSizeDp().widthDp
     val grid = remember(wide) { adaptiveGridLayout((wide - 40).dp, gap = 12.dp) }
     val listColumns = remember(wide) { ListColumns.of((wide - 32).dp) }
@@ -826,49 +839,31 @@ private fun PlaylistsPage(
                 backLabel = stringResource(R.string.cd_nazad),
                 onBack = onBack,
                 inline = landscape,
-                modifier = Modifier.padding(top = 12.dp, bottom = 8.dp)
+                modifier = Modifier.padding(top = 12.dp, bottom = 8.dp),
+                trailing = if (canCreate) { { org.tegro.yamp.presentation.common.NewPlaylistButton { naming = true } } } else null
             )
         }
+        if (!canCreate) item(key = "note") {
+            org.tegro.yamp.presentation.common.PlaylistsPageNote(stringResource(org.tegro.yamp.presentation.common.playlistReadonlyHint(reason)))
+        }
+        if (org.tegro.yamp.presentation.common.showsPlaylistsEmptyNote(playlists.isEmpty(), ops)) item(key = "empty") { org.tegro.yamp.presentation.common.PlaylistsEmptyNote() }
         if (viewMode == ViewMode.GRID) {
-            val cells: List<Playlist?> = listOf<Playlist?>(null) + playlists
-            itemsIndexed(cells.chunked(grid.columns), key = { _, row -> "pl_" + row.joinToString("|") { it?.ref?.value ?: "new" } }, contentType = { _, _ -> "playlist_card_row" }) { rowIndex, row ->
+            itemsIndexed(playlists.chunked(grid.columns), key = { _, row -> "pl_" + row.joinToString("|") { it.ref.value } }, contentType = { _, _ -> "playlist_card_row" }) { rowIndex, row ->
                 Row(Modifier.fillMaxWidth().padding(top = if (rowIndex == 0) 12.dp else 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     row.forEach { playlist ->
-                        run {
-                            if (playlist == null) {
-                                MediaCard(
-                                    title = stringResource(R.string.playlist_new),
-                                    subtitle = null,
-                                    cover = null,
-                                    placeholder = Icons.Rounded.Add,
-                                    width = grid.cardWidth,
-                                    onClick = { naming = true }
-                                )
-                            } else {
-                                MediaCard(
-                                    title = playlist.title,
-                                    subtitle = russianQuantityString(playlist.trackCount, R.string.tracks_count_one, R.string.tracks_count_few, R.string.tracks_count_many),
-                                    cover = playlist.coverUri,
-                                    placeholder = Icons.AutoMirrored.Rounded.PlaylistPlay,
-                                    width = grid.cardWidth,
-                                    onClick = { onOpen(playlist) }
-                                )
-                            }
-                        }
+                        MediaCard(
+                            title = playlist.title,
+                            subtitle = russianQuantityString(playlist.trackCount, R.string.tracks_count_one, R.string.tracks_count_few, R.string.tracks_count_many),
+                            cover = playlist.coverUri,
+                            placeholder = Icons.AutoMirrored.Rounded.PlaylistPlay,
+                            width = grid.cardWidth,
+                            onClick = { onOpen(playlist) },
+                            onLongClick = hold(playlist)
+                        )
                     }
                 }
             }
         } else {
-            item(key = "new") {
-                MediaRow(
-                    title = stringResource(R.string.playlist_new),
-                    subtitle = null,
-                    cover = null,
-                    placeholder = Icons.Rounded.Add,
-                    chevron = false,
-                    onClick = { naming = true }
-                )
-            }
             items(playlists.chunked(listColumns), key = { row -> row.joinToString("|") { it.ref.value } }, contentType = { "playlist_row" }) { rowItems ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                     rowItems.forEach { playlist ->
@@ -878,7 +873,8 @@ private fun PlaylistsPage(
                                 subtitle = russianQuantityString(playlist.trackCount, R.string.tracks_count_one, R.string.tracks_count_few, R.string.tracks_count_many),
                                 cover = playlist.coverUri,
                                 placeholder = Icons.AutoMirrored.Rounded.PlaylistPlay,
-                                onClick = { onOpen(playlist) }
+                                onClick = { onOpen(playlist) },
+                                onLongClick = hold(playlist)
                             )
                         }
                     }
