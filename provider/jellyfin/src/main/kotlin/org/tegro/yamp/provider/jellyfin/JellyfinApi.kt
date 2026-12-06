@@ -8,6 +8,7 @@ import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.POST
 import retrofit2.http.Path
@@ -100,6 +101,29 @@ interface JellyfinApi {
         @Query("ids") ids: String,
         @Query("userId") userId: String
     )
+
+    /** Removes entries (comma-separated `PlaylistItemId`s, not track ids). */
+    @DELETE("Playlists/{playlistId}/Items")
+    suspend fun removeFromPlaylist(
+        @Path("playlistId") playlistId: String,
+        @Query("entryIds") entryIds: String
+    )
+
+    /** Moves one entry so that it ends at [newIndex]. */
+    @POST("Playlists/{playlistId}/Items/{entryId}/Move/{newIndex}")
+    suspend fun movePlaylistItem(
+        @Path("playlistId") playlistId: String,
+        @Path("entryId") entryId: String,
+        @Path("newIndex") newIndex: Int
+    )
+
+    /** Renames and / or changes visibility (10.9+; a partial update). */
+    @POST("Playlists/{playlistId}")
+    suspend fun updatePlaylist(@Path("playlistId") playlistId: String, @Body body: UpdatePlaylistDto)
+
+    /** Deletes any item the user may delete — here a playlist. */
+    @DELETE("Items/{itemId}")
+    suspend fun deleteItem(@Path("itemId") itemId: String)
 
     /** Play reporting (step 26): the server's "now playing", play count and resume position. */
     @POST("Sessions/Playing")

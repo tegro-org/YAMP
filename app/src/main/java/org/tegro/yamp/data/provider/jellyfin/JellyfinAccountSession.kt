@@ -42,6 +42,7 @@ class JellyfinAccountSession @Inject constructor(
             serverId = signedIn.serverId,
             serverName = signedIn.serverName,
             serverVersion = signedIn.serverVersion,
+            serverVersionAt = System.currentTimeMillis(),
             userId = signedIn.userId,
             userName = signedIn.userName,
             token = signedIn.token

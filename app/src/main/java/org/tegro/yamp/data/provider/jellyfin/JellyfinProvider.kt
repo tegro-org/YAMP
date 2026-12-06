@@ -27,6 +27,7 @@ import org.tegro.yamp.domain.provider.StreamResolver
 import org.tegro.yamp.domain.queue.MediaRef
 import org.tegro.yamp.domain.queue.TrackRef
 import org.tegro.yamp.provider.jellyfin.JellyfinLibrary
+import org.tegro.yamp.provider.jellyfin.JellyfinPlaylistEditor
 
 /**
  * A signed-in Jellyfin account as a [MusicProvider] (docs/phase-3-providers.md §2, step 22): its library — browsed
@@ -37,10 +38,17 @@ class JellyfinProvider(
     override val account: AccountId,
     private val lib: JellyfinLibrary,
     /** The account's streams (step 23); a provider built without one plays nothing ("unavailable"). */
-    override val streams: StreamResolver = NoStreams
+    override val streams: StreamResolver = NoStreams,
+    /**
+     * The account's stored server version, asked at every use (not captured), so a refreshed value takes effect.
+     * Null / blank / unparseable: the account's playlists are read-only (docs/playlist-editing.md).
+     */
+    serverVersion: () -> String? = { null }
 ) : MusicProvider {
 
     override val reachable: StateFlow<Boolean> get() = lib.reachable
+
+    override val changes: StateFlow<Int> get() = lib.changes
 
     override val library: Library = object : Library {
         override suspend fun likedTracks(): Outcome<List<Track>> = lib.likedTracks()
@@ -67,14 +75,8 @@ class JellyfinProvider(
             }
     }
 
-    /** Adding to the account's playlists on the server (the track's own account only, D84). */
-    override val playlistEdit: PlaylistEdit = object : PlaylistEdit {
-        override suspend fun add(playlist: MediaRef, tracks: List<Track>): Outcome<Int> =
-            lib.addToPlaylist(playlist.id, tracks.map { it.ref.id })
-
-        override suspend fun create(title: String, tracks: List<Track>): Outcome<Playlist> =
-            lib.createPlaylist(title, tracks.map { it.ref.id })
-    }
+    /** Editing the account's playlists on the server (the track's own account only, D84), by the server's version. */
+    override val playlistEdit: PlaylistEdit = JellyfinPlaylistEditor(lib, serverVersion)
 
     /** Merged Search (step 24): the account's tracks, albums and album artists matching the text. */
     override val search: Search = object : Search {

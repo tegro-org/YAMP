@@ -3,6 +3,7 @@ package org.tegro.yamp.provider.jellyfin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -19,6 +20,8 @@ import org.tegro.yamp.domain.provider.ArtistPage
 import org.tegro.yamp.domain.provider.BrowseCounts
 import org.tegro.yamp.domain.provider.Outcome
 import org.tegro.yamp.domain.provider.Page
+import org.tegro.yamp.domain.provider.PlaylistOp
+import org.tegro.yamp.domain.provider.PlaylistSlot
 import org.tegro.yamp.domain.provider.ProviderError
 import org.tegro.yamp.domain.provider.map
 import retrofit2.HttpException
@@ -49,6 +52,11 @@ class JellyfinLibrary(
 ) {
     private val reachableState = MutableStateFlow(true)
     val reachable: StateFlow<Boolean> = reachableState.asStateFlow()
+
+    private val changesState = MutableStateFlow(0)
+
+    /** Ticks after every playlist write that reached the server (`MusicProvider.changes`). */
+    val changes: StateFlow<Int> = changesState.asStateFlow()
 
     suspend fun counts(): Outcome<BrowseCounts> = fetch("counts", CountsDto.serializer()) {
         CountsDto(
@@ -188,30 +196,107 @@ class JellyfinLibrary(
      * Appends [itemIds] to the playlist, skipping the ones already in it; how many were added. Playlist edits
      * need the server: nothing is queued while it is away.
      */
-    suspend fun addToPlaylist(playlistId: String, itemIds: List<String>): Outcome<Int> = edit {
+    suspend fun addToPlaylist(playlistId: String, itemIds: List<String>): Outcome<Int> = edit(PlaylistOp.ADD, wrote = { it > 0 }) {
         val present = api.playlistItems(playlistId, userId, limit = PLAYLIST_CHECK_LIMIT).items.map { it.id }.toSet()
         val wanted = itemIds.distinct().filter { it !in present }
         if (wanted.isNotEmpty()) api.addToPlaylist(playlistId, wanted.joinToString(","), userId)
         wanted.size
     }
 
-    /** A new playlist with [itemIds]; the playlist as the library shows it. */
-    suspend fun createPlaylist(name: String, itemIds: List<String>): Outcome<Playlist> {
-        val created = edit { api.createPlaylist(CreatePlaylistDto(name.trim(), itemIds.distinct(), userId, AUDIO)).id }
+    /**
+     * A new playlist with [itemIds]; the playlist as the library shows it. [sendPrivate]: say `IsPublic = false`
+     * (servers from 10.9, whose default is public; an older server does not know the field and must not get it).
+     */
+    suspend fun createPlaylist(name: String, itemIds: List<String>, sendPrivate: Boolean = false): Outcome<Playlist> {
+        val body = CreatePlaylistDto(name.trim(), itemIds.distinct(), userId, AUDIO, isPublic = if (sendPrivate) false else null)
+        val created = edit(PlaylistOp.CREATE) { api.createPlaylist(body).id }
         return when (created) {
             is Outcome.Ok -> playlist(created.value)
             is Outcome.Err -> created
         }
     }
 
-    private suspend fun <T> edit(call: suspend () -> T): Outcome<T> = try {
+    /**
+     * Removes the entries at [slots]. Each slot is checked against the playlist as it is now (the entry at that
+     * position must be that track), then its own entry id is sent: a stale view is a [ProviderError.Conflict].
+     */
+    suspend fun removeFromPlaylist(playlistId: String, slots: List<PlaylistSlot>): Outcome<Unit> {
+        if (slots.isEmpty()) return Outcome.Ok(Unit)
+        return edit(PlaylistOp.REMOVE) {
+            val entries = entriesUpTo(playlistId, slots.maxOf { it.index })
+            val ids = slots.distinctBy { it.index }.map { entryIdAt(entries, it, PlaylistOp.REMOVE) }
+            api.removeFromPlaylist(playlistId, ids.joinToString(","))
+        }
+    }
+
+    /** Moves the entry at [from] so that it ends at index [to] (the new list's index), after the same slot check. */
+    suspend fun movePlaylistItem(playlistId: String, from: PlaylistSlot, to: Int): Outcome<Unit> {
+        if (from.index == to) return Outcome.Ok(Unit)
+        return edit(PlaylistOp.MOVE) {
+            val entries = entriesUpTo(playlistId, maxOf(from.index, to))
+            if (to < 0 || to >= entries.total) throw EditFailure(ProviderError.Conflict)
+            moveEntry(playlistId, entryIdAt(entries, from, PlaylistOp.MOVE), to)
+        }
+    }
+
+    /** The one place that knows what `Move` is addressed with: the entry id (checked on the 12.4 dev server). */
+    private suspend fun moveEntry(playlistId: String, entryId: String, newIndex: Int) =
+        api.movePlaylistItem(playlistId, entryId, newIndex)
+
+    suspend fun renamePlaylist(playlistId: String, title: String): Outcome<Unit> =
+        edit(PlaylistOp.RENAME) { api.updatePlaylist(playlistId, UpdatePlaylistDto(name = title.trim())) }
+
+    suspend fun setPlaylistPublic(playlistId: String, public: Boolean): Outcome<Unit> =
+        edit(PlaylistOp.SET_PUBLIC) { api.updatePlaylist(playlistId, UpdatePlaylistDto(isPublic = public)) }
+
+    suspend fun deletePlaylist(playlistId: String): Outcome<Unit> =
+        edit(PlaylistOp.DELETE) { api.deleteItem(playlistId) }
+
+    /** The playlist's entries from the start up to and including index [last] (whole pages), with the list's size. */
+    private suspend fun entriesUpTo(playlistId: String, last: Int): Entries {
+        val all = mutableListOf<BaseItemDto>()
+        var total = 0
+        try {
+            while (all.size <= last) {
+                val result = api.playlistItems(playlistId, userId, startIndex = all.size, limit = ENTRIES_PAGE)
+                total = result.totalRecordCount
+                all += result.items
+                if (result.items.isEmpty() || all.size >= total) break
+            }
+        } catch (e: HttpException) {
+            // Here the playlist is what is missing, not the edit endpoint
+            if (e.code() == NOT_FOUND) throw EditFailure(ProviderError.NotFound)
+            throw e
+        }
+        return Entries(all, maxOf(total, all.size))
+    }
+
+    private fun entryIdAt(entries: Entries, slot: PlaylistSlot, op: PlaylistOp): String {
+        val item = entries.items.getOrNull(slot.index)
+        if (item == null || item.id != slot.track.id) throw EditFailure(ProviderError.Conflict)
+        return item.playlistItemId ?: throw EditFailure(ProviderError.Unsupported(op))
+    }
+
+    private class Entries(val items: List<BaseItemDto>, val total: Int)
+
+    /** An edit's own verdict, thrown from inside the call and answered as is. */
+    private class EditFailure(val error: ProviderError) : Exception()
+
+    /**
+     * One write: the answer, [reachable] updated, [changes] ticked when it [wrote] something, and a failure in the
+     * edit's terms (403 Forbidden, 405 and the missing endpoints of older servers Unsupported).
+     */
+    private suspend fun <T> edit(op: PlaylistOp, wrote: (T) -> Boolean = { true }, call: suspend () -> T): Outcome<T> = try {
         val value = call()
         reachableState.value = true
+        if (wrote(value)) changesState.update { it + 1 }
         Outcome.Ok(value)
+    } catch (e: EditFailure) {
+        Outcome.Err(e.error)
     } catch (e: IOException) {
         Outcome.Err(errorOf(e))
     } catch (e: HttpException) {
-        Outcome.Err(errorOf(e))
+        Outcome.Err(editErrorOf(e, op))
     } catch (e: SerializationException) {
         Outcome.Err(errorOf(e))
     }
@@ -265,6 +350,7 @@ class JellyfinLibrary(
     companion object {
         const val PAGE_SIZE = 100
         private const val PLAYLIST_CHECK_LIMIT = 5000
+        private const val ENTRIES_PAGE = 500
         private const val POPULAR_TRACKS = 10
         private const val SEARCH_TRACKS = 30
         private const val SEARCH_OTHERS = 10
@@ -314,7 +400,19 @@ class JellyfinLibrary(
         private const val UNAUTHORIZED = 401
         private const val FORBIDDEN = 403
         private const val NOT_FOUND = 404
+        private const val METHOD_NOT_ALLOWED = 405
         private const val TOO_MANY = 429
+
+        /** Endpoints a server older than the feature does not have: its 404 means "cannot", not "no such playlist". */
+        private val ENDPOINT_OPS = setOf(PlaylistOp.REMOVE, PlaylistOp.MOVE, PlaylistOp.RENAME, PlaylistOp.SET_PUBLIC)
+
+        /** A failed playlist write in the terms the UI acts on: [errorOf] plus Forbidden and Unsupported. */
+        fun editErrorOf(e: HttpException, op: PlaylistOp): ProviderError = when (e.code()) {
+            FORBIDDEN -> ProviderError.Forbidden
+            METHOD_NOT_ALLOWED -> ProviderError.Unsupported(op)
+            NOT_FOUND -> if (op in ENDPOINT_OPS) ProviderError.Unsupported(op) else ProviderError.NotFound
+            else -> errorOf(e)
+        }
 
         /** A failed call in the terms the UI acts on (D73). */
         fun errorOf(e: Throwable): ProviderError = when (e) {

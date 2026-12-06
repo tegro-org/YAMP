@@ -3,6 +3,7 @@ package org.tegro.yamp.data.provider
 import org.tegro.yamp.data.provider.jellyfin.JellyfinAccountStore
 import org.tegro.yamp.data.provider.jellyfin.JellyfinClients
 import org.tegro.yamp.data.provider.jellyfin.JellyfinProvider
+import org.tegro.yamp.data.provider.jellyfin.JellyfinVersionRefresh
 import org.tegro.yamp.data.provider.jellyfin.cache.JellyfinDatabases
 import org.tegro.yamp.data.provider.yandex.YandexProvider
 import org.tegro.yamp.data.provider.yandex.YandexStreamResolver
@@ -22,6 +23,9 @@ import org.tegro.yamp.provider.jellyfin.JellyfinMappers
 import org.tegro.yamp.provider.jellyfin.JellyfinRefs
 import org.tegro.yamp.provider.jellyfin.JellyfinStreamProfile
 import org.tegro.yamp.provider.jellyfin.JellyfinStreamResolver
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -61,6 +65,9 @@ class ProviderRegistry @Inject constructor(
     private val resolvers = ConcurrentHashMap<String, StreamResolver>()
     private val providers = ConcurrentHashMap<String, MusicProvider>()
     private val jellyfinStreams = ConcurrentHashMap<String, JellyfinStreamResolver>()
+
+    /** Reads a stale or missing server version in the background when an account's provider is built. */
+    private val versionRefresh = JellyfinVersionRefresh(jellyfinAccounts, CoroutineScope(SupervisorJob() + Dispatchers.IO))
     private val contextResolver: StreamResolver by lazy { yandexStreams.forAccount(null) }
 
     override fun forAccount(account: AccountId?): StreamResolver = when {
@@ -108,10 +115,11 @@ class ProviderRegistry @Inject constructor(
         val api = jellyfinClients.api(account) ?: return null
         return providers.getOrPut(account.value) {
             val base = JellyfinApiFactory.baseUrl(stored.serverUrl).toString()
+            versionRefresh.ifStale(account) { api.publicSystemInfo().version }
             JellyfinProvider(
                 account,
                 JellyfinLibrary(api, stored.userId, JellyfinMappers(JellyfinRefs(stored.serverId), base), jellyfinDatabases.cache(account)),
-                JellyfinStreamResolver(
+                streams = JellyfinStreamResolver(
                     baseUrl = base,
                     userId = stored.userId,
                     accountKey = account.value,
@@ -124,7 +132,8 @@ class ProviderRegistry @Inject constructor(
                     isComplete = { key -> onDevice?.isComplete(key) == true },
                     online = { onDevice?.online() ?: true },
                     converts = jellyfinClients::converts
-                ).also { jellyfinStreams[account.value] = it }
+                ).also { jellyfinStreams[account.value] = it },
+                serverVersion = { jellyfinAccounts.account(account)?.serverVersion }
             )
         }
     }
