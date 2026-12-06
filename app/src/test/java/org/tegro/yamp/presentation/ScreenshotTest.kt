@@ -415,6 +415,54 @@ class ScreenshotTest {
     @Config(qualifiers = "ru-rRU-w829dp-h690dp-land-420dpi")
     fun settingsPlaybackFoldInnerRu() = settings("settings_playback_foldable_inner_ru", org.tegro.yamp.presentation.main.components.SettingsPage.PLAYBACK)
 
+    /** Settings → Storage (canvas board 15): the Playback cache at 5 GB (the default), the fill bar and "Used 2.1 GB of 5 GB". */
+    @Test
+    @Config(qualifiers = "w411dp-h1100dp")
+    fun settingsStorage5Gb() = settings(
+        "settings_storage_5gb", org.tegro.yamp.presentation.main.components.SettingsPage.STORAGE,
+        settingsState.copy(streamCacheMb = 5120, streamCacheUsedBytes = 2_254_857_830L)
+    )
+
+    /** Unlimited: "Grows until the storage runs out", no bar, "Used 7.4 GB". */
+    @Test
+    @Config(qualifiers = "w411dp-h1100dp")
+    fun settingsStorageUnlimited() = settings(
+        "settings_storage_unlimited", org.tegro.yamp.presentation.main.components.SettingsPage.STORAGE,
+        settingsState.copy(streamCacheMb = -1, streamCacheUsedBytes = 7_945_689_498L)
+    )
+
+    /** Off: only the size row, "The cache is off" and the note; nothing to fill, nothing to clear. */
+    @Test
+    @Config(qualifiers = "w411dp-h1100dp")
+    fun settingsStorageOff() = settings(
+        "settings_storage_off", org.tegro.yamp.presentation.main.components.SettingsPage.STORAGE,
+        settingsState.copy(streamCacheMb = 0)
+    )
+
+    /** A foldable cover screen (~360 dp), Russian: the six sizes with «Без ограничений» wrapped at its space, nothing cut. */
+    @Test
+    @Config(qualifiers = "ru-rRU-w360dp-h1100dp-port-xhdpi")
+    fun settingsStorageFoldCoverRu() = settings(
+        "settings_storage_foldable_cover_ru", org.tegro.yamp.presentation.main.components.SettingsPage.STORAGE,
+        settingsState.copy(streamCacheMb = -1, streamCacheUsedBytes = 7_945_689_498L)
+    )
+
+    /** Russian on a phone (411 dp): the six sizes on one row, «Без ограничений» in full. */
+    @Test
+    @Config(qualifiers = "ru-rRU-w411dp-h1100dp")
+    fun settingsStorageRu() = settings(
+        "settings_storage_ru", org.tegro.yamp.presentation.main.components.SettingsPage.STORAGE,
+        settingsState.copy(streamCacheMb = 5120, streamCacheUsedBytes = 2_254_857_830L)
+    )
+
+    /** The head unit: Storage in the landscape sheet (canvas `p5-st-head`). */
+    @Test
+    @Config(qualifiers = HEAD_UNIT)
+    fun settingsStorageHeadUnit() = settings(
+        "head_settings_storage", org.tegro.yamp.presentation.main.components.SettingsPage.STORAGE,
+        settingsState.copy(streamCacheMb = 5120, streamCacheUsedBytes = 2_254_857_830L)
+    )
+
     /** Settings → Player (canvas `pl-settings`): the layout, the next tracks, likes by gestures. */
     @Test
     fun settingsPlayer() = settings(

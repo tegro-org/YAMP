@@ -319,6 +319,11 @@ fun IconPlaque(icon: ImageVector, modifier: Modifier = Modifier, size: Dp = 34.d
  * lines; when an option still doesn't fit its segment (a narrow screen, long words), the options stack as
  * radio-style rows instead, so no label is ever cut. [captions] (one per option) add a second, smaller line under each
  * label — the label then keeps to one line (canvas `qs-eco-*`).
+ *
+ * [fitContent] sizes the segments by their labels (each its text plus an equal share of what is left) instead of
+ * equally, for a row of many options with one long word among short ones (Settings → Storage: Off · 1 · 5 · 10 · 20 GB ·
+ * Unlimited). When the labels do not fit on one line, the long one may wrap at a space; only when even the longest words
+ * do not fit does the stack take over.
  */
 @Composable
 fun HiFiSegmented(
@@ -328,7 +333,8 @@ fun HiFiSegmented(
     modifier: Modifier = Modifier,
     fontSize: TextUnit = 15.sp,
     height: androidx.compose.ui.unit.Dp = 44.dp,
-    captions: List<String>? = null
+    captions: List<String>? = null,
+    fitContent: Boolean = false
 ) {
     val measurer = androidx.compose.ui.text.rememberTextMeasurer()
     val density = androidx.compose.ui.platform.LocalDensity.current
@@ -347,9 +353,18 @@ fun HiFiSegmented(
         } + captions.orEmpty().map {
             measurer.measure(it, captionStyle, constraints = androidx.compose.ui.unit.Constraints(maxWidth = segmentPx), maxLines = 1)
         }
-        val stacked = layouts.any { it.hasVisualOverflow }
+        val fitted = if (fitContent && captions == null) {
+            // The label is drawn in the ambient text style (font, letter spacing): measure it the same way
+            val drawn = androidx.compose.material3.LocalTextStyle.current.merge(style)
+            fitContentWeights(options, drawn, measurer, with(density) { (maxWidth - 6.dp).toPx() }, with(density) { SEGMENT_LABEL_PADDING.toPx() })
+        } else {
+            null
+        }
+        val stacked = if (fitContent && captions == null) fitted == null else layouts.any { it.hasVisualOverflow }
         if (stacked) {
             SegmentedStack(options, selectedIndex, onSelect, fontSize, height, captions)
+        } else if (fitted != null) {
+            SegmentedStrip(options, selectedIndex, onSelect, fontSize, if (fitted.twoLines) height * 1.45f else height, fitted.twoLines, captions, fitted.weights)
         } else {
             val twoLines = captions == null && layouts.any { it.lineCount > 1 }
             SegmentedStrip(options, selectedIndex, onSelect, fontSize, if (twoLines) height * 1.45f else height, twoLines, captions)
@@ -359,6 +374,44 @@ fun HiFiSegmented(
 
 /** A segment's caption line, relative to its label. */
 private const val CAPTION_SCALE = 0.8f
+
+/** The air on each side of a label in a content-sized segment. */
+private val SEGMENT_LABEL_PADDING = 4.dp
+
+/** The segments' relative widths for [HiFiSegmented]'s `fitContent`, and whether a label wraps; null when even wrapped they do not fit. */
+internal class FittedSegments(val weights: List<Float>, val twoLines: Boolean)
+
+internal fun fitContentWeights(
+    options: List<String>,
+    style: androidx.compose.ui.text.TextStyle,
+    measurer: androidx.compose.ui.text.TextMeasurer,
+    availablePx: Float,
+    paddingPx: Float
+): FittedSegments? {
+    fun width(text: String) = measurer.measure(text, style, softWrap = false, maxLines = 1).size.width + 2 * paddingPx
+    val whole = options.map { width(it) }
+    if (whole.sum() <= availablePx) return FittedSegments(spread(whole, availablePx), twoLines = false)
+    // Too wide for one line: a label with spaces may wrap, down to its widest word. Wrap the ones that save the most
+    // first, so «1 ГБ» stays on one line and only «Без ограничений» breaks.
+    val narrowest = options.map { label -> label.split(' ').maxOf { width(it) } }
+    val widths = whole.toMutableList()
+    var wrapped = false
+    for (i in options.indices.sortedByDescending { whole[it] - narrowest[it] }) {
+        if (widths.sum() <= availablePx) break
+        if (narrowest[i] < whole[i]) {
+            widths[i] = narrowest[i]
+            wrapped = true
+        }
+    }
+    if (widths.sum() > availablePx) return null
+    return FittedSegments(spread(widths, availablePx), twoLines = wrapped)
+}
+
+/** Each segment gets its own width and an equal share of what is left (CSS `flex: 1 1 auto`). */
+private fun spread(own: List<Float>, availablePx: Float): List<Float> {
+    val extra = (availablePx - own.sum()) / own.size
+    return own.map { it + extra }
+}
 
 /** The caption under a segment's label: smaller and dimmer, brighter on the selected one. */
 @Composable
@@ -382,7 +435,8 @@ private fun SegmentedStrip(
     fontSize: TextUnit,
     height: androidx.compose.ui.unit.Dp,
     twoLines: Boolean,
-    captions: List<String>? = null
+    captions: List<String>? = null,
+    weights: List<Float>? = null
 ) {
     val corner = if (twoLines) 18.dp else height / 2
     BoxWithConstraints(
@@ -393,11 +447,17 @@ private fun SegmentedStrip(
             .padding(3.dp)
     ) {
         val segment = maxWidth / options.size
-        val offset by animateDpAsState(segment * selectedIndex, HiFiMotion.spring(), label = "segment")
+        val total = weights?.sum() ?: 1f
+        // Equal segments, or content-sized ones (weights): where the selected one starts and how wide it is
+        val start = weights?.let { w -> maxWidth * (w.take(selectedIndex).sum() / total) } ?: (segment * selectedIndex)
+        val selectedWidth = weights?.let { w -> maxWidth * (w[selectedIndex] / total) } ?: segment
+        val offset by animateDpAsState(start, HiFiMotion.spring(), label = "segment")
+        val animatedWidth by animateDpAsState(selectedWidth, HiFiMotion.spring(), label = "segment_width")
+        val pieceWidth = if (weights != null) animatedWidth else segment
         Box(
             modifier = Modifier
                 .offset { IntOffset(offset.roundToPx(), 0) }
-                .width(segment)
+                .width(pieceWidth)
                 .fillMaxHeight()
                 .hifiAnodized(RoundedCornerShape(corner - 3.dp))
         )
@@ -406,11 +466,11 @@ private fun SegmentedStrip(
                 val selected = index == selectedIndex
                 Box(
                     modifier = Modifier
-                        .weight(1f)
+                        .weight(weights?.get(index) ?: 1f)
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(corner - 3.dp))
                         .selectable(selected = selected, role = Role.RadioButton) { onSelect(index) }
-                        .padding(horizontal = 5.dp),
+                        .padding(horizontal = if (weights != null) SEGMENT_LABEL_PADDING else 5.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.CenterHorizontally) {

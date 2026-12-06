@@ -1,19 +1,15 @@
 package org.tegro.yamp.data.player
 
-import org.tegro.yamp.data.dto.TrackDetailsDto
 import org.tegro.yamp.data.network.TrackPreloadManager.StreamQuality
 import org.tegro.yamp.data.repository.PendingReaction
 import org.tegro.yamp.data.repository.PendingReactions
-import org.tegro.yamp.data.provider.yandex.reserve.ReserveEntry
-import org.tegro.yamp.data.provider.yandex.reserve.ReservePolicy
-import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The logic of music on the road: how the link is judged, where a track comes from, what the reserve keeps. */
+/** The logic of music on the road: how the link is judged, where a track comes from, how a failure recovers. */
 class RoadLogicTest {
 
     private var clock = 1_000L
@@ -330,45 +326,6 @@ class RoadLogicTest {
     @Test
     fun aStationIsNeverReplacedByTheReserve() {
         assertEquals(Recovery.STOP, recovery(retried = true, hasCopy = true, weak = true, radio = true))
-    }
-
-    // --- The reserve ----------------------------------------------------------------------------------
-
-    private fun entry(id: String, size: Long = 5, added: Long = 0, played: Long? = null) = ReserveEntry(
-        track = TrackDetailsDto(id = JsonPrimitive(id)),
-        sizeBytes = size,
-        codec = "mp3",
-        bitrateKbps = 192,
-        addedAtMs = added,
-        playedAtMs = played
-    )
-
-    @Test
-    fun nothingLeavesWhileThereIsRoom() {
-        assertEquals(emptyList<String>(), ReservePolicy.toEvict(listOf(entry("a")), limitBytes = 10, incomingBytes = 5, keep = emptySet()))
-    }
-
-    @Test
-    fun whatWasPlayedLongAgoLeavesFirst() {
-        val entries = listOf(entry("new", played = null, added = 1), entry("late", played = 200), entry("early", played = 100))
-        assertEquals(listOf("early"), ReservePolicy.toEvict(entries, limitBytes = 15, incomingBytes = 5, keep = emptySet()))
-        assertEquals(listOf("early", "late"), ReservePolicy.toEvict(entries, limitBytes = 10, incomingBytes = 5, keep = emptySet()))
-        assertEquals("then what never played", listOf("early", "late", "new"), ReservePolicy.toEvict(entries, limitBytes = 5, incomingBytes = 5, keep = emptySet()))
-    }
-
-    @Test
-    fun whatIsAboutToPlayStays() {
-        val entries = listOf(entry("next"), entry("after"))
-        assertNull("full of what comes next: no room", ReservePolicy.toEvict(entries, limitBytes = 10, incomingBytes = 5, keep = setOf("next", "after")))
-        assertEquals(listOf("after"), ReservePolicy.toEvict(entries, limitBytes = 10, incomingBytes = 5, keep = setOf("next")))
-    }
-
-    @Test
-    fun withNoSignalWhatWasNotHeardPlaysFirst() {
-        val entries = listOf(entry("heard", played = 100), entry("older", played = 50), entry("fresh", added = 10), entry("recent", added = 5))
-        val order = ReservePolicy.playOrder(entries) { it == "recent" }.map { it.id }
-        assertEquals(listOf("fresh", "recent", "older", "heard").first(), order.first())
-        assertEquals("heard lately goes among the heard", listOf("fresh", "recent", "older", "heard"), order)
     }
 
     // --- Reactions without a connection ---------------------------------------------------------------

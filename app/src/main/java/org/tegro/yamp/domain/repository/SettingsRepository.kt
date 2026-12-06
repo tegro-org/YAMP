@@ -52,7 +52,7 @@ interface SettingsRepository {
     suspend fun setMusicViewMode(value: org.tegro.yamp.domain.model.ViewMode)
 
     /**
-     * The on-disk stream cache in megabytes (D86), one of [STREAM_CACHE_SIZES_MB]; 0 turns it off, [UNLIMITED_CACHE_MB]
+     * The Playback cache in megabytes (D86, docs/playback-cache.md), one of [STREAM_CACHE_SIZES_MB]; 0 turns it off, [UNLIMITED_CACHE_MB]
      * grows until the storage runs out. A value stored by an older build is mapped on read ([cacheSizeFromStored]).
      */
     val streamCacheMb: Flow<Int>
@@ -241,8 +241,5 @@ interface SettingsRepository {
             stored == 2048 -> 5120
             else -> 0
         }
-
-        /** The sizes of the road reserve's row, which step 5 of 5a-1 replaces with the Storage page; the reserve itself is gone. */
-        val ROAD_RESERVE_SIZES_MB = listOf(0, 100, 300, 500, 1024)
     }
 }

@@ -3,12 +3,13 @@ package org.tegro.yamp.presentation.main.components
 import androidx.compose.material.icons.rounded.GraphicEq
 import org.tegro.yamp.domain.repository.SettingsRepository
 import androidx.compose.material3.TextButton
-import androidx.compose.material.icons.rounded.Route
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -270,100 +271,81 @@ internal fun SegmentedRow(
     }
 }
 
-/** The on-disk stream cache (D86): its size (Off · 1 · 5 · 10 · 20 GB · Unlimited), how full it is, and a way to empty it. */
+/** Below this width of its row, the cache size options are set in 12 sp instead of 13. */
+private val NARROW_SIZE_ROW = 320.dp
+
+/** The string that says what a Playback cache size means in tracks and hours (~10 MB a track, precision is not the point). */
+internal fun playbackCacheEstimateRes(sizeMb: Int): Int = when (sizeMb) {
+    0 -> R.string.settings_playback_cache_estimate_off
+    1024 -> R.string.settings_playback_cache_estimate_1
+    5120 -> R.string.settings_playback_cache_estimate_5
+    10240 -> R.string.settings_playback_cache_estimate_10
+    20480 -> R.string.settings_playback_cache_estimate_20
+    else -> R.string.settings_playback_cache_unlimited_hint
+}
+
+/** The label of a Playback cache size: Off, N GB, Unlimited. */
 @Composable
-internal fun StreamCacheRows(sizeMb: Int, onSizeChange: (Int) -> Unit, usedBytes: Long, onClear: () -> Unit) {
+internal fun playbackCacheLabel(sizeMb: Int): String = when (sizeMb) {
+    0 -> stringResource(R.string.settings_playback_cache_off)
+    SettingsRepository.UNLIMITED_CACHE_MB -> stringResource(R.string.settings_playback_cache_unlimited)
+    else -> stringResource(R.string.settings_playback_cache_gb, sizeMb / 1024)
+}
+
+/**
+ * The Playback cache (docs/playback-cache.md, canvas board 15): its size (Off · 1 · 5 · 10 · 20 GB · Unlimited), what
+ * that means in tracks and hours, how full it is, a way to empty it (the whole cache of every account, never downloads)
+ * and the mobile-data note. One cache for every provider.
+ */
+@Composable
+internal fun PlaybackCacheRows(sizeMb: Int, onSizeChange: (Int) -> Unit, usedBytes: Long, onClear: () -> Unit) {
     val sizes = SettingsRepository.STREAM_CACHE_SIZES_MB
-    val labels = sizes.map { mb ->
-        when {
-            mb == 0 -> stringResource(R.string.settings_reserve_off)
-            // The word does not fit a segment of the six on a phone (it wraps mid-word); the Storage page redraws this row (5a-1 step 5)
-            mb == SettingsRepository.UNLIMITED_CACHE_MB -> "∞"
-            else -> stringResource(R.string.settings_reserve_gb, mb / 1024)
-        }
-    }
+    val unlimited = sizeMb == SettingsRepository.UNLIMITED_CACHE_MB
+    val labels = sizes.map { playbackCacheLabel(it) }
     val selected = sizes.indexOf(sizeMb).coerceAtLeast(0)
-    SegmentedRow(Icons.Rounded.Route, stringResource(R.string.settings_stream_cache_size)) {
-        Text(stringResource(R.string.settings_stream_cache_hint), color = HiFi.TextSecondary, fontSize = 13.sp, lineHeight = 18.sp)
+    SegmentedRow(Icons.Rounded.SwapVert, stringResource(R.string.settings_playback_cache_size)) {
+        Text(stringResource(R.string.settings_playback_cache_hint), color = HiFi.TextSecondary, fontSize = 13.sp, lineHeight = 18.sp)
         Spacer(Modifier.height(12.dp))
-        HiFiSegmented(options = labels, selectedIndex = selected, onSelect = { onSizeChange(sizes[it]) }, fontSize = 13.sp)
+        // Six options in Russian on a ~360 dp screen (a foldable's cover) need a smaller type to stay one row
+        BoxWithConstraints {
+            HiFiSegmented(
+                options = labels,
+                selectedIndex = selected,
+                onSelect = { onSizeChange(sizes[it]) },
+                fontSize = if (maxWidth < NARROW_SIZE_ROW) 12.sp else 13.sp,
+                fitContent = true
+            )
+        }
+        Spacer(Modifier.height(14.dp))
+        Text(
+            stringResource(playbackCacheEstimateRes(sizeMb)),
+            color = Color.White.copy(alpha = 0.86f),
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            lineHeight = 20.sp
+        )
         if (sizeMb != 0) {
-            Spacer(Modifier.height(6.dp))
-            val used = if (sizeMb == SettingsRepository.UNLIMITED_CACHE_MB) {
-                stringResource(R.string.settings_playback_cache_used_unlimited, formatSize(usedBytes))
-            } else {
-                stringResource(R.string.settings_reserve_used, formatSize(usedBytes), labels[selected])
+            if (!unlimited) {
+                val fraction = (usedBytes.toFloat() / (sizeMb * 1024f * 1024f)).coerceIn(0f, 1f)
+                Spacer(Modifier.height(8.dp))
+                Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color.Black.copy(alpha = 0.45f))) {
+                    Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().clip(RoundedCornerShape(2.dp)).background(Brush.verticalGradient(listOf(HiFi.Paper, HiFi.SteelEdge))))
+                }
             }
-            Text(used, color = HiFi.TextSecondary, fontSize = 13.sp, lineHeight = 18.sp)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                if (unlimited) stringResource(R.string.settings_playback_cache_used_unlimited, formatSize(usedBytes))
+                else stringResource(R.string.settings_playback_cache_used, formatSize(usedBytes), labels[selected]),
+                color = HiFi.TextSecondary,
+                fontSize = 13.sp,
+                lineHeight = 18.sp
+            )
         }
     }
     if (sizeMb != 0) {
         SettingsRow(
             icon = Icons.Rounded.DeleteOutline,
-            title = stringResource(R.string.settings_stream_cache_clear),
-            chevron = false,
-            onClick = null,
-            trailing = {
-                TextButton(onClick = onClear) {
-                    Text(stringResource(R.string.settings_clear), color = HiFi.Danger, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                }
-            }
-        )
-    }
-}
-
-/** The road reserve: its size, what that means in tracks and hours, how full it is. */
-@Composable
-internal fun RoadReserveRows(sizeMb: Int, onSizeChange: (Int) -> Unit, usedBytes: Long, onClear: () -> Unit) {
-    val sizes = SettingsRepository.ROAD_RESERVE_SIZES_MB
-    val enabled = sizeMb > 0
-    val labels = sizes.map { mb ->
-        when {
-            mb == 0 -> stringResource(R.string.settings_reserve_off)
-            mb >= 1024 -> stringResource(R.string.settings_reserve_gb, mb / 1024)
-            else -> stringResource(R.string.settings_reserve_mb, mb)
-        }
-    }
-    SegmentedRow(Icons.Rounded.Route, stringResource(R.string.settings_reserve_size)) {
-        Text(stringResource(R.string.settings_reserve_hint), color = HiFi.TextSecondary, fontSize = 13.sp, lineHeight = 18.sp)
-        Spacer(Modifier.height(12.dp))
-        HiFiSegmented(
-            options = labels,
-            selectedIndex = sizes.indexOf(sizeMb).coerceAtLeast(0),
-            onSelect = { onSizeChange(sizes[it]) },
-            fontSize = 13.sp
-        )
-        Spacer(Modifier.height(12.dp))
-        Text(
-            stringResource(
-                when (sizeMb) {
-                    0 -> R.string.settings_reserve_estimate_off
-                    100 -> R.string.settings_reserve_estimate_100
-                    300 -> R.string.settings_reserve_estimate_300
-                    500 -> R.string.settings_reserve_estimate_500
-                    else -> R.string.settings_reserve_estimate_1024
-                }
-            ),
-            color = Color.White.copy(alpha = 0.86f),
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Medium,
-            lineHeight = 20.sp
-        )
-        if (enabled) {
-            val limitBytes = sizeMb * 1024L * 1024L
-            val fraction = (usedBytes.toFloat() / limitBytes).coerceIn(0f, 1f)
-            Spacer(Modifier.height(10.dp))
-            Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Color.Black.copy(alpha = 0.45f))) {
-                Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(Brush.verticalGradient(listOf(HiFi.Paper, HiFi.SteelEdge))))
-            }
-            Spacer(Modifier.height(6.dp))
-            Text(stringResource(R.string.settings_reserve_used, formatSize(usedBytes), labels[sizes.indexOf(sizeMb).coerceAtLeast(0)]), color = HiFi.TextSecondary, fontSize = 13.sp, lineHeight = 18.sp)
-        }
-    }
-    if (enabled) {
-        SettingsRow(
-            icon = Icons.Rounded.DeleteOutline,
-            title = stringResource(R.string.settings_reserve_clear_title),
+            title = stringResource(R.string.settings_playback_cache_clear),
             chevron = false,
             onClick = null,
             trailing = {
@@ -374,7 +356,7 @@ internal fun RoadReserveRows(sizeMb: Int, onSizeChange: (Int) -> Unit, usedBytes
         )
     }
     Text(
-        stringResource(R.string.settings_reserve_note),
+        stringResource(R.string.settings_playback_cache_note),
         color = HiFi.TextTertiary,
         fontSize = 13.sp,
         lineHeight = 18.sp,

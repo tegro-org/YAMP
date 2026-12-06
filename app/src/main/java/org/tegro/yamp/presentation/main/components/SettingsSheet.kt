@@ -263,6 +263,7 @@ fun SettingsSheet(
                             ) {
                                 SectionNavItem(SettingsPage.ACCOUNT, state.accountName.ifEmpty { stringResource(R.string.settings_group_account) }, accountSummary(state), open == SettingsPage.ACCOUNT) { pageName = it.name }
                                 SectionNavItem(SettingsPage.PLAYBACK, stringResource(R.string.settings_section_playback), playbackSummary(state), open == SettingsPage.PLAYBACK) { pageName = it.name }
+                                SectionNavItem(SettingsPage.STORAGE, stringResource(R.string.settings_section_storage), storageSummary(state), open == SettingsPage.STORAGE) { pageName = it.name }
                                 SectionNavItem(SettingsPage.PLAYER, stringResource(R.string.settings_section_player), playerSummary(state), open == SettingsPage.PLAYER) { pageName = it.name }
                                 SectionNavItem(SettingsPage.INTERFACE, stringResource(R.string.settings_section_interface), interfaceSummary(state), open == SettingsPage.INTERFACE) { pageName = it.name }
                                 SectionNavItem(SettingsPage.ABOUT, stringResource(R.string.settings_group_about), aboutSummary(), open == SettingsPage.ABOUT) { pageName = it.name }
@@ -346,6 +347,7 @@ private val SettingsPage.titleRes: Int
     get() = when (this) {
         SettingsPage.ACCOUNT -> R.string.settings_group_account
         SettingsPage.PLAYBACK -> R.string.settings_section_playback
+        SettingsPage.STORAGE -> R.string.settings_section_storage
         SettingsPage.PLAYER -> R.string.settings_section_player
         SettingsPage.INTERFACE -> R.string.settings_section_interface
         SettingsPage.ABOUT -> R.string.settings_group_about
@@ -356,6 +358,7 @@ private val SettingsPage.icon: ImageVector
     get() = when (this) {
         SettingsPage.ACCOUNT -> Icons.Rounded.Person
         SettingsPage.PLAYBACK -> Icons.Rounded.PlayArrow
+        SettingsPage.STORAGE -> Icons.Rounded.Storage
         SettingsPage.PLAYER -> Icons.Rounded.PlayCircle
         SettingsPage.INTERFACE -> Icons.Rounded.Dashboard
         SettingsPage.ABOUT -> Icons.Rounded.Info
@@ -383,13 +386,13 @@ private fun accountSummary(state: SettingsUiState): String = when {
 private fun playbackSummary(state: SettingsUiState): String {
     val quality = stringResource(if (state.compatibleSound) R.string.settings_sound_compatible else R.string.settings_sound_max)
     val crossfade = if (state.crossfadeMs == 0) stringResource(R.string.settings_summary_off) else transitionLengthLabel(state.crossfadeMs)
-    val cache = when {
-        state.streamCacheMb == 0 -> stringResource(R.string.settings_summary_off)
-        state.streamCacheMb == SettingsRepository.UNLIMITED_CACHE_MB -> stringResource(R.string.settings_playback_cache_unlimited)
-        else -> stringResource(R.string.settings_reserve_gb, state.streamCacheMb / 1024)
-    }
-    return stringResource(R.string.settings_summary_playback, quality.unbroken(), crossfade.unbroken(), cache.unbroken())
+    return stringResource(R.string.settings_summary_playback, quality.unbroken(), crossfade.unbroken())
 }
+
+/** The Storage line under the section: the Playback cache's size (the Downloads section adds its own in 5a-6). */
+@Composable
+private fun storageSummary(state: SettingsUiState): String =
+    stringResource(R.string.settings_summary_storage, playbackCacheLabel(state.streamCacheMb).unbroken())
 
 @Composable
 private fun interfaceSummary(state: SettingsUiState): String {
@@ -438,6 +441,7 @@ private fun ColumnScope.RootPage(state: SettingsUiState, onOpen: (SettingsPage) 
     Spacer(Modifier.heightIn(min = 14.dp))
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color.White.copy(alpha = 0.05f)).selectableGroup()) {
         SectionRow(SettingsPage.PLAYBACK, stringResource(R.string.settings_section_playback), playbackSummary(state), onOpen)
+        SectionRow(SettingsPage.STORAGE, stringResource(R.string.settings_section_storage), storageSummary(state), onOpen)
         SectionRow(SettingsPage.PLAYER, stringResource(R.string.settings_section_player), playerSummary(state), onOpen)
         SectionRow(SettingsPage.INTERFACE, stringResource(R.string.settings_section_interface), interfaceSummary(state), onOpen)
         SectionRow(SettingsPage.ABOUT, stringResource(R.string.settings_group_about), aboutSummary(), onOpen)
@@ -499,6 +503,7 @@ private fun ColumnScope.SettingsPageContent(page: SettingsPage, state: SettingsU
     when (page) {
         SettingsPage.ACCOUNT -> AccountPage(state, actions)
         SettingsPage.PLAYBACK -> PlaybackPage(state, actions)
+        SettingsPage.STORAGE -> StoragePage(state, actions)
         SettingsPage.PLAYER -> PlayerPage(state, actions)
         SettingsPage.INTERFACE -> InterfacePage(state, actions)
         SettingsPage.ABOUT -> AboutPage(state, actions)
@@ -601,10 +606,6 @@ private fun ColumnScope.PlaybackPage(state: SettingsUiState, actions: SettingsAc
         SwitchRow(Icons.Rounded.History, stringResource(R.string.settings_history), stringResource(R.string.settings_history_hint), state.listeningHistory, actions.onListeningHistoryChange)
     }
     SettingsNote(stringResource(R.string.settings_wave_tuning_note))
-    SettingsGroup(stringResource(R.string.settings_group_reserve)) {
-        // One cache: the road reserve is folded into it (RoadReserveRows is left for the Storage page's rows, 5a-1 step 5)
-        StreamCacheRows(state.streamCacheMb, actions.onStreamCacheChange, state.streamCacheUsedBytes, actions.onClearStreamCache)
-    }
     SettingsGroup(stringResource(R.string.settings_group_downloads)) {
         SettingsRow(icon = Icons.Rounded.CloudDownload, title = stringResource(R.string.settings_download_all), onClick = actions.onDownloadAll)
         SettingsRow(
@@ -644,6 +645,14 @@ private fun ColumnScope.PlaybackPage(state: SettingsUiState, actions: SettingsAc
                 }
             }
         )
+    }
+}
+
+/** Settings → Storage (canvas board 15): the one Playback cache for every provider; the Downloads section joins it in 5a-6. */
+@Composable
+private fun ColumnScope.StoragePage(state: SettingsUiState, actions: SettingsActions) {
+    SettingsGroup(stringResource(R.string.settings_playback_cache_group)) {
+        PlaybackCacheRows(state.streamCacheMb, actions.onStreamCacheChange, state.streamCacheUsedBytes, actions.onClearStreamCache)
     }
 }
 

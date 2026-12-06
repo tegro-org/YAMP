@@ -241,20 +241,6 @@
     <string name="link_weak">Слабая связь</string>
     <string name="link_none">Нет связи</string>
     <string name="radio_on_air_station">В эфире · %1$s</string>
-    <string name="settings_group_reserve">Кэш воспроизведения</string>
-    <string name="settings_reserve_size">Размер кэша</string>
-    <string name="settings_reserve_hint">Следующие треки сохраняются заранее и играют, когда связь слабая или её нет</string>
-    <string name="settings_reserve_off">Выкл</string>
-    <string name="settings_reserve_mb">%1$d МБ</string>
-    <string name="settings_reserve_gb">%1$d ГБ</string>
-    <string name="settings_reserve_estimate_off">Кэш выключен</string>
-    <string name="settings_reserve_estimate_100">Примерно 20 треков, чуть больше часа</string>
-    <string name="settings_reserve_estimate_300">Примерно 60 треков, около 3,5 часа</string>
-    <string name="settings_reserve_estimate_500">Примерно 100 треков, около 6 часов</string>
-    <string name="settings_reserve_estimate_1024">Примерно 200 треков, около 12 часов</string>
-    <string name="settings_reserve_used">Заполнено %1$s из %2$s</string>
-    <string name="settings_reserve_clear_title">Очистить кэш</string>
-    <string name="settings_reserve_note">Кэш наполняется, пока играет музыка, и расходует мобильный трафик. Скачанные треки он не занимает и не трогает.</string>
     <string name="search_filter_all">Все</string>
     <string name="search_filter_tracks">Треки</string>
     <string name="search_filter_artists">Исполнители</string>
@@ -393,7 +379,7 @@
     <string name="settings_g_project">Проект</string>
     <string name="settings_logout_note">The account\'s queues are hidden and come back when you sign in to it again; its downloads are removed.</string>
     <string name="settings_summary_off">выкл.</string>
-    <string name="settings_summary_playback">%1$s · кроссфейд %2$s · кэш %3$s</string>
+    <string name="settings_summary_playback">%1$s · кроссфейд %2$s</string>
     <string name="settings_summary_interface">Открывать: %1$s · руль %2$s · масштаб %3$s</string>
     <string name="settings_summary_wheel_left">левый</string>
     <string name="settings_summary_wheel_right">правый</string>
@@ -597,12 +583,25 @@
     <!-- Debug: test sign-out without losing credentials (debug builds only) -->
     <string name="debug_account_hide">Hide %1$s (test sign-out)</string>
     <string name="debug_account_unhide">Unhide %1$s</string>
-    <!-- On-disk stream cache (D86) -->
-    <string name="settings_stream_cache_size">Stream cache</string>
-    <string name="settings_stream_cache_hint">Played and next tracks are kept on disk: Back and Next start at once, even after a dropout</string>
-    <string name="settings_stream_cache_clear">Clear stream cache</string>
+    <!-- Playback cache (docs/playback-cache.md): Settings -> Storage -->
+    <string name="settings_section_storage">Storage</string>
+    <string name="settings_summary_storage">Cache %1$s</string>
+    <string name="settings_playback_cache_group">Playback cache</string>
+    <string name="settings_playback_cache_size">Cache size</string>
+    <string name="settings_playback_cache_hint">Upcoming tracks are saved ahead and play when the connection is weak or gone; played ones stay for Back</string>
+    <string name="settings_playback_cache_off">Off</string>
+    <string name="settings_playback_cache_gb">%1$d GB</string>
     <string name="settings_playback_cache_unlimited">Unlimited</string>
+    <string name="settings_playback_cache_unlimited_hint">Grows until the storage runs out (1 GB is kept free)</string>
+    <string name="settings_playback_cache_estimate_off">The cache is off</string>
+    <string name="settings_playback_cache_estimate_1">About 100 tracks, about 6 hours</string>
+    <string name="settings_playback_cache_estimate_5">About 500 tracks, about 30 hours</string>
+    <string name="settings_playback_cache_estimate_10">About 1,000 tracks, about 60 hours</string>
+    <string name="settings_playback_cache_estimate_20">About 2,000 tracks, about 120 hours</string>
+    <string name="settings_playback_cache_used">Used %1$s of %2$s</string>
     <string name="settings_playback_cache_used_unlimited">Used %1$s</string>
+    <string name="settings_playback_cache_clear">Clear cache</string>
+    <string name="settings_playback_cache_note">The cache fills while music plays and uses mobile data. It does not hold or touch downloaded tracks.</string>
     <string name="next_state_ready">Next track ready</string>
     <string name="next_state_loading">Next track loading</string>
     <string name="next_state_failed">Couldn\'t load — tap to retry</string>
