@@ -232,7 +232,11 @@ class ProviderRegistryTest {
             assertSame("its queues resolve on the device", streams, withLocal.forAccount(AccountId.local()))
             assertNotNull(local.folders)
             assertNotNull(local.search)
-            assertNull("no playlist editing, no radio", local.playlistEdit)
+            assertEquals(
+                "playlists on the device: everything but public",
+                org.tegro.yamp.domain.provider.PlaylistOp.entries.toSet() - org.tegro.yamp.domain.provider.PlaylistOp.SET_PUBLIC,
+                local.playlistEdit?.supports
+            )
             assertNull("always reachable: no network", local.reachable)
             val composition = ProviderComposition(withLocal, AccountContext(auth, jellyfin = jellyfinStore, local = store))
             assertEquals(listOf(first.accountId(), AccountId.local()), composition.providers().map { it.account })

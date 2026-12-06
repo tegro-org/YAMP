@@ -162,7 +162,7 @@ class LocalProviderTest {
     }
 
     @Test
-    fun favouritesAreTheLikedTracksAndNoPlaylistsExist() = runBlocking {
+    fun favouritesAreTheLikedTracksAndNoPlaylistsExistUntilOneIsMade() = runBlocking {
         val ref = LocalRefs.track(LocalVolume.PRIMARY, "Music/Ёлка.mp3").value
         // The toggle comes with Phase 5's Favorites capability: the row is written here as it will be
         db.openHelper.writableDatabase.execSQL("INSERT INTO favourites (ref, addedAt) VALUES (?, 1)", arrayOf(ref))
@@ -202,6 +202,16 @@ class LocalProviderTest {
         tree.startAction(volumesShown[1].mediaId)!!.invoke()
         assertEquals(listOf("Track 1", "Track 2", "Ёлка"), played.single())
         assertTrue("AA ids hold no '|' from a path", volumesShown.all { it.mediaId.count { c -> c == '|' } == 3 })
+        // Playlists show once the device has one: the node lists them, a pick plays the list in order
+        val phone = provider.folders.tracks(LocalRefs.folder(LocalVolume.PRIMARY, "Music")).getOrNull()!!
+        val made = (provider.playlistEdit!!.create("Trip", phone.reversed()) as Outcome.Ok).value
+        assertEquals(listOf("Favourites", "Playlists", "Albums", "Folders"), tree.top().map { it.mediaMetadata.title.toString() })
+        val listed = tree.children(AccountBrowseTree.node(AccountBrowseTree.PLAYLISTS, AccountId.local()))!!
+        assertEquals(listOf("Trip"), listed.map { it.mediaMetadata.title.toString() })
+        assertEquals(AccountBrowseTree.node(AccountBrowseTree.PLAYLIST, AccountId.local(), made.ref.value), listed.single().mediaId)
+        played.clear()
+        tree.startAction(listed.single().mediaId)!!.invoke()
+        assertEquals(listOf("Ёлка", "Track 2", "Track 1"), played.single())
     }
 
     private fun album(volume: String, dir: String, title: String, artist: String, count: Int) {

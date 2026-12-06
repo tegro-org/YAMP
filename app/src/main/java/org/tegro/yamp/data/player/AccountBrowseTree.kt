@@ -50,7 +50,7 @@ data class BrowseLabels(
  * The accounts' part of the Android Auto browse tree (gap (d)): every signed-in account, Yandex and Jellyfin — a
  * folder per account, or the only account's rows right at the root. Yandex: My Wave · Liked · Playlists · Albums ·
  * Downloaded; Jellyfin: Favourites · Playlists · Albums · Folders (the Phase 4b tree, a folder playable as a whole) ·
- * Downloaded; "This device": Favourites · Albums · Folders (its volumes at the root). Everything comes through the account's [MusicProvider] and plays through [player] in that account
+ * Downloaded; "This device": Favourites · Playlists (once it has one) · Albums · Folders (its volumes at the root). Everything comes through the account's [MusicProvider] and plays through [player] in that account
  * (the app's rule, D84). Covers go through [artwork] (Android Auto loads `content://` art only, and never sends
  * the Jellyfin header).
  *
@@ -71,7 +71,7 @@ class AccountBrowseTree(
     private val memo = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<Track>>>()
 
     /** The root's account part: a folder per account, or the only account's rows; nothing when nobody is signed in. */
-    fun top(): List<MediaItem> {
+    suspend fun top(): List<MediaItem> {
         val all = accounts()
         return when (all.size) {
             0 -> emptyList()
@@ -183,13 +183,15 @@ class AccountBrowseTree(
     /** Plays [tracks] of [account] from the top: what a [voiceHit] starts. */
     fun playHit(account: AccountId, tracks: List<Track>) = player.play(account, tracks, tracks.first().ref.id)
 
-    private fun rowsOf(account: ProviderAccount): List<MediaItem> {
+    private suspend fun rowsOf(account: ProviderAccount): List<MediaItem> {
         val id = account.id
-        // "This device" (D92): as Jellyfin, without Playlists while it has none (no M3U in Stage 1) and without
-        // Downloaded (everything is on the device)
+        // "This device" (D92): as Jellyfin, with Playlists only once it has one (the node would be an empty folder in the
+        // car) and without Downloaded (everything is on the device)
         if (account.provider == Provider.LOCAL) {
-            return listOf(
+            val hasPlaylists = providers(id)?.library?.playlists()?.getOrNull()?.isNotEmpty() == true
+            return listOfNotNull(
                 folder(node(LIKED, id), labels.favourites, MediaMetadata.MEDIA_TYPE_PLAYLIST),
+                folder(node(PLAYLISTS, id), labels.playlists, MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS).takeIf { hasPlaylists },
                 folder(node(ALBUMS, id), labels.albums, MediaMetadata.MEDIA_TYPE_FOLDER_ALBUMS),
                 folder(node(FOLDERS, id), labels.folders, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
             )

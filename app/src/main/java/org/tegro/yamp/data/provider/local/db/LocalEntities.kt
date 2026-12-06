@@ -110,3 +110,30 @@ data class FavouriteEntity(@PrimaryKey val ref: String, val addedAt: Long)
 /** A same-volume rename / move (user data): the resolver follows [oldRef] → [newRef]; chains are collapsed. */
 @Entity(tableName = "moves", indices = [Index("newRef")])
 data class MoveEntity(@PrimaryKey val oldRef: String, val newRef: String, val at: Long)
+
+/** A playlist on the device (user data, v2): a title and when it was made and last changed (epoch ms). */
+@Entity(tableName = "playlists")
+data class PlaylistEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val createdAt: Long,
+    val updatedAt: Long
+)
+
+/**
+ * One entry of a playlist (user data, v2): [trackRef] is the track's ref as it was added (`local:track:<volume>/<path>`),
+ * resolved through the moves at read time like a favourite. [position] is 0-based and contiguous within the playlist;
+ * the same track may be in a playlist more than once (an entry is told apart by [entryId]). Deleting the playlist
+ * deletes its entries.
+ */
+@Entity(
+    tableName = "playlist_entries",
+    foreignKeys = [ForeignKey(entity = PlaylistEntity::class, parentColumns = ["id"], childColumns = ["playlistId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index(value = ["playlistId", "position"])]
+)
+data class PlaylistEntryEntity(
+    @PrimaryKey(autoGenerate = true) val entryId: Long = 0,
+    val playlistId: Long,
+    val position: Int,
+    val trackRef: String
+)
