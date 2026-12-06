@@ -976,7 +976,7 @@ class PlaybackController @Inject internal constructor(
         val target = active
         val entry = target?.let { it.cursorEntry ?: it.entries.firstOrNull() }
         when {
-            sounding && wasPlaying && entry != null -> Unit // the old track plays on until the target's crossfades in
+            sounding && wasPlaying && entry != null -> playerRepository.fadeOutForSkip(overlap = true) // the target crossfades in like a skip's
             sounding -> playerRepository.stopSmoothly()
             else -> playerRepository.stop()
         }

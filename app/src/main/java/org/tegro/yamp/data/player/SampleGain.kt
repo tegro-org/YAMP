@@ -208,7 +208,7 @@ class SampleGain : BaseAudioProcessor(), OutputGain {
                 val part = segPos.toDouble() / segFrames
                 when (segment.shape) {
                     OutputGain.Shape.DB -> FadeCurve.fromDb(dbFrom + (dbTo - dbFrom) * part).coerceIn(0f, 1f)
-                    OutputGain.Shape.EQUAL_POWER -> segment.shape.level(segFrom, segment.to, part)
+                    OutputGain.Shape.EQUAL_POWER, OutputGain.Shape.LINEAR -> segment.shape.level(segFrom, segment.to, part)
                 }
             }
             if (segPos >= segFrames) {

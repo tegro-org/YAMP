@@ -2111,6 +2111,7 @@ class PlaybackControllerTest {
         controller.settle()
 
         assertFalse("the sounding track is not cut", "stop" in engine.names)
+        assertTrue("it is handed over like a skip's", "fadeOutForSkip" in engine.names)
         assertEquals(listOf("7"), engine.played.map { it.trackId })
         assertEquals(true, engine.played.single().crossfade)
     }

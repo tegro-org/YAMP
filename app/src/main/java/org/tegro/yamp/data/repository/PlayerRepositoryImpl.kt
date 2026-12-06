@@ -222,6 +222,9 @@ class PlayerRepositoryImpl(
     /** The skip being made came while a transition was running: the in-flight sound is cut with a short ramp. */
     private var rapidSkip = false
 
+    /** A skip the user made keeps the sounding track for a crossfade: it leaves linearly, not on the equal-power curve. */
+    private var skipCrossfade = false
+    private var outgoingShape = OutputGain.Shape.EQUAL_POWER
     /**
      * The old track of a skip that is fading out inside [startTransition], before the target starts: nobody else owns
      * it (it left [outgoingPlayer] and [skipFading]), so a pause has to find it here.
@@ -886,6 +889,8 @@ class PlayerRepositoryImpl(
         val current = activePlayer
         val isCurrentAudible = current.isPlaying && current.playerError == null
         pickAt = if (isCurrentAudible) pickAtMs else 0L
+        outgoingShape = if (skipCrossfade || pickAt > 0L) OutputGain.Shape.LINEAR else OutputGain.Shape.EQUAL_POWER
+        skipCrossfade = false
         // A pick writes its START once it is ready, with the wait
         if (pickAt == 0L) note(org.tegro.yamp.data.player.PlaybackJournal.Kind.START, item.mediaMetadata.title, if (crossfade) "crossfade" else "cut", startPositionMs)
 
@@ -1168,7 +1173,7 @@ class PlayerRepositoryImpl(
      * as heard. It ends once the outgoing side's silence has been heard.
      */
     private suspend fun equalPowerFade(outgoing: ExoPlayer, incoming: ExoPlayer, durationMs: Long, mine: () -> Boolean) {
-        fader(outgoing).ramp(0f, durationMs, OutputGain.Shape.EQUAL_POWER, from = level(outgoing))
+        fader(outgoing).ramp(0f, durationMs, outgoingShape, from = level(outgoing))
         val lag = fader(outgoing).latencyMs
         if (lag > 0L) {
             // Still "playing" while the incoming track waits for the outgoing fade to be heard
@@ -1264,6 +1269,7 @@ class PlayerRepositoryImpl(
             crossfadeJob?.isActive == true || unfinishedHandover != null
         // The first skip of the crossfade transition keeps the track sounding: the next start overlaps it
         val overlaps = overlap && !inFlight && overlapsOnSkip() && player.isPlaying && player.playerError == null
+        skipCrossfade = overlaps
         // Any skip made during a transition cuts the sound in flight with a short ramp; the latest target gets the full length
         rapidSkip = inFlight
         val outMs = if (inFlight) RAPID_RAMP_MS else skipFadeMs()
@@ -1461,6 +1467,7 @@ class PlayerRepositoryImpl(
             restoreVolumeLater(p)
         }
         preloadedTrackId = null
+        skipCrossfade = false
         queuedOnActive = null
         gaplessArrived = null
         hasEmittedPrepareForCurrent = false

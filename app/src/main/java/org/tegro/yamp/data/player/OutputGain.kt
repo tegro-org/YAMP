@@ -51,7 +51,10 @@ interface OutputGain {
         DB,
 
         /** Equal power (cos down, sin up; cos² + sin² = 1): the two sides of a crossfade. */
-        EQUAL_POWER;
+        EQUAL_POWER,
+
+        /** Linear in amplitude: the outgoing side of a crossfade the user started (a skip), which leaves at once. */
+        LINEAR;
 
         /** The level [part] (0..1) of the way from [from] to [to]; the end points are exact. */
         fun level(from: Float, to: Float, part: Double): Float {
@@ -64,6 +67,7 @@ interface OutputGain {
                 } else {
                     (from + (to - from) * sin(part * PI / 2)).toFloat()
                 }
+                LINEAR -> (from + (to - from) * part).toFloat()
             }.coerceIn(0f, 1f)
         }
     }

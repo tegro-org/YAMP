@@ -111,6 +111,17 @@ class SampleGainTest {
     }
 
     @Test
+    fun aLinearRampIsStraightInAmplitude() {
+        val down = gain()
+        down.ramp(0f, 100L, OutputGain.Shape.LINEAR, from = 1f)
+        val n = framesOf(100L)
+        val a = run16(down, n)
+        for (k in listOf(n / 4, n / 2, 3 * n / 4)) {
+            assertEquals("level at frame $k", 1.0 - k.toDouble() / n, a[k].first / 10_000.0, 0.01)
+        }
+    }
+
+    @Test
     fun outputIsSilentOnlyOnceTheZerosFillTheTrackBuffer() {
         val g = gain()
         g.trackBufferUs = 100_000L // 4800 frames
