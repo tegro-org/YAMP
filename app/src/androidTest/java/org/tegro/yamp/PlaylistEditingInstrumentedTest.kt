@@ -45,6 +45,7 @@ class PlaylistEditingInstrumentedTest {
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val account = UserAccount(uid = "4242", login = "playlist_edit_test", token = "t")
+    private val acc = account.accountId()
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true; isLenient = true }
 
     private lateinit var server: FakeServer
@@ -73,7 +74,7 @@ class PlaylistEditingInstrumentedTest {
     fun addedTrackGoesOnTopWithItsAlbumAndOpensWithoutNetwork() = runBlocking {
         assertEquals(listOf("1", "2"), repository.tracks(playlist).map { it.idString })
 
-        val result = repository.addTrack(playlist, track("3"))
+        val result = repository.addTrack(acc, playlist, track("3"))
 
         assertEquals(AddTrackResult.ADDED, result)
         assertEquals("""[{"op":"insert","at":0,"tracks":[{"id":"3","albumId":"300"}]}]""", server.diffs.single().first)
@@ -88,20 +89,20 @@ class PlaylistEditingInstrumentedTest {
 
     @Test
     fun trackWithoutAlbumGetsItFromMetadata() = runBlocking {
-        repository.addTrack(playlist, track("3").copy(albums = emptyList())) // e.g. from an older cache
+        repository.addTrack(acc, playlist, track("3").copy(albums = emptyList())) // e.g. from an older cache
         assertTrue(server.diffs.single().first.contains(""""albumId":"300""""))
     }
 
     @Test
     fun addingATrackAlreadyThereChangesNothing() = runBlocking {
-        assertEquals(AddTrackResult.ALREADY_THERE, repository.addTrack(playlist, track("2")))
+        assertEquals(AddTrackResult.ALREADY_THERE, repository.addTrack(acc, playlist, track("2")))
         assertTrue(server.diffs.isEmpty())
     }
 
     @Test
     fun removeDeletesEveryCopyFromTheEnd() = runBlocking {
         server.tracks.add("1" to "100") // [1, 2, 1]
-        repository.removeTrack(playlist, "1")
+        repository.removeTrack(acc, playlist, "1")
 
         assertEquals(
             """[{"op":"delete","from":2,"to":3},{"op":"delete","from":0,"to":1}]""",
@@ -114,7 +115,7 @@ class PlaylistEditingInstrumentedTest {
     @Test
     fun editUsesTheServersCurrentRevision() = runBlocking {
         server.revision = 15 // changed on another device since the list was loaded
-        repository.addTrack(playlist, track("3"))
+        repository.addTrack(acc, playlist, track("3"))
         assertEquals(15, server.diffs.single().second)
     }
 
@@ -124,7 +125,7 @@ class PlaylistEditingInstrumentedTest {
         val listBefore = repository.playlists.value
         server.failChanges = true
         try {
-            repository.addTrack(playlist, track("3"))
+            repository.addTrack(acc, playlist, track("3"))
             fail("the server error must reach the caller")
         } catch (_: IllegalStateException) {
         }
@@ -135,7 +136,7 @@ class PlaylistEditingInstrumentedTest {
     @Test
     fun reorderSavesTheNewOrderAsOneChange() = runBlocking {
         server.tracks.add("3" to "300") // [1, 2, 3]
-        repository.reorder(playlist, listOf("1", "2", "3"), listOf("3", "1", "2"))
+        repository.reorder(acc, playlist, listOf("1", "2", "3"), listOf("3", "1", "2"))
 
         assertEquals(listOf("3", "1", "2"), server.trackIds())
         assertEquals("one request", 1, server.diffs.size)
@@ -146,7 +147,7 @@ class PlaylistEditingInstrumentedTest {
     fun reorderOfAPlaylistChangedElsewhereSavesNothing() = runBlocking {
         server.tracks.add("3" to "300") // changed on another device after the user saw [1, 2]
         try {
-            repository.reorder(playlist, listOf("1", "2"), listOf("2", "1"))
+            repository.reorder(acc, playlist, listOf("1", "2"), listOf("2", "1"))
             fail("must report the change")
         } catch (_: UserPlaylistsRepository.PlaylistChangedException) {
         }
@@ -156,28 +157,28 @@ class PlaylistEditingInstrumentedTest {
 
     @Test
     fun visibilityIsSaved() = runBlocking {
-        repository.setPublic(playlist, true)
+        repository.setPublic(acc, playlist, true)
         assertEquals("public", server.visibility)
         assertTrue(playlist.isPublic)
-        repository.setPublic(playlist, false)
+        repository.setPublic(acc, playlist, false)
         assertEquals("private", server.visibility)
         assertFalse(playlist.isPublic)
     }
 
     @Test
     fun createRenameDelete() = runBlocking {
-        val created = repository.create("  Новый  ")
+        val created = repository.create(acc, "  Новый  ")
         assertEquals("Новый", server.createdTitle)
         assertEquals(listOf(created.kindString, "1003"), repository.playlists.value.map { it.kindString })
 
         repository.tracks(playlist) // cached under the old revision
-        repository.rename(playlist, "В дорогу")
+        repository.rename(acc, playlist, "В дорогу")
         assertEquals("В дорогу", playlist.title)
         val callsBefore = server.playlistCalls
         assertEquals("renamed playlist still opens from the cache", listOf("1", "2"), repository.tracks(playlist).map { it.idString })
         assertEquals(callsBefore, server.playlistCalls)
 
-        repository.delete(created)
+        repository.delete(acc, created)
         assertEquals(listOf("1003"), repository.playlists.value.map { it.kindString })
         assertEquals("list is cached", listOf("1003"), cache.loadUserPlaylists(account.accountId().value).map { it.kindString })
     }

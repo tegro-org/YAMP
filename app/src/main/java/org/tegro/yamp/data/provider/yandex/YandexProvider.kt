@@ -18,11 +18,13 @@ import org.tegro.yamp.domain.provider.Page
 import org.tegro.yamp.domain.provider.Library
 import org.tegro.yamp.domain.provider.MusicProvider
 import org.tegro.yamp.domain.provider.Outcome
+import org.tegro.yamp.domain.provider.PlaylistEdit
 import org.tegro.yamp.domain.provider.ProviderError
 import org.tegro.yamp.domain.provider.Search
 import org.tegro.yamp.domain.provider.SearchResult
 import org.tegro.yamp.domain.provider.StreamResolver
 import org.tegro.yamp.domain.queue.MediaRef
+import kotlinx.coroutines.flow.StateFlow
 import java.io.IOException
 import java.io.InterruptedIOException
 import kotlin.coroutines.cancellation.CancellationException
@@ -46,14 +48,19 @@ class YandexProvider(
             outcome { libraryRepository.likedTracksOf(account).map { it.toTrack() } }
 
         override suspend fun playlists(): Outcome<List<Playlist>> =
-            outcome { playlistsRepository.playlistsFor(account).mapNotNull { it.toPlaylist() } }
+            outcome { playlistsRepository.playlistsForRead(account).mapNotNull { it.toPlaylist() } }
 
         override suspend fun playlistTracks(playlist: MediaRef): Outcome<List<Track>> = outcome {
-            val dto = playlistsRepository.playlistsFor(account).firstOrNull { it.toPlaylist()?.ref == playlist }
+            val dto = playlistsRepository.playlistsForRead(account).firstOrNull { it.toPlaylist()?.ref == playlist }
                 ?: return Outcome.Err(ProviderError.NotFound)
             playlistsRepository.tracks(dto, account).map { it.toTrack() }
         }
     }
+
+    override val playlistEdit: PlaylistEdit = YandexPlaylistEditor(account, playlistsRepository)
+
+    /** Ticks after every playlist write of this account (the repository's `publish`), whichever account is shown. */
+    override val changes: StateFlow<Int> get() = playlistsRepository.changesOf(account)
 
     override val search: Search = object : Search {
         override suspend fun search(text: String): Outcome<SearchResult> = outcome {
@@ -74,7 +81,7 @@ class YandexProvider(
         override suspend fun counts(): Outcome<BrowseCounts> = outcome {
             val albums = libraryRepository.likedAlbumsOf(account).size
             val artists = libraryRepository.likedArtistsOf(account).size
-            val playlists = playlistsRepository.playlistsFor(account).size
+            val playlists = playlistsRepository.playlistsForRead(account).size
             BrowseCounts(albums = albums, artists = artists, genres = 0, playlists = playlists)
         }
 
@@ -87,7 +94,7 @@ class YandexProvider(
         override suspend fun genres(cursor: Page.Cursor?): Outcome<Page<Genre>> = Outcome.Ok(Page(emptyList()))
 
         override suspend fun playlists(cursor: Page.Cursor?): Outcome<Page<Playlist>> =
-            outcome { Page(playlistsRepository.playlistsFor(account).mapNotNull { it.toPlaylist() }) }
+            outcome { Page(playlistsRepository.playlistsForRead(account).mapNotNull { it.toPlaylist() }) }
 
         override suspend fun genreAlbums(genre: MediaRef, cursor: Page.Cursor?): Outcome<Page<Album>> = Outcome.Ok(Page(emptyList()))
     }
@@ -111,7 +118,7 @@ class YandexProvider(
 
         /** One of the account's own playlists with its tracks (the Library of an account out of context). */
         override suspend fun playlist(playlist: MediaRef): Outcome<Playlist> = outcome {
-            val dto = playlistsRepository.playlistsFor(account).firstOrNull { it.toPlaylist()?.ref == playlist }
+            val dto = playlistsRepository.playlistsForRead(account).firstOrNull { it.toPlaylist()?.ref == playlist }
                 ?: return Outcome.Err(ProviderError.NotFound)
             val shown = dto.toPlaylist() ?: return Outcome.Err(ProviderError.NotFound)
             shown.copy(tracks = playlistsRepository.tracks(dto, account).map { it.toTrack() })
@@ -141,6 +148,10 @@ internal fun providerErrorOf(e: Throwable): ProviderError = when (e) {
     }
     else -> ProviderError.Unknown(e.message)
 }
+
+/** [providerErrorOf] for a playlist write: a 403 is "not yours" (Forbidden), not a sign-out. */
+internal fun editErrorOf(e: Throwable): ProviderError =
+    if (e is retrofit2.HttpException && e.code() == HTTP_FORBIDDEN) ProviderError.Forbidden else providerErrorOf(e)
 
 private const val HTTP_UNAUTHORIZED = 401
 private const val HTTP_FORBIDDEN = 403
