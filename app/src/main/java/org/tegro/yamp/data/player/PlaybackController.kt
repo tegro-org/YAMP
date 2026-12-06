@@ -956,7 +956,8 @@ class PlaybackController @Inject internal constructor(
 
     /**
      * Makes [id] the active queue: shown paused at its saved track and position; keeps playing if the player
-     * was, or starts it when [play] asks (a queue picked in Android Auto).
+     * was, or starts it when [play] asks (a queue picked in Android Auto). A track that sounds is never cut: it
+     * crossfades into the target's, or fades out when the target has nothing to play.
      */
     fun switchQueue(id: Long, play: Boolean = false) = playOp { switchQueueNow(id, play) }
 
@@ -967,16 +968,23 @@ class PlaybackController @Inject internal constructor(
         }
         val wasPlaying = isPlaying.value || play
         val position = progress.value.takeIf { liveStation.value == null }
+        val sounding = playerRepository.soundingTrackId.value != null
         currentPlayJob?.cancel()
         _isStarting.value = false
         queueManager.switchTo(id, position)
-        playerRepository.stop()
         leaveStation()
-        val target = active ?: return
+        val target = active
+        val entry = target?.let { it.cursorEntry ?: it.entries.firstOrNull() }
+        when {
+            sounding && wasPlaying && entry != null -> Unit // the old track plays on until the target's crossfades in
+            sounding -> playerRepository.stopSmoothly()
+            else -> playerRepository.stop()
+        }
+        if (target == null) return
         restoredPositionMs.value = target.queue.positionMs
         followWaveStation(target)
-        val entry = target.cursorEntry ?: target.entries.firstOrNull() ?: return
-        if (wasPlaying) startEntry(entry.entryId, crossfade = false, startPositionMs = if (entry == target.cursorEntry) target.queue.positionMs else 0L)
+        if (entry == null) return
+        if (wasPlaying) startEntry(entry.entryId, crossfade = true, startPositionMs = if (entry == target.cursorEntry) target.queue.positionMs else 0L)
     }
 
     /** Shuffle keeps the current track where it is and can be switched off again. */

@@ -135,6 +135,8 @@ interface PlayerRepository {
      * seek fades out over D/2, jumps, rises over D/2 (D is the seek length).
      */
     fun pauseSmoothly() = pause()
+    /** Like [pauseSmoothly], but the track is cleared once faded out (a queue switch to nothing to play). */
+    fun stopSmoothly() = stop()
     fun resumeSmoothly(): Boolean = resume()
     fun seekSmoothly(position: Long) = seekTo(position)
     /** The next track started from silence (a play with nothing loaded) rises over P instead of starting at full. */

@@ -2099,6 +2099,37 @@ class PlaybackControllerTest {
     }
 
     @Test
+    fun aQueueSwitchWhileSoundingCrossfadesIntoTheTargetInsteadOfStoppingFirst() {
+        val manager = manager()
+        val controller = controller(queueManager = manager)
+        controller.playing("2", playlist("1", "2", "3"))
+        val trip = await { manager.create("Поездка") }
+        controller.addToQueue(trip.id, playlist("7", "8"))
+        controller.settle()
+
+        controller.switchQueue(trip.id)
+        controller.settle()
+
+        assertFalse("the sounding track is not cut", "stop" in engine.names)
+        assertEquals(listOf("7"), engine.played.map { it.trackId })
+        assertEquals(true, engine.played.single().crossfade)
+    }
+
+    @Test
+    fun aQueueSwitchWhileSoundingToAnEmptyQueueFadesOut() {
+        val manager = manager()
+        val controller = controller(queueManager = manager)
+        controller.playing("1", playlist("1", "2"))
+        val empty = await { manager.create("RC") }
+
+        controller.switchQueue(empty.id)
+        controller.settle()
+
+        assertEquals(listOf("stop"), engine.smoothCalls)
+        assertTrue(engine.played.isEmpty())
+    }
+
+    @Test
     fun shuffleKeepsTheCurrentTrackAndCanBeUndone() {
         val controller = controller()
         val queue = playlist("1", "2", "3", "4", "5", "6")

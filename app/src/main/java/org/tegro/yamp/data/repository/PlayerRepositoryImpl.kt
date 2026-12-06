@@ -1712,6 +1712,8 @@ class PlayerRepositoryImpl(
     private enum class Ramp { PAUSE, PLAY, SEEK_OUT, SEEK_IN, TRACK_RISE }
     /** A pause is fading out: the engine already reports "paused", the sound follows. */
     private var pausing = false
+    /** The pause fade running clears the player when it ends (a queue switch with nothing to play next). */
+    private var stopWhenFaded = false
     private var seekTarget = -1L
     private var riseNextStart = false
 
@@ -1720,6 +1722,7 @@ class PlayerRepositoryImpl(
         rampJob = null
         rampKind = null
         pausing = false
+        stopWhenFaded = false
     }
 
     private fun level(player: ExoPlayer) = fader(player).level
@@ -1758,12 +1761,22 @@ class PlayerRepositoryImpl(
         }
     }
 
-    override fun pauseSmoothly() {
+    override fun pauseSmoothly() = fadeOutThen(stop = false)
+
+    override fun stopSmoothly() {
+        if (pausing) {
+            stopWhenFaded = true
+            return
+        }
+        fadeOutThen(stop = true)
+    }
+
+    private fun fadeOutThen(stop: Boolean) {
         val x = playPauseDurationMs
         val p = activePlayer
         if (pausing) return
         if (x <= 0L || !p.isPlaying) {
-            pause()
+            if (stop) stop() else pause()
             return
         }
         val wasRamping = rampKind != null
@@ -1779,8 +1792,9 @@ class PlayerRepositoryImpl(
         refreshPlaybackState()
         val from = level(p)
         val ms = (x * from).toLong().coerceAtLeast(1L)
-        fadeNote("pause", x)
+        fadeNote(if (stop) "stop" else "pause", x)
         rampKind = Ramp.PAUSE
+        stopWhenFaded = stop
         rampJob = scope.launch {
             fade(p, from, 0f, ms)
             // Paused only once the faded silence has been heard: no waveform cut mid-way (D98)
@@ -1789,6 +1803,10 @@ class PlayerRepositoryImpl(
             rampJob = null
             pausing = false
             if (p !== activePlayer) return@launch
+            if (stopWhenFaded) {
+                stop()
+                return@launch
+            }
             p.pause() // stays at 0: a resume rises from silence, a plain one sets full volume first
             refreshPlaybackState()
         }

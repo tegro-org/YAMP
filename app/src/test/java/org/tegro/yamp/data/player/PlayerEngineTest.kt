@@ -710,6 +710,17 @@ class PlayerEngineTest {
         assertEquals(listOf(true), pausedSilent)
     }
 
+    @Test
+    fun aSmoothStopClearsThePlayerOnlyOnceItFadedOut() {
+        firstTrackSounds()
+        engine.stopSmoothly()
+        advance(500)
+        assertEquals("still loaded while it fades", "t1", engine.currentTrackId.value)
+        advance(700 + ClockGain.LATENCY_MS)
+        assertFalse(b.isPlaying)
+        assertEquals(null, engine.currentTrackId.value)
+    }
+
     // endregion
 
     // Smooth pause / play / seek: the play/pause length P (1 s by default) and the seek length D (0.5 s)

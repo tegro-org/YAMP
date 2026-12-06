@@ -18,6 +18,8 @@ class FakePlayerRepository(private val context: Context) : PlayerRepository, org
     data class Call(val name: String, val trackId: String? = null, val url: String? = null, val positionMs: Long? = null, val pick: Boolean = false) {
         /** The stream's cache key (what the cache reads); not part of a call's identity. */
         var key: String? = null
+        /** Whether a start asked to crossfade from the sounding track. */
+        var crossfade: Boolean? = null
     }
 
     /** Tracks the standby holds ready ([isWarm]). */
@@ -88,7 +90,7 @@ class FakePlayerRepository(private val context: Context) : PlayerRepository, org
         startPositionMs: Long,
         pickAtMs: Long
     ) {
-        calls += Call("playTrack", trackId, stream?.uri.orEmpty(), startPositionMs, pick = pickAtMs > 0L).also { it.key = stream?.cacheKey }
+        calls += Call("playTrack", trackId, stream?.uri.orEmpty(), startPositionMs, pick = pickAtMs > 0L).also { it.key = stream?.cacheKey; it.crossfade = crossfade }
         currentTrackId.value = trackId
         soundingTrackId.value = null
         progress.value = startPositionMs
@@ -144,6 +146,11 @@ class FakePlayerRepository(private val context: Context) : PlayerRepository, org
     override fun pauseSmoothly() {
         smoothCalls += "pause"
         pause()
+    }
+
+    override fun stopSmoothly() {
+        smoothCalls += "stop"
+        stop()
     }
 
     override fun resumeSmoothly(): Boolean {
