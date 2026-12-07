@@ -324,6 +324,9 @@ fun IconPlaque(icon: ImageVector, modifier: Modifier = Modifier, size: Dp = 34.d
  * equally, for a row of many options with one long word among short ones (Settings → Storage: Off · 1 · 5 · 10 · 20 GB ·
  * Unlimited). When the labels do not fit on one line, the long one may wrap at a space; only when even the longest words
  * do not fit does the stack take over.
+ *
+ * [descriptions] (one per option) are what a screen reader says for each segment instead of its label, for a label that
+ * is a symbol (Settings → Storage: «∞» is read «Unlimited»).
  */
 @Composable
 fun HiFiSegmented(
@@ -334,7 +337,8 @@ fun HiFiSegmented(
     fontSize: TextUnit = 15.sp,
     height: androidx.compose.ui.unit.Dp = 44.dp,
     captions: List<String>? = null,
-    fitContent: Boolean = false
+    fitContent: Boolean = false,
+    descriptions: List<String>? = null
 ) {
     val measurer = androidx.compose.ui.text.rememberTextMeasurer()
     val density = androidx.compose.ui.platform.LocalDensity.current
@@ -362,15 +366,26 @@ fun HiFiSegmented(
         }
         val stacked = if (fitContent && captions == null) fitted == null else layouts.any { it.hasVisualOverflow }
         if (stacked) {
-            SegmentedStack(options, selectedIndex, onSelect, fontSize, height, captions)
+            SegmentedStack(options, selectedIndex, onSelect, fontSize, height, captions, descriptions)
         } else if (fitted != null) {
-            SegmentedStrip(options, selectedIndex, onSelect, fontSize, if (fitted.twoLines) height * 1.45f else height, fitted.twoLines, captions, fitted.weights)
+            SegmentedStrip(options, selectedIndex, onSelect, fontSize, if (fitted.twoLines) height * 1.45f else height, fitted.twoLines, captions, fitted.weights, descriptions)
         } else {
             val twoLines = captions == null && layouts.any { it.lineCount > 1 }
-            SegmentedStrip(options, selectedIndex, onSelect, fontSize, if (twoLines) height * 1.45f else height, twoLines, captions)
+            SegmentedStrip(options, selectedIndex, onSelect, fontSize, if (twoLines) height * 1.45f else height, twoLines, captions, descriptions = descriptions)
         }
     }
 }
+
+/** The infinity sign is drawn small next to digits in the app's font: a label that is just «∞» is set larger. */
+private const val INFINITY_LABEL = "\u221E"
+private const val INFINITY_SCALE = 1.4f
+
+private fun labelFontSize(label: String, fontSize: TextUnit): TextUnit =
+    if (label == INFINITY_LABEL) fontSize * INFINITY_SCALE else fontSize
+
+/** What a screen reader says for a segment, when it is not the label. */
+private fun Modifier.segmentDescription(description: String?): Modifier =
+    if (description == null) this else semantics { contentDescription = description }
 
 /** A segment's caption line, relative to its label. */
 private const val CAPTION_SCALE = 0.8f
@@ -436,7 +451,8 @@ private fun SegmentedStrip(
     height: androidx.compose.ui.unit.Dp,
     twoLines: Boolean,
     captions: List<String>? = null,
-    weights: List<Float>? = null
+    weights: List<Float>? = null,
+    descriptions: List<String>? = null
 ) {
     val corner = if (twoLines) 18.dp else height / 2
     BoxWithConstraints(
@@ -470,6 +486,7 @@ private fun SegmentedStrip(
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(corner - 3.dp))
                         .selectable(selected = selected, role = Role.RadioButton) { onSelect(index) }
+                        .segmentDescription(descriptions?.getOrNull(index))
                         .padding(horizontal = if (weights != null) SEGMENT_LABEL_PADDING else 5.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -477,7 +494,7 @@ private fun SegmentedStrip(
                         Text(
                             label,
                             color = if (selected) Color.White else Color.White.copy(alpha = 0.70f),
-                            fontSize = fontSize,
+                            fontSize = labelFontSize(label, fontSize),
                             lineHeight = fontSize * 1.2f,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -499,7 +516,8 @@ private fun SegmentedStack(
     onSelect: (Int) -> Unit,
     fontSize: TextUnit,
     height: androidx.compose.ui.unit.Dp,
-    captions: List<String>? = null
+    captions: List<String>? = null,
+    descriptions: List<String>? = null
 ) {
     val corner = 16.dp
     androidx.compose.foundation.layout.Column(
@@ -519,6 +537,7 @@ private fun SegmentedStack(
                     .clip(RoundedCornerShape(corner - 3.dp))
                     .then(if (selected) Modifier.hifiAnodized(RoundedCornerShape(corner - 3.dp)) else Modifier)
                     .selectable(selected = selected, role = Role.RadioButton) { onSelect(index) }
+                    .segmentDescription(descriptions?.getOrNull(index))
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 contentAlignment = Alignment.CenterStart
             ) {
@@ -526,7 +545,7 @@ private fun SegmentedStack(
                     Text(
                         label,
                         color = if (selected) Color.White else Color.White.copy(alpha = 0.78f),
-                        fontSize = fontSize,
+                        fontSize = labelFontSize(label, fontSize),
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold
                     )
                     captions?.getOrNull(index)?.let { SegmentCaption(it, selected, fontSize) }
