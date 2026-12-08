@@ -16,7 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.PersonOff
@@ -44,6 +44,8 @@ import androidx.compose.material.icons.rounded.Waves
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -62,6 +64,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
+import kotlinx.coroutines.flow.first
 import org.tegro.yamp.R
 import org.tegro.yamp.domain.queue.QueueKind
 import org.tegro.yamp.presentation.car.carScaleOf
@@ -123,6 +126,21 @@ internal fun QueueSwitcherSheet(
     var removedOpen by remember { mutableStateOf(false) }
     val chooseAccount = radio != null && state.multiAccount
     val newLabel = stringResource(if (radio != null) R.string.radio_new else R.string.queue_new)
+    val entries = queueEntries(rows, state)
+    // The current queue's place in the drawn list ("keep" included): the sheet opens at it when it is off screen
+    val activeItem = entries.indexOfFirst { it is QueueListEntry.Queue && it.row.isActive }
+        .takeIf { it >= 0 }
+        ?.plus(if (radio != null) 1 else 0)
+    val listState = rememberLazyListState()
+    LaunchedEffect(state.mode, activeItem) {
+        val target = activeItem ?: return@LaunchedEffect
+        // The first layout: if the current queue is not fully on screen, the sheet opens at it
+        val layout = snapshotFlow { listState.layoutInfo }.first { it.visibleItemsInfo.isNotEmpty() }
+        val shown = layout.visibleItemsInfo.any {
+            it.index == target && it.offset >= layout.viewportStartOffset && it.offset + it.size <= layout.viewportEndOffset
+        }
+        if (!shown) listState.scrollToItem(target)
+    }
     HiFiSheetPanel(onDismiss = onDismiss, side = side, sheetHeight = 0.78f, panelWidth = if (car) (760f * carScale).dp else 560.dp, glass = true) { landscape ->
         val d = RowDims(big = car && landscape, factor = if (car && landscape) carScale else 1f)
         QueueSheetHeader(
@@ -140,14 +158,34 @@ internal fun QueueSwitcherSheet(
             newLabel = newLabel
         )
         LazyColumn(
-            Modifier.fillMaxWidth().weight(1f),
+            state = listState,
+            modifier = Modifier.fillMaxWidth().weight(1f),
             contentPadding = PaddingValues(horizontal = if (landscape) d.dp(14f, 20f) else d.dp(8f, 14f), vertical = if (landscape) d.dp(8f, 10f) else d.dp(4f, 6f)),
             verticalArrangement = Arrangement.spacedBy(if (landscape) d.dp(8f, 10f) else d.dp(4f, 6f))
         ) {
             if (radio != null) {
                 item(key = "keep") { KeepRow(keepHistory, onKeepHistory, d) }
             }
-            queueItems(rows, state, d, onSelect, onLongPress)
+            items(
+                entries,
+                key = { entry ->
+                    when (entry) {
+                        is QueueListEntry.Header -> "account:${entry.tag.key}"
+                        is QueueListEntry.Queue -> entry.row.id
+                    }
+                }
+            ) { entry ->
+                when (entry) {
+                    is QueueListEntry.Header -> AccountHeader(entry.tag, big = d.big, plusMissing = entry.tag.key in state.plusBlocked)
+                    is QueueListEntry.Queue -> QueueRow(
+                        entry.row, d,
+                        onClick = { onSelect(entry.row) },
+                        onLongClick = if (d.big || onLongPress == null) null else ({ onLongPress(entry.row) }),
+                        mark = entry.mark,
+                        dim = entry.dim
+                    )
+                }
+            }
             if (removed.isNotEmpty()) {
                 item(key = "removed") { RemovedRow(removed.size, removedOpen) { removedOpen = !removedOpen } }
                 if (removedOpen) {
@@ -182,32 +220,32 @@ internal fun QueueSwitcherSheet(
     }
 }
 
+/** One row of the switcher's list: an account header or a queue. */
+private sealed interface QueueListEntry {
+    data class Header(val tag: AccountTag) : QueueListEntry
+    data class Queue(val row: QueueRowState, val mark: AccountTag?, val dim: Boolean) : QueueListEntry
+}
+
 /**
- * The rows of a list, grouped by account or flat (D64): grouped — a header per account, its My Wave first, no
+ * The list as it is drawn, grouped by account or flat (D64): grouped — a header per account, its My Wave first, no
  * markers; flat — a marker on every row. With one account neither (D58). Queues of no account lead, headerless.
  */
-private fun LazyListScope.queueItems(
-    rows: List<QueueRowState>,
-    state: QueueSwitcherUiState,
-    d: RowDims,
-    onSelect: (QueueRowState) -> Unit,
-    onLongPress: ((QueueRowState) -> Unit)?
-) {
-    val longPress = { row: QueueRowState -> if (d.big || onLongPress == null) null else ({ onLongPress(row) }) }
+private fun queueEntries(rows: List<QueueRowState>, state: QueueSwitcherUiState): List<QueueListEntry> = buildList {
     if (!state.multiAccount || !state.grouped) {
-        items(rows, key = { it.id }) { row ->
-            QueueRow(row, d, onClick = { onSelect(row) }, onLongClick = longPress(row), mark = if (state.multiAccount) state.tagOf(row.account) else null, dim = state.isBlocked(row))
+        rows.forEach { row ->
+            add(QueueListEntry.Queue(row, mark = if (state.multiAccount) state.tagOf(row.account) else null, dim = state.isBlocked(row)))
         }
-        return
+        return@buildList
     }
-    val unbound = rows.filter { state.tagOf(it.account) == null }
-    items(unbound, key = { it.id }) { row -> QueueRow(row, d, onClick = { onSelect(row) }, onLongClick = longPress(row)) }
+    rows.filter { state.tagOf(it.account) == null }.forEach { row ->
+        add(QueueListEntry.Queue(row, mark = null, dim = false))
+    }
     state.accounts.forEach { tag ->
         // Stable: the account's My Wave first, the rest in the manual order
         val group = rows.filter { it.account == tag.key }.sortedBy { if (it.kind == QueueKind.WAVE) 0 else 1 }
         if (group.isEmpty()) return@forEach
-        item(key = "account:${tag.key}") { AccountHeader(tag, big = d.big, plusMissing = tag.key in state.plusBlocked) }
-        items(group, key = { it.id }) { row -> QueueRow(row, d, onClick = { onSelect(row) }, onLongClick = longPress(row), dim = state.isBlocked(row)) }
+        add(QueueListEntry.Header(tag))
+        group.forEach { row -> add(QueueListEntry.Queue(row, mark = null, dim = state.isBlocked(row))) }
     }
 }
 
