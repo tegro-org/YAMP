@@ -119,9 +119,10 @@ class TwoAccountsFixture(prefix: String) {
         override val io get() = Dispatchers.Unconfined
         override val default get() = Dispatchers.Unconfined
     }
+    val jellyfinClients = JellyfinClients(OkHttpClient.Builder().addInterceptor(service).build(), jellyfin, context)
     val registry = ProviderRegistry(
         auth, YandexStreamResolver.Factory(NoLinks, dispatchers) { null }, library, playlists, SearchRepository(clients), catalog,
-        jellyfin, JellyfinClients(OkHttpClient.Builder().addInterceptor(service).build(), jellyfin, context), JellyfinDatabases(context),
+        jellyfin, jellyfinClients, JellyfinDatabases(context),
         org.tegro.yamp.data.player.SoundMode(kotlinx.coroutines.flow.flowOf(false), {}, { true })
     )
 

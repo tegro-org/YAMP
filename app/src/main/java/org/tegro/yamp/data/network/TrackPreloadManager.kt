@@ -105,15 +105,21 @@ class TrackPreloadManager @Inject constructor(
 
     /**
      * The best stream for keeping offline, ignoring any copy already downloaded.
-     * Null when the track has no playable stream or the network failed.
+     * Null when the track has no playable stream or the network failed; [onError] hears what failed (the downloader
+     * tells a refused account from a missing track).
      */
-    suspend fun resolveForDownload(trackId: String, account: AccountId? = null): ResolvedStream? = withContext(Dispatchers.IO) {
+    suspend fun resolveForDownload(
+        trackId: String,
+        account: AccountId? = null,
+        onError: (Exception) -> Unit = {}
+    ): ResolvedStream? = withContext(Dispatchers.IO) {
         try {
             resolveFor(accountOf(account), trackId)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e("TrackPreloadManager", "Error resolving download for $trackId", e)
+            onError(e)
             null
         }
     }

@@ -25,6 +25,7 @@ import org.tegro.yamp.data.player.LinkState
 import org.tegro.yamp.data.player.ReactionDownloads
 import org.tegro.yamp.data.player.TrackReactions
 import org.tegro.yamp.data.repository.RadioRepository
+import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.account.accountId
 import org.tegro.yamp.domain.provider.ProviderError
 
@@ -59,11 +60,11 @@ class TrackReactionsAccountTest {
                 }
             },
             object : ReactionDownloads {
-                override suspend fun remove(trackId: String) {
-                    files += "remove $trackId"
+                override suspend fun remove(trackId: String, by: AccountId?) {
+                    files += "remove $trackId by ${by?.value}"
                 }
-                override suspend fun download(trackId: String) {
-                    files += "download $trackId"
+                override suspend fun download(trackId: String, account: AccountId?) {
+                    files += "download $trackId for ${account?.value}"
                 }
             },
             { f.registry.provider(it)?.favorites },
@@ -92,11 +93,12 @@ class TrackReactionsAccountTest {
         f.await("unlike") { f.writes().size == 2 }
         assertEquals(listOf("2"), likedOf(f.idB))
         assertEquals("POST /users/302/likes/tracks/remove · token-b", f.writes().last())
-        assertTrue("another account's like moves no file yet (rows 18, 19 are the next step)", files.isEmpty())
+        f.await("files") { files.size == 2 }
+        assertEquals("rows 18, 19: the files follow B", listOf("download 9 for ${f.idB.value}", "remove 9 by ${f.idB.value}"), files.toList())
     }
 
     @Test
-    fun unlikingInTheOtherAccountATrackBothLikeLeavesTheContextsLikeAndFile() {
+    fun unlikingInTheOtherAccountATrackBothLikeLeavesTheContextsLike() {
         f.liked[f.b.uid] = listOf("1", "2")
         runBlocking { f.library.syncLikes(f.idB) }
         f.requests.clear()
@@ -104,17 +106,19 @@ class TrackReactionsAccountTest {
         f.await("unlike") { f.writes().isNotEmpty() }
         assertEquals(listOf("POST /users/302/likes/tracks/remove · token-b"), f.writes())
         assertEquals(setOf("1"), f.library.likedIds.value)
-        assertTrue(files.isEmpty())
+        // Whether the file stays is the downloads' decision, which knows who else likes it (LikedDownloadsTest)
+        f.await("files") { files.isNotEmpty() }
+        assertEquals(listOf("remove 1 by ${f.idB.value}"), files.toList())
     }
 
     @Test
     fun theContextsHeartWorksAsBeforeWithOrWithoutItsAccountNamed() {
         reactions.toggleLike(f.track("9"))
-        f.await("like") { files.contains("download 9") }
+        f.await("like") { files.contains("download 9 for ${f.idA.value}") }
         assertEquals(setOf("9", "1"), f.library.likedIds.value)
 
         reactions.toggleLike(f.track("9"), f.idA)
-        f.await("unlike") { files.contains("remove 9") }
+        f.await("unlike") { files.contains("remove 9 by ${f.idA.value}") }
         assertEquals(setOf("1"), f.library.likedIds.value)
         assertEquals(
             listOf("POST /users/301/likes/tracks/add-multiple · token-a", "POST /users/301/likes/tracks/remove · token-a"),
@@ -186,7 +190,8 @@ class TrackReactionsAccountTest {
         )
         assertEquals(listOf("1"), likedOf(f.idA))
         assertEquals("B's likes are B's", setOf("2"), f.library.likedIds.value)
-        assertTrue("the context moved on: no download is asked of it", files.isEmpty())
+        f.await("files") { files.isNotEmpty() }
+        assertEquals("row 18: A's liked track comes back for A", listOf("download 1 for ${f.idA.value}"), files.toList())
         assertEquals(listOf("disliked 1", "back 1"), queueCalls)
         scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
     }

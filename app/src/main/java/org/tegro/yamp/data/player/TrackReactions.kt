@@ -6,6 +6,7 @@ import android.util.Log
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.launchIn
 import org.tegro.yamp.data.download.DownloadScheduler
+import org.tegro.yamp.data.download.LikedDownloads
 import org.tegro.yamp.data.provider.ProviderRegistry
 import org.tegro.yamp.data.provider.yandex.editErrorOf
 import org.tegro.yamp.domain.account.AccountId
@@ -18,7 +19,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import org.tegro.yamp.data.provider.yandex.toYandexTrack
 import org.tegro.yamp.domain.media.Track
-import org.tegro.yamp.data.network.TrackDownloadManager
 import org.tegro.yamp.data.provider.yandex.repository.LibraryRepository
 import org.tegro.yamp.data.repository.RadioRepository
 import kotlinx.coroutines.CoroutineScope
@@ -60,7 +60,7 @@ class TrackReactions internal constructor(
         libraryRepository: LibraryRepository,
         radioRepository: RadioRepository,
         playbackController: PlaybackController,
-        downloadManager: TrackDownloadManager,
+        likedDownloads: LikedDownloads,
         downloadScheduler: DownloadScheduler,
         registry: ProviderRegistry,
         authRepository: AuthRepository
@@ -73,10 +73,9 @@ class TrackReactions internal constructor(
             }
         },
         object : ReactionDownloads {
-            override suspend fun remove(trackId: String) {
-                downloadManager.removeTrack(trackId)
-            }
-            override suspend fun download(trackId: String) = downloadScheduler.downloadTrack(trackId, auto = true)
+            override suspend fun remove(trackId: String, by: AccountId?) = likedDownloads.removeUnlessLiked(trackId, by)
+            override suspend fun download(trackId: String, account: AccountId?) =
+                downloadScheduler.downloadTrack(trackId, account, auto = true)
         },
         { registry.provider(it)?.favorites },
         { authRepository.getActiveAccount()?.accountId() }
@@ -108,9 +107,9 @@ class TrackReactions internal constructor(
         if (track.isRadio) stationId(track) in favoriteStationIds.value else track.idString in likedTrackIds.value
 
     /**
-     * The heart: like / unlike a track in [account] (null: the context's), favourite a station. A new like of the
-     * context account is downloaded when its auto-download is on, an unlike removes the file. Another account's
-     * like leaves the files alone: downloads by account are 5a-5's next step.
+     * The heart: like / unlike a track in [account] (null: the context's), favourite a station. A new like is
+     * downloaded when that account's auto-download is on; an unlike removes the file unless another account likes
+     * the track (5a-5).
      */
     fun toggleLike(track: Track, account: AccountId? = null) {
         if (track.isRadio) {
@@ -124,15 +123,13 @@ class TrackReactions internal constructor(
         }
         val trackId = track.idString
         val like = trackId !in likedTrackIds.value
+        val by = contextAccount()
         libraryRepository.changeLike(track.toYandexTrack(), like) { failure ->
             if (failure != null) {
                 _refusals.tryEmit(editErrorOf(failure))
                 return@changeLike
             }
-            scope.launch {
-                if (!like) downloads.remove(trackId)
-                else downloads.download(trackId)
-            }
+            followLike(trackId, like, by)
         }
     }
 
@@ -140,7 +137,17 @@ class TrackReactions internal constructor(
         val favorites = favoritesOf(account) ?: return
         scope.launch {
             val like = track.ref !in favorites.likedIds.first()
-            (favorites.set(track, like) as? Outcome.Err)?.let { _refusals.tryEmit(it.error) }
+            when (val result = favorites.set(track, like)) {
+                is Outcome.Err -> _refusals.tryEmit(result.error)
+                is Outcome.Ok -> followLike(track.idString, like, account)
+            }
+        }
+    }
+
+    /** The files after a like or unlike that stands. */
+    private fun followLike(trackId: String, like: Boolean, account: AccountId?) {
+        scope.launch {
+            if (like) downloads.download(trackId, account) else downloads.remove(trackId, account)
         }
     }
 
@@ -159,20 +166,20 @@ class TrackReactions internal constructor(
         val account = contextAccount()
         val wasLiked = libraryRepository.dislike(track.toYandexTrack(), account)
         val undo = queue.onTrackDisliked(track.idString)
-        scope.launch { downloads.remove(track.idString) }
+        scope.launch { downloads.remove(track.idString, account) }
         _dislikes.tryEmit(Dislike(track, wasLiked, undo, account))
     }
 
     /**
      * Undo of [dislike]: the track leaves the dislikes (liked again if it was), comes back to its place in the
      * queue and, if it was playing, plays on from where it was. A liked track is downloaded again when
-     * auto-download is on.
+     * its account's auto-download is on.
      */
     fun undoDislike(dislike: Dislike) {
         libraryRepository.undoDislike(dislike.track.toYandexTrack(), dislike.wasLiked, dislike.account)
         queue.undoDislike(dislike.queue)
-        if (dislike.wasLiked && dislike.account == contextAccount()) {
-            scope.launch { downloads.download(dislike.track.idString) }
+        if (dislike.wasLiked) {
+            scope.launch { downloads.download(dislike.track.idString, dislike.account) }
         }
     }
 
@@ -201,8 +208,11 @@ internal interface DislikeQueue {
 
 /** What a like does to the files on the device. */
 internal interface ReactionDownloads {
-    suspend fun remove(trackId: String)
-    suspend fun download(trackId: String)
+    /** [by] no longer likes it: the file goes unless another account likes the track. */
+    suspend fun remove(trackId: String, by: AccountId?)
+
+    /** [account] likes it: downloaded when that account's auto-download is on. */
+    suspend fun download(trackId: String, account: AccountId?)
 }
 
 /** A track dislike that can still be undone with [TrackReactions.undoDislike]. */

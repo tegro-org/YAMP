@@ -47,6 +47,7 @@ class AccountSessionManager @Inject constructor(
     private val cacheManager: PlaylistCacheManager,
     private val downloadManager: TrackDownloadManager,
     private val downloadScheduler: DownloadScheduler,
+    private val likedDownloadActivity: org.tegro.yamp.data.download.DownloadActivity,
     private val httpClient: dagger.Lazy<okhttp3.OkHttpClient>,
     private val accountKeys: AccountKeyMigration,
     private val streamCache: org.tegro.yamp.data.player.StreamCache,
@@ -85,6 +86,9 @@ class AccountSessionManager @Inject constructor(
     private val wavesEnsured = mutableSetOf<AccountId>()
 
     init {
+        // Any account's likes changed by a sync (start, pull, an account entered, its page opened): the files of the
+        // accounts with auto-download on follow (5a-5)
+        libraryRepository.likesChanged.onEach { downloadScheduler.downloadAllLiked(auto = true) }.launchIn(scope)
         // The user moved into another account by making a queue of it active (D56): show that account's lists
         playbackController.accountEntered.onEach {
             loadCached()
@@ -133,14 +137,13 @@ class AccountSessionManager @Inject constructor(
     }
 
     /**
-     * Likes only (pull-to-refresh); new likes are downloaded when the account's auto-download is on. Returns once the
+     * Likes only (pull-to-refresh); new likes are downloaded when their account's auto-download is on. Returns once the
      * context account's are in; every other Yandex account's follow in the background (5a-5), unless read within
      * [othersMaxAgeMs].
      */
     suspend fun syncLikes(othersMaxAgeMs: Long = 0L) {
         libraryRepository.loadCached()
-        val changed = libraryRepository.syncLikes()
-        if (changed) downloadScheduler.downloadAllLiked(auto = true)
+        libraryRepository.syncLikes()
         scope.launch { syncOtherLikes(othersMaxAgeMs) }
     }
 
@@ -299,6 +302,16 @@ class AccountSessionManager @Inject constructor(
         val leavingIds = leaving.map { it.accountId() }.toSet()
         // Signing in again refreshes it again (D62: its queues come back there)
         leaving.forEach { refreshGate.forget(it.uid) }
+        // A download still running for a leaving account fetches nothing more for it, and its likes keep no file
+        if (!keepCredentials) likedDownloadActivity.leaving(leavingIds)
+        try {
+            leave(leaving, leavingIds, keepCredentials)
+        } finally {
+            likedDownloadActivity.left(leavingIds)
+        }
+    }
+
+    private suspend fun leave(leaving: List<UserAccount>, leavingIds: Set<AccountId>, keepCredentials: Boolean) {
         val staying = authRepository.getAllAccounts().filter { it.accountId() !in leavingIds }
         // The last Yandex account leaving while Jellyfin stays: its default queue takes over
         val fallback = playbackController.fallbackAccount(leavingIds)

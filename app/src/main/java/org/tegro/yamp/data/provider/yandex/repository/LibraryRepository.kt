@@ -18,6 +18,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -72,6 +76,10 @@ class LibraryRepository @Inject constructor(
     private val _likesSyncFailed = MutableStateFlow(false)
     /** The last sync of the shown account's likes failed (no network, server error); cleared by its next successful one. */
     val likesSyncFailed: StateFlow<Boolean> = _likesSyncFailed.asStateFlow()
+
+    private val _likesChanged = MutableSharedFlow<AccountId>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    /** An account whose likes a sync found changed, whichever account the context is: their files follow. */
+    val likesChanged: SharedFlow<AccountId> = _likesChanged.asSharedFlow()
 
     private val _weeklyHits = MutableStateFlow<List<TrackDetailsDto>>(emptyList())
     val weeklyHits: StateFlow<List<TrackDetailsDto>> = _weeklyHits.asStateFlow()
@@ -287,6 +295,7 @@ class LibraryRepository @Inject constructor(
             revision?.let { cacheManager.saveLikesRevision(folder, it) }
             if (!metaCurrent && fetched.size >= missing.size / 2) cacheManager.markLikesMetaCurrent(folder)
             synced(folder)
+            _likesChanged.tryEmit(AccountId(folder))
             return SyncResult(true)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
