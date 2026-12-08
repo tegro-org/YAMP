@@ -3,9 +3,11 @@ package org.tegro.yamp.presentation.media
 import androidx.compose.runtime.staticCompositionLocalOf
 import org.tegro.yamp.domain.account.Provider
 import org.tegro.yamp.domain.media.Album
-import org.tegro.yamp.domain.media.AlbumKind
 import org.tegro.yamp.domain.media.Artist
 import org.tegro.yamp.domain.provider.ArtistPage
+import org.tegro.yamp.domain.provider.artistAppearances
+import org.tegro.yamp.domain.provider.artistReleases
+import org.tegro.yamp.domain.provider.artistTracks
 import org.tegro.yamp.domain.provider.PlaylistOp
 import org.tegro.yamp.domain.queue.MediaRef
 import org.tegro.yamp.domain.queue.service
@@ -133,33 +135,31 @@ enum class ArtistChoice { ALBUMS, POPULAR }
 /** What the artist dialog shows for each choice. */
 data class ArtistCounts(
     val albums: Int,
+    /** All tracks on those albums: an upper bound, only the ones crediting the artist are taken. */
     val albumTracks: Int,
-    /** Albums, singles and compilations together, when they are taken too. */
+    /** The artist's own albums, singles and compilations together, when they are taken too. */
     val releases: Int,
     val releaseTracks: Int,
     val popular: Int,
-    /** The artist has singles or compilations: the switch shows only then. */
+    /** Other artists' releases taken too, counted apart from the tracks. */
+    val appearances: Int,
+    /** The artist has singles, compilations or appearances: the switch shows only then. */
     val hasExtras: Boolean
 )
 
-/**
- * The releases "all albums" takes, oldest first (a release without a year last, the page's order kept among
- * equals): proper albums, plus singles and compilations when [withExtras].
- */
-fun artistReleases(page: ArtistPage, withExtras: Boolean): List<Album> {
-    val own = if (withExtras) page.albums + page.alsoAlbums else page.albums.filter { it.kind == AlbumKind.ALBUM }
-    return own.distinctBy { it.ref }.sortedWith(compareBy(nullsLast()) { it.year })
-}
-
+/** The dialog's numbers: only what is known without loading the releases (see [artistReleases], [artistTracks]). */
 fun artistCounts(page: ArtistPage): ArtistCounts {
+    val appearances = artistAppearances(page).mapTo(HashSet()) { it.ref }
     val albums = artistReleases(page, withExtras = false)
-    val releases = artistReleases(page, withExtras = true)
+    val releases = artistReleases(page, withExtras = true).filter { it.ref !in appearances }
+    fun tracksOf(list: List<Album>) = list.sumOf { it.trackCount }
     return ArtistCounts(
         albums = albums.size,
-        albumTracks = albums.sumOf { it.trackCount },
+        albumTracks = tracksOf(albums),
         releases = releases.size,
-        releaseTracks = releases.sumOf { it.trackCount },
+        releaseTracks = tracksOf(releases),
         popular = page.popularTracks.size,
-        hasExtras = releases.size > albums.size
+        appearances = appearances.size,
+        hasExtras = releases.size > albums.size || appearances.isNotEmpty()
     )
 }

@@ -111,7 +111,10 @@ class JellyfinLibrary(
                 sortOrder = DESCENDING, fields = FIELDS
             ).items
         )
-    }.map { dto -> ArtistPage(mappers.artist(dto.head), dto.popular.map(mappers::track), dto.albums.map { mappers.album(it) }) }
+    }.map { dto ->
+        // Artist ids come from the tags: "all of the artist" also matches a credit by name
+        ArtistPage(mappers.artist(dto.head), dto.popular.map(mappers::track), dto.albums.map { mappers.album(it) }, matchNames = true)
+    }
 
     /** The playlist with its tracks in playlist order. */
     suspend fun playlist(itemId: String): Outcome<Playlist> = fetch("playlist:$itemId", ItemWithItemsDto.serializer()) {

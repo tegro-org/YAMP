@@ -3,15 +3,10 @@ package org.tegro.yamp.presentation.media
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import org.tegro.yamp.data.account.AccountContext
 import org.tegro.yamp.data.player.PlayRequests
 import org.tegro.yamp.data.player.PlaybackController
@@ -24,6 +19,7 @@ import org.tegro.yamp.domain.media.Track
 import org.tegro.yamp.domain.provider.ArtistPage
 import org.tegro.yamp.domain.provider.Catalog
 import org.tegro.yamp.domain.provider.Outcome
+import org.tegro.yamp.domain.provider.artistTracks
 import org.tegro.yamp.domain.queue.MediaRef
 import org.tegro.yamp.domain.queue.fitsQueueOf
 import javax.inject.Inject
@@ -109,7 +105,10 @@ class MediaActionsViewModel @Inject constructor(
         _artistDialog.value = null
     }
 
-    /** The dialog's "Add" / "Play": the chosen tracks in release order, then the action, one queue operation. */
+    /**
+     * The dialog's "Add" / "Play": the chosen tracks in release order ([artistTracks]: from every release only those
+     * crediting the artist), then the action, one queue operation.
+     */
     fun artistAction(
         choice: ArtistChoice,
         withExtras: Boolean,
@@ -124,7 +123,7 @@ class MediaActionsViewModel @Inject constructor(
         viewModelScope.launch {
             val tracks = when (choice) {
                 ArtistChoice.POPULAR -> page.popularTracks
-                ArtistChoice.ALBUMS -> loadAlbums(artistReleases(page, withExtras).map { it.ref })
+                ArtistChoice.ALBUMS -> artistTracks(page, withExtras, ::albumTracks)
             }
             if (tracks.isEmpty()) onFailed() else apply(state.target, state.action, tracks, onAddTo, onDone, onAddToPlaylist)
         }
@@ -182,20 +181,10 @@ class MediaActionsViewModel @Inject constructor(
     private suspend fun albumTracks(ref: MediaRef): List<Track>? =
         (catalogOf(ref)?.album(ref) as? Outcome.Ok)?.value?.tracks
 
-    /** Every album's tracks, a few requests at a time, in the given order; an album that fails is left out. */
-    private suspend fun loadAlbums(refs: List<MediaRef>): List<Track> = coroutineScope {
-        val gate = Semaphore(PARALLEL_LOADS)
-        refs.map { ref -> async { gate.withPermit { albumTracks(ref).orEmpty() } } }.awaitAll().flatten()
-    }
-
     private fun catalogOf(ref: MediaRef): Catalog? = accountOf(ref)?.let(registry::provider)?.catalog
 
     /** Yandex: the context account (D56); Jellyfin: the signed-in account on the item's server (D78). */
     private fun accountOf(ref: MediaRef): AccountId? =
         if (ref.providerType == MediaRef.PROVIDER_YANDEX) accountContext.current()
         else accountContext.accountOf(org.tegro.yamp.domain.queue.TrackRef.of(ref.provider, ref.id))
-
-    private companion object {
-        const val PARALLEL_LOADS = 4
-    }
 }

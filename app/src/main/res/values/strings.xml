@@ -680,7 +680,11 @@
     <string name="media_target_queue">Then choose the queue.</string>
     <string name="media_target_playlist">Then choose the playlist.</string>
     <string name="media_all_albums">All albums · release order</string>
-    <string name="media_with_extras">Include singles and compilations</string>
+    <string name="media_with_extras">Include singles, compilations and appearances</string>
+    <string name="media_own_tracks_only">Only tracks this artist is credited on.</string>
+    <string name="media_tracks_up_to" tools:ignore="PluralsCandidate">tracks: up to %d</string>
+    <string name="media_plus_appearances">%1$s + appearances</string>
+    <string name="media_appearances_only">Appearances on other releases</string>
     <string name="media_popular">Popular tracks</string>
     <string name="media_add">Add</string>
     <string name="media_play">Play</string>

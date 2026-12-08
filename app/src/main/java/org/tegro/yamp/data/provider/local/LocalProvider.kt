@@ -110,11 +110,16 @@ class LocalProvider(
             val s = index.snapshot()
             val found = s.artistsByRef[artist.value] ?: return Outcome.Err(ProviderError.NotFound)
             val albums = s.albums.filter { it.key in found.albumKeys }
+            val theirs = found.tracks.toSet()
             return Outcome.Ok(
                 ArtistPage(
                     artist = artist(s, found),
-                    popularTracks = albums.flatMap { it.tracks }.filter { it in found.tracks }.map { track(s, it) },
-                    albums = albums.map { album(s, it) }
+                    popularTracks = albums.flatMap { it.tracks }.filter { it in theirs }.map { track(s, it) },
+                    albums = albums.map { album(s, it) },
+                    // Not theirs: a compilation without an album artist
+                    guestAlbums = albums.filter { album -> album.artists.none { LocalRefs.artist(it) == found.ref } }.map { it.ref }.toSet(),
+                    matchNames = true,
+                    unknownArtist = LocalRefs.artist("")
                 )
             )
         }

@@ -128,14 +128,22 @@ interface Search {
 }
 
 /**
- * An artist's page: who, their popular tracks and their albums. [alsoAlbums]: compilations they appear on, not
- * listed on the page (a provider without them leaves it empty).
+ * An artist's page: who, their popular tracks and their albums. [alsoAlbums]: other artists' releases they appear
+ * on, not listed on the page (a provider without them leaves it empty). Taking "all of the artist" goes through
+ * [artistTracks], which takes from every release only the tracks crediting the artist; the rest of these fields are
+ * for it.
  */
 data class ArtistPage(
     val artist: Artist,
     val popularTracks: List<Track>,
     val albums: List<Album>,
-    val alsoAlbums: List<Album> = emptyList()
+    val alsoAlbums: List<Album> = emptyList(),
+    /** Releases listed in [albums] that are not the artist's own (a compilation on the device). */
+    val guestAlbums: Set<MediaRef> = emptySet(),
+    /** The provider's artist ids come from tags: a credit also counts when it names the artist among several. */
+    val matchNames: Boolean = false,
+    /** What the provider puts on a track that names no artist; null where such a track has no credits at all. */
+    val unknownArtist: MediaRef? = null
 )
 
 /** Pages of the service's catalog, readable by any account. */

@@ -113,8 +113,8 @@ class YandexProvider(
                 who,
                 brief.popularTracks.map { it.toTrack() },
                 brief.albums.mapNotNull { it.toAlbum() },
-                // Compilations the artist is on: "add the artist" with singles and compilations takes them too
-                brief.alsoAlbums.mapNotNull { it.toAlbum()?.copy(kind = org.tegro.yamp.domain.media.AlbumKind.COMPILATION) }
+                // Other artists' releases the artist appears on: "add the artist" takes only their tracks of these
+                brief.alsoAlbums.mapNotNull { it.toAlbum() }
             )
         }
 

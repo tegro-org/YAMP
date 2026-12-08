@@ -201,7 +201,11 @@
     <string name="media_target_queue">Затем выберите очередь.</string>
     <string name="media_target_playlist">Затем выберите плейлист.</string>
     <string name="media_all_albums">Все альбомы · по дате выхода</string>
-    <string name="media_with_extras">Добавить синглы и сборники</string>
+    <string name="media_with_extras">Добавить синглы, сборники и участие</string>
+    <string name="media_own_tracks_only">Только треки, где указан этот исполнитель.</string>
+    <string name="media_tracks_up_to">треков: до %d</string>
+    <string name="media_plus_appearances">%1$s + участие</string>
+    <string name="media_appearances_only">Участие в чужих релизах</string>
     <string name="media_popular">Популярные треки</string>
     <string name="media_add">Добавить</string>
     <string name="media_play">Слушать</string>

@@ -363,7 +363,7 @@ private fun MenuRow(icon: ImageVector, text: String, note: String? = null, dange
     }
 }
 
-/** "Add «artist»": all albums (release order, singles and compilations optional) or the popular tracks. */
+/** "Add «artist»": all albums (release order; singles, compilations and appearances optional) or the popular tracks. */
 @Composable
 internal fun ArtistAddDialog(state: ArtistDialogState, onConfirm: (ArtistChoice, Boolean) -> Unit, onDismiss: () -> Unit) {
     var choice by rememberSaveable { mutableStateOf(ArtistChoice.ALBUMS) }
@@ -372,7 +372,7 @@ internal fun ArtistAddDialog(state: ArtistDialogState, onConfirm: (ArtistChoice,
     val page = state.page
     val counts = remember(page) { page?.let(::artistCounts) }
     // Nothing in release order (only singles) or no popular list: the other choice is the only one
-    val albumsEmpty = counts != null && counts.releases == 0
+    val albumsEmpty = counts != null && counts.releases == 0 && counts.appearances == 0
     val popularEmpty = counts != null && counts.popular == 0
     val effective = when {
         albumsEmpty -> ArtistChoice.POPULAR
@@ -408,18 +408,13 @@ internal fun ArtistAddDialog(state: ArtistDialogState, onConfirm: (ArtistChoice,
                 state.failed -> Text(stringResource(R.string.media_load_failed), color = HiFi.Danger, fontSize = 14.sp)
                 counts == null -> Text(stringResource(R.string.media_loading), fontSize = 14.sp)
                 else -> {
-                    val albumsLine = if (extras) {
-                        "${russianQuantityString(counts.releases, R.string.media_releases_one, R.string.media_releases_few, R.string.media_releases_many)} · " +
-                            russianQuantityString(counts.releaseTracks, R.string.tracks_count_one, R.string.tracks_count_few, R.string.tracks_count_many)
-                    } else {
-                        "${russianQuantityString(counts.albums, R.string.media_albums_one, R.string.media_albums_few, R.string.media_albums_many)} · " +
-                            russianQuantityString(counts.albumTracks, R.string.tracks_count_one, R.string.tracks_count_few, R.string.tracks_count_many)
-                    }
+                    val albumsLine = artistAlbumsLine(counts, extras)
                     ChoiceOption(
                         selected = effective == ArtistChoice.ALBUMS,
                         enabled = !albumsEmpty,
                         title = stringResource(R.string.media_all_albums),
                         count = albumsLine,
+                        note = stringResource(R.string.media_own_tracks_only),
                         onSelect = { choice = ArtistChoice.ALBUMS }
                     ) {
                         if (counts.hasExtras) {
@@ -427,7 +422,12 @@ internal fun ArtistAddDialog(state: ArtistDialogState, onConfirm: (ArtistChoice,
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.padding(start = 34.dp, top = 10.dp)
                             ) {
-                                Text(stringResource(R.string.media_with_extras), color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                                Text(
+                                    stringResource(R.string.media_with_extras),
+                                    color = Color.White,
+                                    fontSize = 14.sp,
+                                    modifier = Modifier.weight(1f).padding(end = 12.dp)
+                                )
                                 HiFiSwitch(checked = extras, onCheckedChange = { extras = it; choice = ArtistChoice.ALBUMS })
                             }
                         }
@@ -445,6 +445,23 @@ internal fun ArtistAddDialog(state: ArtistDialogState, onConfirm: (ArtistChoice,
     }
 }
 
+/**
+ * "9 albums · tracks: up to 96": how many credit the artist is known only once the releases are loaded. With the
+ * switch on the listed releases, plus "+ appearances" without a number.
+ */
+@Composable
+private fun artistAlbumsLine(counts: ArtistCounts, extras: Boolean): String {
+    if (extras && counts.releases == 0) return stringResource(R.string.media_appearances_only)
+    val releases = if (extras) {
+        russianQuantityString(counts.releases, R.string.media_releases_one, R.string.media_releases_few, R.string.media_releases_many)
+    } else {
+        russianQuantityString(counts.albums, R.string.media_albums_one, R.string.media_albums_few, R.string.media_albums_many)
+    }
+    val tracks = stringResource(R.string.media_tracks_up_to, if (extras) counts.releaseTracks else counts.albumTracks)
+    val line = "$releases · $tracks"
+    return if (extras && counts.appearances > 0) stringResource(R.string.media_plus_appearances, line) else line
+}
+
 @Composable
 private fun ChoiceOption(
     selected: Boolean,
@@ -452,6 +469,7 @@ private fun ChoiceOption(
     title: String,
     count: String,
     onSelect: () -> Unit,
+    note: String? = null,
     extra: (@Composable () -> Unit)? = null
 ) {
     val shape = RoundedCornerShape(16.dp)
@@ -475,6 +493,7 @@ private fun ChoiceOption(
             Column(Modifier.weight(1f)) {
                 Text(title, color = if (enabled) Color.White else HiFi.TextTertiary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 Text(count, color = HiFi.TextSecondary, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp))
+                if (note != null) Text(note, color = HiFi.TextSecondary, fontSize = 12.sp)
             }
         }
         if (extra != null) Box { extra() }
