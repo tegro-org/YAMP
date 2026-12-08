@@ -316,13 +316,14 @@ class PlaybackController @Inject internal constructor(
 
     /**
      * What the wave's station hears, sent one after another in the order it happened ("started" before
-     * "finished"): one IO consumer, so a start of the station never overtakes its first track.
+     * "finished"): one IO consumer, so a start of the station never overtakes its first track. Each goes with the
+     * account it was heard under, whatever account the user is in by the time it is sent.
      */
-    private val rotorFeedback = Channel<RotorFeedbackBody>(Channel.UNLIMITED)
+    private val rotorFeedback = Channel<Pair<AccountId?, RotorFeedbackBody>>(Channel.UNLIMITED)
 
     init {
         scope.launch(Dispatchers.IO) {
-            for (item in rotorFeedback) deliverFeedback(item)
+            for ((account, item) in rotorFeedback) deliverFeedback(account, item)
         }
     }
 
@@ -896,6 +897,23 @@ class PlaybackController @Inject internal constructor(
                 enterAccountNow(it)
                 resetSeededWaveNow()
             }
+            playMyVibeNow()
+        }
+    }
+
+    /**
+     * The car's "My Wave" of an account the user is not in: the same start as [playMyVibe] gives the account in
+     * context, in [account]'s wave queue. What plays goes on until the pick is ready, and a wave by a track stays.
+     */
+    fun playMyVibeOf(account: AccountId) {
+        returnPoint = null
+        pickOp("My Wave") {
+            if (plusRefuses(account, "My Wave")) return@pickOp
+            val waveId = queueManager.waveQueue(account.value, waveName).id
+            if (active?.queue?.id != waveId) queueManager.switchTo(waveId, progress.value.takeIf { active != null && liveStation.value == null })
+            // What was heard and the saved wave are the account's before it starts, as for the account in context
+            loadUserState(account.value, restoreSession = false)
+            active?.let { followWaveStation(it) }
             playMyVibeNow()
         }
     }
@@ -3311,6 +3329,7 @@ class PlaybackController @Inject internal constructor(
      */
     private fun sendRotorFeedback(type: String, track: Track, playedSeconds: Double? = null) {
         if (authRepository.getToken().isNullOrEmpty()) return
+        val account = contextAccount
         val station = wave.station
         val batchId = wave.batchOf(track.idString)
         val includeStart = type == RotorFeedbackBody.TRACK_STARTED && wave.takeStart()
@@ -3323,13 +3342,13 @@ class PlaybackController @Inject internal constructor(
             atMs = System.currentTimeMillis(),
             includeStart = includeStart,
             playedSeconds = playedSeconds
-        ).forEach { rotorFeedback.trySend(it) }
+        ).forEach { rotorFeedback.trySend(account to it) }
     }
 
-    private suspend fun deliverFeedback(item: RotorFeedbackBody) {
-        val plus = authRepository.getActiveAccount()?.hasPlus
+    private suspend fun deliverFeedback(account: AccountId?, item: RotorFeedbackBody) {
+        val plus = authRepository.getAllAccounts().firstOrNull { it.accountId() == account }?.hasPlus
         try {
-            api.sendStationFeedback(item.station, item.body(), item.batchId)
+            clients.api(account).sendStationFeedback(item.station, item.body(), item.batchId)
             journal.record(PlaybackJournal.Kind.ROTOR, detail = RotorFeedbackLine.ok(item.type, plus))
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
