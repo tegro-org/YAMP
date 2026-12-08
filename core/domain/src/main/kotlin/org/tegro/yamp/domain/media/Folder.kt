@@ -18,5 +18,16 @@ data class Folder(
     val available: Boolean = true
 )
 
+/**
+ * The one album a folder's level holds, when every track names it: the album title and its year, for the level's
+ * head. A folder of loose files from several albums has none.
+ */
+data class FolderAlbum(val title: String, val year: Int?)
+
 /** One level of the tree: its subfolders in [NaturalOrder], then the loose tracks in disc / track order. */
-data class FolderLevel(val folders: List<Folder>, val tracks: List<Track>)
+data class FolderLevel(
+    val folders: List<Folder>,
+    val tracks: List<Track>,
+    /** The level's one album, when all its tracks are from it; providers that cannot tell leave it null. */
+    val album: FolderAlbum? = null
+)

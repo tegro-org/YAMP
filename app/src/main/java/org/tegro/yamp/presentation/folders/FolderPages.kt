@@ -467,12 +467,25 @@ private fun LevelHead(name: String, cover: String?, level: FolderLevel?, absent:
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(name, color = Color.White, fontSize = 22.sp, lineHeight = 27.sp, fontWeight = FontWeight.ExtraBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            val album = level?.album
+            // The album's name under the folder's, unless the folder is already named after it
+            val albumShown = album != null && !sameFolderName(album.title, name)
+            if (album != null && albumShown) {
+                Text(
+                    album.title,
+                    style = HiFiType.Caption,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
+            }
             level?.let { l ->
                 val parts = listOfNotNull(
+                    l.album?.year?.toString(),
                     l.folders.size.takeIf { it > 0 }?.let { foldersCount(it) },
                     l.tracks.size.takeIf { it > 0 }?.let { russianQuantityString(it, R.string.tracks_count_one, R.string.tracks_count_few, R.string.tracks_count_many) }
                 )
-                if (parts.isNotEmpty()) Text(parts.joinToString(" · "), style = HiFiType.Caption, modifier = Modifier.padding(top = 6.dp))
+                if (parts.isNotEmpty()) Text(parts.joinToString(" · "), style = HiFiType.Caption, modifier = Modifier.padding(top = if (albumShown) 2.dp else 6.dp))
             }
         }
     }
@@ -483,6 +496,12 @@ private fun LevelHead(name: String, cover: String?, level: FolderLevel?, absent:
     }
     if (absent != null) AbsentVolumeBanner(absent, Modifier.padding(top = 14.dp))
 }
+
+/** Whether the folder already carries the album's name, read as the user reads it. */
+private fun sameFolderName(album: String, folder: String): Boolean =
+    album.trim().replace(SPACES, " ").equals(folder.trim().replace(SPACES, " "), ignoreCase = true)
+
+private val SPACES = Regex("""\s+""")
 
 /** "USB “KINGSTON” is not connected" · "Its tracks play again once it is connected." (canvas `LoBanner`). */
 @Composable

@@ -5,6 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.tegro.yamp.domain.media.FolderAlbum
 import org.tegro.yamp.domain.media.FolderLevel
 import org.tegro.yamp.domain.provider.Outcome
 import java.io.IOException
@@ -22,6 +23,8 @@ class JellyfinFoldersTest {
 
     private val musicView = "0000000000000000000000000000b00b"
     private val tree = "0000000000000000000000000000b005"
+    private val albumTree = "0000000000000000000000000000b006"
+    private val mixedTree = "0000000000000000000000000000b007"
 
     private class MapCache : JellyfinListCache {
         val map = mutableMapOf<String, String>()
@@ -53,6 +56,8 @@ class JellyfinFoldersTest {
                 recursive == true && parentId == tree -> result("folder-tracks.json")
                 parentId == musicView -> result("folder-root.json")
                 parentId == tree -> result("folder-level.json")
+                parentId == albumTree -> result("folder-level-album.json")
+                parentId == mixedTree -> result("items-audio.json")
                 else -> ItemsResultDto()
             }
             val from = startIndex ?: 0
@@ -95,6 +100,21 @@ class JellyfinFoldersTest {
         val level = (library().folderLevel(tree) as Outcome.Ok).value
         assertEquals(listOf("Дорога") to listOf("Carefree"), level.names())
         assertEquals(2, level.folders.single().childCount)
+        assertNull("a loose track with no album id leaves no album", level.album)
+    }
+
+    @Test
+    fun levelWithOneAlbumCarriesItsSummary() = runTest {
+        val level = (library().folderLevel(albumTree) as Outcome.Ok).value
+        assertEquals(FolderAlbum("Wish You Were Here", 1975), level.album)
+        assertEquals(listOf("Shine On You Crazy Diamond", "Wish You Were Here"), level.tracks.map { it.title })
+    }
+
+    @Test
+    fun levelWithMixedAlbumsHasNoSummary() = runTest {
+        val level = (library().folderLevel(mixedTree) as Outcome.Ok).value
+        assertEquals(6, level.tracks.size)
+        assertNull(level.album)
     }
 
     @Test

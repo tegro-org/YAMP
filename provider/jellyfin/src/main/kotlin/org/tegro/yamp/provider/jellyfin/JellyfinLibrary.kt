@@ -10,6 +10,7 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer
 import org.tegro.yamp.domain.media.Album
 import org.tegro.yamp.domain.media.Artist
+import org.tegro.yamp.domain.media.FolderAlbum
 import org.tegro.yamp.domain.media.FolderLevel
 import org.tegro.yamp.domain.media.Genre
 import org.tegro.yamp.domain.media.NaturalOrder
@@ -156,10 +157,28 @@ class JellyfinLibrary(
         return all
     }
 
-    private fun levelOf(items: List<BaseItemDto>): FolderLevel = FolderLevel(
-        folders = items.filter { it.isFolder == true }.sortedWith(compareBy(NaturalOrder) { it.name.orEmpty() }).map(mappers::folder),
-        tracks = items.filter { it.isFolder != true && it.type == AUDIO }.sortedWith(DISC_ORDER).map(mappers::track)
-    )
+    private fun levelOf(items: List<BaseItemDto>): FolderLevel {
+        val tracks = items.filter { it.isFolder != true && it.type == AUDIO }.sortedWith(DISC_ORDER)
+        return FolderLevel(
+            folders = items.filter { it.isFolder == true }.sortedWith(compareBy(NaturalOrder) { it.name.orEmpty() }).map(mappers::folder),
+            tracks = tracks.map(mappers::track),
+            album = albumOf(tracks)
+        )
+    }
+
+    /**
+     * The level's one album when every audio item names the same album id. Jellyfin returns the album's
+     * [BaseItemDto.productionYear] with each audio item, so the head needs no second request. Ids missing from an
+     * item (a loose file, an album the server did not recognise) or differing between items leave the level without a
+     * summary.
+     */
+    private fun albumOf(tracks: List<BaseItemDto>): FolderAlbum? {
+        if (tracks.isEmpty()) return null
+        val ids = tracks.map { it.albumId }
+        if (ids.any { it == null } || ids.distinct().size != 1) return null
+        val title = tracks.firstNotNullOfOrNull { it.album?.takeIf(String::isNotBlank) } ?: return null
+        return FolderAlbum(title.trim(), tracks.firstNotNullOfOrNull { it.productionYear })
+    }
 
     /** The user's favourite tracks, newest first (Jellyfin's "Liked" — the page comes in P5). */
     suspend fun likedTracks(): Outcome<List<Track>> = fetch("liked", ListSerializer(BaseItemDto.serializer())) {

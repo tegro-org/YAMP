@@ -33,6 +33,7 @@ import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.media.Album
 import org.tegro.yamp.domain.media.ArtistBrief
 import org.tegro.yamp.domain.media.Folder
+import org.tegro.yamp.domain.media.FolderAlbum
 import org.tegro.yamp.domain.media.FolderLevel
 import org.tegro.yamp.domain.media.Track
 import org.tegro.yamp.domain.queue.MediaRef
@@ -138,6 +139,23 @@ class FoldersLibraryCarScreenshotsTest {
         isLoading = false
     )
 
+    private val albumTracks = listOf(track("w1", "Shine On You Crazy Diamond", "Pink Floyd"), track("w2", "Wish You Were Here", "Pink Floyd"))
+    private val albumFolder = FolderPage(null, "Folders", account).child("a7", "Pink Floyd - Wish You Were Here (1975) [FLAC]")
+    private val albumLevel = CatalogPageState(
+        page = albumFolder,
+        folder = FolderLevel(
+            folders = listOf(folder("a8", "Extras", 3)),
+            tracks = albumTracks,
+            album = FolderAlbum("Wish You Were Here (2011 Remastered Deluxe Edition)", 1975)
+        ),
+        isLoading = false
+    )
+    private val albumSameNameLevel = CatalogPageState(
+        page = albumFolder.copy(title = "Wish You Were Here"),
+        folder = FolderLevel(emptyList(), albumTracks, album = FolderAlbum("Wish You Were Here", 1975)),
+        isLoading = false
+    )
+
     // ── Phone: folders ───────────────────────────────────────────────────────────
     @Test
     fun foldersRoot() {
@@ -149,6 +167,20 @@ class FoldersLibraryCarScreenshotsTest {
     fun foldersLevel() {
         show { FolderPageScreen(levelState, listOf(PinnedFolder("a4", "2009 — Дикие травы")), jfTag, 160.dp, actions, folderActions) }
         snap("folders_level")
+    }
+
+    /** A folder of one album: the album's name under the folder's, the year in the counts line. */
+    @Test
+    fun foldersLevelOneAlbum() {
+        show { FolderPageScreen(albumLevel, emptyList(), jfTag, 160.dp, actions, folderActions) }
+        snap("folders_level_album")
+    }
+
+    /** The folder is named after the album: no duplicate line, the year still shows. */
+    @Test
+    fun foldersLevelOneAlbumNamedAfterIt() {
+        show { FolderPageScreen(albumSameNameLevel, emptyList(), jfTag, 160.dp, actions, folderActions) }
+        snap("folders_level_album_same_name")
     }
 
     /** S4 · the root in Grid: folder cards with the monogram plates. */

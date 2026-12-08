@@ -1,0 +1,62 @@
+{
+  "Items": [
+    {
+      "Name": "Shine On You Crazy Diamond",
+      "ServerId": "0123456789abcdef0123456789abcdef",
+      "Id": "0000000000000000000000000000b101",
+      "RunTimeTicks": 8100000000,
+      "ProductionYear": 1975,
+      "IndexNumber": 1,
+      "IsFolder": false,
+      "Type": "Audio",
+      "ArtistItems": [
+        {
+          "Name": "Pink Floyd",
+          "Id": "0000000000000000000000000000b102"
+        }
+      ],
+      "Album": "Wish You Were Here",
+      "AlbumId": "0000000000000000000000000000a101",
+      "AlbumArtist": "Pink Floyd",
+      "AlbumArtists": [
+        {
+          "Name": "Pink Floyd",
+          "Id": "0000000000000000000000000000b102"
+        }
+      ],
+      "ImageTags": {},
+      "LocationType": "FileSystem",
+      "MediaType": "Audio"
+    },
+    {
+      "Name": "Wish You Were Here",
+      "ServerId": "0123456789abcdef0123456789abcdef",
+      "Id": "0000000000000000000000000000b103",
+      "RunTimeTicks": 3340000000,
+      "ProductionYear": 1975,
+      "IndexNumber": 2,
+      "IsFolder": false,
+      "Type": "Audio",
+      "ArtistItems": [
+        {
+          "Name": "Pink Floyd",
+          "Id": "0000000000000000000000000000b102"
+        }
+      ],
+      "Album": "Wish You Were Here",
+      "AlbumId": "0000000000000000000000000000a101",
+      "AlbumArtist": "Pink Floyd",
+      "AlbumArtists": [
+        {
+          "Name": "Pink Floyd",
+          "Id": "0000000000000000000000000000b102"
+        }
+      ],
+      "ImageTags": {},
+      "LocationType": "FileSystem",
+      "MediaType": "Audio"
+    }
+  ],
+  "TotalRecordCount": 2,
+  "StartIndex": 0
+}
