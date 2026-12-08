@@ -14,6 +14,8 @@ import org.tegro.yamp.presentation.main.components.DockBottomGap
 import org.tegro.yamp.presentation.hifi.LocalLinkState
 import org.tegro.yamp.data.player.LinkState
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.geometry.Offset
 import android.app.Application
 import android.os.Looper
@@ -179,7 +181,7 @@ class ScreenshotTest {
                 TrackItem(track = shown[0], isPlaying = false, onClick = {})
                 TrackItem(track = shown[1], isPlaying = true, isLiked = true, isDownloaded = true, onClick = {})
                 // With a track menu, every row gets the "⋮" button
-                CompositionLocalProvider(LocalTrackMenu provides TrackMenuLauncher { _, _ -> }) {
+                CompositionLocalProvider(LocalTrackMenu provides TrackMenuLauncher { _, _, _ -> }) {
                     TrackItem(track = shown[2], isPlaying = false, isLiked = true, onClick = {})
                 }
             }
@@ -191,9 +193,9 @@ class ScreenshotTest {
     fun libraryWithPlaylists() {
         show {
             LibraryScreen(
-                tracks = shown, isLoading = false, currentTrackId = "1", isPlaying = true, likedTrackIds = setOf("1", "2", "3"), downloadedTrackIds = setOf("2"),
+                tracks = shown, isLoading = false, downloadedTrackIds = setOf("2"),
                 downloadProgress = null, onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
-                onDownloadAllClick = {}, onCancelDownload = {}, onToggleLike = {},
+                onDownloadAllClick = {}, onCancelDownload = {},
                 playlists = playlists, historyCount = 23
             )
         }
@@ -204,9 +206,9 @@ class ScreenshotTest {
     @Composable
     private fun LibraryLeftHand() {
         LibraryScreen(
-            tracks = shown, isLoading = false, currentTrackId = "1", isPlaying = true, likedTrackIds = setOf("1", "2", "3"), downloadedTrackIds = setOf("2"),
+            tracks = shown, isLoading = false, downloadedTrackIds = setOf("2"),
             downloadProgress = null, onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
-            onDownloadAllClick = {}, onCancelDownload = {}, onToggleLike = {},
+            onDownloadAllClick = {}, onCancelDownload = {},
             playlists = playlists, historyCount = 23, controlsOnLeft = true
         )
     }
@@ -230,9 +232,9 @@ class ScreenshotTest {
     fun libraryRightHandHeadUnit() {
         show {
             LibraryScreen(
-                tracks = shown, isLoading = false, currentTrackId = "1", isPlaying = true, likedTrackIds = setOf("1", "2", "3"), downloadedTrackIds = setOf("2"),
+                tracks = shown, isLoading = false, downloadedTrackIds = setOf("2"),
                 downloadProgress = null, onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
-                onDownloadAllClick = {}, onCancelDownload = {}, onToggleLike = {},
+                onDownloadAllClick = {}, onCancelDownload = {},
                 playlists = playlists, historyCount = 23
             )
         }
@@ -439,7 +441,7 @@ class ScreenshotTest {
         settingsState.copy(streamCacheMb = 0)
     )
 
-    /** A foldable cover screen (~360 dp), Russian: the six sizes with «Без ограничений» wrapped at its space, nothing cut. */
+    /** A foldable cover screen (~360 dp), Russian: the six sizes on one row, Unlimited as «∞», nothing cut. */
     @Test
     @Config(qualifiers = "ru-rRU-w360dp-h1100dp-port-xhdpi")
     fun settingsStorageFoldCoverRu() = settings(
@@ -447,7 +449,7 @@ class ScreenshotTest {
         settingsState.copy(streamCacheMb = -1, streamCacheUsedBytes = 7_945_689_498L)
     )
 
-    /** Russian on a phone (411 dp): the six sizes on one row, «Без ограничений» in full. */
+    /** Russian on a phone (411 dp): the six sizes on one row, Unlimited as «∞». */
     @Test
     @Config(qualifiers = "ru-rRU-w411dp-h1100dp")
     fun settingsStorageRu() = settings(
@@ -633,7 +635,7 @@ class ScreenshotTest {
             SearchScreen(
                 query = "", onQueryChange = {}, results = emptyList(), weeklyHits = shown, trendTracks = shown,
                 isSearching = false, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(),
-                onTrackClick = { _, _ -> }, onToggleLike = {}, history = listOf("кино")
+                onTrackClick = { _, _, _ -> }, onToggleLike = {}, history = listOf("кино")
             )
         }
         scrollBy(500f)
@@ -644,9 +646,9 @@ class ScreenshotTest {
     fun libraryScrolled() {
         show {
             LibraryScreen(
-                tracks = shown, isLoading = false, currentTrackId = "1", isPlaying = true, likedTrackIds = setOf("1", "2", "3"), downloadedTrackIds = setOf("2"),
+                tracks = shown, isLoading = false, downloadedTrackIds = setOf("2"),
                 downloadProgress = null, onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
-                onDownloadAllClick = {}, onCancelDownload = {}, onToggleLike = {},
+                onDownloadAllClick = {}, onCancelDownload = {},
                 playlists = playlists
             )
         }
@@ -804,9 +806,9 @@ class ScreenshotTest {
         show {
             Docked("library") {
                 LibraryScreen(
-                    tracks = longList.map { it.toTrack() }, isLoading = false, currentTrackId = "1", isPlaying = true, likedTrackIds = setOf("1"), downloadedTrackIds = emptySet(),
+                    tracks = longList.map { it.toTrack() }, isLoading = false, downloadedTrackIds = emptySet(),
                     downloadProgress = null, onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
-                    onDownloadAllClick = {}, onCancelDownload = {}, onToggleLike = {}
+                    onDownloadAllClick = {}, onCancelDownload = {}
                 )
             }
         }
@@ -821,7 +823,7 @@ class ScreenshotTest {
                 SearchScreen(
                     query = "", onQueryChange = {}, results = emptyList(), weeklyHits = longList.map { it.toTrack() }, trendTracks = longList.map { it.toTrack() },
                     isSearching = false, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(),
-                    onTrackClick = { _, _ -> }, onToggleLike = {}, history = listOf("кино")
+                    onTrackClick = { _, _, _ -> }, onToggleLike = {}, history = listOf("кино")
                 )
             }
         }
@@ -844,16 +846,23 @@ class ScreenshotTest {
         snap("head_radio")
     }
 
+    /** The account an artist / album page belongs to (5a-5): a page from Search names it as one from the library does. */
+    private val pageAccount = org.tegro.yamp.domain.account.AccountId.yandex("1001")
+    private val pageTags = org.tegro.yamp.presentation.account.accountTags(
+        listOf(org.tegro.yamp.domain.model.UserAccount(uid = "1001", login = "anna", displayName = "Anna", token = "t"))
+    )
+
     @Test
     fun artistPage() {
         show {
             CatalogPageScreen(
                 state = CatalogPageState(
-                    CatalogPage.Artist("7", "Кино"),
+                    CatalogPage.Artist("7", "Кино", pageAccount),
                     artist = ArtistBriefDto(ArtistDto(id = JsonPrimitive(7), name = "Кино"), tracks, listOf(album, album.copy(id = JsonPrimitive(3), title = "Звезда по имени Солнце", year = 1989))).toArtistParts().toArtistPage(),
                     isLoading = false
                 ),
-                currentTrackId = "1", isPlaying = true, likedTrackIds = setOf("1"), contentBottom = 0.dp, actions = catalogActions
+                currentTrackId = "1", isPlaying = true, likedTrackIds = setOf("1"), contentBottom = 0.dp, actions = catalogActions,
+                accountTags = pageTags
             )
         }
         snap("artist")
@@ -863,8 +872,9 @@ class ScreenshotTest {
     fun albumPage() {
         show {
             CatalogPageScreen(
-                state = CatalogPageState(CatalogPage.Album("2", "Группа крови"), album = album.toAlbum(), isLoading = false),
-                currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(), contentBottom = 0.dp, actions = catalogActions
+                state = CatalogPageState(CatalogPage.Album("2", "Группа крови", pageAccount), album = album.toAlbum(), isLoading = false),
+                currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(), contentBottom = 0.dp, actions = catalogActions,
+                accountTags = pageTags
             )
         }
         snap("album")
@@ -876,7 +886,7 @@ class ScreenshotTest {
             SearchScreen(
                 query = "кино", onQueryChange = {}, results = shown, weeklyHits = emptyList(), trendTracks = emptyList(),
                 isSearching = false, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(),
-                onTrackClick = { _, _ -> }, onToggleLike = {},
+                onTrackClick = { _, _, _ -> }, onToggleLike = {},
                 artists = listOf(ArtistDto(id = JsonPrimitive(7), name = "Кино"), ArtistDto(id = JsonPrimitive(8), name = "Кино и немцы")).mapNotNull { it.toArtist() },
                 albums = listOf(album).mapNotNull { it.toAlbum() }
             )
@@ -890,7 +900,7 @@ class ScreenshotTest {
             SearchScreen(
                 query = "", onQueryChange = {}, results = emptyList(), weeklyHits = shown, trendTracks = shown,
                 isSearching = false, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(),
-                onTrackClick = { _, _ -> }, onToggleLike = {}, history = listOf("кино", "ария", "radio record")
+                onTrackClick = { _, _, _ -> }, onToggleLike = {}, history = listOf("кино", "ария", "radio record")
             )
         }
         snap("search_history")
@@ -902,7 +912,7 @@ class ScreenshotTest {
             SearchScreen(
                 query = "", onQueryChange = {}, results = emptyList(), weeklyHits = shown, trendTracks = shown,
                 isSearching = false, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(),
-                onTrackClick = { _, _ -> }, onToggleLike = {}, history = listOf("кино", "ария", "radio record"),
+                onTrackClick = { _, _, _ -> }, onToggleLike = {}, history = listOf("кино", "ария", "radio record"),
                 initiallyShowHistory = true
             )
         }
@@ -1020,7 +1030,7 @@ class ScreenshotTest {
         snap("next_car_split_loading")
     }
 
-    private val catalogActions = CatalogActions({}, {}, { _, _ -> }, { _, _ -> }, { _, _, _ -> }, {})
+    private val catalogActions = CatalogActions({}, {}, { _, _ -> }, { _, _ -> }, { _, _, _ -> }, { _, _ -> })
 
     @Test
     fun carPortrait() {
@@ -1089,6 +1099,189 @@ class ScreenshotTest {
         show { Car(isLandscape = true, track = tracks[0].copy(id = JsonPrimitive("radio_europa"), title = "Европа Плюс", isRadio = true)) }
         snap("car_radio")
     }
+
+    // region Playlist editing for every account (docs/playlist-editing.md, step 6)
+
+    private val plAccount = org.tegro.yamp.domain.account.AccountId.jellyfin("srv1", "u1")
+    private val plServer = "jellyfin@srv1"
+    private val plAll = org.tegro.yamp.domain.provider.PlaylistOp.entries.toSet()
+    private val plLocal = plAll - org.tegro.yamp.domain.provider.PlaylistOp.SET_PUBLIC
+    private val plJf108 = plAll - org.tegro.yamp.domain.provider.PlaylistOp.RENAME - org.tegro.yamp.domain.provider.PlaylistOp.SET_PUBLIC
+
+    private val plLists = listOf("Road trip" to 42, "Evening at home" to 28, "Discover weekly" to 30, "Long drives" to 64, "Focus" to 51, "Workout" to 35, "Sunday morning" to 18, "Rainy days" to 22)
+        .mapIndexed { i, (title, n) -> org.tegro.yamp.domain.media.Playlist(org.tegro.yamp.domain.queue.MediaRef(plServer, "playlist", "p$i"), title, n, cover = null, isPublic = i == 2) }
+
+    private fun plActions(ops: Set<org.tegro.yamp.domain.provider.PlaylistOp>, reason: org.tegro.yamp.domain.provider.PlaylistUnavailableReason? = null) = CatalogActions(
+        onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> },
+        playlistOps = { ops }, playlistReason = { reason }
+    )
+
+    private fun plPage(lists: List<org.tegro.yamp.domain.media.Playlist>) = CatalogPageState(
+        page = CatalogPage.Browse(org.tegro.yamp.presentation.catalog.BrowseKind.PLAYLISTS, "Плейлисты", plAccount),
+        browse = org.tegro.yamp.presentation.catalog.BrowseList(lists.map(org.tegro.yamp.presentation.catalog.BrowseItem::OfPlaylist), next = null),
+        isLoading = false, serverName = "Home Media"
+    )
+
+    private fun playlistsPage(
+        lists: List<org.tegro.yamp.domain.media.Playlist> = plLists,
+        ops: Set<org.tegro.yamp.domain.provider.PlaylistOp> = plAll,
+        grid: Boolean = false,
+        reason: org.tegro.yamp.domain.provider.PlaylistUnavailableReason? = null
+    ) = show {
+        CatalogPageScreen(
+            plPage(lists), null, false, emptySet(), 0.dp, plActions(ops, reason),
+            viewMode = if (grid) org.tegro.yamp.domain.model.ViewMode.GRID else org.tegro.yamp.domain.model.ViewMode.LIST
+        )
+    }
+
+    @Test
+    fun playlistsPageList() { playlistsPage(plLists.take(4)); snapScreen("playlists_page_list") }
+
+    @Test
+    fun playlistsPageGrid() { playlistsPage(plLists.take(4), grid = true); snapScreen("playlists_page_grid") }
+
+    @Test
+    fun playlistsPageReadOnly() { playlistsPage(plLists.take(4), ops = emptySet()); snapScreen("playlists_page_readonly") }
+
+    @Test
+    fun playlistsPageNoPlus() {
+        playlistsPage(plLists.take(4), ops = emptySet(), reason = org.tegro.yamp.domain.provider.PlaylistUnavailableReason.NO_SUBSCRIPTION)
+        snapScreen("playlists_page_noplus")
+    }
+
+    @Test
+    fun playlistsPageNoPlusEmpty() {
+        playlistsPage(emptyList(), ops = emptySet(), reason = org.tegro.yamp.domain.provider.PlaylistUnavailableReason.NO_SUBSCRIPTION)
+        snapScreen("playlists_page_noplus_empty")
+    }
+
+    @Test
+    fun playlistsPageEmpty() { playlistsPage(emptyList()); snapScreen("playlists_page_empty") }
+
+    @Test
+    @Config(qualifiers = "w360dp-h780dp-port-xhdpi")
+    fun playlistsPageFoldCoverList() { playlistsPage(); snapScreen("playlists_page_fold_cover_list") }
+
+    @Test
+    @Config(qualifiers = "w360dp-h780dp-port-xhdpi")
+    fun playlistsPageFoldCoverGrid() { playlistsPage(grid = true); snapScreen("playlists_page_fold_cover_grid") }
+
+    @Test
+    @Config(qualifiers = "w674dp-h830dp-port-xhdpi")
+    fun playlistsPageFoldInnerList() { playlistsPage(); snapScreen("playlists_page_fold_inner_list") }
+
+    @Test
+    @Config(qualifiers = "w674dp-h830dp-port-xhdpi")
+    fun playlistsPageFoldInnerGrid() { playlistsPage(grid = true); snapScreen("playlists_page_fold_inner_grid") }
+
+    @Test
+    @Config(qualifiers = WIDE_HEAD_UNIT)
+    fun playlistsPageHeadList() { playlistsPage(); snapScreen("head_playlists_page_list") }
+
+    @Test
+    @Config(qualifiers = WIDE_HEAD_UNIT)
+    fun playlistsPageHeadGrid() { playlistsPage(grid = true); snapScreen("head_playlists_page_grid") }
+
+    private fun plTarget(ops: Set<org.tegro.yamp.domain.provider.PlaylistOp>) =
+        org.tegro.yamp.presentation.media.MediaTarget.of(plLists[0], "Playlist · 42 tracks", plAccount, ops)
+
+    private fun playlistRowMenu(name: String, ops: Set<org.tegro.yamp.domain.provider.PlaylistOp>) {
+        val target = plTarget(ops)
+        show {
+            org.tegro.yamp.presentation.media.MediaMenuSheet(target, org.tegro.yamp.presentation.media.mediaMenuRows(target, fitsActiveQueue = true), {}, {})
+        }
+        snapScreen(name)
+    }
+
+    @Test
+    fun playlistRowMenuFull() = playlistRowMenu("playlist_row_menu", plAll)
+
+    @Test
+    fun playlistRowMenuLocal() = playlistRowMenu("playlist_row_menu_local", plLocal)
+
+    private fun openedPlaylistMenu(name: String, ops: Set<org.tegro.yamp.domain.provider.PlaylistOp>) {
+        show {
+            PlaylistScreen(
+                opened = OpenedPlaylist(playlists[0], shown, isLoading = false),
+                currentTrackId = null, isPlaying = false, likedTrackIds = setOf("1"), downloadedTrackIds = emptySet(),
+                contentBottom = 0.dp, onBack = {}, onPlay = {}, onTrackClick = {}, onToggleLike = {}, onRetry = {},
+                onRename = {}, onDelete = {}, ops = ops
+            )
+        }
+        compose.onNodeWithContentDescription("Действия с плейлистом").performClick()
+        repeat(5) {
+            compose.mainClock.advanceTimeBy(100)
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+        }
+        snapScreen(name)
+    }
+
+    @Test
+    fun openedPlaylistMenuFull() = openedPlaylistMenu("playlist_menu_full", plAll)
+
+    @Test
+    fun openedPlaylistMenuLocal() = openedPlaylistMenu("playlist_menu_local", plLocal)
+
+    @Test
+    fun openedPlaylistMenuJellyfin108() = openedPlaylistMenu("playlist_menu_jf108", plJf108)
+
+    @Test
+    @Config(qualifiers = "ru")
+    fun deletePlaylistDialogRu() {
+        show { org.tegro.yamp.presentation.main.components.DeletePlaylistDialog(playlistTitle = "В дорогу", onConfirm = {}, onDismiss = {}) }
+        snapScreen("dialog_delete_playlist_ru")
+    }
+
+    /** The Add to playlist picker of an account with no playlists yet: only the «+» row. */
+    @Test
+    fun playlistPickerEmpty() {
+        show {
+            TrackContextMenu(
+                track = shown[0], inPlaylist = null, playlists = emptyList(), isLiked = true,
+                startWithPlaylists = true, onDismiss = {}, onPlayNext = {}, onToggleLike = {}, onAddTo = {},
+                onCreatePlaylist = {}, onRemoveFromPlaylist = {}
+            )
+        }
+        snapScreen("playlist_picker_empty")
+    }
+
+    /** Save as playlist: the name dialog with the queue's own name filled in. */
+    @Test
+    fun saveAsPlaylistDialog() {
+        show {
+            org.tegro.yamp.presentation.main.components.PlaylistNameDialog(
+                title = "Новый плейлист", confirmLabel = "Создать", initialName = "Solo drive", onConfirm = {}, onDismiss = {}
+            )
+        }
+        snapScreen("dialog_save_as_playlist")
+    }
+
+    /** "This device" with no playlists: its Playlists row stays, with 0, so the page and its «+» can be reached. */
+    @Test
+    fun libraryPlaylistsRowAtZero() {
+        show {
+            LibraryScreen(
+                tracks = emptyList(), isLoading = false,
+                downloadedTrackIds = emptySet(), downloadProgress = null, onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
+                onDownloadAllClick = {}, onCancelDownload = {},
+                yandex = false,
+                sections = listOf(
+                    org.tegro.yamp.presentation.catalog.AccountLibrary(
+                        org.tegro.yamp.domain.account.AccountId.local(), "This device", "This device",
+                        mapOf(
+                            org.tegro.yamp.presentation.catalog.LibraryRow.LIKED to 24, org.tegro.yamp.presentation.catalog.LibraryRow.PLAYLISTS to 0,
+                            org.tegro.yamp.presentation.catalog.LibraryRow.ALBUMS to 214, org.tegro.yamp.presentation.catalog.LibraryRow.ARTISTS to 96,
+                            org.tegro.yamp.presentation.catalog.LibraryRow.FOLDERS to 4
+                        ),
+                        canCreatePlaylist = true
+                    )
+                )
+            )
+        }
+        snapScreen("library_playlists_row_zero")
+    }
+
+    // endregion
 
     private companion object {
         /** 21.10.2026 10:30 MSK: the car clock in the screenshots. */

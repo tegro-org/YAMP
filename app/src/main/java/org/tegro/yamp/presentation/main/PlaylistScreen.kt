@@ -94,6 +94,7 @@ import org.tegro.yamp.presentation.hifi.GlassPillButton
 import org.tegro.yamp.presentation.hifi.MetalPillButton
 import org.tegro.yamp.R
 import org.tegro.yamp.domain.media.Playlist
+import org.tegro.yamp.domain.provider.PlaylistOp
 import org.tegro.yamp.presentation.common.coverUri
 import org.tegro.yamp.presentation.main.components.DeletePlaylistDialog
 import org.tegro.yamp.presentation.main.components.LocalTrackMenuPlaylist
@@ -144,7 +145,11 @@ fun PlaylistScreen(
     onSetPublic: (Boolean) -> Unit = {},
     onAddToEnd: (List<org.tegro.yamp.domain.media.Track>) -> Unit = {},
     /** The account the playlist plays under, named in the header. */
-    accountName: String? = null
+    accountName: String? = null,
+    /** What the playlist's account supports (its `PlaylistEdit.supports`): the ⋮ menu offers only that. */
+    ops: Set<PlaylistOp> = PlaylistOp.entries.toSet(),
+    /** Yandex tracks have hearts; another provider's do not (no likes yet). */
+    showLike: Boolean = true
 ) {
     val playlist = opened.playlist
     // Track order being edited (null — normal view); saved as one change with "Done"
@@ -193,7 +198,8 @@ fun PlaylistScreen(
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                 )
             }
-            if (editedOrder == null) Box {
+            val hasMenuItems = opened.tracks.isNotEmpty() || ops.any { it in MENU_OPS }
+            if (editedOrder == null && hasMenuItems) Box {
                 Box(
                     modifier = Modifier
                         .size(40.dp)
@@ -215,6 +221,7 @@ fun PlaylistScreen(
         org.tegro.yamp.presentation.hifi.AppScale(appDensity) {
                     if (opened.tracks.isNotEmpty()) {
                         val queueSwitcher = org.tegro.yamp.presentation.queues.LocalQueueSwitcher.current
+                        val account = org.tegro.yamp.presentation.main.components.LocalTrackAccount.current?.value
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.track_menu_add_to_end)) },
                             leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, contentDescription = null) },
@@ -225,30 +232,30 @@ fun PlaylistScreen(
                             leadingIcon = { Icon(Icons.Rounded.Layers, contentDescription = null) },
                             onClick = {
                                 showMenu = false
-                                queueSwitcher?.open(org.tegro.yamp.presentation.queues.QueueSwitcherRequest.AddTo(opened.tracks, playlist.title))
+                                queueSwitcher?.open(org.tegro.yamp.presentation.queues.QueueSwitcherRequest.AddTo(opened.tracks, playlist.title, account))
                             }
                         )
                     }
-                    DropdownMenuItem(
+                    if (PlaylistOp.RENAME in ops) DropdownMenuItem(
                         text = { Text(stringResource(R.string.playlist_rename)) },
                         leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
                         onClick = { showMenu = false; renaming = true }
                     )
-                    if (opened.tracks.size > 1) {
+                    if (PlaylistOp.MOVE in ops && opened.tracks.size > 1) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.playlist_reorder)) },
                             leadingIcon = { Icon(Icons.Default.SwapVert, contentDescription = null) },
                             onClick = { showMenu = false; editedOrder = opened.tracks }
                         )
                     }
-                    DropdownMenuItem(
+                    if (PlaylistOp.SET_PUBLIC in ops) DropdownMenuItem(
                         text = { Text(stringResource(if (playlist.isPublic) R.string.playlist_make_private else R.string.playlist_make_public)) },
                         leadingIcon = { Icon(if (playlist.isPublic) Icons.Default.Lock else Icons.Default.Public, contentDescription = null) },
                         onClick = { showMenu = false; onSetPublic(!playlist.isPublic) }
                     )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.playlist_delete)) },
-                        leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
+                    if (PlaylistOp.DELETE in ops) DropdownMenuItem(
+                        text = { Text(stringResource(R.string.playlist_delete_row), color = HiFi.Danger) },
+                        leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = HiFi.Danger) },
                         onClick = { showMenu = false; deleting = true }
                     )
                 }
@@ -372,7 +379,8 @@ fun PlaylistScreen(
                 opened.isLoading -> HiFiSkeletonRows(Modifier.padding(top = 8.dp), count = 6)
                 opened.failed -> HiFiErrorState(
                     onRetry = onRetry,
-                    message = stringResource(R.string.playlist_load_failed) + opened.failReason?.let { "\n" + stringResource(R.string.playlist_error_code, it) }.orEmpty(),
+                    message = stringResource(if (opened.refused) R.string.playlist_msg_unavailable else R.string.playlist_load_failed) +
+                        opened.failReason?.let { "\n" + stringResource(R.string.playlist_error_code, it) }.orEmpty(),
                     modifier = if (isLandscape) Modifier.padding(bottom = contentBottom) else Modifier
                 )
                 opened.tracks.isEmpty() -> HiFiEmptyState(
@@ -398,7 +406,8 @@ fun PlaylistScreen(
                                             isLiked = likedTrackIds.contains(track.id),
                                             isDownloaded = downloadedTrackIds.contains(track.id),
                                             onToggleLike = { onToggleLike(track) },
-                                            onClick = { onTrackClick(track.id) }
+                                            onClick = { onTrackClick(track.id) },
+                                            showLike = showLike
                                         )
                                     }
                                 }
@@ -414,7 +423,8 @@ fun PlaylistScreen(
                                     isLiked = likedTrackIds.contains(track.id),
                                     isDownloaded = downloadedTrackIds.contains(track.id),
                                     onToggleLike = { onToggleLike(track) },
-                                    onClick = { onTrackClick(track.id) }
+                                    onClick = { onTrackClick(track.id) },
+                                    showLike = showLike
                                 )
                             }
                         }
@@ -424,6 +434,9 @@ fun PlaylistScreen(
         }
     }
 }
+
+/** The playlist edits the opened playlist's ⋮ menu offers (besides the queue actions, which need tracks). */
+private val MENU_OPS = setOf(PlaylistOp.RENAME, PlaylistOp.SET_PUBLIC, PlaylistOp.DELETE)
 
 /** "12 tracks" for the header. */
 @Composable

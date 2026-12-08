@@ -14,15 +14,22 @@ import org.tegro.yamp.domain.provider.ArtistPage
 import org.tegro.yamp.domain.provider.Browse
 import org.tegro.yamp.domain.provider.BrowseCounts
 import org.tegro.yamp.domain.provider.Catalog
+import org.tegro.yamp.domain.provider.Favorites
 import org.tegro.yamp.domain.provider.Page
 import org.tegro.yamp.domain.provider.Library
 import org.tegro.yamp.domain.provider.MusicProvider
 import org.tegro.yamp.domain.provider.Outcome
+import org.tegro.yamp.domain.provider.PlaylistEdit
 import org.tegro.yamp.domain.provider.ProviderError
 import org.tegro.yamp.domain.provider.Search
 import org.tegro.yamp.domain.provider.SearchResult
 import org.tegro.yamp.domain.provider.StreamResolver
 import org.tegro.yamp.domain.queue.MediaRef
+import org.tegro.yamp.domain.queue.TrackRef
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
 import java.io.IOException
 import java.io.InterruptedIOException
 import kotlin.coroutines.cancellation.CancellationException
@@ -38,7 +45,9 @@ class YandexProvider(
     private val libraryRepository: LibraryRepository,
     private val playlistsRepository: UserPlaylistsRepository,
     private val searchRepository: SearchRepository,
-    private val catalogRepository: CatalogRepository
+    private val catalogRepository: CatalogRepository,
+    /** The Plus gate's own predicate for this account (D101), asked at each call so a later "Plus found" takes effect. */
+    private val blockedByPlus: (AccountId) -> Boolean = { false }
 ) : MusicProvider {
 
     override val library: Library = object : Library {
@@ -46,14 +55,38 @@ class YandexProvider(
             outcome { libraryRepository.likedTracksOf(account).map { it.toTrack() } }
 
         override suspend fun playlists(): Outcome<List<Playlist>> =
-            outcome { playlistsRepository.playlistsFor(account).mapNotNull { it.toPlaylist() } }
+            outcome { playlistsRepository.playlistsForRead(account).mapNotNull { it.toPlaylist() } }
 
         override suspend fun playlistTracks(playlist: MediaRef): Outcome<List<Track>> = outcome {
-            val dto = playlistsRepository.playlistsFor(account).firstOrNull { it.toPlaylist()?.ref == playlist }
+            val dto = playlistsRepository.playlistsForRead(account).firstOrNull { it.toPlaylist()?.ref == playlist }
                 ?: return Outcome.Err(ProviderError.NotFound)
             playlistsRepository.tracks(dto, account).map { it.toTrack() }
         }
     }
+
+    /** Likes of this account, whichever account the screens show (5a-5). A 451 (no Plus) is [ProviderError.Unavailable]. */
+    override val favorites: Favorites = object : Favorites {
+        override val likedIds: Flow<Set<TrackRef>> =
+            libraryRepository.likedIdsFlow(account).map { ids -> ids.mapTo(HashSet()) { TrackRef.yandex(it) } }
+
+        override val likedTracks: Flow<List<Track>> =
+            libraryRepository.likedTracksFlow(account).map { list -> list.map { it.toTrack() } }
+
+        override suspend fun isLoaded(): Boolean = libraryRepository.likesLoaded(account)
+
+        override suspend fun refresh(maxAgeMs: Long): Outcome<Boolean> = outcome { libraryRepository.refreshLikes(account, maxAgeMs) }
+
+        override suspend fun set(track: Track, liked: Boolean): Outcome<Unit> {
+            val done = CompletableDeferred<Throwable?>()
+            libraryRepository.changeLike(track.toYandexTrack(), liked, account) { done.complete(it) }
+            return done.await()?.let { Outcome.Err(editErrorOf(it)) } ?: Outcome.Ok(Unit)
+        }
+    }
+
+    override val playlistEdit: PlaylistEdit = YandexPlaylistEditor(account, playlistsRepository) { blockedByPlus(account) }
+
+    /** Ticks after every playlist write of this account (the repository's `publish`), whichever account is shown. */
+    override val changes: StateFlow<Int> get() = playlistsRepository.changesOf(account)
 
     override val search: Search = object : Search {
         override suspend fun search(text: String): Outcome<SearchResult> = outcome {
@@ -74,7 +107,7 @@ class YandexProvider(
         override suspend fun counts(): Outcome<BrowseCounts> = outcome {
             val albums = libraryRepository.likedAlbumsOf(account).size
             val artists = libraryRepository.likedArtistsOf(account).size
-            val playlists = playlistsRepository.playlistsFor(account).size
+            val playlists = playlistsRepository.playlistsForRead(account).size
             BrowseCounts(albums = albums, artists = artists, genres = 0, playlists = playlists)
         }
 
@@ -87,7 +120,7 @@ class YandexProvider(
         override suspend fun genres(cursor: Page.Cursor?): Outcome<Page<Genre>> = Outcome.Ok(Page(emptyList()))
 
         override suspend fun playlists(cursor: Page.Cursor?): Outcome<Page<Playlist>> =
-            outcome { Page(playlistsRepository.playlistsFor(account).mapNotNull { it.toPlaylist() }) }
+            outcome { Page(playlistsRepository.playlistsForRead(account).mapNotNull { it.toPlaylist() }) }
 
         override suspend fun genreAlbums(genre: MediaRef, cursor: Page.Cursor?): Outcome<Page<Album>> = Outcome.Ok(Page(emptyList()))
     }
@@ -104,14 +137,14 @@ class YandexProvider(
                 who,
                 brief.popularTracks.map { it.toTrack() },
                 brief.albums.mapNotNull { it.toAlbum() },
-                // Compilations the artist is on: "add the artist" with singles and compilations takes them too
-                brief.alsoAlbums.mapNotNull { it.toAlbum()?.copy(kind = org.tegro.yamp.domain.media.AlbumKind.COMPILATION) }
+                // Other artists' releases the artist appears on: "add the artist" takes only their tracks of these
+                brief.alsoAlbums.mapNotNull { it.toAlbum() }
             )
         }
 
         /** One of the account's own playlists with its tracks (the Library of an account out of context). */
         override suspend fun playlist(playlist: MediaRef): Outcome<Playlist> = outcome {
-            val dto = playlistsRepository.playlistsFor(account).firstOrNull { it.toPlaylist()?.ref == playlist }
+            val dto = playlistsRepository.playlistsForRead(account).firstOrNull { it.toPlaylist()?.ref == playlist }
                 ?: return Outcome.Err(ProviderError.NotFound)
             val shown = dto.toPlaylist() ?: return Outcome.Err(ProviderError.NotFound)
             shown.copy(tracks = playlistsRepository.tracks(dto, account).map { it.toTrack() })
@@ -137,12 +170,22 @@ internal fun providerErrorOf(e: Throwable): ProviderError = when (e) {
         HTTP_UNAUTHORIZED, HTTP_FORBIDDEN -> ProviderError.Unauthorized
         HTTP_NOT_FOUND -> ProviderError.NotFound
         HTTP_TOO_MANY -> ProviderError.RateLimited
+        // The service refuses the account itself (no Plus subscription): every request answers 451
+        HTTP_UNAVAILABLE_FOR_LEGAL_REASONS -> ProviderError.Unavailable(REASON_REFUSED)
         else -> ProviderError.Server(e.code())
     }
     else -> ProviderError.Unknown(e.message)
 }
 
+/** [providerErrorOf] for a playlist write: a 403 is "not yours" (Forbidden), not a sign-out. */
+internal fun editErrorOf(e: Throwable): ProviderError =
+    if (e is retrofit2.HttpException && e.code() == HTTP_FORBIDDEN) ProviderError.Forbidden else providerErrorOf(e)
+
 private const val HTTP_UNAUTHORIZED = 401
 private const val HTTP_FORBIDDEN = 403
 private const val HTTP_NOT_FOUND = 404
 private const val HTTP_TOO_MANY = 429
+private const val HTTP_UNAVAILABLE_FOR_LEGAL_REASONS = 451
+
+/** [ProviderError.Unavailable.reason] of an HTTP 451: Yandex refuses the account (no subscription). */
+internal const val REASON_REFUSED = "refused by the service"

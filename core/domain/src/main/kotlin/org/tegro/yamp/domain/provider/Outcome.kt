@@ -20,6 +20,15 @@ sealed interface ProviderError {
     data object RateLimited : ProviderError
     data class Server(val code: Int) : ProviderError
     data class Unknown(val message: String?) : ProviderError
+
+    /** What a write expected is no longer so (the playlist changed elsewhere): the caller reloads. */
+    data object Conflict : ProviderError
+
+    /** The service refuses this account the action (not the owner, no permission). */
+    data object Forbidden : ProviderError
+
+    /** The account cannot do [op] (an old server, a device list); never reached the service. */
+    data class Unsupported(val op: PlaylistOp) : ProviderError
 }
 
 inline fun <T, R> Outcome<T>.map(transform: (T) -> R): Outcome<R> = when (this) {

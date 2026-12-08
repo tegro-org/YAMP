@@ -3,15 +3,19 @@ package org.tegro.yamp.presentation.media
 import androidx.compose.runtime.staticCompositionLocalOf
 import org.tegro.yamp.domain.account.Provider
 import org.tegro.yamp.domain.media.Album
-import org.tegro.yamp.domain.media.AlbumKind
 import org.tegro.yamp.domain.media.Artist
 import org.tegro.yamp.domain.provider.ArtistPage
+import org.tegro.yamp.domain.provider.artistAppearances
+import org.tegro.yamp.domain.provider.artistReleases
+import org.tegro.yamp.domain.provider.artistTracks
+import org.tegro.yamp.domain.provider.PlaylistOp
 import org.tegro.yamp.domain.queue.MediaRef
 import org.tegro.yamp.domain.queue.service
 
 /**
  * An album or an artist the actions menu is about (tasks/todo.md "Album / artist actions", canvas `am-*`): from a
- * long press wherever they are listed, or the ⋮ of their page. The account is found from the ref (D78, D84).
+ * long press wherever they are listed, or the ⋮ of their page. Its account is the page's or list's (5a-5), else found
+ * from the ref (D78, D84).
  */
 data class MediaTarget(
     val ref: MediaRef,
@@ -20,21 +24,29 @@ data class MediaTarget(
     val subtitle: String,
     val cover: String?,
     val isArtist: Boolean,
-    /** A folder's account (Phase 4b): its tracks load and its pin is kept there. Null: found from the ref. */
+    /**
+     * Whose item it is: the page or list it was held on (5a-5), a folder's (Phase 4b: its pin is kept there). Its tracks
+     * load, play and go to playlists there. Null: found from the ref.
+     */
     val account: org.tegro.yamp.domain.account.AccountId? = null,
     /** A folder pinned to the top of its level (the menu offers Unpin). */
     val pinned: Boolean = false,
     /** An album's artist for "Open artist": the first listed artist with a page, as the subtitle links it. */
     val artistRef: MediaRef? = null,
-    val artistName: String? = null
+    val artistName: String? = null,
+    /** A playlist row's menu (5a-4): the playlist it is about; [account] is the page's account, [playlistOps] what it can do. */
+    val playlist: org.tegro.yamp.domain.media.Playlist? = null,
+    val playlistOps: Set<PlaylistOp> = emptySet()
 ) {
     val provider: Provider? get() = ref.service
+
+    val isPlaylist: Boolean get() = playlist != null
 
     /** A folder of the file tree (Phase 4b): Shuffle and Pin join its menu. */
     val isFolder: Boolean get() = ref.kind == KIND_FOLDER
 
     companion object {
-        fun of(album: Album, albumWord: String): MediaTarget {
+        fun of(album: Album, albumWord: String, account: org.tegro.yamp.domain.account.AccountId? = null): MediaTarget {
             val artist = album.artists.firstOrNull { it.ref != null && it.name.isNotBlank() }
             return MediaTarget(
                 ref = album.ref,
@@ -43,17 +55,25 @@ data class MediaTarget(
                     .joinToString(" · "),
                 cover = album.cover?.key,
                 isArtist = false,
+                account = account,
                 artistRef = artist?.ref,
                 artistName = artist?.name
             )
         }
 
-        fun of(artist: Artist, artistWord: String): MediaTarget =
-            MediaTarget(artist.ref, artist.name, artistWord, artist.cover?.key, isArtist = true)
+        fun of(artist: Artist, artistWord: String, account: org.tegro.yamp.domain.account.AccountId? = null): MediaTarget =
+            MediaTarget(artist.ref, artist.name, artistWord, artist.cover?.key, isArtist = true, account = account)
 
         /** A folder of [account]'s tree; [subtitle] = "Folder · 97 tracks". */
         fun of(folder: org.tegro.yamp.domain.media.Folder, subtitle: String, account: org.tegro.yamp.domain.account.AccountId, pinned: Boolean): MediaTarget =
             MediaTarget(folder.ref, folder.title, subtitle, folder.cover?.key, isArtist = false, account = account, pinned = pinned)
+
+        /** A playlist of [account]'s page; [subtitle] = "Playlist · 42 tracks"; [ops] = what that account's capability supports. */
+        fun of(playlist: org.tegro.yamp.domain.media.Playlist, subtitle: String, account: org.tegro.yamp.domain.account.AccountId?, ops: Set<PlaylistOp>): MediaTarget =
+            MediaTarget(
+                playlist.ref, playlist.title, subtitle, playlist.cover?.key, isArtist = false, account = account,
+                playlist = playlist, playlistOps = ops
+            )
 
         const val KIND_FOLDER = "folder"
     }
@@ -70,14 +90,31 @@ val LocalMediaMenu = staticCompositionLocalOf<MediaMenuLauncher?> { null }
 enum class MediaAction { PLAY_NOW, SHUFFLE, PLAY_NEXT, ADD_TO_END, ADD_TO_QUEUE, ADD_TO_PLAYLIST }
 
 /** The menu's rows, in order (canvas `AmMenu`). Pure; unit-tested. */
-enum class MediaMenuRow { OPEN_ARTIST, PLAY_NOW, SHUFFLE, PLAY_NEXT, ADD_TO_END, ADD_TO_QUEUE, ADD_TO_PLAYLIST, START_RADIO, PIN, UNPIN }
+enum class MediaMenuRow { OPEN_ARTIST, PLAY_NOW, SHUFFLE, PLAY_NEXT, ADD_TO_END, ADD_TO_QUEUE, ADD_TO_PLAYLIST, START_RADIO, PIN, UNPIN, RENAME, DELETE }
 
 /**
  * The rows for [target]: "Play next" and "Add to end" only when the active queue can take its tracks (D84) — else
  * "Add to queue…" offers its own account's queues; "Add to playlist…" its own account's playlists; "Start radio" only for Yandex (`album:` / `artist:` stations,
  * Jellyfin's Instant Mix is Phase 6). An album whose artist has a page gets "Open artist" first.
  */
-fun mediaMenuRows(target: MediaTarget, fitsActiveQueue: Boolean): List<MediaMenuRow> = buildList {
+fun mediaMenuRows(
+    target: MediaTarget,
+    fitsActiveQueue: Boolean,
+    /** The target's own account can take tracks into a playlist (its capability's ADD); the default is the old rule. */
+    canAddToPlaylist: Boolean = target.provider != Provider.LOCAL
+): List<MediaMenuRow> = buildList {
+    if (target.isPlaylist) {
+        // A playlist's row menu (canvas `p5-pl-menu`): the queue actions, then what its account supports; no Download (5a-6)
+        add(MediaMenuRow.PLAY_NOW)
+        if (fitsActiveQueue) {
+            add(MediaMenuRow.PLAY_NEXT)
+            add(MediaMenuRow.ADD_TO_END)
+        }
+        add(MediaMenuRow.ADD_TO_QUEUE)
+        if (PlaylistOp.RENAME in target.playlistOps) add(MediaMenuRow.RENAME)
+        if (PlaylistOp.DELETE in target.playlistOps) add(MediaMenuRow.DELETE)
+        return@buildList
+    }
     if (!target.isArtist && target.artistRef != null) add(MediaMenuRow.OPEN_ARTIST)
     add(MediaMenuRow.PLAY_NOW)
     // A folder (canvas `pf-menu`): the album menu's rows plus Shuffle, and Pin / Unpin last
@@ -87,8 +124,8 @@ fun mediaMenuRows(target: MediaTarget, fitsActiveQueue: Boolean): List<MediaMenu
         add(MediaMenuRow.ADD_TO_END)
     }
     add(MediaMenuRow.ADD_TO_QUEUE)
-    // The account's own playlists, Yandex or Jellyfin (D84); "This device" has none to add to (no M3U in Stage 1)
-    if (target.provider != Provider.LOCAL) add(MediaMenuRow.ADD_TO_PLAYLIST)
+    // The account's own playlists, whichever provider (D84, 5a-4): shown when its capability can add
+    if (canAddToPlaylist) add(MediaMenuRow.ADD_TO_PLAYLIST)
     if (target.provider == Provider.YANDEX) add(MediaMenuRow.START_RADIO)
     if (target.isFolder) add(if (target.pinned) MediaMenuRow.UNPIN else MediaMenuRow.PIN)
 }
@@ -103,33 +140,31 @@ enum class ArtistChoice { ALBUMS, POPULAR }
 /** What the artist dialog shows for each choice. */
 data class ArtistCounts(
     val albums: Int,
+    /** All tracks on those albums: an upper bound, only the ones crediting the artist are taken. */
     val albumTracks: Int,
-    /** Albums, singles and compilations together, when they are taken too. */
+    /** The artist's own albums, singles and compilations together, when they are taken too. */
     val releases: Int,
     val releaseTracks: Int,
     val popular: Int,
-    /** The artist has singles or compilations: the switch shows only then. */
+    /** Other artists' releases taken too, counted apart from the tracks. */
+    val appearances: Int,
+    /** The artist has singles, compilations or appearances: the switch shows only then. */
     val hasExtras: Boolean
 )
 
-/**
- * The releases "all albums" takes, oldest first (a release without a year last, the page's order kept among
- * equals): proper albums, plus singles and compilations when [withExtras].
- */
-fun artistReleases(page: ArtistPage, withExtras: Boolean): List<Album> {
-    val own = if (withExtras) page.albums + page.alsoAlbums else page.albums.filter { it.kind == AlbumKind.ALBUM }
-    return own.distinctBy { it.ref }.sortedWith(compareBy(nullsLast()) { it.year })
-}
-
+/** The dialog's numbers: only what is known without loading the releases (see [artistReleases], [artistTracks]). */
 fun artistCounts(page: ArtistPage): ArtistCounts {
+    val appearances = artistAppearances(page).mapTo(HashSet()) { it.ref }
     val albums = artistReleases(page, withExtras = false)
-    val releases = artistReleases(page, withExtras = true)
+    val releases = artistReleases(page, withExtras = true).filter { it.ref !in appearances }
+    fun tracksOf(list: List<Album>) = list.sumOf { it.trackCount }
     return ArtistCounts(
         albums = albums.size,
-        albumTracks = albums.sumOf { it.trackCount },
+        albumTracks = tracksOf(albums),
         releases = releases.size,
-        releaseTracks = releases.sumOf { it.trackCount },
+        releaseTracks = tracksOf(releases),
         popular = page.popularTracks.size,
-        hasExtras = releases.size > albums.size
+        appearances = appearances.size,
+        hasExtras = releases.size > albums.size || appearances.isNotEmpty()
     )
 }

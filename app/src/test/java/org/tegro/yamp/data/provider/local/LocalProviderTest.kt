@@ -36,8 +36,10 @@ import org.tegro.yamp.domain.media.Track
 import org.tegro.yamp.domain.provider.MidTrackAction
 import org.tegro.yamp.domain.provider.Outcome
 import org.tegro.yamp.domain.provider.ProviderError
+import org.tegro.yamp.domain.provider.artistTracks
 import org.tegro.yamp.domain.provider.getOrNull
 import org.tegro.yamp.domain.queue.TrackRef
+import org.tegro.yamp.presentation.media.artistCounts
 import org.tegro.yamp.provider.local.LocalRefs
 import org.tegro.yamp.provider.local.TrackTags
 import java.io.File
@@ -162,7 +164,7 @@ class LocalProviderTest {
     }
 
     @Test
-    fun favouritesAreTheLikedTracksAndNoPlaylistsExist() = runBlocking {
+    fun favouritesAreTheLikedTracksAndNoPlaylistsExistUntilOneIsMade() = runBlocking {
         val ref = LocalRefs.track(LocalVolume.PRIMARY, "Music/Ёлка.mp3").value
         // The toggle comes with Phase 5's Favorites capability: the row is written here as it will be
         db.openHelper.writableDatabase.execSQL("INSERT INTO favourites (ref, addedAt) VALUES (?, 1)", arrayOf(ref))
@@ -202,6 +204,43 @@ class LocalProviderTest {
         tree.startAction(volumesShown[1].mediaId)!!.invoke()
         assertEquals(listOf("Track 1", "Track 2", "Ёлка"), played.single())
         assertTrue("AA ids hold no '|' from a path", volumesShown.all { it.mediaId.count { c -> c == '|' } == 3 })
+        // Playlists show once the device has one: the node lists them, a pick plays the list in order
+        val phone = provider.folders.tracks(LocalRefs.folder(LocalVolume.PRIMARY, "Music")).getOrNull()!!
+        val made = (provider.playlistEdit!!.create("Trip", phone.reversed()) as Outcome.Ok).value
+        assertEquals(listOf("Favourites", "Playlists", "Albums", "Folders"), tree.top().map { it.mediaMetadata.title.toString() })
+        val listed = tree.children(AccountBrowseTree.node(AccountBrowseTree.PLAYLISTS, AccountId.local()))!!
+        assertEquals(listOf("Trip"), listed.map { it.mediaMetadata.title.toString() })
+        assertEquals(AccountBrowseTree.node(AccountBrowseTree.PLAYLIST, AccountId.local(), made.ref.value), listed.single().mediaId)
+        played.clear()
+        tree.startAction(listed.single().mediaId)!!.invoke()
+        assertEquals(listOf("Ёлка", "Track 2", "Track 1"), played.single())
+    }
+
+    @Test
+    fun takingAnArtistGivesOnlyTheTracksCreditingThemAndUntaggedOnesOfTheirOwnAlbums() = runBlocking {
+        // A folder compilation without an album artist, and the same artist's own album
+        fun mix(n: Int, artist: String) =
+            write(SD, "Music/Mix/0$n.mp3", TrackTags(title = "Mix $n", artist = artist, album = "Mix", trackNo = n, year = 2021))
+        mix(1, "Somebody Else")
+        mix(2, "Hollow Pines")
+        mix(3, "Third Band")
+        mix(4, "Third Band feat. Hollow Pines")
+        // Their own album (album artist) with a joint credit, a guest's solo and a track without a track artist
+        fun own(n: Int, artist: String?, albumArtist: String? = "Hollow Pines") =
+            write(SD, "Music/Own/0$n.mp3", TrackTags(title = "Own $n", artist = artist, albumArtist = albumArtist, album = "Own", trackNo = n, year = 2022))
+        own(1, "Hollow Pines & Friend")
+        own(2, "Friend")
+        own(3, null)
+        LocalScanner(db, volumes, { source -> roots[source.volumeId]?.let(::FileSourceFs) }, Reader(), LocalScanStatus()).scanAll()
+        val fresh = LocalProvider(LocalLibrary(db), volumes, resolver, { LocalLabels("Unknown artist", "Phone") })
+        val page = fresh.catalog.artist(LocalRefs.artist("Hollow Pines")).getOrNull()!!
+        assertTrue("the compilation stays listed on the page", page.albums.any { it.title == "Mix" })
+        val taken = artistTracks(page, withExtras = false) { fresh.catalog.album(it).getOrNull()?.tracks }.map { it.title }
+        // Two copies of Copper Sky (one per volume) whole; of the compilation the solo and the feature, in its order
+        assertEquals(listOf("Track 1", "Track 1", "Track 2", "Track 2"), taken.filter { it.startsWith("Track") }.sorted())
+        assertEquals(listOf("Mix 2", "Mix 4"), taken.filter { it.startsWith("Mix") })
+        assertEquals("the guest's solo is left out", listOf("Own 1", "Own 3"), taken.filter { it.startsWith("Own") })
+        assertTrue("the dialog's number is an upper bound", taken.size <= artistCounts(page).albumTracks)
     }
 
     private fun album(volume: String, dir: String, title: String, artist: String, count: Int) {

@@ -145,6 +145,23 @@ interface YandexMusicApi {
         @Path("artistId") artistId: String
     ): ResponseWrapper<org.tegro.yamp.data.dto.ArtistBriefDto>
 
+    /** The artist's own releases, all of them, newest first. */
+    @GET("artists/{artistId}/direct-albums")
+    suspend fun getArtistDirectAlbums(
+        @Path("artistId") artistId: String,
+        @retrofit2.http.Query("page") page: Int,
+        @retrofit2.http.Query("page-size") pageSize: Int,
+        @retrofit2.http.Query("sort-by") sortBy: String = "year"
+    ): ResponseWrapper<org.tegro.yamp.data.dto.ArtistAlbumsDto>
+
+    /** Other artists' releases the artist appears on. */
+    @GET("artists/{artistId}/also-albums")
+    suspend fun getArtistAlsoAlbums(
+        @Path("artistId") artistId: String,
+        @retrofit2.http.Query("page") page: Int,
+        @retrofit2.http.Query("page-size") pageSize: Int
+    ): ResponseWrapper<org.tegro.yamp.data.dto.ArtistAlbumsDto>
+
     @GET("albums/{albumId}/with-tracks")
     suspend fun getAlbumWithTracks(
         @Path("albumId") albumId: String

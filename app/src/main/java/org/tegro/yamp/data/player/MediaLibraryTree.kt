@@ -73,20 +73,15 @@ class MediaLibraryTree @Inject constructor(
                 }
             }
 
-            override fun hasWave(account: AccountId): Boolean = account.provider == Provider.YANDEX &&
-                (account == contextYandex() || waveQueueOf(account) != null)
+            override fun hasWave(account: AccountId): Boolean = account.provider == Provider.YANDEX
 
             override fun playWave(account: AccountId) {
-                if (account == contextYandex()) playbackController.playMyVibe()
-                else waveQueueOf(account)?.let { playbackController.switchQueue(it, play = true) }
+                if (account == contextYandex()) playbackController.playMyVibe() else playbackController.playMyVibeOf(account)
             }
         }
     )
 
     private fun contextYandex(): AccountId? = accountContext.currentUser()?.accountId()
-
-    private fun waveQueueOf(account: AccountId): Long? =
-        playbackController.queues.value.firstOrNull { it.queue.kind == QueueKind.WAVE && it.queue.account == account.value }?.queue?.id
 
     fun root(): MediaItem = folder(ROOT_ID, context.getString(R.string.app_name), MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
         .withExtras(Bundle().apply {

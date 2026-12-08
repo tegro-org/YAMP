@@ -80,7 +80,7 @@ class HistoryScreenshotsTest {
         compose.setContent {
             YandexMusicTheme {
                 // The app provides the track menu, so every row gets its "⋮"
-                CompositionLocalProvider(LocalArtworkTint provides tint, LocalTrackMenu provides TrackMenuLauncher { _, _ -> }) {
+                CompositionLocalProvider(LocalArtworkTint provides tint, LocalTrackMenu provides TrackMenuLauncher { _, _, _ -> }) {
                     Box(Modifier.fillMaxSize()) {
                         HiFiBackdrop(tint = tint)
                         content()
@@ -148,7 +148,7 @@ class HistoryScreenshotsTest {
     private fun History(modifier: Modifier = Modifier, state: HistoryUiState = this.state, contentBottom: Dp = 100.dp) {
         HistoryScreen(
             state = state, currentTrackId = "1", isPlaying = true, likedTrackIds = setOf("1", "4"), downloadedTrackIds = setOf("2"),
-            contentBottom = contentBottom, onBack = {}, onOpened = {}, onSelectFilter = {}, onTrackClick = {}, onToggleLike = {}, onClear = {},
+            contentBottom = contentBottom, onBack = {}, onOpened = {}, onSelectFilter = {}, onTrackClick = { _, _ -> }, onToggleLike = { _, _ -> }, onClear = {},
             modifier = modifier
         )
     }

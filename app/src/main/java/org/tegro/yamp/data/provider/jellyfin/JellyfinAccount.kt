@@ -14,7 +14,10 @@ data class JellyfinAccount(
     val serverUrl: String,
     val serverId: String,
     val serverName: String,
+    /** The server's version as last read (sign-in or [JellyfinVersionRefresh]); blank in accounts stored before it existed. */
     val serverVersion: String = "",
+    /** When [serverVersion] was read, epoch ms; 0 = unknown (an account stored before the refresh existed). */
+    val serverVersionAt: Long = 0L,
     val userId: String,
     val userName: String,
     val token: String,

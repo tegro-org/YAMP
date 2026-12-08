@@ -197,3 +197,41 @@ interface LocalLibraryDao {
     @Query("SELECT * FROM files WHERE missingSince IS NULL AND supported = 0 ORDER BY volumeId, relPath")
     fun skippedFiles(): List<FileEntity>
 }
+
+/** The device's playlists (user data). Blocking: [org.tegro.yamp.data.provider.local.LocalPlaylists] runs it off the main thread. */
+@Dao
+interface LocalPlaylistDao {
+    @Query("SELECT * FROM playlists ORDER BY id")
+    fun playlists(): List<PlaylistEntity>
+
+    @Query("SELECT * FROM playlists WHERE id = :id")
+    fun playlist(id: Long): PlaylistEntity?
+
+    /** Every entry of every playlist, in playlist order: the lists' counts and covers come from here. */
+    @Query("SELECT * FROM playlist_entries ORDER BY playlistId, position, entryId")
+    fun allEntries(): List<PlaylistEntryEntity>
+
+    @Query("SELECT * FROM playlist_entries WHERE playlistId = :playlistId ORDER BY position, entryId")
+    fun entries(playlistId: Long): List<PlaylistEntryEntity>
+
+    @Insert
+    fun insertPlaylist(playlist: PlaylistEntity): Long
+
+    @Insert
+    fun insertEntries(entries: List<PlaylistEntryEntity>)
+
+    @Query("DELETE FROM playlist_entries WHERE entryId IN (:entryIds)")
+    fun deleteEntries(entryIds: List<Long>)
+
+    @Query("UPDATE playlist_entries SET position = :position WHERE entryId = :entryId")
+    fun setPosition(entryId: Long, position: Int)
+
+    @Query("UPDATE playlists SET title = :title, updatedAt = :at WHERE id = :id")
+    fun rename(id: Long, title: String, at: Long)
+
+    @Query("UPDATE playlists SET updatedAt = :at WHERE id = :id")
+    fun touch(id: Long, at: Long)
+
+    @Query("DELETE FROM playlists WHERE id = :id")
+    fun delete(id: Long)
+}

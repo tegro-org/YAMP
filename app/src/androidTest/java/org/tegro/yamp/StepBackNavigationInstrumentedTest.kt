@@ -47,10 +47,9 @@ class StepBackNavigationInstrumentedTest {
             YandexMusicTheme {
                 var accounts by remember { mutableStateOf(false) }
                 LibraryScreen(
-                    tracks = listOf(track.toTrack()), isLoading = false,
-                    currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(), downloadedTrackIds = emptySet(),
+                    tracks = listOf(track.toTrack()), isLoading = false, downloadedTrackIds = emptySet(),
                     downloadProgress = null, onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
-                    onDownloadAllClick = {}, onCancelDownload = {}, onToggleLike = {},
+                    onDownloadAllClick = {}, onCancelDownload = {},
                     settings = SettingsUiState(accountName = "Тестовый Аккаунт"),
                     settingsActions = SettingsActions(onAccountManagement = { accounts = true })
                 )

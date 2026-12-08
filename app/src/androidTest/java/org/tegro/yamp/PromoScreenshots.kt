@@ -137,7 +137,7 @@ class PromoScreenshots {
         SearchScreen(
             query = "", onQueryChange = {}, results = emptyList(), weeklyHits = tracks.drop(2).take(6).map { it.toTrack() }, trendTracks = tracks.drop(4).map { it.toTrack() },
             isSearching = false, currentTrackId = nowPlaying.idString, isPlaying = true, likedTrackIds = liked,
-            onTrackClick = { _, _ -> }, onToggleLike = {}, hasActiveTrack = true
+            onTrackClick = { _, _, _ -> }, onToggleLike = {}, hasActiveTrack = true
         )
         BottomChrome(MainTab.SEARCH, mini = true)
     }
@@ -149,9 +149,9 @@ class PromoScreenshots {
             UserPlaylistDto(kind = JsonPrimitive(2), title = "Спокойное", trackCount = 18, revision = 1, ogImage = cover("p2", 2, 200f))
         ).mapNotNull { it.toPlaylist() }
         LibraryScreen(
-            tracks = tracks.drop(1).map { it.toTrack() }, isLoading = false, currentTrackId = nowPlaying.idString, isPlaying = true, likedTrackIds = liked, downloadedTrackIds = setOf("2", "3", "4", "7"),
+            tracks = tracks.drop(1).map { it.toTrack() }, isLoading = false, downloadedTrackIds = setOf("2", "3", "4", "7"),
             downloadProgress = null, onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
-            onDownloadAllClick = {}, onCancelDownload = {}, onToggleLike = {},
+            onDownloadAllClick = {}, onCancelDownload = {},
             hasActiveTrack = true, playlists = playlists
         )
         BottomChrome(MainTab.LIBRARY, mini = true)
@@ -267,7 +267,7 @@ class PromoScreenshots {
                         LocalHiFiLite provides false,
                         // A quality every account gets from the regular stream
                         LocalStreamQuality provides "MP3 · 192 кбит/с",
-                        LocalTrackMenu provides TrackMenuLauncher { _, _ -> }
+                        LocalTrackMenu provides TrackMenuLauncher { _, _, _ -> }
                     ) {
                         Box(Modifier.fillMaxSize()) {
                             HiFiBackdrop(coverUrl = backdropCover)

@@ -292,6 +292,11 @@ internal fun playbackCacheLabel(sizeMb: Int): String = when (sizeMb) {
     else -> stringResource(R.string.settings_playback_cache_gb, sizeMb / 1024)
 }
 
+/** The Playback cache size row's segment label: as [playbackCacheLabel], but Unlimited is «∞» (the word is too long for a segment). */
+@Composable
+private fun playbackCacheSegmentLabel(sizeMb: Int): String =
+    if (sizeMb == SettingsRepository.UNLIMITED_CACHE_MB) "\u221E" else playbackCacheLabel(sizeMb)
+
 /**
  * The Playback cache (docs/playback-cache.md, canvas board 15): its size (Off · 1 · 5 · 10 · 20 GB · Unlimited), what
  * that means in tracks and hours, how full it is, a way to empty it (the whole cache of every account, never downloads)
@@ -301,7 +306,8 @@ internal fun playbackCacheLabel(sizeMb: Int): String = when (sizeMb) {
 internal fun PlaybackCacheRows(sizeMb: Int, onSizeChange: (Int) -> Unit, usedBytes: Long, onClear: () -> Unit) {
     val sizes = SettingsRepository.STREAM_CACHE_SIZES_MB
     val unlimited = sizeMb == SettingsRepository.UNLIMITED_CACHE_MB
-    val labels = sizes.map { playbackCacheLabel(it) }
+    val labels = sizes.map { playbackCacheSegmentLabel(it) }
+    val descriptions = sizes.map { playbackCacheLabel(it) }
     val selected = sizes.indexOf(sizeMb).coerceAtLeast(0)
     SegmentedRow(Icons.Rounded.SwapVert, stringResource(R.string.settings_playback_cache_size)) {
         Text(stringResource(R.string.settings_playback_cache_hint), color = HiFi.TextSecondary, fontSize = 13.sp, lineHeight = 18.sp)
@@ -313,7 +319,8 @@ internal fun PlaybackCacheRows(sizeMb: Int, onSizeChange: (Int) -> Unit, usedByt
                 selectedIndex = selected,
                 onSelect = { onSizeChange(sizes[it]) },
                 fontSize = if (maxWidth < NARROW_SIZE_ROW) 12.sp else 13.sp,
-                fitContent = true
+                fitContent = true,
+                descriptions = descriptions
             )
         }
         Spacer(Modifier.height(14.dp))

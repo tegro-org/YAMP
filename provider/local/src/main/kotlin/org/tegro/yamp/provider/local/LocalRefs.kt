@@ -11,7 +11,8 @@ data class LocalPath(val volumeId: String, val relPath: String)
  * The refs of the local provider (docs/phase-4d-local-files.md §3, D95):
  * - track `local:track:<volumeId>/<relPath>`, folder `local:folder:<volumeId>/<relPath>` (the volume root is
  *   `local:folder:<volumeId>/`);
- * - album `local:album:<hash of the album key>`, artist `local:artist:<hash of the normalised name>`, genre likewise.
+ * - album `local:album:<hash of the album key>`, artist `local:artist:<hash of the normalised name>`, genre likewise;
+ * - playlist `local:playlist:<row id>` (a playlist made on the device, in `local.db`).
  *
  * The volume id is part of the ref: the same path on another volume is another track (no cross-volume fallback,
  * user 2026-11-20). `%`, `|` and `:` are percent-escaped (Android Auto ids split at `|`, `:` is kept for Stage 2
@@ -23,6 +24,7 @@ object LocalRefs {
     const val KIND_ALBUM = "album"
     const val KIND_ARTIST = "artist"
     const val KIND_GENRE = "genre"
+    const val KIND_PLAYLIST = "playlist"
 
     private const val HASH_HEX_CHARS = 16
 
@@ -37,6 +39,15 @@ object LocalRefs {
 
     /** A genre: `local:genre:<hash of the normalised name>`. */
     fun genre(name: String): MediaRef = MediaRef(PROVIDER, KIND_GENRE, hash(AlbumGrouping.normalize(name)))
+
+    /** A playlist of the device: `local:playlist:<id>`. */
+    fun playlist(id: Long): MediaRef = MediaRef(PROVIDER, KIND_PLAYLIST, id.toString())
+
+    /** The row id of a `local:playlist:<id>` ref; null for anything else or a malformed id. */
+    fun playlistId(ref: MediaRef): Long? {
+        if (ref.provider != PROVIDER || ref.kind != KIND_PLAYLIST) return null
+        return ref.id.toLongOrNull()?.takeIf { it > 0 && it.toString() == ref.id }
+    }
 
     /** The volume and path of a local track or folder ref; null for anything else or a malformed id. */
     fun path(ref: MediaRef): LocalPath? {

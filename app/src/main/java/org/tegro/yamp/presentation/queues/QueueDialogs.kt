@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
@@ -145,6 +146,8 @@ internal fun QueueMenuSheet(
     onClear: () -> Unit,
     onDelete: () -> Unit,
     onKeepHistory: (Boolean) -> Unit = {},
+    /** "Save as playlist" (5a-4); null where the queue's owner account cannot create playlists: no row. */
+    onSaveAsPlaylist: (() -> Unit)? = null,
     /** A removed account's queue (D62): the note how to get it back, and Delete only. */
     removed: Boolean = false,
     /** The removed account's marker, beside the name (canvas `ac-menu-removed`). */
@@ -173,7 +176,7 @@ internal fun QueueMenuSheet(
             ContextMenuItem(Icons.Rounded.Delete, stringResource(R.string.queue_delete), iconTint = HiFi.Danger, textColor = HiFi.Danger, onClick = onDelete)
             Spacer(Modifier.height(16.dp))
         } else {
-            QueueMenuItems(row, isRadio, onRename, onDuplicate, onClear, onDelete, onKeepHistory)
+            QueueMenuItems(row, isRadio, onRename, onDuplicate, onClear, onDelete, onKeepHistory, onSaveAsPlaylist)
         }
     }
 }
@@ -186,7 +189,8 @@ private fun androidx.compose.foundation.layout.ColumnScope.QueueMenuItems(
     onDuplicate: () -> Unit,
     onClear: () -> Unit,
     onDelete: () -> Unit,
-    onKeepHistory: (Boolean) -> Unit
+    onKeepHistory: (Boolean) -> Unit,
+    onSaveAsPlaylist: (() -> Unit)?
 ) {
     Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp)) {
         Text(row.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -203,6 +207,9 @@ private fun androidx.compose.foundation.layout.ColumnScope.QueueMenuItems(
     if (row.editable) {
         ContextMenuItem(Icons.Rounded.Edit, stringResource(R.string.queue_rename), onClick = onRename)
         ContextMenuItem(Icons.Rounded.ContentCopy, stringResource(R.string.queue_duplicate), onClick = onDuplicate)
+        if (onSaveAsPlaylist != null) {
+            ContextMenuItem(Icons.AutoMirrored.Rounded.PlaylistAdd, stringResource(R.string.playlist_save_as), onClick = onSaveAsPlaylist)
+        }
     }
     if (isRadio) {
         ContextMenuItem(

@@ -10,6 +10,7 @@ import org.tegro.yamp.domain.media.AlbumKind
 import org.tegro.yamp.domain.media.Artist
 import org.tegro.yamp.domain.media.Track
 import org.tegro.yamp.domain.provider.ArtistPage
+import org.tegro.yamp.domain.provider.artistReleases
 import org.tegro.yamp.domain.queue.MediaRef
 import org.tegro.yamp.domain.queue.TrackRef
 import org.tegro.yamp.presentation.queues.QueueSwitcherRequest
@@ -74,17 +75,19 @@ class MediaActionsTest {
     }
 
     @Test
-    fun `singles and compilations join in release order when asked`() {
+    fun `singles, compilations and appearances join in release order when asked`() {
         assertEquals(listOf("1", "2", "s", "3", "c", "x"), artistReleases(page, withExtras = true).map { it.ref.id })
     }
 
     @Test
-    fun `the dialog counts albums, releases and popular tracks`() {
+    fun `the dialog counts albums, own releases and popular tracks, appearances apart`() {
         val counts = artistCounts(page)
         assertEquals(4, counts.albums)
         assertEquals(12 + 12 + 13 + 9, counts.albumTracks)
-        assertEquals(6, counts.releases)
-        assertEquals(12 + 12 + 13 + 9 + 1 + 20, counts.releaseTracks)
+        assertEquals(5, counts.releases)
+        // Upper bounds: only the tracks crediting the artist are taken; the appearance's 20 are not in them
+        assertEquals(12 + 12 + 13 + 9 + 1, counts.releaseTracks)
+        assertEquals(1, counts.appearances)
         assertEquals(20, counts.popular)
         assertTrue(counts.hasExtras)
         assertFalse(artistCounts(page.copy(alsoAlbums = emptyList(), albums = page.albums.filter { it.kind == AlbumKind.ALBUM })).hasExtras)
@@ -118,4 +121,35 @@ class MediaActionsTest {
         assertFalse(jellyfinAlbum.isFolder)
     }
 
+
+    private val playlist = org.tegro.yamp.domain.media.Playlist(MediaRef("jellyfin@srv", "playlist", "p1"), "Road trip", 42, null, false)
+    private val account = AccountId.jellyfin("srv", "u")
+
+    private fun playlistTarget(ops: Set<org.tegro.yamp.domain.provider.PlaylistOp>) = MediaTarget.of(playlist, "Playlist · 42 tracks", account, ops)
+
+    @Test
+    fun `a playlist's menu is the queue actions, then Rename and Delete by what its account supports, never Download or radio`() {
+        val all = org.tegro.yamp.domain.provider.PlaylistOp.entries.toSet()
+        assertEquals(
+            listOf(MediaMenuRow.PLAY_NOW, MediaMenuRow.PLAY_NEXT, MediaMenuRow.ADD_TO_END, MediaMenuRow.ADD_TO_QUEUE, MediaMenuRow.RENAME, MediaMenuRow.DELETE),
+            mediaMenuRows(playlistTarget(all), fitsActiveQueue = true)
+        )
+        // Jellyfin 10.8: delete but no rename; a read-only server: the queue actions only
+        assertEquals(
+            listOf(MediaMenuRow.PLAY_NOW, MediaMenuRow.ADD_TO_QUEUE, MediaMenuRow.DELETE),
+            mediaMenuRows(playlistTarget(all - org.tegro.yamp.domain.provider.PlaylistOp.RENAME), fitsActiveQueue = false)
+        )
+        assertEquals(
+            listOf(MediaMenuRow.PLAY_NOW, MediaMenuRow.PLAY_NEXT, MediaMenuRow.ADD_TO_END, MediaMenuRow.ADD_TO_QUEUE),
+            mediaMenuRows(playlistTarget(emptySet()), fitsActiveQueue = true)
+        )
+    }
+
+    @Test
+    fun `Add to playlist follows the capability, not the provider`() {
+        val local = MediaTarget(MediaRef("local", "album", "a"), "Album", "Album", null, isArtist = false)
+        assertFalse(MediaMenuRow.ADD_TO_PLAYLIST in mediaMenuRows(local, fitsActiveQueue = true, canAddToPlaylist = false))
+        assertTrue(MediaMenuRow.ADD_TO_PLAYLIST in mediaMenuRows(local, fitsActiveQueue = true, canAddToPlaylist = true))
+        assertFalse(MediaMenuRow.ADD_TO_PLAYLIST in mediaMenuRows(yandexAlbum, fitsActiveQueue = true, canAddToPlaylist = false))
+    }
 }

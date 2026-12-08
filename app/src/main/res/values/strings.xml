@@ -20,7 +20,6 @@
     <string name="auth_ozhidanie_interneta">Ожидание интернета…</string>
     <string name="cd_nazad">Назад</string>
     <string name="cd_nravitsya">Нравится</string>
-    <string name="library_mne_nravitsya">Мне нравится</string>
     <string name="cd_slushat">Слушать</string>
     <string name="cd_peremeshat">Перемешать</string>
     <string name="library_obnovit_mediateku">Обновить медиатеку</string>
@@ -111,7 +110,7 @@
     <string name="playlist_rename">Переименовать</string>
     <string name="playlist_save">Сохранить</string>
     <string name="playlist_delete">Удалить плейлист</string>
-    <string name="playlist_delete_confirm">Плейлист «%1$s» будет удалён из вашей медиатеки Яндекс Музыки.</string>
+    <string name="playlist_delete_confirm">Delete playlist “%1$s”? This can’t be undone.</string>
     <string name="playlist_delete_button">Удалить</string>
     <string name="playlist_msg_added">Добавлено в «%1$s»</string>
     <string name="playlist_msg_already">Уже есть в «%1$s»</string>
@@ -120,6 +119,19 @@
     <string name="playlist_msg_renamed">Плейлист переименован в «%1$s»</string>
     <string name="playlist_msg_deleted">Плейлист «%1$s» удалён</string>
     <string name="playlist_msg_failed">Не удалось изменить плейлист. Проверьте подключение</string>
+    <string name="playlist_msg_forbidden">Only the owner can change this playlist</string>
+    <string name="playlist_msg_unsupported">This server does not support this action</string>
+    <string name="playlist_delete_row">Delete</string>
+    <string name="cd_playlist_new">New playlist</string>
+    <string name="playlist_readonly_hint">This server version does not support editing playlists</string>
+    <string name="playlist_readonly_no_plus">Editing playlists needs a Yandex Plus subscription</string>
+    <string name="playlist_msg_unavailable">Yandex refuses this action for this account. Check its Plus subscription</string>
+    <string name="playlists_empty">No playlists yet. Tap + to create one.</string>
+    <string name="playlist_save_as">Save as playlist</string>
+    <plurals name="playlist_msg_saved_partial">
+        <item quantity="one">Saved %1$d of %2$d track</item>
+        <item quantity="other">Saved %1$d of %2$d tracks</item>
+    </plurals>
     <string name="download_upgrade_title">Улучшение качества скачанных треков</string>
     <string name="quality_offline_known">%1$s · %2$d кбит/с · офлайн</string>
     <string name="quality_details_title">Качество звука</string>
@@ -227,12 +239,10 @@
     <string name="library_title">Моя музыка</string>
     <string name="library_listen">Слушать</string>
     <string name="library_shuffle">Перемешать</string>
-    <string name="library_liked">Мне нравится</string>
     <string name="library_downloaded">Скачанные</string>
     <string name="playlists_count_one" tools:ignore="PluralsCandidate">%1$d playlist</string>
     <string name="playlists_count_few" tools:ignore="PluralsCandidate">%1$d playlists</string>
     <string name="playlists_count_many" tools:ignore="PluralsCandidate">%1$d playlists</string>
-    <string name="library_playlists_row">Плейлисты</string>
     <string name="library_recent">Недавно добавленные</string>
     <string name="library_settings">Настройки</string>
     <string name="library_downloaded_empty">Скачанных треков пока нет</string>
@@ -669,7 +679,11 @@
     <string name="media_target_queue">Then choose the queue.</string>
     <string name="media_target_playlist">Then choose the playlist.</string>
     <string name="media_all_albums">All albums · release order</string>
-    <string name="media_with_extras">Include singles and compilations</string>
+    <string name="media_with_extras">Include singles, compilations and appearances</string>
+    <string name="media_own_tracks_only">Only tracks this artist is credited on.</string>
+    <string name="media_tracks_up_to" tools:ignore="PluralsCandidate">tracks: up to %d</string>
+    <string name="media_plus_appearances">%1$s + appearances</string>
+    <string name="media_appearances_only">Appearances on other releases</string>
     <string name="media_popular">Popular tracks</string>
     <string name="media_add">Add</string>
     <string name="media_play">Play</string>
@@ -778,7 +792,12 @@
     <string name="library_row_favourites">Favourites</string>
     <string name="library_row_downloaded">Downloaded</string>
     <string name="library_row_folders">Folders</string>
-    <string name="library_downloaded_jellyfin_empty">No downloads yet: favourites download in Settings → Downloads</string>
+    <string name="library_downloaded_jellyfin_empty">No downloads yet. Use the download button in Favourites</string>
+    <!-- One page per section (5a-5): the Liked / Favourites page's download button, its dialog, the no-Plus hint -->
+    <string name="library_download_likes">Download these tracks</string>
+    <string name="library_likes_no_plus">No Plus: likes cannot be downloaded or changed</string>
+    <string name="download_waiting_turn_title">Waiting for its turn</string>
+    <string name="download_waiting_turn_hint">Files download one at a time. Another download is running now</string>
     <string name="track_menu_artist">Artist: %1$s</string>
     <string name="track_menu_album">Album: %1$s</string>
     <!-- Android Auto browse tree (gap (d)) -->

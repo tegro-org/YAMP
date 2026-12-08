@@ -22,7 +22,7 @@
     <ID>SwallowedException:PlayerModule.kt$PlayerModule$e: Exception</ID>
     <ID>SwallowedException:PlaylistsViewModel.kt$PlaylistsViewModel$e: UserPlaylistsRepository.PlaylistChangedException</ID>
     <ID>SwallowedException:TrackPreloadManager.kt$TrackPreloadManager$e: Exception</ID>
-    <ID>ThrowsCount:LibraryRepository.kt$LibraryRepository$private suspend fun doSyncLikes(folder: String): Boolean</ID>
+    <ID>ThrowsCount:LibraryRepository.kt$LibraryRepository$private suspend fun doSyncLikes(folder: String): SyncResult</ID>
     <ID>TooGenericExceptionCaught:AccountSessionManager.kt$AccountSessionManager$e: Exception</ID>
     <ID>TooGenericExceptionCaught:AuthRepositoryImpl.kt$AuthRepositoryImpl$e: Exception</ID>
     <ID>TooGenericExceptionCaught:AuthScreen.kt$e: Exception</ID>

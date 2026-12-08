@@ -3,12 +3,6 @@ package org.tegro.yamp.presentation.main
 import org.tegro.yamp.presentation.main.components.SettingsUiState
 import org.tegro.yamp.presentation.main.components.SettingsSheet
 import org.tegro.yamp.presentation.main.components.SettingsActions
-import org.tegro.yamp.domain.model.ViewMode
-import org.tegro.yamp.presentation.common.LibraryPageHeader
-import org.tegro.yamp.presentation.common.ListColumns
-import org.tegro.yamp.presentation.common.MediaCard
-import org.tegro.yamp.presentation.common.MediaRow
-import org.tegro.yamp.presentation.common.adaptiveGridLayout
 import org.tegro.yamp.presentation.main.components.landscapeColumns
 import org.tegro.yamp.presentation.main.components.DockClearance
 import androidx.compose.foundation.layout.navigationBars
@@ -23,12 +17,9 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import org.tegro.yamp.utils.cover
 import org.tegro.yamp.utils.CoverSize
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import org.tegro.yamp.presentation.hifi.hifiSoftShadow
 import org.tegro.yamp.presentation.hifi.hifiPress
-import org.tegro.yamp.presentation.hifi.appearOnce
-import org.tegro.yamp.presentation.hifi.rememberAppearance
 import org.tegro.yamp.presentation.hifi.predictiveBack
 import org.tegro.yamp.presentation.hifi.rememberPredictiveBack
 import org.tegro.yamp.presentation.hifi.HiFiActivityIndicator
@@ -65,10 +56,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Folder
@@ -110,29 +99,31 @@ import org.tegro.yamp.presentation.common.coverUri
 import org.tegro.yamp.presentation.common.id
 import org.tegro.yamp.domain.media.Playlist
 import org.tegro.yamp.data.network.DownloadProgressInfo
-import org.tegro.yamp.presentation.hifi.GlassCircleButton
 import org.tegro.yamp.presentation.hifi.GlassPillButton
 import org.tegro.yamp.presentation.hifi.HiFi
-import org.tegro.yamp.presentation.hifi.HiFiLargeTitle
 import org.tegro.yamp.presentation.hifi.HiFiMotion
 import org.tegro.yamp.presentation.hifi.HiFiSectionHeader
 import org.tegro.yamp.presentation.hifi.HiFiType
 import org.tegro.yamp.presentation.hifi.IconPlaque
 import org.tegro.yamp.presentation.hifi.MetalPillButton
 import org.tegro.yamp.presentation.main.components.DownloadProgressModal
-import org.tegro.yamp.presentation.main.components.PlaylistNameDialog
-import org.tegro.yamp.presentation.main.components.TrackItem
-import org.tegro.yamp.utils.russianQuantityString
 
-enum class LibrarySection { LIKED, DOWNLOADED, HISTORY, PLAYLISTS }
+/** A page the Library draws itself; every account's lists are pages of the catalog stack (5a-5). */
+enum class LibrarySection { HISTORY }
+
+/**
+ * The saved section: a name an earlier version wrote (the removed Liked, Downloaded and Playlists pages) is the root,
+ * never a crash. Pure.
+ */
+internal fun librarySectionOf(name: String?): LibrarySection? = LibrarySection.entries.firstOrNull { it.name == name }
 
 /** The list starts to show under the header; below it, nothing is cut by a hard line. */
 private val LibraryFadeStart = 56.dp
 private val LibraryFadeLength = 22.dp
 
 /**
- * "Моя музыка": play/shuffle, the three library sections (each opens its own page) and recently
- * added covers. Settings — the only entry to the account — sit behind the button in the header.
+ * "Моя музыка": play/shuffle, each account's library rows (each opens a page of the catalog stack, 5a-5), History and
+ * recently added covers. Settings — the only entry to the account — sit behind the button in the header.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -143,9 +134,7 @@ fun LibraryScreen(
     isLoading: Boolean,
     loadFailed: Boolean = false,
     downloadState: DownloadQueueState = DownloadQueueState.IDLE,
-    currentTrackId: String?,
-    isPlaying: Boolean,
-    likedTrackIds: Set<String>,
+    /** The files on the device: the context account's "Downloaded" count. */
     downloadedTrackIds: Set<String>,
     downloadProgress: DownloadProgressInfo?,
     onTrackClick: (String) -> Unit,
@@ -155,33 +144,20 @@ fun LibraryScreen(
     onCancelDownload: () -> Unit,
     settings: SettingsUiState = SettingsUiState(),
     settingsActions: SettingsActions = SettingsActions(),
-    onToggleLike: (Track) -> Unit,
     onRefresh: () -> Unit = {},
     /** A refresh is in flight (the pull-to-refresh indicator). */
     isRefreshing: Boolean = false,
     hasActiveTrack: Boolean = false,
+    /** The context account's playlists: the count on its row. */
     playlists: List<Playlist> = emptyList(),
-    openedPlaylist: OpenedPlaylist? = null,
-    onOpenPlaylist: (Playlist) -> Unit = {},
-    onClosePlaylist: () -> Unit = {},
-    onPlayPlaylist: (shuffle: Boolean) -> Unit = {},
-    onPlaylistTrackClick: (String) -> Unit = {},
-    onCreatePlaylist: (String) -> Unit = {},
-    onRenamePlaylist: (Playlist, String) -> Unit = { _, _ -> },
-    onDeletePlaylist: (Playlist) -> Unit = {},
-    onReorderPlaylist: (Playlist, List<String>, List<String>) -> Unit = { _, _, _ -> },
-    onSetPlaylistPublic: (Playlist, Boolean) -> Unit = { _, _ -> },
-    onAddToEnd: (List<Track>) -> Unit = {},
     /** Rows of the last seven days, on the "History" row. */
     historyCount: Int = 0,
     /** The History page (D46), given the page modifier, the bottom clearance and the way back. */
     historyPage: @Composable (modifier: Modifier, contentBottom: androidx.compose.ui.unit.Dp, onBack: () -> Unit) -> Unit = { _, _, _ -> },
-    /** Opens a section at start (the screenshots draw the pages); null = the Music root. */
-    startSection: LibrarySection? = null,
     /**
-     * One section per signed-in account (gap (e), canvas `hj-lib`): its rows with its own counts. The Yandex section's
-     * likes, playlists and downloads of the
-     * account in context are this screen's own lists; the rest come with the section.
+     * One section per signed-in account (gap (e), canvas `hj-lib`): its rows with its own counts. The counts of the
+     * likes, playlists and downloads of the Yandex account in context are this screen's own lists'; the rest come with
+     * the section.
      */
     sections: List<org.tegro.yamp.presentation.catalog.AccountLibrary> = emptyList(),
     /** The accounts' markers, for the section headers. */
@@ -199,14 +175,12 @@ fun LibraryScreen(
         if (yandex) listOf(org.tegro.yamp.presentation.catalog.AccountLibrary(org.tegro.yamp.domain.account.AccountId.yandex(""), "", "Yandex", inContext = true))
         else emptyList()
     }
-    // The account in context, named in the pages' headers (S4: one header for every provider)
-    val contextAccount = sections.firstOrNull { it.inContext }?.name?.takeIf { it.isNotBlank() }
     var showSettings by remember { mutableStateOf(false) }
     var showProgressModal by remember { mutableStateOf(false) }
-    var sectionName by rememberSaveable { mutableStateOf(startSection?.name) }
-    val section = sectionName?.let { LibrarySection.valueOf(it) }
+    var sectionName by rememberSaveable { mutableStateOf<String?>(null) }
+    val section = librarySectionOf(sectionName)
     val sectionStates = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
-    val back = rememberPredictiveBack(enabled = section != null && openedPlaylist == null) { sectionName = null }
+    val back = rememberPredictiveBack(enabled = section != null) { sectionName = null }
 
     val isLandscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
         android.content.res.Configuration.ORIENTATION_LANDSCAPE
@@ -216,31 +190,6 @@ fun LibraryScreen(
     val columns = if (isLandscape) landscapeColumns(org.tegro.yamp.utils.currentWindowSizeDp().widthDp) else 2
     val downloaded = remember(tracks, downloadedTrackIds) { tracks.filter { downloadedTrackIds.contains(it.id) } }
 
-    if (openedPlaylist != null) {
-        sectionStates.SaveableStateProvider("playlist:" + openedPlaylist.playlist.ref.value) {
-        PlaylistScreen(
-            opened = openedPlaylist,
-            currentTrackId = currentTrackId,
-            isPlaying = isPlaying,
-            likedTrackIds = likedTrackIds,
-            downloadedTrackIds = downloadedTrackIds,
-            // The page keeps above the navigation bar itself
-            contentBottom = if (isLandscape) DockClearance else contentBottom,
-            onBack = onClosePlaylist,
-            onPlay = onPlayPlaylist,
-            onTrackClick = onPlaylistTrackClick,
-            onToggleLike = onToggleLike,
-            onRetry = { onOpenPlaylist(openedPlaylist.playlist) },
-            onRename = { onRenamePlaylist(openedPlaylist.playlist, it) },
-            onDelete = { onDeletePlaylist(openedPlaylist.playlist) },
-            onReorder = { shown, new -> onReorderPlaylist(openedPlaylist.playlist, shown, new) },
-            onSetPublic = { onSetPlaylistPublic(openedPlaylist.playlist, it) },
-            onAddToEnd = onAddToEnd
-        )
-        }
-        return
-    }
-
     AnimatedContent(
         targetState = section,
         transitionSpec = {
@@ -249,7 +198,6 @@ fun LibraryScreen(
         label = "library_section"
     ) { shown ->
         sectionStates.SaveableStateProvider(if (shown != null) "section:" + shown.name else "root") {
-        val listPadding = PaddingValues(start = contentStart, end = 20.dp, bottom = contentBottom)
         when (shown) {
             null -> Box(Modifier.fillMaxSize()) {
             val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -283,7 +231,7 @@ fun LibraryScreen(
                 }
                 val headers = org.tegro.yamp.presentation.catalog.showsAccountHeaders(sections)
                 val openRow: (org.tegro.yamp.presentation.catalog.AccountLibrary, org.tegro.yamp.presentation.catalog.LibraryRow, String) -> Unit = { section, row, title ->
-                    openLibraryRow(section, row, title, onOpenPage) { sectionName = it.name }
+                    openLibraryRow(section.account, row, title, onOpenPage)
                 }
                 val ownCounts: (org.tegro.yamp.presentation.catalog.AccountLibrary) -> Map<org.tegro.yamp.presentation.catalog.LibraryRow, Int> = { section ->
                     if (!section.inContext) section.counts
@@ -429,102 +377,7 @@ fun LibraryScreen(
                 }
             }
             }
-            LibrarySection.LIKED, LibrarySection.DOWNLOADED -> {
-                val list = if (shown == LibrarySection.LIKED) tracks else downloaded
-                val appearance = rememberAppearance(shown)
-                // S4: Favourites in cards when the Music view mode is Grid; Downloads stay a list
-                val gridMode = shown == LibrarySection.LIKED && settings.musicViewMode == ViewMode.GRID
-                val widthDp = org.tegro.yamp.utils.currentWindowSizeDp().widthDp
-                val grid = remember(widthDp, gridMode) { adaptiveGridLayout((widthDp - 40).dp, gap = 12.dp) }
-                val listColumns = if (gridMode) 1 else ListColumns.of((widthDp - 32).dp)
-                LazyColumn(modifier = Modifier.fillMaxSize().predictiveBack(back).statusBarsPadding(), contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = contentBottom)) {
-                    item(key = "header") {
-                        Column(Modifier.padding(horizontal = 8.dp)) {
-                            val buttons: @Composable androidx.compose.foundation.layout.RowScope.(Boolean) -> Unit = { weighted ->
-                                if (weighted) {
-                                    MetalPillButton(stringResource(R.string.library_listen), onPlayAllClick, Modifier.weight(1f), icon = Icons.Rounded.PlayArrow)
-                                    GlassPillButton(stringResource(R.string.library_shuffle), onShuffleClick, Modifier.weight(1f), icon = Icons.Rounded.Shuffle)
-                                } else {
-                                    MetalPillButton(stringResource(R.string.library_listen), onPlayAllClick, Modifier.widthIn(min = 150.dp), icon = Icons.Rounded.PlayArrow, height = 44.dp)
-                                    GlassPillButton(stringResource(R.string.library_shuffle), onShuffleClick, Modifier.widthIn(min = 170.dp), icon = Icons.Rounded.Shuffle, height = 44.dp)
-                                }
-                            }
-                            val showButtons = shown == LibrarySection.LIKED && list.isNotEmpty()
-                            LibraryPageHeader(
-                                horizontalPadding = 0.dp,
-                                title = stringResource(if (shown == LibrarySection.LIKED) R.string.library_liked else R.string.library_downloaded),
-                                subtitle = listOfNotNull(
-                                    contextAccount,
-                                    russianQuantityString(list.size, R.string.tracks_count_one, R.string.tracks_count_few, R.string.tracks_count_many)
-                                ).joinToString(" · "),
-                                backLabel = stringResource(R.string.cd_nazad),
-                                onBack = { sectionName = null },
-                                // Landscape: the buttons sit on the title's row (canvas `lv-land-fav`)
-                                inline = isLandscape,
-                                actions = if (showButtons && isLandscape) {
-                                    { buttons(false) }
-                                } else null
-                            )
-                            if (showButtons && !isLandscape) {
-                                Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    buttons(true)
-                                }
-                            }
-                        }
-                    }
-                    if (list.isEmpty()) {
-                        item(key = "empty") {
-                            HiFiEmptyState(
-                                icon = if (shown == LibrarySection.DOWNLOADED) Icons.Rounded.DownloadDone else Icons.Rounded.FavoriteBorder,
-                                title = stringResource(if (shown == LibrarySection.DOWNLOADED) R.string.library_downloaded_empty else R.string.library_mne_nravitsya)
-                            )
-                        }
-                    } else if (gridMode) {
-                        itemsIndexed(list.chunked(grid.columns), key = { _, row -> row.joinToString("|") { it.id } }, contentType = { _, _ -> "track_card_row" }) { rowIndex, rowItems ->
-                            Row(Modifier.fillMaxWidth().padding(top = if (rowIndex == 0) 12.dp else 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                rowItems.forEach { track ->
-                                    MediaCard(
-                                        title = track.title.ifEmpty { stringResource(R.string.bez_nazvaniya) },
-                                        subtitle = track.artists.joinToString { it.name },
-                                        cover = track.coverUri,
-                                        placeholder = Icons.Rounded.Album,
-                                        width = grid.cardWidth,
-                                        playing = isPlaying && track.id == currentTrackId,
-                                        onClick = { onTrackClick(track.id) }
-                                    )
-                                }
-                            }
-                        }
-                    } else if (listColumns > 1) {
-                        items(list.chunked(listColumns), key = { row -> row.joinToString("|") { it.id } }, contentType = { "track_row" }) { rowItems ->
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                                rowItems.forEach { track ->
-                                    Box(Modifier.weight(1f)) { LibraryTrack(track, currentTrackId, isPlaying, likedTrackIds, downloadedTrackIds, onToggleLike, onTrackClick) }
-                                }
-                                if (rowItems.size < listColumns) repeat(listColumns - rowItems.size) { Spacer(Modifier.weight(1f)) }
-                            }
-                        }
-                    } else {
-                        itemsIndexed(list, key = { _, t -> t.id }, contentType = { _, _ -> "track" }) { index, track ->
-                            Box(Modifier.appearOnce(appearance, track.id, index)) {
-                                LibraryTrack(track, currentTrackId, isPlaying, likedTrackIds, downloadedTrackIds, onToggleLike, onTrackClick)
-                            }
-                        }
-                    }
-                }
-            }
             LibrarySection.HISTORY -> historyPage(Modifier.predictiveBack(back), contentBottom) { sectionName = null }
-            LibrarySection.PLAYLISTS -> PlaylistsPage(
-                modifier = Modifier.predictiveBack(back),
-                playlists = playlists,
-                columns = columns,
-                viewMode = settings.musicViewMode,
-                accountName = contextAccount,
-                contentPadding = listPadding,
-                onBack = { sectionName = null },
-                onOpen = onOpenPlaylist,
-                onCreate = onCreatePlaylist
-            )
         }
         }
     }
@@ -553,26 +406,6 @@ fun LibraryScreen(
     }
 }
 
-@Composable
-private fun LibraryTrack(
-    track: Track,
-    currentTrackId: String?,
-    isPlaying: Boolean,
-    likedTrackIds: Set<String>,
-    downloadedTrackIds: Set<String>,
-    onToggleLike: (Track) -> Unit,
-    onTrackClick: (String) -> Unit
-) {
-    TrackItem(
-        track = track,
-        isPlaying = isPlaying && track.id == currentTrackId,
-        isLiked = likedTrackIds.contains(track.id),
-        isDownloaded = downloadedTrackIds.contains(track.id),
-        onToggleLike = { onToggleLike(track) },
-        onClick = { onTrackClick(track.id) }
-    )
-}
-
 /** One library section row: metal plaque, title, count, chevron, hairline below. */
 @Composable
 private fun SectionRow(icon: ImageVector, title: String, count: Int?, onClick: () -> Unit) {
@@ -596,28 +429,21 @@ private fun SectionRow(icon: ImageVector, title: String, count: Int?, onClick: (
     Box(Modifier.fillMaxWidth().padding(start = 50.dp).height(1.dp).background(HiFi.Hairline))
 }
 
-/** What a row of an account's section opens: a page of the Library, or one of the catalog stack. */
-private fun openLibraryRow(
-    section: org.tegro.yamp.presentation.catalog.AccountLibrary,
+/** What a row of an account's section opens: a page of the catalog stack, the same for every account (5a-5). */
+internal fun openLibraryRow(
+    account: org.tegro.yamp.domain.account.AccountId,
     row: org.tegro.yamp.presentation.catalog.LibraryRow,
     title: String,
-    onOpenPage: (org.tegro.yamp.presentation.catalog.CatalogPage) -> Unit,
-    onSection: (LibrarySection) -> Unit
+    onOpenPage: (org.tegro.yamp.presentation.catalog.CatalogPage) -> Unit
 ) {
-    val account = section.account
-    // Only the Yandex account in context has the Library's own pages; any other account's open on the catalog stack
-    val onStack = !section.inContext
     fun browse(kind: org.tegro.yamp.presentation.catalog.BrowseKind) = onOpenPage(org.tegro.yamp.presentation.catalog.CatalogPage.Browse(kind, title, account))
     when (row) {
-        org.tegro.yamp.presentation.catalog.LibraryRow.LIKED ->
-            if (onStack) browse(org.tegro.yamp.presentation.catalog.BrowseKind.FAVOURITES) else onSection(LibrarySection.LIKED)
-        org.tegro.yamp.presentation.catalog.LibraryRow.PLAYLISTS ->
-            if (onStack) browse(org.tegro.yamp.presentation.catalog.BrowseKind.PLAYLISTS) else onSection(LibrarySection.PLAYLISTS)
+        org.tegro.yamp.presentation.catalog.LibraryRow.LIKED -> browse(org.tegro.yamp.presentation.catalog.BrowseKind.FAVOURITES)
+        org.tegro.yamp.presentation.catalog.LibraryRow.PLAYLISTS -> browse(org.tegro.yamp.presentation.catalog.BrowseKind.PLAYLISTS)
         org.tegro.yamp.presentation.catalog.LibraryRow.ALBUMS -> browse(org.tegro.yamp.presentation.catalog.BrowseKind.ALBUMS)
         org.tegro.yamp.presentation.catalog.LibraryRow.ARTISTS -> browse(org.tegro.yamp.presentation.catalog.BrowseKind.ARTISTS)
         org.tegro.yamp.presentation.catalog.LibraryRow.GENRES -> browse(org.tegro.yamp.presentation.catalog.BrowseKind.GENRES)
-        org.tegro.yamp.presentation.catalog.LibraryRow.DOWNLOADED ->
-            if (onStack) browse(org.tegro.yamp.presentation.catalog.BrowseKind.DOWNLOADED) else onSection(LibrarySection.DOWNLOADED)
+        org.tegro.yamp.presentation.catalog.LibraryRow.DOWNLOADED -> browse(org.tegro.yamp.presentation.catalog.BrowseKind.DOWNLOADED)
         org.tegro.yamp.presentation.catalog.LibraryRow.FOLDERS -> onOpenPage(org.tegro.yamp.presentation.folders.rootFolderPage(account, title))
     }
 }
@@ -786,105 +612,5 @@ internal fun CoverCard(track: Track, modifier: Modifier = Modifier, onClick: () 
         Spacer(Modifier.height(9.dp))
         Text(track.title.ifEmpty { stringResource(R.string.bez_nazvaniya) }, style = HiFiType.CardTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(track.artists.joinToString { it.name }, style = HiFiType.Caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-@Composable
-private fun PlaylistsPage(
-    modifier: Modifier,
-    playlists: List<Playlist>,
-    columns: Int,
-    viewMode: ViewMode,
-    accountName: String?,
-    contentPadding: PaddingValues,
-    onBack: () -> Unit,
-    onOpen: (Playlist) -> Unit,
-    onCreate: (String) -> Unit
-) {
-    var naming by remember { mutableStateOf(false) }
-    if (naming) {
-        PlaylistNameDialog(
-            title = stringResource(R.string.playlist_new),
-            confirmLabel = stringResource(R.string.playlist_create),
-            onConfirm = { onCreate(it); naming = false },
-            onDismiss = { naming = false }
-        )
-    }
-    val wide = org.tegro.yamp.utils.currentWindowSizeDp().widthDp
-    val grid = remember(wide) { adaptiveGridLayout((wide - 40).dp, gap = 12.dp) }
-    val listColumns = remember(wide) { ListColumns.of((wide - 32).dp) }
-    LazyColumn(modifier = modifier.fillMaxSize().statusBarsPadding(), contentPadding = contentPadding) {
-        item(key = "header") {
-            val landscape = wide > org.tegro.yamp.utils.currentWindowSizeDp().heightDp
-            LibraryPageHeader(
-                horizontalPadding = 0.dp,
-                title = stringResource(R.string.library_playlists_row),
-                subtitle = listOfNotNull(
-                    accountName,
-                    russianQuantityString(playlists.size, R.string.playlists_count_one, R.string.playlists_count_few, R.string.playlists_count_many)
-                ).joinToString(" · "),
-                backLabel = stringResource(R.string.cd_nazad),
-                onBack = onBack,
-                inline = landscape,
-                modifier = Modifier.padding(top = 12.dp, bottom = 8.dp)
-            )
-        }
-        if (viewMode == ViewMode.GRID) {
-            val cells: List<Playlist?> = listOf<Playlist?>(null) + playlists
-            itemsIndexed(cells.chunked(grid.columns), key = { _, row -> "pl_" + row.joinToString("|") { it?.ref?.value ?: "new" } }, contentType = { _, _ -> "playlist_card_row" }) { rowIndex, row ->
-                Row(Modifier.fillMaxWidth().padding(top = if (rowIndex == 0) 12.dp else 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    row.forEach { playlist ->
-                        run {
-                            if (playlist == null) {
-                                MediaCard(
-                                    title = stringResource(R.string.playlist_new),
-                                    subtitle = null,
-                                    cover = null,
-                                    placeholder = Icons.Rounded.Add,
-                                    width = grid.cardWidth,
-                                    onClick = { naming = true }
-                                )
-                            } else {
-                                MediaCard(
-                                    title = playlist.title,
-                                    subtitle = russianQuantityString(playlist.trackCount, R.string.tracks_count_one, R.string.tracks_count_few, R.string.tracks_count_many),
-                                    cover = playlist.coverUri,
-                                    placeholder = Icons.AutoMirrored.Rounded.PlaylistPlay,
-                                    width = grid.cardWidth,
-                                    onClick = { onOpen(playlist) }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        } else {
-            item(key = "new") {
-                MediaRow(
-                    title = stringResource(R.string.playlist_new),
-                    subtitle = null,
-                    cover = null,
-                    placeholder = Icons.Rounded.Add,
-                    chevron = false,
-                    onClick = { naming = true }
-                )
-            }
-            items(playlists.chunked(listColumns), key = { row -> row.joinToString("|") { it.ref.value } }, contentType = { "playlist_row" }) { rowItems ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                    rowItems.forEach { playlist ->
-                        Box(Modifier.weight(1f)) {
-                            MediaRow(
-                                title = playlist.title,
-                                subtitle = russianQuantityString(playlist.trackCount, R.string.tracks_count_one, R.string.tracks_count_few, R.string.tracks_count_many),
-                                cover = playlist.coverUri,
-                                placeholder = Icons.AutoMirrored.Rounded.PlaylistPlay,
-                                onClick = { onOpen(playlist) }
-                            )
-                        }
-                    }
-                    if (rowItems.size < listColumns) repeat(listColumns - rowItems.size) { Spacer(Modifier.weight(1f)) }
-                }
-            }
-        }
     }
 }

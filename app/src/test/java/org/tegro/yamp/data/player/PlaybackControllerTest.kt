@@ -2359,6 +2359,160 @@ class PlaybackControllerTest {
 
     // endregion
 
+    // region One page per section, step 4: the car's My Wave and the wave's feedback by account (5a-5)
+
+    /** The test server behind one API per account: what feedback was sent as whom; sends wait while [gate] is closed. */
+    private inner class PerAccountClients : org.tegro.yamp.data.network.YandexClients {
+        /** "account type" per feedback request, in the order sent. */
+        val sent = java.util.concurrent.CopyOnWriteArrayList<String>()
+        @Volatile var gate = java.util.concurrent.CountDownLatch(0)
+        @Volatile var failNext = false
+        private val apis = java.util.concurrent.ConcurrentHashMap<String, YandexMusicApi>()
+
+        override fun api(account: org.tegro.yamp.domain.account.AccountId?): YandexMusicApi = apis.computeIfAbsent(account?.value ?: "none") { key ->
+            val http = client.newBuilder().apply {
+                interceptors().add(0, Interceptor { chain ->
+                    val request = chain.request()
+                    if (!request.url.encodedPath.endsWith("/feedback")) return@Interceptor chain.proceed(request)
+                    val body = okio.Buffer().also { request.body?.writeTo(it) }.readUtf8()
+                    sent += "$key " + Regex(""""type":"(\w+)"""").find(body)?.groupValues?.get(1)
+                    gate.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                    if (failNext) {
+                        failNext = false
+                        throw java.io.IOException("no link")
+                    }
+                    chain.proceed(request)
+                })
+            }.build()
+            Retrofit.Builder().baseUrl("https://api.music.yandex.net/").client(http)
+                .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+                .build().create(YandexMusicApi::class.java)
+        }
+
+        override fun current(): YandexMusicApi = api(null)
+        override fun http(account: org.tegro.yamp.domain.account.AccountId?): OkHttpClient = client
+        override fun evictCaches() = Unit
+
+        fun awaitSent(count: Int) = await { while (sent.size < count) kotlinx.coroutines.delay(10) }
+    }
+
+    /**
+     * Feedback still waiting to be sent when the user moves into another account goes out as the account it was heard
+     * under; a failed send before it changes nothing. The other account's wave then reports as itself.
+     */
+    @Test
+    fun waveFeedbackGoesWithTheAccountItWasHeardUnder() {
+        auth.allAccounts.value = listOf(auth.activeAccount.value!!, second)
+        val clients = PerAccountClients()
+        val manager = manager()
+        val controller = controller(queueManager = manager, clients = clients)
+        stations["user:onyourwave"] = ArrayDeque(listOf(listOf("fa1", "fa2", "fa3")))
+        clients.gate = java.util.concurrent.CountDownLatch(1)
+        clients.failNext = true
+
+        controller.playMyVibe()
+        await { controller.currentTrack.first { it?.idString == "fa1" } }
+        controller.settle()
+        clients.awaitSent(1) // the first send hangs: the rest waits behind it
+        controller.playNext()
+        controller.settle()
+        val rock = await { manager.create("Rock", account = "yandex:2002") }
+        controller.switchQueue(rock.id)
+        controller.settle()
+        assertEquals("2002", auth.activeAccount.value?.uid)
+        assertEquals(1, clients.sent.size)
+        clients.gate.countDown()
+        clients.awaitSent(4)
+
+        assertEquals(
+            listOf("radioStarted", "trackStarted", "skip", "trackStarted").map { "yandex:1001 $it" },
+            clients.sent.toList()
+        )
+
+        clients.sent.clear()
+        stations["user:onyourwave"] = ArrayDeque(listOf(listOf("fb1", "fb2", "fb3")))
+        controller.playMyVibeOf(org.tegro.yamp.domain.account.AccountId.yandex("2002"))
+        await { controller.currentTrack.first { it?.idString == "fb1" } }
+        controller.settle()
+        clients.awaitSent(2)
+        assertEquals(listOf("yandex:2002 radioStarted", "yandex:2002 trackStarted"), clients.sent.toList())
+    }
+
+    /** [account]'s wave queue holding [ids], its cursor on the first at 12 s, while another queue plays. */
+    private fun PlaybackController.waveWaiting(manager: QueueManager, account: org.tegro.yamp.domain.account.AccountId, vararg ids: String): Long {
+        val tracks = playlist(*ids)
+        playing("1", playlist("1", "2"))
+        val mine = activeQueue.value!!.queue.id
+        val wave = await { manager.waveQueue(account.value, "My Wave") }
+        await { manager.appendFetched(wave.id, tracks) }
+        await { manager.switchTo(wave.id, null) }
+        await { manager.moveCursor(manager.active.value!!.entries.first().entryId, 12_000L) }
+        await { manager.switchTo(mine, null) }
+        settle()
+        engine.sounds()
+        engine.calls.clear()
+        return wave.id
+    }
+
+    /** The car's "My Wave" starts the same way for the account in context and for another one: not a resume. */
+    private fun carWaveStarts(uid: String) {
+        auth.allAccounts.value = listOf(auth.activeAccount.value!!, second)
+        val manager = manager()
+        val controller = controller(queueManager = manager)
+        val account = org.tegro.yamp.domain.account.AccountId.yandex(uid)
+        val wave = controller.waveWaiting(manager, account, "c$uid-1", "c$uid-2", "c$uid-3")
+
+        if (uid == "1001") controller.playMyVibe() else controller.playMyVibeOf(account)
+        controller.settle()
+
+        assertEquals(wave, controller.activeQueue.value?.queue?.id)
+        assertEquals(uid, auth.activeAccount.value?.uid)
+        val started = engine.played.single()
+        assertEquals("the next one, not the saved one", "c$uid-2", started.trackId)
+        assertEquals(0L, started.positionMs)
+        assertTrue("a pick over what plays", started.pick)
+        assertFalse("what played goes on until the wave is ready", "stop" in engine.names)
+    }
+
+    @Test
+    fun theCarsMyWaveStartsForTheAccountInContext() = carWaveStarts("1001")
+
+    @Test
+    fun theCarsMyWaveStartsTheSameWayForAnotherAccount() = carWaveStarts("2002")
+
+    /** What the other account heard lately is not what its wave starts with, as for the account in context. */
+    @Test
+    fun theCarsMyWaveOfAnotherAccountSkipsWhatItHeard() {
+        auth.allAccounts.value = listOf(auth.activeAccount.value!!, second)
+        val manager = manager()
+        val controller = controller(queueManager = manager)
+        val account = org.tegro.yamp.domain.account.AccountId.yandex("2002")
+        controller.waveWaiting(manager, account, "h1", "h2", "h3")
+        await { cacheManager.saveRecentTrackIds(account.value, listOf("h2")) }
+
+        controller.playMyVibeOf(account)
+        controller.settle()
+
+        assertEquals("h3", engine.played.single().trackId)
+    }
+
+    /** No Plus: the other account's wave is refused with nothing switched (D101). */
+    @Test
+    fun theCarsMyWaveOfAnotherAccountWithoutPlusChangesNothing() {
+        auth.allAccounts.value = listOf(auth.activeAccount.value!!, second.copy(hasPlus = false, plusCheckedAt = 5_000L))
+        val controller = controller()
+        controller.playing("1", playlist("1", "2"))
+        val mine = controller.activeQueue.value!!.queue.id
+
+        controller.playMyVibeOf(org.tegro.yamp.domain.account.AccountId.yandex("2002"))
+        controller.settle()
+
+        assertEquals(mine, controller.activeQueue.value?.queue?.id)
+        assertEquals("1001", auth.activeAccount.value?.uid)
+    }
+
+    // endregion
+
     // region Sign-out (Phase 2a step 7, D62)
 
     private val anna = org.tegro.yamp.domain.account.AccountId.yandex("1001")

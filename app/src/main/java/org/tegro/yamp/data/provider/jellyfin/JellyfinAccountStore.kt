@@ -40,6 +40,14 @@ open class JellyfinAccountStore internal constructor(private val prefs: () -> Sh
         return true
     }
 
+    /** Stores the server's [version] read at [at]; false when the account is gone (signed out meanwhile). */
+    @Synchronized
+    fun updateServerVersion(id: AccountId, version: String, at: Long): Boolean {
+        if (_accounts.value.none { it.id == id }) return false
+        write(_accounts.value.map { if (it.id == id) it.copy(serverVersion = version, serverVersionAt = at) else it })
+        return true
+    }
+
     /** Removes [id] with its token; the removed record, or null when it was not there. */
     @Synchronized
     fun remove(id: AccountId): JellyfinAccount? {

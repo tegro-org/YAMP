@@ -1,5 +1,8 @@
 package org.tegro.yamp.data.provider.local
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
 import org.tegro.yamp.data.provider.local.db.LibraryTrackRow
 import org.tegro.yamp.data.provider.local.db.SourceEntity
 import org.tegro.yamp.data.provider.local.db.TrackEntity
@@ -12,6 +15,7 @@ import org.tegro.yamp.domain.media.Cover
 import org.tegro.yamp.domain.media.Folder
 import org.tegro.yamp.domain.media.FolderLevel
 import org.tegro.yamp.domain.media.Genre
+import org.tegro.yamp.domain.media.NaturalOrder
 import org.tegro.yamp.domain.media.Playlist
 import org.tegro.yamp.domain.media.Track
 import org.tegro.yamp.domain.provider.ArtistPage
@@ -22,6 +26,7 @@ import org.tegro.yamp.domain.provider.Folders
 import org.tegro.yamp.domain.provider.Library
 import org.tegro.yamp.domain.provider.MusicProvider
 import org.tegro.yamp.domain.provider.Outcome
+import org.tegro.yamp.domain.provider.PlaylistEdit
 import org.tegro.yamp.domain.provider.Page
 import org.tegro.yamp.domain.provider.ProviderError
 import org.tegro.yamp.domain.provider.Search
@@ -46,7 +51,7 @@ data class LocalCover(override val key: String) : Cover {
 
 /**
  * "This device" as a [MusicProvider] (docs/phase-4d-local-files.md §8, D92): the index of the chosen folders in
- * `local.db`. Library (favourites; playlists stay empty in Stage 1), search over the normalised text (Cyrillic folded,
+ * `local.db`. Library (favourites; the device's own playlists, edited through [playlistEdit]), search over the normalised text (Cyrillic folded,
  * `ё` = `е`), album and artist pages, browse lists (albums per volume, artists from tags, genres, recently added) and
  * the folder tree (root = the volumes when there are several sources, a source's folder directly when there is one).
  * Every call reads the in-memory [IndexSnapshot]; nothing here touches the volumes. What sits on an absent volume
@@ -67,10 +72,16 @@ class LocalProvider(
             s.favourites.mapNotNull { s.byRef[s.follow(it)] }.distinctBy { it.ref }.map { track(s, it) }
         }
 
-        override suspend fun playlists(): Outcome<List<Playlist>> = Outcome.Ok(emptyList())
+        override suspend fun playlists(): Outcome<List<Playlist>> = Outcome.Ok(listPlaylists())
 
-        override suspend fun playlistTracks(playlist: MediaRef): Outcome<List<Track>> = Outcome.Err(ProviderError.NotFound)
+        override suspend fun playlistTracks(playlist: MediaRef): Outcome<List<Track>> =
+            storedPlaylist(playlist)?.let { (s, stored) -> Outcome.Ok(stored.entries.map { entryTrack(s, it.trackRef) }) } ?: Outcome.Err(ProviderError.NotFound)
     }
+
+    override val playlistEdit: PlaylistEdit = LocalPlaylistEditor(index.playlists, index, ::playlistOf)
+
+    /** Ticks on every change of the device's index, favourites and playlists (the library's version). */
+    override val changes: StateFlow<Int> get() = index.version
 
     override val search: Search = object : Search {
         override suspend fun search(text: String): Outcome<SearchResult> = ok { s ->
@@ -92,22 +103,33 @@ class LocalProvider(
             return Outcome.Ok(album(s, found, withTracks = true))
         }
 
+        override suspend fun playlist(playlist: MediaRef): Outcome<Playlist> =
+            storedPlaylist(playlist)?.let { (s, stored) -> Outcome.Ok(playlistOf(s, stored, withTracks = true)) } ?: Outcome.Err(ProviderError.NotFound)
+
         override suspend fun artist(artist: MediaRef): Outcome<ArtistPage> {
             val s = index.snapshot()
             val found = s.artistsByRef[artist.value] ?: return Outcome.Err(ProviderError.NotFound)
             val albums = s.albums.filter { it.key in found.albumKeys }
+            val theirs = found.tracks.toSet()
             return Outcome.Ok(
                 ArtistPage(
                     artist = artist(s, found),
-                    popularTracks = albums.flatMap { it.tracks }.filter { it in found.tracks }.map { track(s, it) },
-                    albums = albums.map { album(s, it) }
+                    popularTracks = albums.flatMap { it.tracks }.filter { it in theirs }.map { track(s, it) },
+                    albums = albums.map { album(s, it) },
+                    // Not theirs: a compilation without an album artist
+                    guestAlbums = albums.filter { album -> album.artists.none { LocalRefs.artist(it) == found.ref } }.map { it.ref }.toSet(),
+                    matchNames = true,
+                    unknownArtist = LocalRefs.artist("")
                 )
             )
         }
     }
 
     override val browse: Browse = object : Browse {
-        override suspend fun counts(): Outcome<BrowseCounts> = ok { s -> BrowseCounts(s.albums.size, s.artists.size, s.genres.size, playlists = 0) }
+        override suspend fun counts(): Outcome<BrowseCounts> {
+            val playlists = withContext(Dispatchers.IO) { index.playlists.all().size }
+            return ok { s -> BrowseCounts(s.albums.size, s.artists.size, s.genres.size, playlists) }
+        }
 
         override suspend fun albums(cursor: Page.Cursor?): Outcome<Page<Album>> = ok { s -> Page(s.albums.map { album(s, it) }) }
 
@@ -117,7 +139,7 @@ class LocalProvider(
             Page(s.genres.map { (name, tracks) -> Genre(LocalRefs.genre(name), name, tracks.firstOrNull { it.art != TrackEntity.ART_NONE }?.let { coverOf(s, it) }) })
         }
 
-        override suspend fun playlists(cursor: Page.Cursor?): Outcome<Page<Playlist>> = Outcome.Ok(Page(emptyList()))
+        override suspend fun playlists(cursor: Page.Cursor?): Outcome<Page<Playlist>> = Outcome.Ok(Page(listPlaylists()))
 
         override suspend fun genreAlbums(genre: MediaRef, cursor: Page.Cursor?): Outcome<Page<Album>> = ok { s ->
             val keys = s.genres.entries.firstOrNull { LocalRefs.genre(it.key) == genre }?.value?.map { it.albumKey }?.toSet().orEmpty()
@@ -218,6 +240,53 @@ class LocalProvider(
             cover = coverOf(s, row),
             explicit = false,
             available = mounted
+        )
+    }
+
+    /** The playlists of the device in natural title order (a new one does not jump about), without their tracks. */
+    private suspend fun listPlaylists(): List<Playlist> {
+        val stored = withContext(Dispatchers.IO) { index.playlists.all() }
+        val s = index.snapshot()
+        return stored.sortedWith(compareBy(NaturalOrder) { stored: StoredPlaylist -> stored.playlist.title }.thenBy { it.playlist.id }).map { playlistOf(s, it) }
+    }
+
+    /** The playlist [ref] names with the snapshot that resolves its entries; null when there is none. */
+    private suspend fun storedPlaylist(ref: MediaRef): Pair<IndexSnapshot, StoredPlaylist>? {
+        val id = LocalRefs.playlistId(ref) ?: return null
+        val stored = withContext(Dispatchers.IO) { index.playlists.find(id) } ?: return null
+        return index.snapshot() to stored
+    }
+
+    /**
+     * A device playlist. Not public. Its cover is the first entry's that has one (the first present track with a
+     * picture, as an album's is); none when no entry has.
+     */
+    private fun playlistOf(s: IndexSnapshot, stored: StoredPlaylist, withTracks: Boolean = false): Playlist = Playlist(
+        ref = LocalRefs.playlist(stored.playlist.id),
+        title = stored.playlist.title,
+        trackCount = stored.entries.size,
+        cover = stored.entries.asSequence().mapNotNull { s.byRef[s.follow(it.trackRef)] }.firstOrNull { it.art != TrackEntity.ART_NONE }?.let { coverOf(s, it) },
+        isPublic = false,
+        tracks = if (withTracks) stored.entries.map { entryTrack(s, it.trackRef) } else emptyList()
+    )
+
+    /**
+     * An entry as a track: the file it names now (after the moves). A file that is no longer in the index (deleted,
+     * or the folder removed) stays in the list as an unavailable track titled by its file name, never dropped.
+     */
+    private fun entryTrack(s: IndexSnapshot, stored: String): Track {
+        val ref = s.follow(stored)
+        s.byRef[ref]?.let { return track(s, it) }
+        val name = LocalRefs.path(ref)?.relPath?.substringAfterLast('/')?.substringBeforeLast('.')?.ifEmpty { null } ?: ref
+        return Track(
+            ref = TrackRef(ref),
+            title = name,
+            artists = listOf(ArtistBrief(LocalRefs.artist(""), labels().unknownArtist)),
+            album = null,
+            durationMs = null,
+            cover = null,
+            explicit = false,
+            available = false
         )
     }
 

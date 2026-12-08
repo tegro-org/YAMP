@@ -183,7 +183,8 @@ class IndexSnapshot(
 /**
  * Keeps the [IndexSnapshot] of `local.db`: built on first use (off the main thread), dropped whenever the index or the
  * sources change (Room's invalidation tracker), so a scan's result shows on the next page load. [version] ticks on
- * every drop, for screens that reload then.
+ * every drop, for screens that reload then. It ticks on a change of the device's [playlists] too, without dropping the
+ * snapshot (the playlists are not in it: they are read when asked, so an edit does not re-read the whole index).
  */
 class LocalLibrary(private val db: LocalDatabase) {
     @Volatile private var current: IndexSnapshot? = null
@@ -191,10 +192,18 @@ class LocalLibrary(private val db: LocalDatabase) {
     private val _version = MutableStateFlow(0)
     val version: StateFlow<Int> = _version.asStateFlow()
 
+    /** The playlists made on the device (user data in `local.db`). */
+    val playlists = LocalPlaylists(db)
+
     init {
         db.invalidationTracker.addObserver(object : InvalidationTracker.Observer(arrayOf("tracks", "files", "dirs", "sources", "volumes", "favourites", "moves")) {
             override fun onInvalidated(tables: Set<String>) {
                 current = null
+                _version.value++
+            }
+        })
+        db.invalidationTracker.addObserver(object : InvalidationTracker.Observer(arrayOf("playlists", "playlist_entries")) {
+            override fun onInvalidated(tables: Set<String>) {
                 _version.value++
             }
         })

@@ -344,6 +344,7 @@ internal fun WidePlayer(
     onSleepAtEndOfTrack: () -> Unit = {},
     onCancelSleepTimer: () -> Unit = {},
     onAddToPlaylist: () -> Unit = {},
+    canAddToPlaylist: Boolean = true,
     onQuality: () -> Unit = {},
     /** The ⋮ menu's Dislike (likes by gestures): with Undo, as the cover's hold. */
     onDislikeWithUndo: () -> Unit = onDislike,
@@ -447,7 +448,7 @@ internal fun WidePlayer(
                         items = playerMenuItems(
                             likeGestures = !likeButtons, supportsLikes = track.supportsLikes, isRadio = isRadio,
                             waveActive = waveActive, canStartRadio = onTrackWave != null && track.supportsLikes, trackWave = trackWaveSeed != null,
-                            canAddToPlaylist = track.ref.service != org.tegro.yamp.domain.account.Provider.LOCAL,
+                            canAddToPlaylist = canAddToPlaylist,
                             canOpenAlbum = track.album?.ref != null,
                             canOpenArtist = track.artists.any { it.ref != null && it.name.isNotBlank() }
                         ),
@@ -914,7 +915,7 @@ internal fun playerMenuItems(
     waveActive: Boolean,
     canStartRadio: Boolean,
     trackWave: Boolean,
-    /** False for a local file: "This device" has no playlists to add to (no M3U in Stage 1). */
+    /** The track's account can take it into a playlist (its capability's ADD). */
     canAddToPlaylist: Boolean = true,
     /** The playing track resolves to an album page in its provider. */
     canOpenAlbum: Boolean = false,

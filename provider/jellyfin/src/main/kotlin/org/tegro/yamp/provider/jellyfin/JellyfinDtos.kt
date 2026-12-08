@@ -74,7 +74,9 @@ data class BaseItemDto(
     /** The file on the server (asked for with `Fields=Path`): orders a folder's tracks by the tree, never shown. */
     @SerialName("Path") val path: String? = null,
     @SerialName("ImageTags") val imageTags: Map<String, String> = emptyMap(),
-    @SerialName("NormalizationGain") val normalizationGain: Double? = null
+    @SerialName("NormalizationGain") val normalizationGain: Double? = null,
+    /** A playlist entry's own id (`GET /Playlists/{id}/Items` only): what remove and move address, not the track's id. */
+    @SerialName("PlaylistItemId") val playlistItemId: String? = null
 )
 
 /** A page of items: `GET /Items` and friends. */
@@ -119,7 +121,16 @@ data class CreatePlaylistDto(
     @SerialName("Name") val name: String,
     @SerialName("Ids") val ids: List<String>,
     @SerialName("UserId") val userId: String,
-    @SerialName("MediaType") val mediaType: String
+    @SerialName("MediaType") val mediaType: String,
+    /** From 10.9 (the server's default there is public); null is not sent, so a 10.8 server never sees the field. */
+    @SerialName("IsPublic") val isPublic: Boolean? = null
+)
+
+/** `POST /Playlists/{id}` (10.9+): only the fields that change; a null field is not sent and the server keeps it. */
+@Serializable
+data class UpdatePlaylistDto(
+    @SerialName("Name") val name: String? = null,
+    @SerialName("IsPublic") val isPublic: Boolean? = null
 )
 
 @Serializable

@@ -131,4 +131,17 @@ class LocalRefsTest {
         assertEquals("genre", LocalRefs.genre("Jazz").kind)
         assertNotEquals(LocalRefs.genre("Jazz"), LocalRefs.genre("Rock"))
     }
+
+    @Test
+    fun aPlaylistRefIsItsRowIdAndOnlyThatParses() {
+        val ref = LocalRefs.playlist(7)
+        assertEquals("local:playlist:7", ref.value)
+        assertEquals(7L, LocalRefs.playlistId(ref))
+        assertEquals(7L, LocalRefs.playlistId(MediaRef.parse("local:playlist:7")!!))
+        assertNull("another kind", LocalRefs.playlistId(LocalRefs.album("x")))
+        assertNull("another provider", LocalRefs.playlistId(MediaRef("jellyfin@s", "playlist", "7")))
+        assertNull("not a number", LocalRefs.playlistId(MediaRef("local", "playlist", "abc")))
+        assertNull("not canonical", LocalRefs.playlistId(MediaRef("local", "playlist", "07")))
+        assertNull("not a row id", LocalRefs.playlistId(MediaRef("local", "playlist", "0")))
+    }
 }

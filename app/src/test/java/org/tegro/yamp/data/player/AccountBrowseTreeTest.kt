@@ -36,6 +36,7 @@ import org.tegro.yamp.domain.provider.SearchResult
 import org.tegro.yamp.domain.provider.StreamResolver
 import org.tegro.yamp.domain.queue.MediaRef
 import org.tegro.yamp.domain.queue.TrackRef
+import org.tegro.yamp.provider.local.LocalRefs
 
 /** Gap (d): the Android Auto tree per account — accounts, Jellyfin folders, picks, search and secret-free covers. */
 @RunWith(RobolectricTestRunner::class)
@@ -65,12 +66,15 @@ class AccountBrowseTreeTest {
         "f11" to FolderLevel(emptyList(), listOf(track(jfProvider, "m1")))
     )
 
-    private inner class FakeJellyfin : MusicProvider {
+    private val drive = Playlist(MediaRef(jfProvider, "playlist", "p1"), "Drive", 1, null, false)
+
+    /** Also stands in for "This device" (its [playlists] are its own, none at first). */
+    private inner class FakeJellyfin(private val playlists: List<Playlist> = listOf(drive)) : MusicProvider {
         override val account = jellyfin
         override val streams: StreamResolver get() = error("not used")
         override val library = object : Library {
             override suspend fun likedTracks() = Outcome.Ok(listOf(track(jfProvider, "fav1"), track(jfProvider, "fav2")))
-            override suspend fun playlists() = Outcome.Ok(listOf(Playlist(MediaRef(jfProvider, "playlist", "p1"), "Drive", 1, null, false)))
+            override suspend fun playlists() = Outcome.Ok(playlists)
             override suspend fun playlistTracks(playlist: MediaRef) = Outcome.Ok(listOf(track(jfProvider, "pt1")))
         }
         override val browse = object : Browse {
@@ -122,10 +126,11 @@ class AccountBrowseTreeTest {
         ProviderAccount(Provider.JELLYFIN, jellyfin, "dev", null, hasPlus = false)
     )
     private var pins = listOf(PinnedFolder("f1", "Jazz", null))
+    private var localPlaylists = emptyList<Playlist>()
 
     private val tree = AccountBrowseTree(
         accounts = { signedIn },
-        providers = { id -> if (id == yandex) FakeYandex() else if (id == jellyfin || id == AccountId.local()) FakeJellyfin() else null },
+        providers = { id -> if (id == yandex) FakeYandex() else if (id == jellyfin) FakeJellyfin() else if (id == AccountId.local()) FakeJellyfin(localPlaylists) else null },
         pins = { if (it == jellyfin) pins else emptyList() },
         isDownloaded = { it.id == "fav2" || it.id == "y1" },
         artwork = BrowseArtwork::uriFor,
@@ -144,14 +149,14 @@ class AccountBrowseTreeTest {
     private fun node(kind: String, account: AccountId, arg: String = "") = AccountBrowseTree.node(kind, account, arg)
 
     @Test
-    fun accountFoldersFollowTheAccountOrder() {
+    fun accountFoldersFollowTheAccountOrder() = runTest {
         // D90: the order set in Settings → Accounts (SignedInAccounts' list), not Yandex-first
         signedIn = signedIn.reversed()
         assertEquals(listOf(node("acc", jellyfin), node("acc", yandex)), tree.top().map { it.mediaId })
     }
 
     @Test
-    fun severalAccountsGetAFolderEach() {
+    fun severalAccountsGetAFolderEach() = runTest {
         val top = tree.top()
         assertEquals(listOf(node("acc", yandex), node("acc", jellyfin)), top.map { it.mediaId })
         assertEquals(listOf("Alex", "dev"), top.map { it.mediaMetadata.title.toString() })
@@ -159,7 +164,7 @@ class AccountBrowseTreeTest {
     }
 
     @Test
-    fun theOnlyAccountsRowsSitAtTheRoot() {
+    fun theOnlyAccountsRowsSitAtTheRoot() = runTest {
         signedIn = signedIn.filter { it.provider == Provider.JELLYFIN }
         assertEquals(
             listOf("liked", "pls", "albs", "fds", "dl").map { node(it, jellyfin) },
@@ -171,7 +176,7 @@ class AccountBrowseTreeTest {
 
     @Test
     fun thisDeviceIsAnAccountFolderWithFavouritesAlbumsAndFolders() = runTest {
-        // docs/phase-4d-local-files.md §8: as Jellyfin, without Playlists while it has none and without Downloaded
+        // docs/phase-4d-local-files.md §8: as Jellyfin, without Playlists while it has none (see the next test) and without Downloaded
         val local = AccountId.local()
         signedIn = signedIn + ProviderAccount(Provider.LOCAL, local, "This device", null, hasPlus = false)
         val folder = tree.top().last()
@@ -180,6 +185,27 @@ class AccountBrowseTreeTest {
         assertNull("no service line under it", folder.mediaMetadata.artist)
         assertEquals(listOf("liked", "albs", "fds").map { node(it, local) }, tree.children(folder.mediaId)?.map { it.mediaId })
         signedIn = signedIn.filter { it.provider == Provider.LOCAL }
+        assertEquals(listOf("Favourites", "Albums", "Folders"), tree.top().map { it.mediaMetadata.title.toString() })
+    }
+
+    @Test
+    fun thisDeviceShowsPlaylistsOnceItHasOneListingThemAndTheirTracks() = runTest {
+        val local = AccountId.local()
+        val trip = Playlist(LocalRefs.playlist(4), "Trip", 2, null, false)
+        localPlaylists = listOf(trip, Playlist(LocalRefs.playlist(2), "Road 10", 0, null, false), Playlist(LocalRefs.playlist(3), "Road 2", 0, null, false))
+        signedIn = signedIn.filter { it.provider == Provider.LOCAL }.ifEmpty {
+            listOf(ProviderAccount(Provider.LOCAL, local, "This device", null, hasPlus = false))
+        }
+        assertEquals(listOf("Favourites", "Playlists", "Albums", "Folders"), tree.top().map { it.mediaMetadata.title.toString() })
+        val listed = tree.children(node("pls", local))!!
+        assertEquals(listOf("Road 2", "Road 10", "Trip"), listed.map { it.mediaMetadata.title.toString() })
+        assertEquals(node("pl", local, trip.ref.value), listed.last().mediaId)
+        assertEquals(true, listed.all { it.mediaMetadata.isBrowsable == true })
+        assertEquals(listOf("pt1"), tree.children(listed.last().mediaId)!!.map { it.mediaId.substringAfterLast(":") })
+        tree.startAction(listed.last().mediaId)!!.invoke()
+        assertEquals(Played(local, listOf("pt1"), null), played.single())
+        // The last one deleted: the node goes again
+        localPlaylists = emptyList()
         assertEquals(listOf("Favourites", "Albums", "Folders"), tree.top().map { it.mediaMetadata.title.toString() })
     }
 

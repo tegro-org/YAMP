@@ -22,6 +22,10 @@ internal open class FakeJellyfinApi : JellyfinApi {
 
     override suspend fun createPlaylist(body: CreatePlaylistDto): CreatePlaylistResultDto = unused()
     override suspend fun addToPlaylist(playlistId: String, ids: String, userId: String): Unit = unused()
+    override suspend fun removeFromPlaylist(playlistId: String, entryIds: String): Unit = unused()
+    override suspend fun movePlaylistItem(playlistId: String, entryId: String, newIndex: Int): Unit = unused()
+    override suspend fun updatePlaylist(playlistId: String, body: UpdatePlaylistDto): Unit = unused()
+    override suspend fun deleteItem(itemId: String): Unit = unused()
     override suspend fun reportPlaying(body: PlaybackReportDto): Unit = unused()
     override suspend fun reportProgress(body: PlaybackReportDto): Unit = unused()
     override suspend fun reportStopped(body: PlaybackReportDto): Unit = unused()

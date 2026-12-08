@@ -94,7 +94,7 @@ class ScreenInsetsInstrumentedTest {
             SearchScreen(
                 query = "", onQueryChange = {}, results = emptyList(), weeklyHits = tracks.map { it.toTrack() }, trendTracks = tracks.map { it.toTrack() },
                 isSearching = false, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(),
-                onTrackClick = { _, _ -> }, onToggleLike = {}
+                onTrackClick = { _, _, _ -> }, onToggleLike = {}
             )
         }
         assertBelowStatusBar("Search")
@@ -104,9 +104,9 @@ class ScreenInsetsInstrumentedTest {
     fun library() {
         show {
             LibraryScreen(
-                tracks = tracks.map { it.toTrack() }, isLoading = false, currentTrackId = null, isPlaying = false, likedTrackIds = setOf("1", "2"), downloadedTrackIds = emptySet(),
+                tracks = tracks.map { it.toTrack() }, isLoading = false, downloadedTrackIds = emptySet(),
                 downloadProgress = null, onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
-                onDownloadAllClick = {}, onCancelDownload = {}, onToggleLike = {}
+                onDownloadAllClick = {}, onCancelDownload = {}
             )
         }
         assertBelowStatusBar("Library")

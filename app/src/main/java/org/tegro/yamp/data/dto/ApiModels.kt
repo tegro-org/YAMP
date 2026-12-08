@@ -210,7 +210,9 @@ data class ArtistDto(
     @SerialName("id") val id: JsonElement? = null,
     @SerialName("name") val name: String? = null,
     @SerialName("cover") val cover: PlaylistCoverDto? = null,
-    @SerialName("ogImage") val ogImage: String? = null
+    @SerialName("ogImage") val ogImage: String? = null,
+    /** Sent with an artist's page only. */
+    @SerialName("counts") val counts: ArtistCountsDto? = null
 ) {
     val idString: String?
         get() = (id as? kotlinx.serialization.json.JsonPrimitive)?.content?.takeIf { it.isNotEmpty() && it != "0" }
@@ -246,13 +248,30 @@ data class LikedAlbumDto(
     @SerialName("album") val album: AlbumDto? = null
 )
 
-/** `artists/{id}/brief-info`: the artist, popular tracks and albums. */
+/** How many releases the service has for an artist: more than `brief-info` lists. */
+@Serializable
+data class ArtistCountsDto(
+    @SerialName("directAlbums") val directAlbums: Int? = null,
+    @SerialName("alsoAlbums") val alsoAlbums: Int? = null
+)
+
+/** One page of `artists/{id}/direct-albums` (own releases) or `/also-albums` (appearances). */
+@Serializable
+data class ArtistAlbumsDto(
+    @SerialName("albums") val albums: List<AlbumDto> = emptyList(),
+    @SerialName("pager") val pager: PagerDto? = null
+)
+
+@Serializable
+data class PagerDto(@SerialName("total") val total: Int? = null)
+
+/** `artists/{id}/brief-info`: the artist, popular tracks and a few of the albums (see [ArtistCountsDto]). */
 @Serializable
 data class ArtistBriefDto(
     @SerialName("artist") val artist: ArtistDto? = null,
     @SerialName("popularTracks") val popularTracks: List<TrackDetailsDto> = emptyList(),
     @SerialName("albums") val albums: List<AlbumDto> = emptyList(),
-    /** Compilations the artist appears on (not listed on the artist page). */
+    /** Other artists' releases the artist appears on (not listed on the artist page). */
     @SerialName("alsoAlbums") val alsoAlbums: List<AlbumDto> = emptyList()
 )
 

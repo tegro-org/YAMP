@@ -32,7 +32,9 @@ fun DownloadProgressModal(
     state: DownloadQueueState,
     progressInfo: DownloadProgressInfo?,
     onDismiss: () -> Unit,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    /** Waiting while another account's download runs (5a-5): for its turn, not for the network. */
+    waitingForTurn: Boolean = false
 ) {
     // Queued (waiting for Wi-Fi/storage) or no per-track progress yet: show an indeterminate "waiting" state
     // so the user still sees what is happening and can always cancel.
@@ -63,8 +65,11 @@ fun DownloadProgressModal(
             ) {
                 Text(
                     text = stringResource(
-                        if (waiting) R.string.download_progress_waiting_title
-                        else R.string.download_progress_modal_zagruzka_kollektsii
+                        when {
+                            waiting && waitingForTurn -> R.string.download_waiting_turn_title
+                            waiting -> R.string.download_progress_waiting_title
+                            else -> R.string.download_progress_modal_zagruzka_kollektsii
+                        }
                     ),
                     color = Color.White,
                     fontSize = 18.sp,
@@ -74,7 +79,9 @@ fun DownloadProgressModal(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
-                    text = if (waiting) stringResource(R.string.download_progress_waiting_hint)
+                    text = if (waiting) stringResource(
+                        if (waitingForTurn) R.string.download_waiting_turn_hint else R.string.download_progress_waiting_hint
+                    )
                     else stringResource(R.string.download_progress_count, progressInfo?.current ?: 0, progressInfo?.total ?: 0),
                     color = Color.White.copy(alpha = 0.7f),
                     fontSize = 14.sp,

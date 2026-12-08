@@ -295,7 +295,7 @@ class JellyfinScreenshotsTest {
             org.tegro.yamp.presentation.main.SearchScreen(
                 query = "кино", onQueryChange = {}, results = results, weeklyHits = emptyList(), trendTracks = emptyList(),
                 isSearching = false, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(),
-                onTrackClick = { _, _ -> }, onToggleLike = {}, artists = artists, badges = true
+                onTrackClick = { _, _, _ -> }, onToggleLike = {}, artists = artists, badges = true
             )
         }
         snap("jellyfin_search_merged")

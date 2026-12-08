@@ -60,6 +60,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -78,9 +79,11 @@ import coil3.compose.AsyncImage
 import org.tegro.yamp.presentation.hifi.GlassPillButton
 import org.tegro.yamp.presentation.hifi.MetalPillButton
 import org.tegro.yamp.R
+import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.media.Album
 import org.tegro.yamp.domain.media.Track
 import org.tegro.yamp.presentation.common.id
+import org.tegro.yamp.presentation.main.components.LocalTrackAccount
 import org.tegro.yamp.presentation.main.components.TrackItem
 import org.tegro.yamp.utils.russianQuantityString
 
@@ -91,12 +94,22 @@ class CatalogActions(
     val onOpenArtist: (id: String, name: String) -> Unit,
     val onOpenAlbum: (id: String, title: String) -> Unit,
     val onPlay: (tracks: List<Track>, trackId: String?, shuffle: Boolean) -> Unit,
-    val onToggleLike: (Track) -> Unit,
+    /** The heart of a row on a page of [AccountId] (5a-5): that account's like. */
+    val onToggleLike: (Track, AccountId?) -> Unit,
     val onAddToEnd: (List<Track>) -> Unit = {},
     /** Any page of the stack — a Jellyfin page names its account (step 22). */
     val onOpen: (CatalogPage) -> Unit = {},
     /** The browse list on top wants its next page. */
-    val onLoadMore: () -> Unit = {}
+    val onLoadMore: () -> Unit = {},
+    /** What [account]'s playlists support (its `PlaylistEdit.supports`): the Playlists page's «+», row menu and hint. */
+    val playlistOps: (AccountId) -> Set<org.tegro.yamp.domain.provider.PlaylistOp> = { org.tegro.yamp.domain.provider.PlaylistOp.entries.toSet() },
+    /** Why [account]'s playlist editing is off (the capability's `unavailableReason`): picks the page's hint. */
+    val playlistReason: (AccountId) -> org.tegro.yamp.domain.provider.PlaylistUnavailableReason? = { null },
+    /** The Playlists page's «+»: a new playlist on that page's account. */
+    val onCreatePlaylist: (AccountId, String) -> Unit = { _, _ -> },
+    /** The Liked page's download button and its progress dialog's Cancel: that account's downloads only (5a-5). */
+    val onDownloadLikes: (AccountId) -> Unit = {},
+    val onCancelDownload: (AccountId) -> Unit = {}
 )
 
 /** The page on top of the catalog stack: an artist or an album. Back returns to the previous page. */
@@ -105,6 +118,7 @@ fun CatalogPageScreen(
     state: CatalogPageState,
     currentTrackId: String?,
     isPlaying: Boolean,
+    /** The liked ids of the page's account. */
     likedTrackIds: Set<String>,
     contentBottom: Dp,
     actions: CatalogActions,
@@ -113,11 +127,39 @@ fun CatalogPageScreen(
     accountTags: List<org.tegro.yamp.presentation.account.AccountTag> = emptyList(),
     folderActions: org.tegro.yamp.presentation.folders.FolderActions? = null,
     /** The Music library's List / Grid look (S4). */
-    viewMode: org.tegro.yamp.domain.model.ViewMode = org.tegro.yamp.domain.model.ViewMode.LIST
+    viewMode: org.tegro.yamp.domain.model.ViewMode = org.tegro.yamp.domain.model.ViewMode.LIST,
+    /** The files on the device, for the downloaded badge of the library lists. */
+    downloadedTrackIds: Set<String> = emptySet()
+) {
+    // Whatever is held or tapped on this page acts on the page's account (5a-5)
+    CompositionLocalProvider(LocalTrackAccount provides state.page.account) {
+        CatalogPageContent(state, currentTrackId, isPlaying, likedTrackIds, contentBottom, actions, folderPins, accountTags, folderActions, viewMode, downloadedTrackIds)
+    }
+}
+
+@Composable
+private fun CatalogPageContent(
+    state: CatalogPageState,
+    currentTrackId: String?,
+    isPlaying: Boolean,
+    likedTrackIds: Set<String>,
+    contentBottom: Dp,
+    actions: CatalogActions,
+    folderPins: Map<String, List<org.tegro.yamp.data.folders.PinnedFolder>>,
+    accountTags: List<org.tegro.yamp.presentation.account.AccountTag>,
+    folderActions: org.tegro.yamp.presentation.folders.FolderActions?,
+    viewMode: org.tegro.yamp.domain.model.ViewMode,
+    downloadedTrackIds: Set<String>
 ) {
     if (state.page is CatalogPage.Browse) {
-        val accountName = accountTags.firstOrNull { it.key == state.page.account?.value }?.name
-        BrowsePageScreen(state, contentBottom, actions, currentTrackId, isPlaying, viewMode, accountName)
+        val tag = accountTags.firstOrNull { it.key == state.page.account?.value }
+        BrowsePageScreen(
+            state, contentBottom, actions, currentTrackId, isPlaying, viewMode, tag?.name,
+            // Markers only with more than one account (D58)
+            accountTag = tag?.takeIf { accountTags.size > 1 },
+            likedTrackIds = likedTrackIds,
+            downloadedTrackIds = downloadedTrackIds
+        )
         return
     }
     if (state.page is FolderPage && folderActions != null) {
@@ -167,9 +209,10 @@ fun CatalogPageScreen(
     val mediaMenu = org.tegro.yamp.presentation.media.LocalMediaMenu.current
     val albumWord = stringResource(R.string.media_album_word)
     val artistWord = stringResource(R.string.media_artist_word)
-    val pageTarget = state.album?.let { org.tegro.yamp.presentation.media.MediaTarget.of(it, albumWord) }
-        ?: state.artist?.artist?.let { org.tegro.yamp.presentation.media.MediaTarget.of(it, artistWord) }
-    val holdAlbum: (Album) -> (() -> Unit)? = { album -> mediaMenu?.let { m -> { m.open(org.tegro.yamp.presentation.media.MediaTarget.of(album, albumWord)) } } }
+    val pageAccount = state.page.account
+    val pageTarget = state.album?.let { org.tegro.yamp.presentation.media.MediaTarget.of(it, albumWord, pageAccount) }
+        ?: state.artist?.artist?.let { org.tegro.yamp.presentation.media.MediaTarget.of(it, artistWord, pageAccount) }
+    val holdAlbum: (Album) -> (() -> Unit)? = { album -> mediaMenu?.let { m -> { m.open(org.tegro.yamp.presentation.media.MediaTarget.of(album, albumWord, pageAccount)) } } }
     val isLandscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
         android.content.res.Configuration.ORIENTATION_LANDSCAPE
     val trackColumns = org.tegro.yamp.presentation.common.ListColumns.of(
@@ -291,7 +334,10 @@ fun CatalogPageScreen(
         when {
             state.isLoading -> item(key = "loading") { HiFiSkeletonRows(Modifier.padding(top = 20.dp), count = 6) }
             state.failed -> item(key = "failed") {
-                HiFiErrorState(onRetry = actions.onRetry, message = stringResource(R.string.catalog_load_failed))
+                HiFiErrorState(
+                    onRetry = actions.onRetry,
+                    message = stringResource(if (state.refused) R.string.playlist_msg_unavailable else R.string.catalog_load_failed)
+                )
             }
             else -> {
                 if (isArtist && tracks.isNotEmpty()) {
@@ -309,7 +355,7 @@ fun CatalogPageScreen(
                                     track = track,
                                     isPlaying = isPlaying && track.id == currentTrackId,
                                     isLiked = track.id in likedTrackIds,
-                                    onToggleLike = { actions.onToggleLike(track) },
+                                    onToggleLike = { actions.onToggleLike(track, state.page.account) },
                                     onClick = { actions.onPlay(tracks, track.id, false) },
                                     showLike = !jellyfin
                                 )

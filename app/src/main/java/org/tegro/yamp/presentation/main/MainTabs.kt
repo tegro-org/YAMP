@@ -219,9 +219,9 @@ internal fun SearchTab(
         currentTrackId = now.trackId,
         isPlaying = now.isPlaying,
         likedTrackIds = now.likedTrackIds,
-        onTrackClick = { id, playlist ->
+        onTrackClick = { id, playlist, account ->
             searchVm.rememberQuery()
-            viewModel.playTrack(id, playlist, PlaylistSource.SEARCH)
+            viewModel.playTrack(id, playlist, PlaylistSource.SEARCH, account = account)
         },
         onToggleLike = { track -> viewModel.toggleLike(track) },
         onLoadMoreHits = { searchVm.loadMoreHits() },
@@ -230,16 +230,17 @@ internal fun SearchTab(
         artists = remember(found.artists) { found.artists.map { it.item } },
         albums = remember(found.albums) { found.albums.map { it.item } },
         history = history,
-        // A Jellyfin artist or album opens on its own account's pages (step 24)
-        onArtistClick = { artist ->
+        // An artist or album opens on its result's own account (step 24; Yandex too, 5a-5: the header names it)
+        onArtistClick = { artist, account ->
             searchVm.rememberQuery()
-            val account = found.artists.firstOrNull { it.item.ref == artist.ref }?.account?.takeIf { it.provider != org.tegro.yamp.domain.account.Provider.YANDEX }
             catalogVm.open(org.tegro.yamp.presentation.catalog.CatalogPage.Artist(artist.ref.id, artist.name, account))
         },
-        onAlbumClick = { album ->
+        onAlbumClick = { album, account ->
             searchVm.rememberQuery()
-            val account = found.albums.firstOrNull { it.item.ref == album.ref }?.account?.takeIf { it.provider != org.tegro.yamp.domain.account.Provider.YANDEX }
             catalogVm.open(org.tegro.yamp.presentation.catalog.CatalogPage.Album(album.ref.id, album.title, account))
+        },
+        accounts = remember(found) {
+            SearchAccounts(found.tracks.map { it.account }, found.artists.map { it.account }, found.albums.map { it.account })
         },
         badges = found.showBadges,
         yandex = viewModel.isAuthorized.collectAsStateWithLifecycle().value,
@@ -271,6 +272,7 @@ internal fun LibraryTab(
     val accountTags by viewModel.accountTags.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { jellyfinVm.refreshIfStale() }
     val tracks by viewModel.tracks.collectAsStateWithLifecycle()
+    val likedByAccount by viewModel.likedIdsByAccount.collectAsStateWithLifecycle()
     val historyState by historyVm.state.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     val loadFailed by viewModel.libraryLoadFailed.collectAsStateWithLifecycle()
@@ -287,7 +289,6 @@ internal fun LibraryTab(
     val updateStatusMessage by updateVm.statusMessage.collectAsStateWithLifecycle()
     val crashReports by crashVm.reports.collectAsStateWithLifecycle()
     val userPlaylists by playlistsVm.playlists.collectAsStateWithLifecycle()
-    val openedPlaylist by playlistsVm.opened.collectAsStateWithLifecycle()
 
     androidx.compose.runtime.LaunchedEffect(Unit) {
         if (viewModel.tracks.value.isEmpty()) viewModel.loadLikedTracks()
@@ -367,9 +368,6 @@ internal fun LibraryTab(
         isLoading = isLoading,
         loadFailed = loadFailed,
         downloadState = downloadState,
-        currentTrackId = now.trackId,
-        isPlaying = now.isPlaying,
-        likedTrackIds = now.likedTrackIds,
         downloadedTrackIds = downloadedTrackIds,
         downloadProgress = downloadProgress,
         onTrackClick = { id -> viewModel.playTrack(id, tracks, PlaylistSource.LIBRARY) },
@@ -379,22 +377,10 @@ internal fun LibraryTab(
         onCancelDownload = { viewModel.cancelDownloadAll() },
         settings = settings,
         settingsActions = settingsActions,
-        onToggleLike = { track -> viewModel.toggleLike(track) },
         onRefresh = { jellyfinVm.refresh(); viewModel.loadLikedTracks() },
         isRefreshing = refreshing,
         hasActiveTrack = now.hasTrack,
         playlists = userPlaylists,
-        openedPlaylist = openedPlaylist,
-        onOpenPlaylist = { playlistsVm.open(it) },
-        onClosePlaylist = { playlistsVm.close() },
-        onPlayPlaylist = { playlistsVm.play(it) },
-        onPlaylistTrackClick = { playlistsVm.playTrack(it) },
-        onCreatePlaylist = { playlistsVm.create(it) },
-        onRenamePlaylist = { playlist, title -> playlistsVm.rename(playlist, title) },
-        onDeletePlaylist = { playlistsVm.delete(it) },
-        onReorderPlaylist = { playlist, shown, new -> playlistsVm.reorder(playlist, shown, new) },
-        onSetPlaylistPublic = { playlist, public -> playlistsVm.setPublic(playlist, public) },
-        onAddToEnd = viewModel::addToEnd,
         historyCount = historyState.weekCount,
         historyPage = { modifier, contentBottom, onBack ->
             org.tegro.yamp.presentation.history.HistoryScreen(
@@ -410,7 +396,8 @@ internal fun LibraryTab(
                 onTrackClick = viewModel::playNowKeepQueue,
                 onToggleLike = viewModel::toggleLike,
                 onClear = historyVm::clear,
-                modifier = modifier
+                modifier = modifier,
+                likedIdsByAccount = likedByAccount
             )
         },
         sections = sections,

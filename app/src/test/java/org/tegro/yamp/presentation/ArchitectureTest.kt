@@ -90,6 +90,23 @@ class ArchitectureTest {
     }
 
     /**
+     * docs/playlist-editing.md: every playlist edit goes through the account's `PlaylistEdit` capability, whichever
+     * provider it is. The ViewModel neither branches on the service nor calls a provider's own edit methods.
+     */
+    @Test
+    fun playlistEditsGoThroughTheCapabilityOnly() {
+        val code = File(sourceDir, "presentation/main/PlaylistsViewModel.kt").readLines()
+            .filterNot { it.trimStart().let { line -> line.startsWith("*") || line.startsWith("//") || line.startsWith("/*") } }
+            .joinToString("\n")
+        val forbidden = listOf(
+            Regex("""\.service\b"""), Regex("""Provider\.(JELLYFIN|LOCAL)"""), Regex("""\bjellyfin\(\)"""),
+            Regex("""UserPlaylistsRepository"""), Regex("""AddTrackResult"""), Regex("""PlaylistChangedException"""),
+            Regex("""\brepository\.(create|rename|delete|addTracks?|removeTrack|reorder|setPublic)\(""")
+        )
+        assertEquals(emptyList<String>(), forbidden.filter { it.containsMatchIn(code) }.map { it.pattern })
+    }
+
+    /**
      * ARCHITECTURE B2/B4, D77: Yandex DTOs belong to the Yandex provider. Files outside `data/dto` and
      * `data/provider/yandex` that still use them are listed in `architecture/yandex-dto-users.txt`; the list may
      * only shrink — a new user fails, and so does a listed file that no longer needs the entry.

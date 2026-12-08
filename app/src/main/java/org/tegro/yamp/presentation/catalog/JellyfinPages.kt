@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -31,6 +30,7 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -56,6 +56,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.tegro.yamp.R
 import org.tegro.yamp.presentation.common.LibraryPageHeader
+import org.tegro.yamp.presentation.common.NewPlaylistButton
+import org.tegro.yamp.presentation.common.PlaylistsEmptyNote
+import org.tegro.yamp.presentation.common.PlaylistsPageNote
+import org.tegro.yamp.presentation.common.playlistReadonlyHint
+import org.tegro.yamp.presentation.common.showsPlaylistsEmptyNote
+import org.tegro.yamp.domain.provider.PlaylistOp
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import org.tegro.yamp.presentation.common.ListColumns
 import org.tegro.yamp.presentation.common.MediaCard
 import org.tegro.yamp.presentation.common.MediaRow
@@ -70,14 +79,18 @@ import org.tegro.yamp.presentation.hifi.HiFiErrorState
 import org.tegro.yamp.presentation.hifi.HiFiSkeletonRows
 import org.tegro.yamp.presentation.hifi.HiFiType
 import org.tegro.yamp.presentation.hifi.hifiPress
+import org.tegro.yamp.presentation.hifi.appearOnce
+import org.tegro.yamp.presentation.hifi.rememberAppearance
 import org.tegro.yamp.presentation.hifi.predictiveBack
 import org.tegro.yamp.presentation.hifi.rememberPredictiveBack
 import org.tegro.yamp.utils.russianQuantityString
 
 /**
- * A Jellyfin library page (S4): one header for every page, rows in List or cards in Grid — the mode comes from
- * Settings → Interface → Music — and pages load as the end comes into view; while the server is away the last visit
- * shows under the banner (canvas `jf-unreachable`).
+ * A library list page of any account (S4; one page per section, 5a-5): one header, rows in List or cards in Grid — the
+ * mode comes from Settings → Interface → Music — and pages load as the end comes into view; while a server is away the
+ * last visit shows under the banner (canvas `jf-unreachable`). Liked / Favourites and Downloaded are track lists with
+ * the account's hearts and the downloaded badge; Liked / Favourites also has the account's download button (canvas
+ * `p5-one-*`).
  */
 @Composable
 fun BrowsePageScreen(
@@ -88,7 +101,12 @@ fun BrowsePageScreen(
     isPlaying: Boolean = false,
     viewMode: ViewMode = ViewMode.LIST,
     /** The account's name for the header ("Home Media", "Anna"): the page's own server name wins. */
-    accountName: String? = null
+    accountName: String? = null,
+    /** The account's marker in the header, with more than one account (D58). */
+    accountTag: org.tegro.yamp.presentation.account.AccountTag? = null,
+    /** The liked ids of the page's account. */
+    likedTrackIds: Set<String> = emptySet(),
+    downloadedTrackIds: Set<String> = emptySet()
 ) {
     val page = state.page as CatalogPage.Browse
     val back = rememberPredictiveBack(enabled = true, onBack = actions.onBack)
@@ -101,14 +119,57 @@ fun BrowsePageScreen(
     // Downloads are a working set: a list in both modes. Genres have no art worth a card.
     val grid = viewMode == ViewMode.GRID && page.kind != BrowseKind.DOWNLOADED && page.kind != BrowseKind.GENRES
     val backLabel = stringResource(R.string.cd_nazad)
-    // One subtitle for both providers (S4): the account (or the server), then the count when the list is complete
+    // The Playlists page (5a-4): what the page's account can do decides the «+», the row menu and the old-server hint
+    val playlistsPage = page.kind == BrowseKind.PLAYLISTS
+    // One subtitle for every provider (S4): the account (or the server), then the count once the list is known
     val complete = state.browse?.next == null
     val count = when {
-        isTracks -> russianQuantityString(tracks.size, R.string.tracks_count_one, R.string.tracks_count_few, R.string.tracks_count_many)
+        isTracks -> state.tracks?.let { russianQuantityString(it.size, R.string.tracks_count_one, R.string.tracks_count_few, R.string.tracks_count_many) }
+        playlistsPage -> items.size.takeIf { state.browse != null && complete }
+            ?.let { russianQuantityString(it, R.string.playlists_count_one, R.string.playlists_count_few, R.string.playlists_count_many) }
         complete && items.isNotEmpty() -> items.size.toString()
         else -> null
     }
-    val subtitle = listOfNotNull(state.serverName ?: accountName, count).joinToString(" · ").ifEmpty { null }
+    val subtitle = listOfNotNull(state.accountLabel ?: state.serverName ?: accountName, count).joinToString(" · ").ifEmpty { null }
+    val mark: (@Composable () -> Unit)? = accountTag?.takeIf { isTracks || playlistsPage }
+        ?.let { tag -> { org.tegro.yamp.presentation.account.AccountMark(tag, 16.dp) } }
+    // "This device": everything is on it, so nothing there says anything about downloads
+    val badges = page.account.provider != org.tegro.yamp.domain.account.Provider.LOCAL
+    val download = state.download?.takeIf {
+        page.kind == BrowseKind.FAVOURITES && tracks.isNotEmpty() && !state.isLoading && !state.noPlus
+    }
+    var showProgress by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(state.download?.state) {
+        if (state.download?.state == org.tegro.yamp.data.download.DownloadQueueState.IDLE) showProgress = false
+    }
+    if (showProgress && download != null && download.state != org.tegro.yamp.data.download.DownloadQueueState.IDLE) {
+        org.tegro.yamp.presentation.main.components.DownloadProgressModal(
+            state = download.state,
+            progressInfo = download.progress,
+            onDismiss = { showProgress = false },
+            onCancel = {
+                actions.onCancelDownload(page.account)
+                showProgress = false
+            },
+            waitingForTurn = download.waitingForTurn
+        )
+    }
+    val appearance = rememberAppearance(page)
+    // Track rows reach the page's edges (TrackItem pads itself), so their covers line up with the back button
+    val side = if (isTracks) 0.dp else 16.dp
+    val inset = 16.dp - side
+    val ops = remember(page.account, state.browse) { if (playlistsPage) actions.playlistOps(page.account) else emptySet() }
+    val canCreate = PlaylistOp.CREATE in ops
+    var naming by remember { mutableStateOf(false) }
+    if (naming) {
+        org.tegro.yamp.presentation.main.components.PlaylistNameDialog(
+            title = stringResource(R.string.playlist_new),
+            confirmLabel = stringResource(R.string.playlist_create),
+            onConfirm = { actions.onCreatePlaylist(page.account, it); naming = false },
+            onDismiss = { naming = false }
+        )
+    }
+    val holdPlaylist = org.tegro.yamp.presentation.media.rememberPlaylistHold(page.account, ops)
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val cards = remember(maxWidth) { adaptiveGridLayout(maxWidth - 32.dp, gap = 12.dp) }
@@ -123,11 +184,11 @@ fun BrowsePageScreen(
 
         LazyColumn(
             state = list,
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = contentBottom),
+            contentPadding = PaddingValues(start = side, end = side, bottom = contentBottom),
             modifier = Modifier.fillMaxSize().predictiveBack(back).navigationBarsPadding()
         ) {
             item(key = "header") {
-                Column(Modifier.statusBarsPadding().padding(vertical = 8.dp)) {
+                Column(Modifier.statusBarsPadding().padding(horizontal = inset, vertical = 8.dp)) {
                     val playButtons: @Composable androidx.compose.foundation.layout.RowScope.(Boolean) -> Unit = { weighted ->
                         val playModifier = if (weighted) Modifier.weight(1f) else Modifier.widthIn(min = 150.dp)
                         val shuffleModifier = if (weighted) Modifier.weight(1f) else Modifier.widthIn(min = 170.dp)
@@ -147,32 +208,56 @@ fun BrowsePageScreen(
                         onBack = actions.onBack,
                         inline = landscape,
                         horizontalPadding = 0.dp,
-                        actions = if (isTracks && tracks.isNotEmpty() && landscape) { { playButtons(false) } } else null
+                        account = mark,
+                        actions = if (isTracks && tracks.isNotEmpty() && landscape) { { playButtons(false) } } else null,
+                        trailing = when {
+                            playlistsPage && canCreate -> { { NewPlaylistButton { naming = true } } }
+                            download != null -> { {
+                                // Landscape: Play / Shuffle stand just before it
+                                if (landscape) Spacer(Modifier.width(12.dp))
+                                DownloadLikesButton(download, { actions.onDownloadLikes(page.account) }) { showProgress = true }
+                            } }
+                            else -> null
+                        }
                     )
+                    if (playlistsPage && !canCreate && !state.isLoading) {
+                        PlaylistsPageNote(stringResource(playlistReadonlyHint(actions.playlistReason(page.account))))
+                    }
+                    if (state.noPlus && page.kind == BrowseKind.FAVOURITES && !state.isLoading) {
+                        PlaylistsPageNote(stringResource(R.string.library_likes_no_plus))
+                    }
                     if (isTracks && tracks.isNotEmpty() && !landscape) {
                         Spacer(Modifier.height(14.dp))
-                        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             playButtons(true)
                         }
                     }
                 }
             }
-            if (state.offline) item(key = "offline") { OfflineBanner(state.serverName, actions.onRetry) }
+            if (state.offline) item(key = "offline") {
+                Box(Modifier.padding(horizontal = inset)) { OfflineBanner(state.serverName, actions.onRetry) }
+            }
             when {
-                state.isLoading -> item(key = "loading") { HiFiSkeletonRows(Modifier.padding(top = 12.dp), count = 6) }
+                state.isLoading -> item(key = "loading") { HiFiSkeletonRows(Modifier.padding(start = inset, end = inset, top = 12.dp), count = 6) }
                 state.failed && items.isEmpty() && tracks.isEmpty() -> item(key = "failed") {
-                    HiFiErrorState(onRetry = actions.onRetry, message = stringResource(R.string.catalog_load_failed))
+                    HiFiErrorState(
+                        onRetry = actions.onRetry,
+                        message = stringResource(if (state.refused) R.string.playlist_msg_unavailable else R.string.catalog_load_failed)
+                    )
                 }
                 isTracks && tracks.isEmpty() -> item(key = "empty") {
                     HiFiEmptyState(
                         icon = if (page.kind == BrowseKind.DOWNLOADED) Icons.Rounded.DownloadDone else Icons.Rounded.FavoriteBorder,
-                        title = stringResource(if (page.kind == BrowseKind.DOWNLOADED) R.string.library_downloaded_jellyfin_empty else R.string.jellyfin_list_empty)
+                        title = stringResource(emptyTracksText(page))
                     )
                 }
                 isTracks -> {
                     if (viewMode == ViewMode.GRID && page.kind == BrowseKind.FAVOURITES) {
-                        items(tracks.chunked(cards.columns), key = { row -> row.joinToString("|") { it.ref.value } }) { row ->
-                            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        itemsIndexed(tracks.chunked(cards.columns), key = { _, row -> row.joinToString("|") { it.ref.value } }) { rowIndex, row ->
+                            Row(
+                                Modifier.fillMaxWidth().padding(start = inset, end = inset, top = if (rowIndex == 0) 12.dp else 24.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
                                 row.forEach { track ->
                                     MediaCard(
                                         title = track.title.ifEmpty { stringResource(R.string.bez_nazvaniya) },
@@ -187,17 +272,19 @@ fun BrowsePageScreen(
                             }
                         }
                     } else {
-                        items(tracks.chunked(rowColumns), key = { row -> row.joinToString("|") { it.ref.value } }, contentType = { "track_row" }) { rowItems ->
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                        itemsIndexed(tracks.chunked(rowColumns), key = { _, row -> row.joinToString("|") { it.ref.value } }, contentType = { _, _ -> "track_row" }) { rowIndex, rowItems ->
+                            val appear = if (rowColumns == 1) Modifier.appearOnce(appearance, rowItems.first().ref.value, rowIndex) else Modifier
+                            Row(appear.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                                 rowItems.forEach { track ->
                                     Box(Modifier.weight(1f)) {
                                         org.tegro.yamp.presentation.main.components.TrackItem(
                                             track = track,
                                             isPlaying = isPlaying && track.ref.id == currentTrackId,
-                                            isLiked = false,
-                                            onToggleLike = {},
+                                            isLiked = state.hearts && track.ref.id in likedTrackIds,
+                                            isDownloaded = badges && track.ref.id in downloadedTrackIds,
+                                            onToggleLike = { actions.onToggleLike(track, page.account) },
                                             onClick = { actions.onPlay(tracks, track.ref.id, false) },
-                                            showLike = false
+                                            showLike = state.hearts
                                         )
                                     }
                                 }
@@ -206,6 +293,8 @@ fun BrowsePageScreen(
                         }
                     }
                 }
+                // A read-only page shows its hint (under the header) and no "Tap + to create"
+                items.isEmpty() && playlistsPage -> if (showsPlaylistsEmptyNote(true, ops)) item(key = "empty") { PlaylistsEmptyNote(Modifier.padding(horizontal = 4.dp)) }
                 items.isEmpty() -> item(key = "empty") {
                     HiFiEmptyState(icon = Icons.Rounded.LibraryMusic, title = stringResource(R.string.jellyfin_list_empty))
                 }
@@ -214,7 +303,7 @@ fun BrowsePageScreen(
                     if (grid) {
                         Row(Modifier.fillMaxWidth().padding(top = if (rowIndex == 0) 12.dp else 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             row.forEach { item ->
-                                val visual = browseVisual(item, page, actions)
+                                val visual = browseVisual(item, page, actions, holdPlaylist)
                                 MediaCard(
                                     title = visual.title, subtitle = visual.subtitle, cover = visual.cover,
                                     placeholder = visual.placeholder, width = cards.cardWidth, circle = visual.circle,
@@ -226,7 +315,7 @@ fun BrowsePageScreen(
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                             row.forEach { item ->
                                 Box(Modifier.weight(1f)) {
-                                    val visual = browseVisual(item, page, actions)
+                                    val visual = browseVisual(item, page, actions, holdPlaylist)
                                     MediaRow(
                                         title = visual.title, subtitle = visual.subtitle, cover = visual.cover,
                                         placeholder = visual.placeholder, circle = visual.circle, dimmed = visual.dimmed,
@@ -249,6 +338,30 @@ fun BrowsePageScreen(
     }
 }
 
+/** An empty Liked / Favourites list says so; an empty Downloaded one says what fills it. */
+@androidx.annotation.StringRes
+private fun emptyTracksText(page: CatalogPage.Browse): Int = when {
+    page.kind != BrowseKind.DOWNLOADED -> R.string.jellyfin_list_empty
+    page.account.provider == org.tegro.yamp.domain.account.Provider.YANDEX -> R.string.library_downloaded_empty
+    else -> R.string.library_downloaded_jellyfin_empty
+}
+
+/**
+ * The Liked / Favourites header's download button: starts the account's own download; while that runs or waits it shows
+ * the activity mark and opens its progress.
+ */
+@Composable
+private fun DownloadLikesButton(download: PageDownload, onDownload: () -> Unit, onShowProgress: () -> Unit) {
+    val running = download.state != org.tegro.yamp.data.download.DownloadQueueState.IDLE
+    GlassCircleButton(
+        onClick = if (running) onShowProgress else onDownload,
+        contentDescription = stringResource(if (running) R.string.download_progress_modal_zagruzka_kollektsii else R.string.library_download_likes)
+    ) {
+        if (running) HiFiActivityIndicator(size = 18.dp)
+        else Icon(Icons.Rounded.Download, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+    }
+}
+
 /** What a browse row or card shows for an item, and what a tap and a hold do. */
 private class BrowseVisual(
     val title: String,
@@ -262,10 +375,15 @@ private class BrowseVisual(
 )
 
 @Composable
-private fun browseVisual(item: BrowseItem, page: CatalogPage.Browse, actions: CatalogActions): BrowseVisual {
+private fun browseVisual(
+    item: BrowseItem,
+    page: CatalogPage.Browse,
+    actions: CatalogActions,
+    holdPlaylist: (org.tegro.yamp.domain.media.Playlist) -> (() -> Unit)?
+): BrowseVisual {
     val account = page.account
     val notConnected = stringResource(R.string.local_not_connected_short)
-    val hold = mediaHold(item)
+    val hold = mediaHold(item, account)
     return when (item) {
         is BrowseItem.OfAlbum -> BrowseVisual(
             title = item.album.title,
@@ -287,7 +405,7 @@ private fun browseVisual(item: BrowseItem, page: CatalogPage.Browse, actions: Ca
             title = item.playlist.title,
             subtitle = russianQuantityString(item.playlist.trackCount, R.string.tracks_count_one, R.string.tracks_count_few, R.string.tracks_count_many),
             cover = item.playlist.cover?.key, placeholder = Icons.AutoMirrored.Rounded.PlaylistPlay, circle = false, dimmed = false,
-            open = { actions.onOpen(CatalogPage.Playlist(item.playlist.ref.id, item.playlist.title, account)) }, hold = null
+            open = { actions.onOpen(CatalogPage.Playlist(item.playlist.ref.id, item.playlist.title, account)) }, hold = holdPlaylist(item.playlist)
         )
         is BrowseItem.OfGenre -> BrowseVisual(
             title = item.genre.name, subtitle = null, cover = item.genre.cover?.key, placeholder = Icons.Rounded.LibraryMusic,
@@ -297,13 +415,13 @@ private fun browseVisual(item: BrowseItem, page: CatalogPage.Browse, actions: Ca
     }
 }
 
-/** A long press on an album or an artist: its actions (canvas am-search-album-jf); null for playlists and genres. */
+/** A long press on an album or an artist: its actions (canvas am-search-album-jf); null for genres (a playlist's is [rememberPlaylistHold]). */
 @Composable
-private fun mediaHold(item: BrowseItem): (() -> Unit)? {
+private fun mediaHold(item: BrowseItem, account: org.tegro.yamp.domain.account.AccountId): (() -> Unit)? {
     val menu = org.tegro.yamp.presentation.media.LocalMediaMenu.current ?: return null
     val target = when (item) {
-        is BrowseItem.OfAlbum -> org.tegro.yamp.presentation.media.MediaTarget.of(item.album, stringResource(R.string.media_album_word))
-        is BrowseItem.OfArtist -> org.tegro.yamp.presentation.media.MediaTarget.of(item.artist, stringResource(R.string.media_artist_word))
+        is BrowseItem.OfAlbum -> org.tegro.yamp.presentation.media.MediaTarget.of(item.album, stringResource(R.string.media_album_word), account)
+        is BrowseItem.OfArtist -> org.tegro.yamp.presentation.media.MediaTarget.of(item.artist, stringResource(R.string.media_artist_word), account)
         else -> return null
     }
     return { menu.open(target) }

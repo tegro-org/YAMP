@@ -201,7 +201,11 @@
     <string name="media_target_queue">Затем выберите очередь.</string>
     <string name="media_target_playlist">Затем выберите плейлист.</string>
     <string name="media_all_albums">Все альбомы · по дате выхода</string>
-    <string name="media_with_extras">Добавить синглы и сборники</string>
+    <string name="media_with_extras">Добавить синглы, сборники и участие</string>
+    <string name="media_own_tracks_only">Только треки, где указан этот исполнитель.</string>
+    <string name="media_tracks_up_to">треков: до %d</string>
+    <string name="media_plus_appearances">%1$s + участие</string>
+    <string name="media_appearances_only">Участие в чужих релизах</string>
     <string name="media_popular">Популярные треки</string>
     <string name="media_add">Добавить</string>
     <string name="media_play">Слушать</string>
@@ -312,7 +316,11 @@
     <string name="library_row_favourites">Избранное</string>
     <string name="library_row_downloaded">Скачанное</string>
     <string name="library_row_folders">Папки</string>
-    <string name="library_downloaded_jellyfin_empty">Пока ничего не скачано: избранное скачивается в «Настройки → Загрузки»</string>
+    <string name="library_downloaded_jellyfin_empty">Пока ничего не скачано. Нажмите кнопку загрузки в «Избранном»</string>
+    <string name="library_download_likes">Скачать эти треки</string>
+    <string name="library_likes_no_plus">Без Плюса лайки нельзя скачать или изменить</string>
+    <string name="download_waiting_turn_title">Ожидание очереди</string>
+    <string name="download_waiting_turn_hint">Файлы скачиваются по одному. Сейчас идёт другая загрузка</string>
     <string name="track_menu_artist">Исполнитель: %1$s</string>
     <string name="track_menu_album">Альбом: %1$s</string>
     <!-- Android Auto browse tree (gap (d)) -->
@@ -481,4 +489,20 @@
     <string name="plus_notice_title">Аккаунт %1$s добавлен</string>
     <string name="plus_notice_text">Музыка и FM-радио Яндекса в нём не будут играть, пока подписка не активна. Лайки, плейлисты и очереди сохраняются.</string>
     <string name="plus_notice_ok">Понятно</string>
+    <string name="playlist_msg_forbidden">Менять этот плейлист может только владелец</string>
+    <string name="playlist_msg_unsupported">Сервер не поддерживает это действие</string>
+    <string name="playlist_delete_row">Удалить</string>
+    <string name="playlist_delete_confirm">Удалить плейлист «%1$s»? Это нельзя отменить.</string>
+    <string name="cd_playlist_new">Новый плейлист</string>
+    <string name="playlist_readonly_hint">Эта версия сервера не поддерживает правку плейлистов</string>
+    <string name="playlist_readonly_no_plus">Правка плейлистов требует подписки Яндекс Плюс</string>
+    <string name="playlist_msg_unavailable">Яндекс не разрешает это действие для этого аккаунта. Проверьте подписку Плюс</string>
+    <string name="playlists_empty">Плейлистов пока нет. Нажмите «+», чтобы создать.</string>
+    <string name="playlist_save_as">Сохранить как плейлист</string>
+    <plurals name="playlist_msg_saved_partial">
+        <item quantity="one">Сохранено %1$d из %2$d трека</item>
+        <item quantity="few">Сохранено %1$d из %2$d треков</item>
+        <item quantity="many">Сохранено %1$d из %2$d треков</item>
+        <item quantity="other">Сохранено %1$d из %2$d треков</item>
+    </plurals>
 </resources>

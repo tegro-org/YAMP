@@ -62,7 +62,7 @@ class LandscapeDockTest {
     private val shownTracks = tracks.map { it.toTrack() }
     private val last = "Песня 30"
 
-    private val actions = CatalogActions({}, {}, { _, _ -> }, { _, _ -> }, { _, _, _ -> }, {})
+    private val actions = CatalogActions({}, {}, { _, _ -> }, { _, _ -> }, { _, _, _ -> }, { _, _ -> })
 
     private fun docked(page: @Composable () -> Unit) {
         compose.setContent {
@@ -103,9 +103,9 @@ class LandscapeDockTest {
 
     private fun libraryPage() = docked {
         LibraryScreen(
-            tracks = shownTracks, isLoading = false, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(), downloadedTrackIds = emptySet(),
+            tracks = shownTracks, isLoading = false, downloadedTrackIds = emptySet(),
             downloadProgress = null, onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
-            onDownloadAllClick = {}, onCancelDownload = {}, onToggleLike = {}
+            onDownloadAllClick = {}, onCancelDownload = {}
         )
     }
 

@@ -128,7 +128,7 @@ class FoldersLibraryCarScreenshotsTest {
         Track(TrackRef.of(server, id), title, listOf(ArtistBrief(null, artist)), null, 250_000L, null, explicit = false)
 
     private val folderActions = FolderActions(onPlay = { _, _, _ -> }, onOpen = {}, onJump = {}, onPlayTracks = { _, _, _ -> })
-    private val actions = CatalogActions(onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = {})
+    private val actions = CatalogActions(onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> })
 
     private fun rootState() = CatalogPageState(page = FolderPage(null, "Folders", account), folder = FolderLevel(rootFolders, emptyList()), isLoading = false)
 
@@ -241,9 +241,9 @@ class FoldersLibraryCarScreenshotsTest {
 
     @Composable
     private fun Library(sections: List<AccountLibrary>, yandex: Boolean) = LibraryScreen(
-        tracks = emptyList(), isLoading = false, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(),
+        tracks = emptyList(), isLoading = false,
         downloadedTrackIds = emptySet(), downloadProgress = null, onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
-        onDownloadAllClick = {}, onCancelDownload = {}, onToggleLike = {}, sections = sections, accountTags = listOf(annaTag, y2Tag, jfTag),
+        onDownloadAllClick = {}, onCancelDownload = {}, sections = sections, accountTags = listOf(annaTag, y2Tag, jfTag),
         yandex = yandex, historyCount = 12
     )
 

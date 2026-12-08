@@ -14,6 +14,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
@@ -141,6 +143,18 @@ class AlbumMenuScreenshotsTest {
     fun artistAddDialog() {
         show { ArtistAddDialog(ArtistDialogState(artist, MediaAction.ADD_TO_END, page), { _, _ -> }, {}) }
         snap("media_artist_add")
+    }
+
+    /** The switch on: own releases counted, the appearances named without a number. */
+    @Test
+    fun artistAddDialogWithExtras() {
+        show { ArtistAddDialog(ArtistDialogState(artist, MediaAction.ADD_TO_END, page), { _, _ -> }, {}) }
+        compose.onNode(isToggleable()).performClick()
+        repeat(10) {
+            compose.mainClock.advanceTimeBy(100)
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+        }
+        snap("media_artist_add_extras")
     }
 
     @Test
