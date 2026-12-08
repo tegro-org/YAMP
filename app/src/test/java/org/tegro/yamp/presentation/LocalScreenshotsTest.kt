@@ -238,9 +238,9 @@ class LocalScreenshotsTest {
 
     @Composable
     private fun Library(sections: List<AccountLibrary>, yandex: Boolean) = LibraryScreen(
-        tracks = emptyList(), isLoading = false, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(),
+        tracks = emptyList(), isLoading = false,
         downloadedTrackIds = emptySet(), downloadProgress = null, onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
-        onDownloadAllClick = {}, onCancelDownload = {}, onToggleLike = {}, sections = sections, accountTags = tags,
+        onDownloadAllClick = {}, onCancelDownload = {}, sections = sections, accountTags = tags,
         yandex = yandex, historyCount = 12
     )
 

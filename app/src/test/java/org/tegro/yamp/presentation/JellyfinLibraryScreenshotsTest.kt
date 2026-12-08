@@ -108,9 +108,9 @@ class JellyfinLibraryScreenshotsTest {
     fun libraryRows() {
         show {
             LibraryScreen(
-                tracks = emptyList(), isLoading = false, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(),
+                tracks = emptyList(), isLoading = false,
                 downloadedTrackIds = emptySet(), downloadProgress = null, onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
-                onDownloadAllClick = {}, onCancelDownload = {}, onToggleLike = {},
+                onDownloadAllClick = {}, onCancelDownload = {},
                 yandex = false,
                 sections = listOf(
                     AccountLibrary(
@@ -128,9 +128,9 @@ class JellyfinLibraryScreenshotsTest {
     fun libraryRecentlyAdded() {
         show {
             LibraryScreen(
-                tracks = emptyList(), isLoading = false, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(),
+                tracks = emptyList(), isLoading = false,
                 downloadedTrackIds = emptySet(), downloadProgress = null, onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
-                onDownloadAllClick = {}, onCancelDownload = {}, onToggleLike = {},
+                onDownloadAllClick = {}, onCancelDownload = {},
                 yandex = false,
                 sections = listOf(
                     AccountLibrary(
@@ -150,9 +150,9 @@ class JellyfinLibraryScreenshotsTest {
     fun libraryRecentlyAddedLandscape() {
         show {
             LibraryScreen(
-                tracks = emptyList(), isLoading = false, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(),
+                tracks = emptyList(), isLoading = false,
                 downloadedTrackIds = emptySet(), downloadProgress = null, onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
-                onDownloadAllClick = {}, onCancelDownload = {}, onToggleLike = {},
+                onDownloadAllClick = {}, onCancelDownload = {},
                 yandex = false,
                 sections = listOf(
                     AccountLibrary(account, "yamp-dev", "Home Media", mapOf(LibraryRow.ALBUMS to 486), recent = albums.take(6)),
@@ -230,19 +230,23 @@ class JellyfinLibraryScreenshotsTest {
     private val playlists = listOf("Road trip" to 42, "Evening at home" to 28, "Discover weekly" to 30, "Long drives" to 64)
         .mapIndexed { i, (title, n) -> Playlist(MediaRef(server, "playlist", "p$i"), title, n, cover = null, isPublic = false) }
 
+    /** As of 5a-5 (canvas `p5-one-fav-jf`): the download button and the downloaded badge; no heart until 5b. */
     private fun favouritesState() = CatalogPageState(
-        page = CatalogPage.Browse(BrowseKind.FAVOURITES, "Favourites", account), tracks = favTracks, isLoading = false, serverName = "Home Media"
+        page = CatalogPage.Browse(BrowseKind.FAVOURITES, "Favourites", account), tracks = favTracks, isLoading = false, serverName = "Home Media",
+        download = org.tegro.yamp.presentation.catalog.PageDownload()
     )
+
+    private val saved = setOf("ft0", "ft1", "ft4")
 
     @Test
     fun browseFavourites() {
-        show { CatalogPageScreen(favouritesState(), null, false, emptySet(), 0.dp, actions) }
+        show { CatalogPageScreen(favouritesState(), null, false, emptySet(), 0.dp, actions, downloadedTrackIds = saved) }
         snap("jellyfin_favourites")
     }
 
     @Test
     fun browseFavouritesGrid() {
-        show { CatalogPageScreen(favouritesState(), null, false, emptySet(), 0.dp, actions, viewMode = org.tegro.yamp.domain.model.ViewMode.GRID) }
+        show { CatalogPageScreen(favouritesState(), null, false, emptySet(), 0.dp, actions, viewMode = org.tegro.yamp.domain.model.ViewMode.GRID, downloadedTrackIds = saved) }
         snap("jellyfin_favourites_grid")
     }
 
@@ -250,26 +254,8 @@ class JellyfinLibraryScreenshotsTest {
     @Test
     @Config(qualifiers = "w915dp-h412dp-land-xhdpi")
     fun browseFavouritesLandscape() {
-        show { CatalogPageScreen(favouritesState(), null, false, emptySet(), 0.dp, actions) }
+        show { CatalogPageScreen(favouritesState(), null, false, emptySet(), 0.dp, actions, downloadedTrackIds = saved) }
         snap("jellyfin_favourites_land")
-    }
-
-    /** S4 · the Playlists page in landscape: one header line, rows in columns. */
-    @Test
-    @Config(qualifiers = "w915dp-h412dp-land-xhdpi")
-    fun libraryPlaylistsLandscape() {
-        show {
-            LibraryScreen(
-                tracks = emptyList(), isLoading = false, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(),
-                downloadedTrackIds = emptySet(), downloadProgress = null, onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
-                onDownloadAllClick = {}, onCancelDownload = {}, onToggleLike = {},
-                playlists = listOf("Road trip" to 42, "Evening at home" to 28, "Discover weekly" to 30, "Long drives" to 64)
-                    .mapIndexed { i, (title, n) -> Playlist(MediaRef(server, "playlist", "p$i"), title, n, cover = null, isPublic = false) },
-                startSection = org.tegro.yamp.presentation.main.LibrarySection.PLAYLISTS,
-                sections = listOf(AccountLibrary(account, "yamp-dev", "Home Media", mapOf(LibraryRow.PLAYLISTS to 4)))
-            )
-        }
-        snap("library_playlists_land")
     }
 
     @Test
@@ -282,74 +268,6 @@ class JellyfinLibraryScreenshotsTest {
     fun browsePlaylistsGrid() {
         show { CatalogPageScreen(browse(BrowseKind.PLAYLISTS, "Playlists", playlists.map(BrowseItem::OfPlaylist)), null, false, emptySet(), 0.dp, actions, viewMode = org.tegro.yamp.domain.model.ViewMode.GRID) }
         snap("jellyfin_playlists_grid")
-    }
-
-    @androidx.compose.runtime.Composable
-    private fun LikedScreen(grid: Boolean = false, landscape: Boolean = false) = LibraryScreen(
-        tracks = favTracks, isLoading = false, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(),
-        downloadedTrackIds = emptySet(), downloadProgress = null, onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
-        onDownloadAllClick = {}, onCancelDownload = {}, onToggleLike = {},
-        settings = org.tegro.yamp.presentation.main.components.SettingsUiState(
-            musicViewMode = if (grid) org.tegro.yamp.domain.model.ViewMode.GRID else org.tegro.yamp.domain.model.ViewMode.LIST
-        ),
-        startSection = org.tegro.yamp.presentation.main.LibrarySection.LIKED,
-        sections = listOf(AccountLibrary(account, "yamp-dev", "Home Media", mapOf(LibraryRow.LIKED to 6)))
-    )
-
-    /** S4 · Favourites (Liked) as rows: the unified header and the count. */
-    @Test
-    fun libraryLiked() {
-        show { LikedScreen() }
-        snap("library_liked")
-    }
-
-    /** S4 · Favourites as cards. */
-    @Test
-    fun libraryLikedGrid() {
-        show { LikedScreen(grid = true) }
-        snap("library_liked_grid")
-    }
-
-    /** S4 · Favourites in landscape: the buttons on the title row, the rows in two columns. */
-    @Test
-    @Config(qualifiers = "w915dp-h412dp-land-xhdpi")
-    fun libraryLikedLandscape() {
-        show { LikedScreen(landscape = true) }
-        snap("library_liked_land")
-    }
-
-    /** S4 · the Music tab's Playlists page (the account in context): rows or cards. */
-    @Test
-    fun libraryPlaylists() {
-        show {
-            LibraryScreen(
-                tracks = emptyList(), isLoading = false, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(),
-                downloadedTrackIds = emptySet(), downloadProgress = null, onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
-                onDownloadAllClick = {}, onCancelDownload = {}, onToggleLike = {},
-                playlists = listOf("Road trip" to 42, "Evening at home" to 28, "Discover weekly" to 30)
-                    .mapIndexed { i, (title, n) -> Playlist(MediaRef(server, "playlist", "p$i"), title, n, cover = null, isPublic = false) },
-                startSection = org.tegro.yamp.presentation.main.LibrarySection.PLAYLISTS,
-                sections = listOf(AccountLibrary(account, "yamp-dev", "Home Media", mapOf(LibraryRow.PLAYLISTS to 3)))
-            )
-        }
-        snap("library_playlists")
-    }
-
-    @Test
-    fun libraryPlaylistsGrid() {
-        show {
-            LibraryScreen(
-                tracks = emptyList(), isLoading = false, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(),
-                downloadedTrackIds = emptySet(), downloadProgress = null, onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
-                onDownloadAllClick = {}, onCancelDownload = {}, onToggleLike = {},
-                playlists = listOf("Road trip" to 42, "Evening at home" to 28, "Discover weekly" to 30)
-                    .mapIndexed { i, (title, n) -> Playlist(MediaRef(server, "playlist", "p$i"), title, n, cover = null, isPublic = false) },
-                settings = org.tegro.yamp.presentation.main.components.SettingsUiState(musicViewMode = org.tegro.yamp.domain.model.ViewMode.GRID),
-                startSection = org.tegro.yamp.presentation.main.LibrarySection.PLAYLISTS,
-                sections = listOf(AccountLibrary(account, "yamp-dev", "Home Media", mapOf(LibraryRow.PLAYLISTS to 3)))
-            )
-        }
-        snap("library_playlists_grid")
     }
 
     private val nightDrive = albums[0].copy(

@@ -57,8 +57,8 @@ class UserPlaylistsRepository @Inject constructor(
     private fun signalOf(folder: String): MutableStateFlow<Int> = changeSignals.getOrPut(folder) { MutableStateFlow(0) }
 
     /**
-     * [account]'s change signal: ticks after every write that changed its list or one of its playlists (an edit,
-     * not a refresh), whichever account the context is (`MusicProvider.changes`).
+     * [account]'s change signal: ticks after every write that changed its list or one of its playlists, and after a
+     * refresh that found the list different (5a-5), whichever account the context is (`MusicProvider.changes`).
      */
     fun changesOf(account: AccountId): StateFlow<Int> = signalOf(account.value).asStateFlow()
 
@@ -115,8 +115,9 @@ class UserPlaylistsRepository @Inject constructor(
         val folder = account?.value ?: activeFolder
         try {
             val list = fetchLists(folder)
-            // Kept for its own account even when the context moved on meanwhile
-            publish(folder, list, written = false)
+            // Kept for its own account even when the context moved on meanwhile. Open pages follow a change made
+            // elsewhere (5a-5); an unchanged list is silent, so a page that refreshes on reload comes to rest
+            publish(folder, list, changed = list != playlistsOf(folder))
             listedFromServer += folder
             true
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -386,18 +387,17 @@ class UserPlaylistsRepository @Inject constructor(
     }
 
     /**
-     * Keeps [folder]'s list and shows it when that account is the context. [written]: the list changed because of
-     * an edit, so the account's change signal ticks (a refresh is a read and must not, or a page that reloads on
-     * the signal and refreshes on reload would never stop).
+     * Keeps [folder]'s list and shows it when that account is the context. [changed]: an edit, or a refresh that found
+     * another list, so the account's change signal ticks.
      */
-    private suspend fun publish(folder: String, list: List<UserPlaylistDto>, written: Boolean = true) {
+    private suspend fun publish(folder: String, list: List<UserPlaylistDto>, changed: Boolean = true) {
         playlistsByAccount[folder] = list
         if (folder == activeFolder) {
             _playlists.value = list
             loadedFolder = folder
         }
         cacheManager.saveUserPlaylists(folder, list)
-        if (written) signalOf(folder).update { it + 1 }
+        if (changed) signalOf(folder).update { it + 1 }
     }
 
     // endregion

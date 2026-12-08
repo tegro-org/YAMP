@@ -104,9 +104,9 @@ class ScreenInsetsInstrumentedTest {
     fun library() {
         show {
             LibraryScreen(
-                tracks = tracks.map { it.toTrack() }, isLoading = false, currentTrackId = null, isPlaying = false, likedTrackIds = setOf("1", "2"), downloadedTrackIds = emptySet(),
+                tracks = tracks.map { it.toTrack() }, isLoading = false, downloadedTrackIds = emptySet(),
                 downloadProgress = null, onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
-                onDownloadAllClick = {}, onCancelDownload = {}, onToggleLike = {}
+                onDownloadAllClick = {}, onCancelDownload = {}
             )
         }
         assertBelowStatusBar("Library")

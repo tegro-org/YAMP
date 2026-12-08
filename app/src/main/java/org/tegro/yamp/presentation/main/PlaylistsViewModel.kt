@@ -24,12 +24,10 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.tegro.yamp.R
-import org.tegro.yamp.data.player.PlaybackController
-import org.tegro.yamp.data.player.PlayRequests
-import org.tegro.yamp.data.player.PlaylistSource
 import org.tegro.yamp.data.provider.ProviderRegistry
 import org.tegro.yamp.data.provider.yandex.PlaylistEntry
 import org.tegro.yamp.data.provider.yandex.YandexPlaylists
+import org.tegro.yamp.data.provider.yandex.providerErrorOf
 import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.account.Provider
 import org.tegro.yamp.domain.media.Playlist
@@ -82,32 +80,24 @@ sealed interface SaveAsPlaylistResult {
  * public) through the account's [PlaylistEdit] capability (docs/playlist-editing.md) — nothing here knows which
  * provider an account is. An edit names its account; a caller that does not know it passes a preferred one or none
  * and [accountFor] decides. The context Yandex account keeps its revision-based reload and offline cache (via
- * [YandexPlaylists]); every other account is read through its provider and reloads on its `changes` signal.
+ * [YandexPlaylists]); every other account is read through its provider and reloads on its `changes` signal. Playing
+ * the opened playlist is the catalog page's (5a-5).
  */
 @HiltViewModel
 class PlaylistsViewModel internal constructor(
     private val resources: Resources,
     private val repository: YandexPlaylists,
-    private val accounts: PlaylistAccounts,
-    private val startPlayback: (trackId: String, tracks: List<Track>) -> Unit
+    private val accounts: PlaylistAccounts
 ) : ViewModel() {
 
     @Inject
     constructor(
         @ApplicationContext context: Context,
         repository: YandexPlaylists,
-        playbackController: PlaybackController,
-        playRequests: PlayRequests,
         providers: ProviderRegistry
-    ) : this(
-        context.resources, repository, RegistryAccounts(providers, repository),
-        { trackId, tracks ->
-            playRequests.userStarted()
-            playbackController.playTrack(trackId, tracks, PlaylistSource.LIBRARY)
-        }
-    )
+    ) : this(context.resources, repository, RegistryAccounts(providers, repository))
 
-    /** The context Yandex account's playlists (the library's Playlists page until it is unified, 5a-5). */
+    /** The context Yandex account's playlists: the count on its Library row, live. */
     val playlists: StateFlow<List<Playlist>> = repository.entries
         .map { list -> list.map { it.playlist } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, repository.currentEntries().map { it.playlist })
@@ -144,10 +134,6 @@ class PlaylistsViewModel internal constructor(
     /** What the account of [playlist] (the opened one's own account when it is open, else the context's) supports. */
     fun supportsFor(playlist: Playlist?): Set<PlaylistOp> =
         supports(playlist?.let { accountOf(it, null) ?: accountFor(it.ref) } ?: accounts.context())
-
-    /** [unavailableReason] for the account of [playlist] (the context's when none is open), as [supportsFor]. */
-    fun unavailableReasonFor(playlist: Playlist?): PlaylistUnavailableReason? =
-        unavailableReason(playlist?.let { accountOf(it, null) ?: accountFor(it.ref) } ?: accounts.context())
 
     /** True when [track]'s account can take it into a playlist. */
     fun canAddToPlaylist(track: Track, preferred: AccountId? = null): Boolean =
@@ -188,8 +174,11 @@ class PlaylistsViewModel internal constructor(
             val opened = _opened.value ?: return@onEach
             val shown = openedEntry ?: return@onEach
             val now = list.firstOrNull { it.playlist.ref == shown.playlist.ref }
+            val owner = openedAccount
             when {
-                now == null -> close() // deleted, or another account
+                // The list is another account's now (the context moved): the playlist stays open as its own account's
+                now == null && owner != null && !isContextYandex(owner) -> openRemote(opened.playlist, owner, keepShownTracks = true)
+                now == null -> close() // deleted
                 now.revision != shown.revision -> openEntry(now, keepShownTracks = true)
                 now != shown -> {
                     openedEntry = now
@@ -223,7 +212,10 @@ class PlaylistsViewModel internal constructor(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Playlist load failed", e)
-                OpenedPlaylist(playlist, isLoading = false, failed = true, failReason = failureReason(e))
+                OpenedPlaylist(
+                    playlist, isLoading = false, failed = true, failReason = failureReason(e),
+                    refused = providerErrorOf(e) is ProviderError.Unavailable
+                )
             }
             if (_opened.value?.playlist?.ref == playlist.ref) _opened.value = loaded
         }
@@ -254,7 +246,10 @@ class PlaylistsViewModel internal constructor(
             is Outcome.Err -> when {
                 result.error == ProviderError.NotFound -> { close(); return } // deleted meanwhile
                 shown.tracks.isNotEmpty() -> shown.copy(isLoading = false) // a failed re-read keeps what is shown
-                else -> OpenedPlaylist(shown.playlist, isLoading = false, failed = true, failReason = result.error.reason())
+                else -> OpenedPlaylist(
+                    shown.playlist, isLoading = false, failed = true, failReason = result.error.reason(),
+                    refused = result.error is ProviderError.Unavailable
+                )
             }
             null -> OpenedPlaylist(shown.playlist, isLoading = false, failed = true, failReason = "NO_LIBRARY")
         }
@@ -286,16 +281,6 @@ class PlaylistsViewModel internal constructor(
         } else {
             openRemote(_opened.value?.playlist ?: playlist, owner, keepShownTracks = !hard)
         }
-    }
-
-    fun play(shuffle: Boolean) {
-        val tracks = _opened.value?.tracks.orEmpty().let { if (shuffle) it.shuffled() else it }
-        tracks.firstOrNull()?.let { startPlayback(it.id, tracks) }
-    }
-
-    fun playTrack(trackId: String) {
-        val tracks = _opened.value?.tracks ?: return
-        startPlayback(trackId, tracks)
     }
 
     // endregion
@@ -566,7 +551,9 @@ data class OpenedPlaylist(
     val isLoading: Boolean = true,
     val failed: Boolean = false,
     /** Short and technical: a tester's screenshot should say what to fix. */
-    val failReason: String? = null
+    val failReason: String? = null,
+    /** The service refuses the account (HTTP 451, no Plus): the screen says that. */
+    val refused: Boolean = false
 )
 
 /** What went wrong with a request, in the fewest words: the HTTP status and the server's own error name, or the kind of failure. */

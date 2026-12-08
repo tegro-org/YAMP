@@ -379,7 +379,8 @@ fun PlaylistScreen(
                 opened.isLoading -> HiFiSkeletonRows(Modifier.padding(top = 8.dp), count = 6)
                 opened.failed -> HiFiErrorState(
                     onRetry = onRetry,
-                    message = stringResource(R.string.playlist_load_failed) + opened.failReason?.let { "\n" + stringResource(R.string.playlist_error_code, it) }.orEmpty(),
+                    message = stringResource(if (opened.refused) R.string.playlist_msg_unavailable else R.string.playlist_load_failed) +
+                        opened.failReason?.let { "\n" + stringResource(R.string.playlist_error_code, it) }.orEmpty(),
                     modifier = if (isLandscape) Modifier.padding(bottom = contentBottom) else Modifier
                 )
                 opened.tracks.isEmpty() -> HiFiEmptyState(

@@ -106,7 +106,10 @@ class CatalogActions(
     /** Why [account]'s playlist editing is off (the capability's `unavailableReason`): picks the page's hint. */
     val playlistReason: (AccountId) -> org.tegro.yamp.domain.provider.PlaylistUnavailableReason? = { null },
     /** The Playlists page's «+»: a new playlist on that page's account. */
-    val onCreatePlaylist: (AccountId, String) -> Unit = { _, _ -> }
+    val onCreatePlaylist: (AccountId, String) -> Unit = { _, _ -> },
+    /** The Liked page's download button and its progress dialog's Cancel: that account's downloads only (5a-5). */
+    val onDownloadLikes: (AccountId) -> Unit = {},
+    val onCancelDownload: (AccountId) -> Unit = {}
 )
 
 /** The page on top of the catalog stack: an artist or an album. Back returns to the previous page. */
@@ -124,11 +127,13 @@ fun CatalogPageScreen(
     accountTags: List<org.tegro.yamp.presentation.account.AccountTag> = emptyList(),
     folderActions: org.tegro.yamp.presentation.folders.FolderActions? = null,
     /** The Music library's List / Grid look (S4). */
-    viewMode: org.tegro.yamp.domain.model.ViewMode = org.tegro.yamp.domain.model.ViewMode.LIST
+    viewMode: org.tegro.yamp.domain.model.ViewMode = org.tegro.yamp.domain.model.ViewMode.LIST,
+    /** The files on the device, for the downloaded badge of the library lists. */
+    downloadedTrackIds: Set<String> = emptySet()
 ) {
     // Whatever is held or tapped on this page acts on the page's account (5a-5)
     CompositionLocalProvider(LocalTrackAccount provides state.page.account) {
-        CatalogPageContent(state, currentTrackId, isPlaying, likedTrackIds, contentBottom, actions, folderPins, accountTags, folderActions, viewMode)
+        CatalogPageContent(state, currentTrackId, isPlaying, likedTrackIds, contentBottom, actions, folderPins, accountTags, folderActions, viewMode, downloadedTrackIds)
     }
 }
 
@@ -143,11 +148,18 @@ private fun CatalogPageContent(
     folderPins: Map<String, List<org.tegro.yamp.data.folders.PinnedFolder>>,
     accountTags: List<org.tegro.yamp.presentation.account.AccountTag>,
     folderActions: org.tegro.yamp.presentation.folders.FolderActions?,
-    viewMode: org.tegro.yamp.domain.model.ViewMode
+    viewMode: org.tegro.yamp.domain.model.ViewMode,
+    downloadedTrackIds: Set<String>
 ) {
     if (state.page is CatalogPage.Browse) {
-        val accountName = accountTags.firstOrNull { it.key == state.page.account?.value }?.name
-        BrowsePageScreen(state, contentBottom, actions, currentTrackId, isPlaying, viewMode, accountName)
+        val tag = accountTags.firstOrNull { it.key == state.page.account?.value }
+        BrowsePageScreen(
+            state, contentBottom, actions, currentTrackId, isPlaying, viewMode, tag?.name,
+            // Markers only with more than one account (D58)
+            accountTag = tag?.takeIf { accountTags.size > 1 },
+            likedTrackIds = likedTrackIds,
+            downloadedTrackIds = downloadedTrackIds
+        )
         return
     }
     if (state.page is FolderPage && folderActions != null) {

@@ -72,8 +72,6 @@ class PlaylistsViewModelTest {
         override fun context() = contextAccount
     }
 
-    private val played = mutableListOf<Pair<String, List<String>>>()
-
     private fun viewModel(): PlaylistsViewModel {
         val api = Retrofit.Builder()
             .baseUrl("https://api.music.yandex.net/")
@@ -83,7 +81,7 @@ class PlaylistsViewModelTest {
         val auth = FakeAuthRepository()
         val cache = PlaylistCacheManager(context, json)
         val repository = UserPlaylistsRepository(FixedYandexClients(api), auth, LibraryRepository(FixedYandexClients(api), auth, cache), cache)
-        return PlaylistsViewModel(context.resources, YandexPlaylists(repository), accounts) { id, tracks -> played += id to tracks.map { it.id } }
+        return PlaylistsViewModel(context.resources, YandexPlaylists(repository), accounts)
     }
 
     private val notFound = Interceptor { chain ->
@@ -200,16 +198,6 @@ class PlaylistsViewModelTest {
         device.changeElsewhere(list.ref, listOf("2", "1", "9"))
 
         assertEquals(listOf("2", "1", "9"), vm.opened.value?.tracks?.map { it.id })
-        vm.close()
-    }
-
-    @Test
-    fun theOpenedPlaylistPlaysFromTheViewModel() = withViewModel { vm, _ ->
-        vm.open(device.seed("Play", "1", "2"))
-
-        vm.playTrack("2")
-
-        assertEquals(listOf("2" to listOf("1", "2")), played)
         vm.close()
     }
 

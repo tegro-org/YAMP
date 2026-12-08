@@ -153,6 +153,8 @@ fun MainScreen(
     val linkState by viewModel.linkState.collectAsStateWithLifecycle()
     val linkProblem by viewModel.linkProblem.collectAsStateWithLifecycle()
     val catalogStack by catalogVm.stack.collectAsStateWithLifecycle()
+    val catalogTab by catalogVm.stackTab.collectAsStateWithLifecycle()
+    val parkedPages by catalogVm.parked.collectAsStateWithLifecycle()
     val musicViewMode by viewModel.musicViewMode.collectAsStateWithLifecycle()
     // A Yandex account is signed in: the first tab is My Wave, else a plain Home (Jellyfin only)
     val isAuthorizedYandex by viewModel.isAuthorized.collectAsStateWithLifecycle()
@@ -282,7 +284,9 @@ fun MainScreen(
             onAddToEnd = viewModel::addToEnd,
             playlistOps = playlistsVm::supports,
             playlistReason = playlistsVm::unavailableReason,
-            onCreatePlaylist = { account, title -> playlistsVm.create(title, account = account) }
+            onCreatePlaylist = { account, title -> playlistsVm.create(title, account = account) },
+            onDownloadLikes = catalogVm::downloadLikes,
+            onCancelDownload = catalogVm::cancelDownload
         )
     }
     val folderActions = remember(catalogVm) {
@@ -295,8 +299,8 @@ fun MainScreen(
     }
     val folderPins by catalogVm.pins.collectAsStateWithLifecycle()
     val allAccountTags by viewModel.accountTags.collectAsStateWithLifecycle()
-    // Another tab: the catalog pages belong to where they were opened
-    LaunchedEffect(currentTab) { catalogVm.closeAll() }
+    // Another tab: the catalog pages belong to where they were opened; the Music tab keeps its list page (5a-5)
+    LaunchedEffect(currentTab, tabKnown) { if (tabKnown) catalogVm.showTab(currentTab.route) }
     InstallDownloadedUpdateOnResume(updateVm)
     PrefetchCovers(viewModel, currentTrack)
 
@@ -377,9 +381,10 @@ fun MainScreen(
                     tabStates.SaveableStateProvider(tab.route) {
                         // An artist or album page covers the tab until Back (or another tab) closes it. Pages
                         // slide in from the right as they open and back out to the right on Back.
-                        val depth = catalogStack.size
+                        val pages = org.tegro.yamp.presentation.catalog.catalogPagesFor(tab.route, catalogTab, catalogStack, parkedPages)
+                        val depth = pages.size
                         AnimatedContent(
-                            targetState = depth to catalogStack.lastOrNull()?.takeIf { depth > 0 },
+                            targetState = depth to pages.lastOrNull(),
                             contentKey = { (_, page) -> page?.page },
                             transitionSpec = { catalogTransition(forward = targetState.first > initialState.first, lite = lite) },
                             label = "catalog_page",
@@ -387,6 +392,8 @@ fun MainScreen(
                         ) { (depthNow, catalogTop) ->
                         pageStates.SaveableStateProvider("${tab.route}:" + (if (catalogTop != null) "page:${depthNow - 1}:${catalogTop.page}" else "root")) {
                         if (catalogTop != null) {
+                            // Read here: a file saved recomposes the page, not the whole app
+                            val downloadedIds by catalogVm.downloadedIds.collectAsStateWithLifecycle()
                             val pageScreen: @Composable () -> Unit = {
                                 CatalogPageScreen(
                                     state = catalogTop,
@@ -398,7 +405,8 @@ fun MainScreen(
                                     folderPins = folderPins,
                                     accountTags = allAccountTags,
                                     folderActions = folderActions,
-                                    viewMode = musicViewMode
+                                    viewMode = musicViewMode,
+                                    downloadedTrackIds = downloadedIds
                                 )
                             }
                             // A playlist of any account is edited from the same screen (5a-4), by what its account supports
@@ -410,6 +418,7 @@ fun MainScreen(
                                     currentTrackId = now.trackId,
                                     isPlaying = isPlaying,
                                     likedTrackIds = likedIn(catalogTop.page.account),
+                                    downloadedTrackIds = downloadedIds,
                                     contentBottom = contentBottom,
                                     accountName = allAccountTags.firstOrNull { it.key == catalogTop.page.account.value }?.name,
                                     fallback = pageScreen

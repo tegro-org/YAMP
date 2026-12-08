@@ -97,8 +97,8 @@ data class AccountLibrary(
     /** Jellyfin with one account: "Recently added" under the rows. */
     val recent: List<Album> = emptyList(),
     /**
-     * The Yandex account in context: its Liked, Playlists and Downloaded are the main view model's lists (the
-     * Library's own pages); another Yandex account's open as pages of the catalog stack through its provider.
+     * The Yandex account in context: its Liked, Playlists and Downloaded counts are the main view models' live lists;
+     * its pages are the same catalog pages as every account's (5a-5).
      */
     val inContext: Boolean = false,
     /** "This device": the scan in progress and the volumes not connected (canvas `lo-lib`, the status line). */
@@ -162,7 +162,15 @@ class JellyfinLibraryViewModel internal constructor(
      */
     private val changeWatchers = mutableMapOf<AccountId, kotlinx.coroutines.Job>()
 
+    /** The liked ids each account was last counted with: its "Downloaded" follows the files without asking again. */
+    private val countedLikes = mutableMapOf<AccountId, List<String>>()
+
     init {
+        viewModelScope.launch {
+            downloads.downloadedTrackIds.collect { saved ->
+                countedLikes.forEach { (account, ids) -> put(account, mapOf(LibraryRow.DOWNLOADED to ids.count { it in saved })) }
+            }
+        }
         viewModelScope.launch {
             combine(authRepository.allAccounts, accountContext.user, accounts.accounts, signedIn.accounts) { yandex, user, jellyfin, ordered ->
                 librarySections(
@@ -200,6 +208,7 @@ class JellyfinLibraryViewModel internal constructor(
     @OptIn(kotlinx.coroutines.FlowPreview::class)
     private fun watchChanges(current: List<AccountId>) {
         changeWatchers.keys.filter { it !in current }.forEach { changeWatchers.remove(it)?.cancel() }
+        countedLikes.keys.retainAll(current.toSet())
         current.filter { it !in changeWatchers }.forEach { account ->
             val provider = registry.provider(account) ?: return@forEach
             changeWatchers[account] = viewModelScope.launch {
@@ -255,6 +264,7 @@ class JellyfinLibraryViewModel internal constructor(
 
     private suspend fun loadLiked(account: AccountId, provider: org.tegro.yamp.domain.provider.MusicProvider) {
         val liked = provider.library?.likedTracks()?.getOrNull() ?: return
+        countedLikes[account] = liked.map { it.ref.id }
         put(account, mapOf(LibraryRow.LIKED to liked.size, LibraryRow.DOWNLOADED to liked.count { downloads.isKnownDownloaded(it.ref.id) }))
     }
 

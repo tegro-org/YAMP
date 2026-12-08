@@ -69,6 +69,9 @@ class YandexProvider(
         override val likedIds: Flow<Set<TrackRef>> =
             libraryRepository.likedIdsFlow(account).map { ids -> ids.mapTo(HashSet()) { TrackRef.yandex(it) } }
 
+        override val likedTracks: Flow<List<Track>> =
+            libraryRepository.likedTracksFlow(account).map { list -> list.map { it.toTrack() } }
+
         override suspend fun isLoaded(): Boolean = libraryRepository.likesLoaded(account)
 
         override suspend fun refresh(maxAgeMs: Long): Outcome<Boolean> = outcome { libraryRepository.refreshLikes(account, maxAgeMs) }

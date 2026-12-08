@@ -80,6 +80,9 @@ interface Favorites {
     /** The liked tracks, live: what a heart shows. The held copy comes first, without a request. */
     val likedIds: Flow<Set<TrackRef>>
 
+    /** The same list as tracks, newest first, live: what the account's Liked and Downloaded pages show. */
+    val likedTracks: Flow<List<Track>>
+
     /** Whether the list was ever read from the service: an empty list that was not is "not loaded", not "nothing liked". */
     suspend fun isLoaded(): Boolean
 

@@ -807,9 +807,10 @@ class PlaybackController @Inject internal constructor(
     /**
      * Plays [tracks] of [account] (a Jellyfin page, step 23) from [startId] in that account's own queue (D84): the
      * active queue when it is the account's, else its latest own queue, else its default one. Never another
-     * account's queue, so the tracks resolve through their own provider.
+     * account's queue, so the tracks resolve through their own provider. [source] labels the queue's music (5a-5: a
+     * library list of an account is "My music", like the context's).
      */
-    fun playInAccount(account: AccountId, tracks: List<Track>, startId: String?) {
+    fun playInAccount(account: AccountId, tracks: List<Track>, startId: String?, source: PlaylistSource = PlaylistSource.SEARCH) {
         if (tracks.isEmpty()) return
         returnPoint = null
         val start = tracks.firstOrNull { it.idString == startId } ?: tracks.first()
@@ -823,7 +824,7 @@ class PlaybackController @Inject internal constructor(
                     .maxByOrNull { it.updatedAt }?.id
                 ?: queueManager.defaultQueue(key, mainName).id
             if (current?.id != target) queueManager.switchTo(target, progress.value.takeIf { liveStation.value == null })
-            val queue = queueManager.replaceActive(tracks, PlaylistSource.SEARCH.name, start.ref, nameIfNew = mainName, accountIfNew = key)
+            val queue = queueManager.replaceActive(tracks, source.name, start.ref, nameIfNew = mainName, accountIfNew = key)
             val entry = queue.cursorEntry ?: return@pickOp
             startEntry(entry.entryId, crossfade = true, startPositionMs = 0L)
         }

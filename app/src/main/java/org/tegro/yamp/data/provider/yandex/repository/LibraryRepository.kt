@@ -139,6 +139,10 @@ class LibraryRepository @Inject constructor(
     fun likedIdsFlow(account: AccountId): Flow<Set<String>> =
         likesByAccount.map { held -> (held[account.value] ?: likesOf(account.value)).ids }.distinctUntilChanged()
 
+    /** [account]'s liked tracks, live, whichever account the context is; its cache is read on the first collect. */
+    fun likedTracksFlow(account: AccountId): Flow<List<TrackDetailsDto>> =
+        likesByAccount.map { held -> (held[account.value] ?: likesOf(account.value)).tracks }.distinctUntilChanged()
+
     /** The account's liked albums, newest first (gap (e): Library and the car's Albums tab). Throws on a network error. */
     suspend fun likedAlbumsOf(account: AccountId): List<org.tegro.yamp.data.dto.AlbumDto> {
         val folder = folderOf(account)

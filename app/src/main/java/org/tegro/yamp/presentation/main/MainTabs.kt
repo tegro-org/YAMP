@@ -286,7 +286,6 @@ internal fun LibraryTab(
     val updateStatusMessage by updateVm.statusMessage.collectAsStateWithLifecycle()
     val crashReports by crashVm.reports.collectAsStateWithLifecycle()
     val userPlaylists by playlistsVm.playlists.collectAsStateWithLifecycle()
-    val openedPlaylist by playlistsVm.opened.collectAsStateWithLifecycle()
 
     androidx.compose.runtime.LaunchedEffect(Unit) {
         if (viewModel.tracks.value.isEmpty()) viewModel.loadLikedTracks()
@@ -365,9 +364,6 @@ internal fun LibraryTab(
         isLoading = isLoading,
         loadFailed = loadFailed,
         downloadState = downloadState,
-        currentTrackId = now.trackId,
-        isPlaying = now.isPlaying,
-        likedTrackIds = now.likedTrackIds,
         downloadedTrackIds = downloadedTrackIds,
         downloadProgress = downloadProgress,
         onTrackClick = { id -> viewModel.playTrack(id, tracks, PlaylistSource.LIBRARY) },
@@ -377,24 +373,10 @@ internal fun LibraryTab(
         onCancelDownload = { viewModel.cancelDownloadAll() },
         settings = settings,
         settingsActions = settingsActions,
-        onToggleLike = { track -> viewModel.toggleLike(track) },
         onRefresh = { jellyfinVm.refresh(); viewModel.loadLikedTracks() },
         isRefreshing = refreshing,
         hasActiveTrack = now.hasTrack,
         playlists = userPlaylists,
-        openedPlaylist = openedPlaylist,
-        onOpenPlaylist = { playlistsVm.open(it) },
-        onClosePlaylist = { playlistsVm.close() },
-        onPlayPlaylist = { playlistsVm.play(it) },
-        onPlaylistTrackClick = { playlistsVm.playTrack(it) },
-        onCreatePlaylist = { playlistsVm.create(it, account = playlistsVm.contextAccount()) },
-        onRenamePlaylist = { playlist, title -> playlistsVm.rename(playlist, title) },
-        onDeletePlaylist = { playlistsVm.delete(it) },
-        onReorderPlaylist = { playlist, shown, new -> playlistsVm.reorder(playlist, shown, new) },
-        onSetPlaylistPublic = { playlist, public -> playlistsVm.setPublic(playlist, public) },
-        onAddToEnd = viewModel::addToEnd,
-        playlistOps = playlistsVm.supportsFor(openedPlaylist?.playlist),
-        playlistsReason = playlistsVm.unavailableReasonFor(openedPlaylist?.playlist),
         historyCount = historyState.weekCount,
         historyPage = { modifier, contentBottom, onBack ->
             org.tegro.yamp.presentation.history.HistoryScreen(

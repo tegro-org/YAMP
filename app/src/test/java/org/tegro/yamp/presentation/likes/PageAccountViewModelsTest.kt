@@ -61,7 +61,7 @@ class PageAccountViewModelsTest {
     private val f = TwoAccountsFixture("pages")
     private val online = MutableStateFlow(true)
     private val played = java.util.concurrent.CopyOnWriteArrayList<String>()
-    private val downloaded = mutableSetOf<String>()
+    private val downloads = FakeCatalogDownloads()
 
     @Before
     fun setUp() = runBlocking {
@@ -77,17 +77,10 @@ class PageAccountViewModelsTest {
 
     private fun catalog() = CatalogViewModel(
         f.catalog,
-        object : CatalogPlayer {
-            override fun playInAccount(account: AccountId, tracks: List<Track>, startId: String?) {
-                played += "in ${account.value}: ${tracks.joinToString { it.ref.id }} from $startId"
-            }
-            override fun playTrack(trackId: String, tracks: List<Track>) {
-                played += "context: ${tracks.joinToString { it.ref.id }} from $trackId"
-            }
-        },
+        RecordingCatalogPlayer(played),
         PlayRequests(), f.registry, f.jellyfin,
         FolderPins { context.getSharedPreferences("pages_pins", Context.MODE_PRIVATE) },
-        { it in downloaded }, f.accountContext, online
+        downloads, f.accountContext, online, MutableStateFlow(emptySet()), androidx.lifecycle.SavedStateHandle()
     )
 
     private fun liked(account: AccountId, kind: BrowseKind = BrowseKind.FAVOURITES) = CatalogPage.Browse(kind, "Liked", account)
@@ -221,7 +214,7 @@ class PageAccountViewModelsTest {
     @Test
     fun downloadedShowsTheAccountsLikesOnTheDevice() {
         f.liked[f.b.uid] = listOf("2", "3")
-        downloaded += "3"
+        downloads.savedIds.value = setOf("3")
         val vm = catalog()
         vm.open(liked(f.idB, BrowseKind.DOWNLOADED))
         f.await("loaded") { vm.top().tracks?.map { it.ref.id } == listOf("3") }

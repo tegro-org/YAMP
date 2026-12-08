@@ -20,7 +20,6 @@
     <string name="auth_ozhidanie_interneta">Ожидание интернета…</string>
     <string name="cd_nazad">Назад</string>
     <string name="cd_nravitsya">Нравится</string>
-    <string name="library_mne_nravitsya">Мне нравится</string>
     <string name="cd_slushat">Слушать</string>
     <string name="cd_peremeshat">Перемешать</string>
     <string name="library_obnovit_mediateku">Обновить медиатеку</string>
@@ -240,12 +239,10 @@
     <string name="library_title">Моя музыка</string>
     <string name="library_listen">Слушать</string>
     <string name="library_shuffle">Перемешать</string>
-    <string name="library_liked">Мне нравится</string>
     <string name="library_downloaded">Скачанные</string>
     <string name="playlists_count_one" tools:ignore="PluralsCandidate">%1$d playlist</string>
     <string name="playlists_count_few" tools:ignore="PluralsCandidate">%1$d playlists</string>
     <string name="playlists_count_many" tools:ignore="PluralsCandidate">%1$d playlists</string>
-    <string name="library_playlists_row">Плейлисты</string>
     <string name="library_recent">Недавно добавленные</string>
     <string name="library_settings">Настройки</string>
     <string name="library_downloaded_empty">Скачанных треков пока нет</string>
@@ -793,7 +790,12 @@
     <string name="library_row_favourites">Favourites</string>
     <string name="library_row_downloaded">Downloaded</string>
     <string name="library_row_folders">Folders</string>
-    <string name="library_downloaded_jellyfin_empty">No downloads yet: favourites download in Settings → Downloads</string>
+    <string name="library_downloaded_jellyfin_empty">No downloads yet. Use the download button in Favourites</string>
+    <!-- One page per section (5a-5): the Liked / Favourites page's download button, its dialog, the no-Plus hint -->
+    <string name="library_download_likes">Download these tracks</string>
+    <string name="library_likes_no_plus">No Plus: likes cannot be downloaded or changed</string>
+    <string name="download_waiting_turn_title">Waiting for its turn</string>
+    <string name="download_waiting_turn_hint">Files download one at a time. Another download is running now</string>
     <string name="track_menu_artist">Artist: %1$s</string>
     <string name="track_menu_album">Album: %1$s</string>
     <!-- Android Auto browse tree (gap (d)) -->

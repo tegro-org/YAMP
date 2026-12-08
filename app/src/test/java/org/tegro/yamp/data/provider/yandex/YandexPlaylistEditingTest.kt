@@ -401,6 +401,26 @@ class YandexPlaylistEditingTest {
         assertEquals(start, provider.changes.value)
     }
 
+    /** 5a-5 row 7: an open Playlists page or playlist follows a change made on another device. */
+    @Test
+    fun aRefreshThatFindsAnotherListTicksOnce() = runBlocking {
+        val before = providerOf(two).changes.value
+        val contextBefore = providerOf(one).changes.value
+        server.list("202").title = "Renamed elsewhere"
+
+        repository.refresh(two)
+
+        assertEquals(before + 1, providerOf(two).changes.value)
+        assertEquals(contextBefore, providerOf(one).changes.value)
+        repository.refresh(two)
+        assertEquals("the same list again is silent", before + 1, providerOf(two).changes.value)
+
+        // The account in context too: its page is the same catalog page now
+        server.list("101").tracks += "3" to "300"
+        repository.refresh(one)
+        assertEquals(contextBefore + 1, providerOf(one).changes.value)
+    }
+
     @Test
     fun aRefreshIsAReadAndDoesNotTick() = runBlocking {
         val start = providerOf(two).changes.value

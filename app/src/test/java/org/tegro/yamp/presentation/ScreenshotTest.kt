@@ -193,9 +193,9 @@ class ScreenshotTest {
     fun libraryWithPlaylists() {
         show {
             LibraryScreen(
-                tracks = shown, isLoading = false, currentTrackId = "1", isPlaying = true, likedTrackIds = setOf("1", "2", "3"), downloadedTrackIds = setOf("2"),
+                tracks = shown, isLoading = false, downloadedTrackIds = setOf("2"),
                 downloadProgress = null, onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
-                onDownloadAllClick = {}, onCancelDownload = {}, onToggleLike = {},
+                onDownloadAllClick = {}, onCancelDownload = {},
                 playlists = playlists, historyCount = 23
             )
         }
@@ -206,9 +206,9 @@ class ScreenshotTest {
     @Composable
     private fun LibraryLeftHand() {
         LibraryScreen(
-            tracks = shown, isLoading = false, currentTrackId = "1", isPlaying = true, likedTrackIds = setOf("1", "2", "3"), downloadedTrackIds = setOf("2"),
+            tracks = shown, isLoading = false, downloadedTrackIds = setOf("2"),
             downloadProgress = null, onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
-            onDownloadAllClick = {}, onCancelDownload = {}, onToggleLike = {},
+            onDownloadAllClick = {}, onCancelDownload = {},
             playlists = playlists, historyCount = 23, controlsOnLeft = true
         )
     }
@@ -232,9 +232,9 @@ class ScreenshotTest {
     fun libraryRightHandHeadUnit() {
         show {
             LibraryScreen(
-                tracks = shown, isLoading = false, currentTrackId = "1", isPlaying = true, likedTrackIds = setOf("1", "2", "3"), downloadedTrackIds = setOf("2"),
+                tracks = shown, isLoading = false, downloadedTrackIds = setOf("2"),
                 downloadProgress = null, onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
-                onDownloadAllClick = {}, onCancelDownload = {}, onToggleLike = {},
+                onDownloadAllClick = {}, onCancelDownload = {},
                 playlists = playlists, historyCount = 23
             )
         }
@@ -646,9 +646,9 @@ class ScreenshotTest {
     fun libraryScrolled() {
         show {
             LibraryScreen(
-                tracks = shown, isLoading = false, currentTrackId = "1", isPlaying = true, likedTrackIds = setOf("1", "2", "3"), downloadedTrackIds = setOf("2"),
+                tracks = shown, isLoading = false, downloadedTrackIds = setOf("2"),
                 downloadProgress = null, onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
-                onDownloadAllClick = {}, onCancelDownload = {}, onToggleLike = {},
+                onDownloadAllClick = {}, onCancelDownload = {},
                 playlists = playlists
             )
         }
@@ -806,9 +806,9 @@ class ScreenshotTest {
         show {
             Docked("library") {
                 LibraryScreen(
-                    tracks = longList.map { it.toTrack() }, isLoading = false, currentTrackId = "1", isPlaying = true, likedTrackIds = setOf("1"), downloadedTrackIds = emptySet(),
+                    tracks = longList.map { it.toTrack() }, isLoading = false, downloadedTrackIds = emptySet(),
                     downloadProgress = null, onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
-                    onDownloadAllClick = {}, onCancelDownload = {}, onToggleLike = {}
+                    onDownloadAllClick = {}, onCancelDownload = {}
                 )
             }
         }
@@ -1182,20 +1182,6 @@ class ScreenshotTest {
     @Config(qualifiers = WIDE_HEAD_UNIT)
     fun playlistsPageHeadGrid() { playlistsPage(grid = true); snapScreen("head_playlists_page_grid") }
 
-    /** The Playlists page of the account in context (the Library's own page): «+» in the header, no create cell. */
-    @Test
-    fun playlistsPageContextYandex() {
-        show {
-            LibraryScreen(
-                tracks = emptyList(), isLoading = false, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(),
-                downloadedTrackIds = emptySet(), downloadProgress = null, onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
-                onDownloadAllClick = {}, onCancelDownload = {}, onToggleLike = {},
-                playlists = playlists, startSection = org.tegro.yamp.presentation.main.LibrarySection.PLAYLISTS
-            )
-        }
-        snapScreen("playlists_page_context_yandex")
-    }
-
     private fun plTarget(ops: Set<org.tegro.yamp.domain.provider.PlaylistOp>) =
         org.tegro.yamp.presentation.media.MediaTarget.of(plLists[0], "Playlist · 42 tracks", plAccount, ops)
 
@@ -1275,9 +1261,9 @@ class ScreenshotTest {
     fun libraryPlaylistsRowAtZero() {
         show {
             LibraryScreen(
-                tracks = emptyList(), isLoading = false, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(),
+                tracks = emptyList(), isLoading = false,
                 downloadedTrackIds = emptySet(), downloadProgress = null, onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
-                onDownloadAllClick = {}, onCancelDownload = {}, onToggleLike = {},
+                onDownloadAllClick = {}, onCancelDownload = {},
                 yandex = false,
                 sections = listOf(
                     org.tegro.yamp.presentation.catalog.AccountLibrary(

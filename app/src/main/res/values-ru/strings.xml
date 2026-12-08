@@ -316,7 +316,11 @@
     <string name="library_row_favourites">Избранное</string>
     <string name="library_row_downloaded">Скачанное</string>
     <string name="library_row_folders">Папки</string>
-    <string name="library_downloaded_jellyfin_empty">Пока ничего не скачано: избранное скачивается в «Настройки → Загрузки»</string>
+    <string name="library_downloaded_jellyfin_empty">Пока ничего не скачано. Нажмите кнопку загрузки в «Избранном»</string>
+    <string name="library_download_likes">Скачать эти треки</string>
+    <string name="library_likes_no_plus">Без Плюса лайки нельзя скачать или изменить</string>
+    <string name="download_waiting_turn_title">Ожидание очереди</string>
+    <string name="download_waiting_turn_hint">Файлы скачиваются по одному. Сейчас идёт другая загрузка</string>
     <string name="track_menu_artist">Исполнитель: %1$s</string>
     <string name="track_menu_album">Альбом: %1$s</string>
     <!-- Android Auto browse tree (gap (d)) -->

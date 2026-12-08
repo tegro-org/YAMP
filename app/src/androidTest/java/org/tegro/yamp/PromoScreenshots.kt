@@ -149,9 +149,9 @@ class PromoScreenshots {
             UserPlaylistDto(kind = JsonPrimitive(2), title = "Спокойное", trackCount = 18, revision = 1, ogImage = cover("p2", 2, 200f))
         ).mapNotNull { it.toPlaylist() }
         LibraryScreen(
-            tracks = tracks.drop(1).map { it.toTrack() }, isLoading = false, currentTrackId = nowPlaying.idString, isPlaying = true, likedTrackIds = liked, downloadedTrackIds = setOf("2", "3", "4", "7"),
+            tracks = tracks.drop(1).map { it.toTrack() }, isLoading = false, downloadedTrackIds = setOf("2", "3", "4", "7"),
             downloadProgress = null, onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
-            onDownloadAllClick = {}, onCancelDownload = {}, onToggleLike = {},
+            onDownloadAllClick = {}, onCancelDownload = {},
             hasActiveTrack = true, playlists = playlists
         )
         BottomChrome(MainTab.LIBRARY, mini = true)
