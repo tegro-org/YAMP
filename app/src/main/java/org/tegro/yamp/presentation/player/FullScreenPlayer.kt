@@ -567,6 +567,7 @@ fun FullScreenPlayer(
             split = split,
             isPlaying = isPlaying,
             sourceLabel = sourceLabel,
+            queueName = queueName,
             account = queueAccount,
             isFetchingMore = isFetchingMoreQueue,
             fullHeight = isLandscape,

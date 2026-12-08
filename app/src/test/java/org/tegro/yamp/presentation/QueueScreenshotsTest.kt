@@ -326,6 +326,20 @@ class QueueScreenshotsTest {
         snap("player_queue_modes")
     }
 
+    /** The queue's own name in the header: one line, an ellipsis when it does not fit (user, 2026-12-08). */
+    @Test
+    fun playerQueueLongName() {
+        show {
+            FullScreenPlayer(
+                track = tracks[0].toTrack(), isPlaying = true, isLiked = true, progress = { 82_000L }, queue = tracks.map { it.toTrack() },
+                onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},
+                onTrackSelect = {}, onRemoveFromQueue = {}, onCollapse = {}, onCloseAndClear = {}, onDislikeClick = {},
+                initialQueueOpen = true, queueName = "Очень длинное название очереди, которое не помещается в строку"
+            )
+        }
+        snapScreen("player_queue_long_name")
+    }
+
     /** Home with the queue button's count badge. */
     @Test
     fun homeQueueButton() {

@@ -122,8 +122,8 @@ class QueuePreviousTest {
     @OptIn(ExperimentalRoborazziApi::class)
     private fun snap(name: String) = captureScreenRoboImage("src/test/screenshots/$name.png", options)
 
-    /** The sheet's subtitle: the panel is up. */
-    private val sheetSubtitle = hasText("With family · 48", substring = true)
+    /** The sheet's title: the panel is up. */
+    private val sheetTitle = hasText("With family")
     private fun inSheet(text: String) = compose.onAllNodesWithText(text, useUnmergedTree = true)
 
     // --- pure
@@ -151,7 +151,7 @@ class QueuePreviousTest {
         show { Player(cursor = 11) }
         compose.onNodeWithText("Previous: 11", useUnmergedTree = true).assertIsDisplayed()
         assertTrue("the Previous header is above, out of view", inSheet("PREVIOUS").fetchSemanticsNodes().isEmpty())
-        compose.onNode(sheetSubtitle, useUnmergedTree = true).assertIsDisplayed()
+        compose.onNode(sheetTitle, useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test
@@ -187,20 +187,20 @@ class QueuePreviousTest {
             up()
         }
         settle()
-        compose.onNode(sheetSubtitle, useUnmergedTree = true).assertIsDisplayed()
+        compose.onNode(sheetTitle, useUnmergedTree = true).assertIsDisplayed()
         assertTrue("previous rows came into view", inSheet("Money").fetchSemanticsNodes().isNotEmpty())
     }
 
     @Test
     fun aSwipeDownOnTheHeaderClosesThePanel() {
         show { Player(cursor = 11) }
-        compose.onNode(sheetSubtitle, useUnmergedTree = true).performTouchInput {
+        compose.onNode(sheetTitle, useUnmergedTree = true).performTouchInput {
             down(center)
             repeat(10) { moveBy(Offset(0f, 120f), delayMillis = 16) }
             up()
         }
         settle()
-        assertTrue("the panel is gone", compose.onAllNodes(sheetSubtitle, useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+        assertTrue("the panel is gone", compose.onAllNodes(sheetTitle, useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
     }
 
     @Test

@@ -46,12 +46,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode as AnimationRepeatMode
 import org.tegro.yamp.domain.queue.RepeatMode
-import org.tegro.yamp.presentation.queues.LocalQueueSwitcher
-import org.tegro.yamp.presentation.queues.QueueSwitcherRequest
-import org.tegro.yamp.presentation.hifi.GlassPillButton
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.UsbOff
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
@@ -80,7 +75,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -206,6 +200,7 @@ internal fun QueueSheet(
     modes: QueueModes = QueueModes(),
     onEntrySelect: (Long) -> Unit = {},
     account: AccountTag? = null,
+    queueName: String = "",
     onRemoveEntry: (Long) -> Unit = {}
 ) {
     // Back closes the sheet first; the predictive gesture lowers it under the finger
@@ -226,6 +221,7 @@ internal fun QueueSheet(
             split = split,
             isPlaying = isPlaying,
             sourceLabel = sourceLabel,
+            queueName = queueName,
             account = account,
             isFetchingMore = isFetchingMore,
             onDismiss = onDismiss,
@@ -258,6 +254,7 @@ private fun QueueSheetContent(
     split: QueueSplit,
     isPlaying: Boolean,
     sourceLabel: String,
+    queueName: String,
     isFetchingMore: Boolean,
     onDismiss: () -> Unit,
     onTrackSelect: (String) -> Unit,
@@ -303,10 +300,16 @@ private fun QueueSheetContent(
     val listDrag = remember(state, scope) { QueueListDrag(state, scope) }
     // The whole queue: what played, what plays and what follows
     val total = split.previous.size + split.next.size + if (split.current != null) 1 else 0
+    // The queue's own name; the source is what a queue without one (a station) plays from
+    val title = when {
+        queueName.isNotBlank() -> queueName
+        sourceLabel.isNotBlank() -> sourceLabel
+        else -> stringResource(R.string.player_queue_title)
+    }
     val subtitle = listOfNotNull(
-        sourceLabel.takeIf { it.isNotEmpty() },
+        sourceLabel.takeIf { it.isNotEmpty() && it != title },
         pluralStringResource(R.plurals.player_queue_tracks, total, total),
-        account?.name
+        account?.name?.takeIf { it != title }
     ).joinToString(" · ")
 
     Column(
@@ -334,38 +337,22 @@ private fun QueueSheetContent(
             )
             Row(Modifier.fillMaxWidth().padding(start = 22.dp, end = 16.dp, top = 10.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    val title: @Composable () -> Unit = {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (account != null) AccountMark(account, 26.dp)
                         Text(
-                            stringResource(R.string.player_queue_title),
+                            title,
+                            modifier = Modifier.weight(1f, fill = false),
                             color = Color.White,
                             fontSize = 26.sp,
                             lineHeight = 32.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = (-0.02).em
+                            letterSpacing = (-0.02).em,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                    }
-                    // The playing queue's account, with more than one account (D58)
-                    if (account == null) {
-                        title()
-                    } else {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            AccountMark(account, 26.dp)
-                            title()
-                        }
                     }
                     Text(subtitle, color = Color.White.copy(alpha = 0.62f), fontSize = 14.sp, lineHeight = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                val queues = LocalQueueSwitcher.current
-                GlassPillButton(
-                    text = stringResource(R.string.queue_switcher_title),
-                    onClick = {
-                        onDismiss()
-                        queues?.open(QueueSwitcherRequest.Switch())
-                    },
-                    icon = Icons.Rounded.Layers,
-                    height = 44.dp
-                )
-                Spacer(Modifier.width(10.dp))
                 GlassCircleButton(onClick = onDismiss, contentDescription = stringResource(R.string.cd_zakryt), size = 44.dp) {
                     Icon(Icons.Default.Close, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                 }
