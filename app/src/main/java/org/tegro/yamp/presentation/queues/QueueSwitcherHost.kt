@@ -25,8 +25,11 @@ import org.tegro.yamp.presentation.hifi.PanelSide
 sealed interface QueueSwitcherRequest {
     data class Switch(val car: Boolean = false, val side: PanelSide = PanelSide.RIGHT) : QueueSwitcherRequest
 
-    /** "Add to queue…" for [tracks]; [subtitle] names what is being added (a track, an album). */
-    data class AddTo(val tracks: List<Track>, val subtitle: String) : QueueSwitcherRequest {
+    /**
+     * "Add to queue…" for [tracks]; [subtitle] names what is being added (a track, an album). [account]: the page or
+     * row it came from, the default of a new queue; null: the active queue's.
+     */
+    data class AddTo(val tracks: List<Track>, val subtitle: String, val account: String? = null) : QueueSwitcherRequest {
         /** Whether a queue of [account] may hold every one of [tracks] (D84: a queue holds its own account's tracks). */
         fun fits(account: String?): Boolean =
             tracks.all { it.ref.fitsQueueOf(account?.let { org.tegro.yamp.domain.account.AccountId(it) }) }
@@ -40,12 +43,14 @@ sealed interface QueueSwitcherRequest {
         val seed: RadioSeed,
         val track: Track? = null,
         val car: Boolean = false,
-        val side: PanelSide = PanelSide.RIGHT
+        val side: PanelSide = PanelSide.RIGHT,
+        /** The page or row it came from: preselected for a new radio, the chips still change it; null: the active queue's. */
+        val account: String? = null
     ) : QueueSwitcherRequest {
         companion object {
-            fun of(track: Track, car: Boolean = false, side: PanelSide = PanelSide.RIGHT) = StartRadio(
+            fun of(track: Track, car: Boolean = false, side: PanelSide = PanelSide.RIGHT, account: String? = null) = StartRadio(
                 RadioSeed(MediaRef(MediaRef.PROVIDER_YANDEX, MediaRef.KIND_TRACK, track.id), track.title),
-                track, car, side
+                track, car, side, account
             )
         }
     }
@@ -57,6 +62,23 @@ fun interface QueueSwitcherLauncher {
 }
 
 val LocalQueueSwitcher = staticCompositionLocalOf<QueueSwitcherLauncher?> { null }
+
+/**
+ * The account a new queue or radio starts on: the request's own (a library page's, 5a-5) while it is signed in and fits
+ * — a Yandex one for a radio, one whose queues can hold the tracks for "Add to queue…" (D84) —, else the active
+ * queue's, else for "Add to queue…" the first that fits. Pure; unit-tested.
+ */
+internal fun defaultNewAccount(state: QueueSwitcherUiState, request: QueueSwitcherRequest): String? {
+    val adding = request as? QueueSwitcherRequest.AddTo
+    val radio = request as? QueueSwitcherRequest.StartRadio
+    val own = adding?.account ?: radio?.account
+    val usable = own?.takeIf { key ->
+        state.tagOf(key) != null && (adding == null || adding.fits(key)) &&
+            (radio == null || org.tegro.yamp.domain.account.AccountId(key).provider == org.tegro.yamp.domain.account.Provider.YANDEX)
+    }
+    return usable ?: state.contextAccount?.takeIf { adding == null || adding.fits(it) }
+        ?: state.addAccounts.firstOrNull()?.key ?: state.contextAccount
+}
 
 /** What the switcher has open on top of its list. */
 private sealed interface QueueDialog {
@@ -89,11 +111,10 @@ fun QueueSwitcherHost(viewModel: QueueSwitcherViewModel, snackbar: SnackbarHostS
     val car = (request as? QueueSwitcherRequest.Switch)?.car == true || radio?.car == true
     val side = (request as? QueueSwitcherRequest.Switch)?.side ?: radio?.side ?: PanelSide.RIGHT
     var keep by remember(request) { mutableStateOf(false) }
-    // The account of a new queue or radio (D57): the active queue's until the user picks another
+    // The account of a new queue or radio (D57): the page's it was opened from, else the active queue's, until the
+    // user picks another
     var newAccount by remember(request) { mutableStateOf<String?>(null) }
-    // "Add to queue…" offers only accounts whose queues can hold the tracks (D84)
-    val chosenAccount = newAccount ?: state.contextAccount?.takeIf { adding == null || adding.fits(it) }
-        ?: state.addAccounts.firstOrNull()?.key ?: state.contextAccount
+    val chosenAccount = newAccount ?: defaultNewAccount(state, request)
     val addedTo = { name: String -> scope.launch { snackbar.showSnackbar(resources.getString(R.string.queue_added_to, name)) } }
     val defaultName = stringResource(R.string.queue_default_name, state.queues.size + 1)
 

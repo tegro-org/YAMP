@@ -49,6 +49,8 @@ fun AddToQueueMenu(
 ) {
     val launcher = LocalQueueSwitcher.current
     val appDensity = LocalDensity.current
+    // The page's account (5a-5): a new queue or radio from here starts on it
+    val account = org.tegro.yamp.presentation.main.components.LocalTrackAccount.current?.value
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         AppScale(appDensity) {
             DropdownMenuItem(
@@ -64,7 +66,7 @@ fun AddToQueueMenu(
                 leadingIcon = { Icon(Icons.Rounded.Layers, contentDescription = null) },
                 onClick = {
                     onDismiss()
-                    launcher?.open(QueueSwitcherRequest.AddTo(tracks, title))
+                    launcher?.open(QueueSwitcherRequest.AddTo(tracks, title, account))
                 }
             )
             if (radioSeed != null) {
@@ -73,7 +75,7 @@ fun AddToQueueMenu(
                     leadingIcon = { Icon(Icons.Rounded.Sensors, contentDescription = null) },
                     onClick = {
                         onDismiss()
-                        launcher?.open(QueueSwitcherRequest.StartRadio(radioSeed))
+                        launcher?.open(QueueSwitcherRequest.StartRadio(radioSeed, account = account))
                     }
                 )
             }

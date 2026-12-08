@@ -14,6 +14,7 @@ import org.tegro.yamp.domain.provider.ArtistPage
 import org.tegro.yamp.domain.provider.Browse
 import org.tegro.yamp.domain.provider.BrowseCounts
 import org.tegro.yamp.domain.provider.Catalog
+import org.tegro.yamp.domain.provider.Favorites
 import org.tegro.yamp.domain.provider.Page
 import org.tegro.yamp.domain.provider.Library
 import org.tegro.yamp.domain.provider.MusicProvider
@@ -24,7 +25,11 @@ import org.tegro.yamp.domain.provider.Search
 import org.tegro.yamp.domain.provider.SearchResult
 import org.tegro.yamp.domain.provider.StreamResolver
 import org.tegro.yamp.domain.queue.MediaRef
+import org.tegro.yamp.domain.queue.TrackRef
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
 import java.io.IOException
 import java.io.InterruptedIOException
 import kotlin.coroutines.cancellation.CancellationException
@@ -56,6 +61,22 @@ class YandexProvider(
             val dto = playlistsRepository.playlistsForRead(account).firstOrNull { it.toPlaylist()?.ref == playlist }
                 ?: return Outcome.Err(ProviderError.NotFound)
             playlistsRepository.tracks(dto, account).map { it.toTrack() }
+        }
+    }
+
+    /** Likes of this account, whichever account the screens show (5a-5). A 451 (no Plus) is [ProviderError.Unavailable]. */
+    override val favorites: Favorites = object : Favorites {
+        override val likedIds: Flow<Set<TrackRef>> =
+            libraryRepository.likedIdsFlow(account).map { ids -> ids.mapTo(HashSet()) { TrackRef.yandex(it) } }
+
+        override suspend fun isLoaded(): Boolean = libraryRepository.likesLoaded(account)
+
+        override suspend fun refresh(maxAgeMs: Long): Outcome<Boolean> = outcome { libraryRepository.refreshLikes(account, maxAgeMs) }
+
+        override suspend fun set(track: Track, liked: Boolean): Outcome<Unit> {
+            val done = CompletableDeferred<Throwable?>()
+            libraryRepository.changeLike(track.toYandexTrack(), liked, account) { done.complete(it) }
+            return done.await()?.let { Outcome.Err(editErrorOf(it)) } ?: Outcome.Ok(Unit)
         }
     }
 

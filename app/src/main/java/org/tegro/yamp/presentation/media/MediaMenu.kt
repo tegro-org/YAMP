@@ -87,8 +87,8 @@ fun MediaMenuHost(
     /** Outlives the menu: the tracks load after it has closed, and their message shows then. */
     scope: kotlinx.coroutines.CoroutineScope,
     onDismiss: () -> Unit,
-    /** The album's artist page (the album menu's "Open artist"). */
-    onOpenArtist: (org.tegro.yamp.domain.queue.MediaRef, String) -> Unit = { _, _ -> }
+    /** The album's artist page (the album menu's "Open artist"), in the account the album was held in. */
+    onOpenArtist: (org.tegro.yamp.domain.queue.MediaRef, String, org.tegro.yamp.domain.account.AccountId?) -> Unit = { _, _, _ -> }
 ) {
     val vm: MediaActionsViewModel = hiltViewModel()
     val dialog by vm.artistDialog.collectAsStateWithLifecycle()
@@ -99,13 +99,17 @@ fun MediaMenuHost(
     val failed = stringResource(R.string.media_load_failed)
     val say: (String) -> Unit = { text -> scope.launch { snackbar.showSnackbar(text) } }
     val onAddTo: (List<org.tegro.yamp.domain.media.Track>, String) -> Unit = { tracks, title ->
-        switcher?.open(QueueSwitcherRequest.AddTo(tracks, title))
+        switcher?.open(QueueSwitcherRequest.AddTo(tracks, title, target.account?.value))
     }
     val onDone: (Int) -> Unit = { count ->
         val counted = resources.getQuantityTextOrPlural(count)
         say(resources.getString(R.string.media_added, counted))
     }
-    val onFailed: () -> Unit = { say(failed) }
+    val refused = stringResource(R.string.playlist_msg_unavailable)
+    // The service refusing the account (no Plus) is said as such; anything else is "couldn't load"
+    val onFailed: (org.tegro.yamp.domain.provider.ProviderError?) -> Unit = { error ->
+        say(if (error is org.tegro.yamp.domain.provider.ProviderError.Unavailable) refused else failed)
+    }
 
     // "Add to playlist…" (D84): the picker shows while the tracks load; the add happens once both are there
     val playlistsVm: org.tegro.yamp.presentation.main.PlaylistsViewModel = hiltViewModel()
@@ -178,11 +182,11 @@ fun MediaMenuHost(
                 menuOpen = false
                 when (row) {
                     MediaMenuRow.OPEN_ARTIST -> {
-                        target.artistRef?.let { onOpenArtist(it, target.artistName.orEmpty()) }
+                        target.artistRef?.let { onOpenArtist(it, target.artistName.orEmpty(), target.account) }
                         onDismiss()
                     }
                     MediaMenuRow.START_RADIO -> {
-                        switcher?.open(QueueSwitcherRequest.StartRadio(RadioSeed(target.ref, target.title)))
+                        switcher?.open(QueueSwitcherRequest.StartRadio(RadioSeed(target.ref, target.title), account = target.account?.value))
                         onDismiss()
                     }
                     MediaMenuRow.PIN, MediaMenuRow.UNPIN -> {
@@ -194,7 +198,7 @@ fun MediaMenuHost(
                     MediaMenuRow.ADD_TO_PLAYLIST -> {
                         if (target.isArtist) vm.chooseArtist(target, MediaAction.ADD_TO_PLAYLIST)
                         else {
-                            vm.albumAction(target, MediaAction.ADD_TO_PLAYLIST, onAddTo, onDone, { onFailed(); onDismiss() }, onAddToPlaylist)
+                            vm.albumAction(target, MediaAction.ADD_TO_PLAYLIST, onAddTo, onDone, { onFailed(it); onDismiss() }, onAddToPlaylist)
                             startPicking()
                         }
                     }
@@ -218,7 +222,7 @@ fun MediaMenuHost(
             state = state,
             onConfirm = { choice, extras ->
                 if (state.action == MediaAction.ADD_TO_PLAYLIST) {
-                    vm.artistAction(choice, extras, onAddTo, onDone, { onFailed(); onDismiss() }, onAddToPlaylist)
+                    vm.artistAction(choice, extras, onAddTo, onDone, { onFailed(it); onDismiss() }, onAddToPlaylist)
                     startPicking()
                 } else {
                     vm.artistAction(choice, extras, onAddTo, onDone, onFailed)

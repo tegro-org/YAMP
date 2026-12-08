@@ -26,6 +26,7 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -121,7 +122,8 @@ class AccountSessionManager @Inject constructor(
     /** Likes, charts, playlists and the My Wave queue. Concurrent calls join the requests already running. */
     fun syncAll() {
         scope.launch { refreshAccountStatus() }
-        scope.launch { syncLikes() }
+        // The other accounts' likes only when they were not read lately: this runs on every account entered
+        scope.launch { syncLikes(othersMaxAgeMs = OTHER_LIKES_TTL_MS) }
         scope.launch { libraryRepository.refreshCharts() }
         scope.launch {
             playlistsRepository.loadCached()
@@ -130,11 +132,25 @@ class AccountSessionManager @Inject constructor(
         playbackController.primeWave()
     }
 
-    /** Likes only (pull-to-refresh); new likes are downloaded when the account's auto-download is on. */
-    suspend fun syncLikes() {
+    /**
+     * Likes only (pull-to-refresh); new likes are downloaded when the account's auto-download is on. Returns once the
+     * context account's are in; every other Yandex account's follow in the background (5a-5), unless read within
+     * [othersMaxAgeMs].
+     */
+    suspend fun syncLikes(othersMaxAgeMs: Long = 0L) {
         libraryRepository.loadCached()
         val changed = libraryRepository.syncLikes()
         if (changed) downloadScheduler.downloadAllLiked(auto = true)
+        scope.launch { syncOtherLikes(othersMaxAgeMs) }
+    }
+
+    private suspend fun syncOtherLikes(maxAgeMs: Long) {
+        plusGate.awaitReady()
+        syncLikesOfOthers(
+            accounts = authRepository.getAllAccounts().filter { it.hasRealUid }.map { it.accountId() },
+            context = authRepository.getActiveAccount()?.accountId(),
+            blocks = plusGate::blocks
+        ) { libraryRepository.refreshLikes(it, maxAgeMs) }
     }
 
     /** Refreshes account subscription status (hasPlus) and profile info from the server. */
@@ -287,6 +303,8 @@ class AccountSessionManager @Inject constructor(
         // The last Yandex account leaving while Jellyfin stays: its default queue takes over
         val fallback = playbackController.fallbackAccount(leavingIds)
         leavingIds.forEach { playbackController.leaveAccount(it, fallback) }
+        // A sync still running for a leaving account would write its likes back after the cache is cleared
+        leavingIds.forEach { libraryRepository.stopSync(it) }
         withContext(Dispatchers.IO) {
             // The clearMusicCache rule: a track another account likes stays downloaded
             val kept = staying.flatMapTo(mutableSetOf()) { other -> cacheManager.loadLikedTracks(other.accountId().value).map { it.idString } }
@@ -351,8 +369,36 @@ class AccountSessionManager @Inject constructor(
     private companion object {
         const val TAG = "AccountSession"
 
+        /** Another account's likes read within this are not read again on entering an account. */
+        const val OTHER_LIKES_TTL_MS = 5 * 60_000L
+
         /** Plus is asked about at most this often when the app comes to the screen. */
         const val PLUS_RECHECK_MS = 60_000L
+    }
+}
+
+/**
+ * [sync] for every one of [accounts] but the [context] one, one at a time. An account the Plus gate refuses
+ * ([blocks]) is not asked: the service answers all of it with 451. One account's failure leaves the others their turn.
+ */
+// Whatever a sync throws (network, HTTP, a broken answer) is logged and the next account has its turn; a cancelled one
+// is the sign-out of that account, and only the caller's own cancellation ends the loop
+@Suppress("TooGenericExceptionCaught", "SwallowedException")
+internal suspend fun syncLikesOfOthers(
+    accounts: List<AccountId>,
+    context: AccountId?,
+    blocks: (AccountId) -> Boolean,
+    sync: suspend (AccountId) -> Unit
+) {
+    accounts.filter { it != context && !blocks(it) }.forEach { account ->
+        try {
+            sync(account)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // Its sign-out stopped it: the other accounts still go on
+            kotlin.coroutines.coroutineContext.ensureActive()
+        } catch (e: Exception) {
+            Log.w("AccountSession", "Likes of another account not synced", e)
+        }
     }
 }
 

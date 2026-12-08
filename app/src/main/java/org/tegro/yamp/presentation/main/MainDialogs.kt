@@ -32,7 +32,9 @@ import kotlinx.coroutines.launch
 internal data class TrackMenuRequest(
     val track: Track,
     val playlist: Playlist?,
-    val pickPlaylist: Boolean
+    val pickPlaylist: Boolean,
+    /** Whose the row was (a library page, a History row, 5a-5); null: the player or a list of the context's own. */
+    val account: org.tegro.yamp.domain.account.AccountId? = null
 )
 
 /** "⋮" on any track, or the player's "add to playlist". */
@@ -42,14 +44,18 @@ internal fun TrackMenuHost(
     viewModel: MainViewModel,
     playlistsVm: PlaylistsViewModel,
     catalogVm: CatalogViewModel,
+    /** The liked ids of the request's account (the context's when it names none). */
     likedTrackIds: Set<String>,
     snackbar: SnackbarHostState,
     onDismiss: () -> Unit,
     onLeavePlayer: () -> Unit
 ) {
     val pickerPlaylists by playlistsVm.pickerPlaylists.collectAsStateWithLifecycle()
-    // Playlist actions go to the account of the queue the menu was opened from when the track fits it, else the context's
-    val account = viewModel.activeQueue.collectAsStateWithLifecycle().value?.queue?.account?.let { org.tegro.yamp.domain.account.AccountId(it) }
+    // The page's or row's account; a menu without one acts on the account of the queue it was opened from when the
+    // track fits it, else the context's
+    val queueAccount = viewModel.activeQueue.collectAsStateWithLifecycle().value?.queue?.account?.let { org.tegro.yamp.domain.account.AccountId(it) }
+    val account = request.account ?: queueAccount
+    val rowAccount = request.account?.value
     // The picker lists the target account's playlists, whichever provider it is (D84)
     LaunchedEffect(request.track.ref, account) { playlistsVm.loadPickerFor(request.track, account) }
     val playlists = pickerPlaylists.orEmpty()
@@ -69,30 +75,30 @@ internal fun TrackMenuHost(
             viewModel.enqueueNext(track)
             scope.launch { snackbar.showSnackbar(playNextDone) }
         },
-        onToggleLike = { viewModel.toggleLike(track) },
+        onToggleLike = { viewModel.toggleLike(track, request.account) },
         onAddTo = { playlistsVm.addTracks(it, listOf(track), account) },
         onCreatePlaylist = { playlistsVm.createWith(it, listOf(track), account) },
         canAddToPlaylist = playlistsVm.canAddToPlaylist(track, account),
         canCreatePlaylist = playlistsVm.canCreatePlaylist(org.tegro.yamp.domain.queue.MediaRef.parse(track.ref.value), account),
         canRemoveFromPlaylist = request.playlist?.let { org.tegro.yamp.domain.provider.PlaylistOp.REMOVE in playlistsVm.supportsFor(it) } ?: false,
         onRemoveFromPlaylist = { request.playlist?.let { playlistsVm.removeTrack(it, track.id) } },
-        onTrackWave = { viewModel.waveOrRadio(track) { queueSwitcher?.open(QueueSwitcherRequest.StartRadio.of(track)) } },
+        onTrackWave = { viewModel.waveOrRadio(track) { queueSwitcher?.open(QueueSwitcherRequest.StartRadio.of(track, account = rowAccount)) } },
         waveActive = viewModel.waveActive.collectAsStateWithLifecycle().value,
-        onStartRadio = queueSwitcher?.let { switcher -> { switcher.open(QueueSwitcherRequest.StartRadio.of(track)) } },
+        onStartRadio = queueSwitcher?.let { switcher -> { switcher.open(QueueSwitcherRequest.StartRadio.of(track, account = rowAccount)) } },
         onAddToEnd = { viewModel.addToEnd(listOf(track)) },
-        onAddToQueue = { queueSwitcher?.open(QueueSwitcherRequest.AddTo(listOf(track), trackLabel)) },
+        onAddToQueue = { queueSwitcher?.open(QueueSwitcherRequest.AddTo(listOf(track), trackLabel, rowAccount)) },
         fitsActiveQueue = viewModel.activeQueue.collectAsStateWithLifecycle().value
             ?.let { active -> track.ref.fitsQueueOf(active.queue.account?.let { org.tegro.yamp.domain.account.AccountId(it) }) } ?: true,
         onOpenArtist = if (track.artists.any { it.ref != null && it.name.isNotBlank() }) {
             {
                 onLeavePlayer()
-                catalogVm.openTrackArtist(track)
+                catalogVm.openTrackArtist(track, account)
             }
         } else null,
         onOpenAlbum = if (track.album?.ref != null) {
             {
                 onLeavePlayer()
-                catalogVm.openTrackAlbum(track)
+                catalogVm.openTrackAlbum(track, account)
             }
         } else null
     )

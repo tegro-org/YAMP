@@ -83,7 +83,8 @@ fun TrackItem(
 ) {
     val menu = LocalTrackMenu.current
     val menuPlaylist = LocalTrackMenuPlaylist.current
-    val openMenu: (() -> Unit)? = menu?.let { { it.open(track, menuPlaylist) } }
+    val account = LocalTrackAccount.current
+    val openMenu: (() -> Unit)? = menu?.let { { it.open(track, menuPlaylist, account) } }
     val context = LocalContext.current
     // A local file on a volume that is not connected (D96): dimmed, its volume named on the second line
     val absent = org.tegro.yamp.presentation.sources.LocalAbsentVolumes.current.let { track.absentVolumeOrNull(it) }

@@ -62,7 +62,7 @@ class LandscapeDockTest {
     private val shownTracks = tracks.map { it.toTrack() }
     private val last = "Песня 30"
 
-    private val actions = CatalogActions({}, {}, { _, _ -> }, { _, _ -> }, { _, _, _ -> }, {})
+    private val actions = CatalogActions({}, {}, { _, _ -> }, { _, _ -> }, { _, _, _ -> }, { _, _ -> })
 
     private fun docked(page: @Composable () -> Unit) {
         compose.setContent {

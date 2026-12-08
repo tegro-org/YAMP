@@ -127,7 +127,7 @@ class FoldersLibraryCarScreenshotsTest {
         Track(TrackRef.of(server, id), title, listOf(ArtistBrief(null, artist)), null, 250_000L, null, explicit = false)
 
     private val folderActions = FolderActions(onPlay = { _, _, _ -> }, onOpen = {}, onJump = {}, onPlayTracks = { _, _, _ -> })
-    private val actions = CatalogActions(onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = {})
+    private val actions = CatalogActions(onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> })
 
     private fun rootState() = CatalogPageState(page = FolderPage(null, "Folders", account), folder = FolderLevel(rootFolders, emptyList()), isLoading = false)
 

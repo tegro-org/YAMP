@@ -205,7 +205,10 @@ internal fun HomeWithGroups(
         Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
             Box(Modifier.fillMaxWidth().height(heroHeight)) { hero(0.dp) }
             groups.forEach { group ->
-                HomeJellyfinGroupView(group, tags.firstOrNull { it.key == group.account.value }, headers, actions)
+                // The group's rows and menus are its account's (two users on one server share refs)
+                androidx.compose.runtime.CompositionLocalProvider(
+                    org.tegro.yamp.presentation.main.components.LocalTrackAccount provides group.account
+                ) { HomeJellyfinGroupView(group, tags.firstOrNull { it.key == group.account.value }, headers, actions) }
                 Spacer(Modifier.height(18.dp))
             }
             Spacer(Modifier.height(contentBottom))
@@ -285,7 +288,7 @@ internal fun HomeJellyfinGroupView(group: HomeJellyfinGroup, tag: AccountTag?, h
                     Column(
                         Modifier.width(Tile).hifiPress(
                             { actions.onOpen(CatalogPage.Album(album.ref.id, album.title, group.account)) },
-                            onLongClick = menu?.let { m -> { m.open(MediaTarget.of(album, albumWord)) } }
+                            onLongClick = menu?.let { m -> { m.open(MediaTarget.of(album, albumWord, group.account)) } }
                         )
                     ) {
                         org.tegro.yamp.presentation.catalog.Cover(album.cover?.key, Icons.Rounded.Album, RoundedCornerShape(18.dp), Tile)

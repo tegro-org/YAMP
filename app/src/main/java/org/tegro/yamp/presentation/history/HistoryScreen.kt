@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +40,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.tegro.yamp.R
+import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.media.Track
 import org.tegro.yamp.presentation.common.id
 import org.tegro.yamp.domain.queue.QueueKind
@@ -52,6 +54,7 @@ import org.tegro.yamp.presentation.hifi.HiFiSectionHeader
 import org.tegro.yamp.presentation.hifi.HiFiSkeletonRows
 import org.tegro.yamp.presentation.hifi.HiFiType
 import org.tegro.yamp.presentation.hifi.HiFiWellButton
+import org.tegro.yamp.presentation.main.components.LocalTrackAccount
 import org.tegro.yamp.presentation.main.components.TrackItem
 import java.time.format.DateTimeFormatter
 
@@ -65,16 +68,19 @@ fun HistoryScreen(
     state: HistoryUiState,
     currentTrackId: String?,
     isPlaying: Boolean,
+    /** The context account's liked ids: for a row without an account of its own. */
     likedTrackIds: Set<String>,
     downloadedTrackIds: Set<String>,
     contentBottom: Dp,
     onBack: () -> Unit,
     onOpened: () -> Unit,
     onSelectFilter: (Long?) -> Unit,
-    onTrackClick: (Track) -> Unit,
-    onToggleLike: (Track) -> Unit,
+    onTrackClick: (Track, AccountId?) -> Unit,
+    onToggleLike: (Track, AccountId?) -> Unit,
     onClear: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Each account's liked ids by key: a row's heart is its account's (5a-5). */
+    likedIdsByAccount: Map<String, Set<String>> = emptyMap()
 ) {
     LaunchedEffect(Unit) { onOpened() }
     val isLandscape = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
@@ -124,7 +130,11 @@ fun HistoryScreen(
                     HiFiSectionHeader(dayLabel(section.day), Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 6.dp))
                 }
                 rows(section, isLandscape) { row ->
-                    HistoryTrack(row, currentTrackId, isPlaying, likedTrackIds, downloadedTrackIds, allQueues, onToggleLike, onTrackClick)
+                    val liked = org.tegro.yamp.presentation.main.likedIdsIn(row.account, likedIdsByAccount, likedTrackIds)
+                    // The row's menu acts on the account it played under
+                    CompositionLocalProvider(LocalTrackAccount provides row.account) {
+                        HistoryTrack(row, currentTrackId, isPlaying, liked, downloadedTrackIds, allQueues, onToggleLike, onTrackClick)
+                    }
                 }
             }
         }
@@ -165,8 +175,8 @@ private fun HistoryTrack(
     likedTrackIds: Set<String>,
     downloadedTrackIds: Set<String>,
     showQueue: Boolean,
-    onToggleLike: (Track) -> Unit,
-    onTrackClick: (Track) -> Unit
+    onToggleLike: (Track, AccountId?) -> Unit,
+    onTrackClick: (Track, AccountId?) -> Unit
 ) {
     val track = row.track
     val artist = track.artists.joinToString { it.name }.ifEmpty { stringResource(R.string.player_unknown_artist) }
@@ -177,8 +187,8 @@ private fun HistoryTrack(
         isDownloaded = track.id in downloadedTrackIds,
         // In "All" every row says where it played
         subtitle = if (showQueue && !row.queueName.isNullOrBlank()) "$artist · ${row.queueName}" else null,
-        onToggleLike = { onToggleLike(track) },
-        onClick = { onTrackClick(track) },
+        onToggleLike = { onToggleLike(track, row.account) },
+        onClick = { onTrackClick(track, row.account) },
         // A Jellyfin track has no likes yet (P5); it plays under its own account (D84, step 25)
         showLike = track.ref.service == org.tegro.yamp.domain.account.Provider.YANDEX
     )

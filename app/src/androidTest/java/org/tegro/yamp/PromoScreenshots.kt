@@ -137,7 +137,7 @@ class PromoScreenshots {
         SearchScreen(
             query = "", onQueryChange = {}, results = emptyList(), weeklyHits = tracks.drop(2).take(6).map { it.toTrack() }, trendTracks = tracks.drop(4).map { it.toTrack() },
             isSearching = false, currentTrackId = nowPlaying.idString, isPlaying = true, likedTrackIds = liked,
-            onTrackClick = { _, _ -> }, onToggleLike = {}, hasActiveTrack = true
+            onTrackClick = { _, _, _ -> }, onToggleLike = {}, hasActiveTrack = true
         )
         BottomChrome(MainTab.SEARCH, mini = true)
     }
@@ -267,7 +267,7 @@ class PromoScreenshots {
                         LocalHiFiLite provides false,
                         // A quality every account gets from the regular stream
                         LocalStreamQuality provides "MP3 · 192 кбит/с",
-                        LocalTrackMenu provides TrackMenuLauncher { _, _ -> }
+                        LocalTrackMenu provides TrackMenuLauncher { _, _, _ -> }
                     ) {
                         Box(Modifier.fillMaxSize()) {
                             HiFiBackdrop(coverUrl = backdropCover)

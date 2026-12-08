@@ -1,6 +1,7 @@
 package org.tegro.yamp.presentation.main
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -12,6 +13,7 @@ import org.tegro.yamp.domain.account.Provider
 import org.tegro.yamp.presentation.catalog.CatalogActions
 import org.tegro.yamp.presentation.catalog.CatalogPage
 import org.tegro.yamp.presentation.catalog.CatalogPageState
+import org.tegro.yamp.presentation.main.components.LocalTrackAccount
 
 /**
  * A playlist of any account opened from its Playlists page (5a-4): the same screen the context Yandex playlist has,
@@ -53,6 +55,8 @@ internal fun CatalogPlaylistPage(
         return
     }
     val playlist = shown.playlist
+    // The rows' menus act on the page's account (5a-5)
+    CompositionLocalProvider(LocalTrackAccount provides page.account) {
     PlaylistScreen(
         opened = shown,
         currentTrackId = currentTrackId,
@@ -63,7 +67,7 @@ internal fun CatalogPlaylistPage(
         onBack = actions.onBack,
         onPlay = { shuffle -> actions.onPlay(shown.tracks, null, shuffle) },
         onTrackClick = { id -> actions.onPlay(shown.tracks, id, false) },
-        onToggleLike = actions.onToggleLike,
+        onToggleLike = { actions.onToggleLike(it, page.account) },
         onRetry = { playlistsVm.open(playlist, page.account) },
         onRename = { playlistsVm.rename(playlist, it, page.account) },
         onDelete = { playlistsVm.delete(playlist, page.account) },
@@ -74,4 +78,5 @@ internal fun CatalogPlaylistPage(
         ops = playlistsVm.supports(page.account),
         showLike = page.account.provider == Provider.YANDEX
     )
+    }
 }

@@ -1,11 +1,17 @@
 package org.tegro.yamp.presentation.main
 
 import org.tegro.yamp.presentation.common.isRadio
+import org.tegro.yamp.domain.queue.fitsQueueOf
 import org.tegro.yamp.domain.queue.service
 import org.tegro.yamp.domain.model.WaveTuning
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.Flow
 import org.tegro.yamp.presentation.main.components.MainTab
 import org.tegro.yamp.domain.model.StartPage
@@ -56,7 +62,8 @@ class MainViewModel @Inject constructor(
     networkMonitor: org.tegro.yamp.data.network.NetworkMonitor,
     private val reactions: org.tegro.yamp.data.player.TrackReactions,
     private val playRequests: PlayRequests,
-    private val plusGate: org.tegro.yamp.data.account.PlusGate
+    private val plusGate: org.tegro.yamp.data.account.PlusGate,
+    registry: org.tegro.yamp.data.provider.ProviderRegistry
 ) : ViewModel() {
 
     /** The Yandex accounts whose music is refused for want of Plus (D101): keys, `AccountId.value`. */
@@ -85,6 +92,14 @@ class MainViewModel @Inject constructor(
     val tracks: StateFlow<List<Track>> = libraryRepository.likedTracks.map { list -> list.map { it.toTrack() } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, libraryRepository.likedTracks.value.map { it.toTrack() })
     val likedTrackIds: StateFlow<Set<String>> = libraryRepository.likedIds
+    /**
+     * Every account's liked ids by key, for the accounts that have favourites: a library page and a History row show
+     * their own account's hearts (5a-5).
+     */
+    val likedIdsByAccount: StateFlow<Map<String, Set<String>>> = likedIdsByAccount(signedInAccounts.accounts) { registry.provider(it)?.favorites }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+    /** A like or unlike the service refused: the screen says why. */
+    val likeRefusals: SharedFlow<org.tegro.yamp.domain.provider.ProviderError> get() = reactions.refusals
     val popularTracks: StateFlow<List<Track>> = libraryRepository.popularTracks.map { list -> list.map { it.toTrack() } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, libraryRepository.popularTracks.value.map { it.toTrack() })
     val isLoading: StateFlow<Boolean> = libraryRepository.isSyncingLikes
@@ -93,7 +108,9 @@ class MainViewModel @Inject constructor(
 
     init {
         networkMonitor.isConnectedFlow
-            .onEach { online -> if (online && libraryRepository.likesSyncFailed.value) loadLikedTracks() }
+            .onEach { online ->
+                if (online && (libraryRepository.likesSyncFailed.value || libraryRepository.likesWaitForNetwork())) loadLikedTracks()
+            }
             .launchIn(viewModelScope)
         // Once music has sounded, the wave knob's play is a resume (see waveKnob)
         playbackController.isPlaying
@@ -181,9 +198,9 @@ class MainViewModel @Inject constructor(
 
     /** The heart: a track's like, or a station's favourite (shared with the player in the notification). */
     /** A Jellyfin or local track has no likes yet (P5): nothing goes to the Yandex account for it. */
-    fun toggleLike(track: Track) {
+    fun toggleLike(track: Track, account: org.tegro.yamp.domain.account.AccountId? = null) {
         if (track.ref.service != org.tegro.yamp.domain.account.Provider.YANDEX && !track.isRadio) return
-        reactions.toggleLike(track)
+        reactions.toggleLike(track, account)
     }
 
     /** Every track dislike from any place: the screen offers Undo for it. */
@@ -267,9 +284,25 @@ class MainViewModel @Inject constructor(
         playbackController.playHits(libraryRepository.weeklyHits.value.map { it.toTrack() }, shuffle)
     }
 
-    /** @param byUser the user chose this track (a list, a card); false when the app moves on by itself. */
-    fun playTrack(trackId: String, playlist: List<Track>, source: PlaylistSource? = null, byUser: Boolean = true) {
+    /**
+     * @param byUser the user chose this track (a list, a card); false when the app moves on by itself.
+     * @param account the account the list's track was listed under (a search result), where the queue in force
+     * cannot take it.
+     */
+    fun playTrack(
+        trackId: String,
+        playlist: List<Track>,
+        source: PlaylistSource? = null,
+        byUser: Boolean = true,
+        account: org.tegro.yamp.domain.account.AccountId? = null
+    ) {
         if (byUser) playRequests.userStarted()
+        val tapped = playlist.firstOrNull { it.id == trackId }
+        val own = tapped?.let { ownAccountToPlay(it.ref, account, activeQueue.value) }
+        if (tapped != null && own != null) {
+            playbackController.playInAccount(own, playlist.filter { it.ref.provider == tapped.ref.provider }, trackId)
+            return
+        }
         playbackController.playTrack(trackId, playlist, source)
     }
 
@@ -387,10 +420,15 @@ class MainViewModel @Inject constructor(
     /** "Add to end of queue" for a track or a whole list. */
     fun addToEnd(tracks: List<Track>) = playbackController.addToEnd(tracks)
 
-    /** History's row: the track plays now, right after the cursor; the active queue goes on after it. */
-    fun playNowKeepQueue(track: Track) {
+    /**
+     * History's row: the track plays now, right after the cursor; the active queue goes on after it. A track that
+     * queue cannot take goes to the row's [account] (D84).
+     */
+    fun playNowKeepQueue(track: Track, account: org.tegro.yamp.domain.account.AccountId? = null) {
         playRequests.userStarted()
-        playbackController.playNowKeepQueue(track)
+        val own = activeQueue.value?.let { ownAccountToPlay(track.ref, account, it) }
+        if (own != null) playbackController.playInAccount(own, listOf(track), track.id)
+        else playbackController.playNowKeepQueue(track)
     }
 
     /** The queue sheet's row: that entry, so a track that is in the queue twice works. */
@@ -412,3 +450,45 @@ class MainViewModel @Inject constructor(
 
     // endregion
 }
+
+/**
+ * Where a tapped track must start itself: [listed] (the account its row was listed under) when it is a Jellyfin
+ * account — two users on one server share refs, so the ref alone picks the first of them — and [active] cannot take the
+ * track. Null: the player's own rule applies. Pure; unit-tested.
+ */
+internal fun ownAccountToPlay(
+    track: org.tegro.yamp.domain.queue.TrackRef,
+    listed: org.tegro.yamp.domain.account.AccountId?,
+    active: org.tegro.yamp.data.queue.ActiveQueue?
+): org.tegro.yamp.domain.account.AccountId? {
+    if (listed?.provider != org.tegro.yamp.domain.account.Provider.JELLYFIN || !track.fitsQueueOf(listed)) return null
+    val queueFits = active != null && track.fitsQueueOf(active.queue.account?.let { org.tegro.yamp.domain.account.AccountId(it) })
+    return if (queueFits) null else listed
+}
+
+/** The liked ids of every account of [accounts] that has favourites, by account key. */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+internal fun likedIdsByAccount(
+    accounts: Flow<List<org.tegro.yamp.domain.account.ProviderAccount>>,
+    favoritesOf: (org.tegro.yamp.domain.account.AccountId) -> org.tegro.yamp.domain.provider.Favorites?
+): Flow<Map<String, Set<String>>> = accounts
+    .map { list -> list.map { it.id } }
+    .distinctUntilChanged()
+    .flatMapLatest { ids ->
+        val liked = ids.mapNotNull { id ->
+            favoritesOf(id)?.likedIds?.map { refs -> id.value to refs.mapTo(HashSet()) { it.id } as Set<String> }
+        }
+        if (liked.isEmpty()) flowOf(emptyMap()) else combine(liked) { it.toMap() }
+    }
+    .flowOn(Dispatchers.Default)
+
+/**
+ * The hearts of [account]'s rows: its own liked ids — none until they are read, never another account's. Without a
+ * Yandex account (null, another service) the [context]'s. Pure; unit-tested.
+ */
+internal fun likedIdsIn(
+    account: org.tegro.yamp.domain.account.AccountId?,
+    byAccount: Map<String, Set<String>>,
+    context: Set<String>
+): Set<String> =
+    if (account?.provider == org.tegro.yamp.domain.account.Provider.YANDEX) byAccount[account.value].orEmpty() else context

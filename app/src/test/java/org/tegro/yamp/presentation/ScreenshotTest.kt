@@ -181,7 +181,7 @@ class ScreenshotTest {
                 TrackItem(track = shown[0], isPlaying = false, onClick = {})
                 TrackItem(track = shown[1], isPlaying = true, isLiked = true, isDownloaded = true, onClick = {})
                 // With a track menu, every row gets the "⋮" button
-                CompositionLocalProvider(LocalTrackMenu provides TrackMenuLauncher { _, _ -> }) {
+                CompositionLocalProvider(LocalTrackMenu provides TrackMenuLauncher { _, _, _ -> }) {
                     TrackItem(track = shown[2], isPlaying = false, isLiked = true, onClick = {})
                 }
             }
@@ -635,7 +635,7 @@ class ScreenshotTest {
             SearchScreen(
                 query = "", onQueryChange = {}, results = emptyList(), weeklyHits = shown, trendTracks = shown,
                 isSearching = false, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(),
-                onTrackClick = { _, _ -> }, onToggleLike = {}, history = listOf("кино")
+                onTrackClick = { _, _, _ -> }, onToggleLike = {}, history = listOf("кино")
             )
         }
         scrollBy(500f)
@@ -823,7 +823,7 @@ class ScreenshotTest {
                 SearchScreen(
                     query = "", onQueryChange = {}, results = emptyList(), weeklyHits = longList.map { it.toTrack() }, trendTracks = longList.map { it.toTrack() },
                     isSearching = false, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(),
-                    onTrackClick = { _, _ -> }, onToggleLike = {}, history = listOf("кино")
+                    onTrackClick = { _, _, _ -> }, onToggleLike = {}, history = listOf("кино")
                 )
             }
         }
@@ -846,16 +846,23 @@ class ScreenshotTest {
         snap("head_radio")
     }
 
+    /** The account an artist / album page belongs to (5a-5): a page from Search names it as one from the library does. */
+    private val pageAccount = org.tegro.yamp.domain.account.AccountId.yandex("1001")
+    private val pageTags = org.tegro.yamp.presentation.account.accountTags(
+        listOf(org.tegro.yamp.domain.model.UserAccount(uid = "1001", login = "anna", displayName = "Anna", token = "t"))
+    )
+
     @Test
     fun artistPage() {
         show {
             CatalogPageScreen(
                 state = CatalogPageState(
-                    CatalogPage.Artist("7", "Кино"),
+                    CatalogPage.Artist("7", "Кино", pageAccount),
                     artist = ArtistBriefDto(ArtistDto(id = JsonPrimitive(7), name = "Кино"), tracks, listOf(album, album.copy(id = JsonPrimitive(3), title = "Звезда по имени Солнце", year = 1989))).toArtistParts().toArtistPage(),
                     isLoading = false
                 ),
-                currentTrackId = "1", isPlaying = true, likedTrackIds = setOf("1"), contentBottom = 0.dp, actions = catalogActions
+                currentTrackId = "1", isPlaying = true, likedTrackIds = setOf("1"), contentBottom = 0.dp, actions = catalogActions,
+                accountTags = pageTags
             )
         }
         snap("artist")
@@ -865,8 +872,9 @@ class ScreenshotTest {
     fun albumPage() {
         show {
             CatalogPageScreen(
-                state = CatalogPageState(CatalogPage.Album("2", "Группа крови"), album = album.toAlbum(), isLoading = false),
-                currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(), contentBottom = 0.dp, actions = catalogActions
+                state = CatalogPageState(CatalogPage.Album("2", "Группа крови", pageAccount), album = album.toAlbum(), isLoading = false),
+                currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(), contentBottom = 0.dp, actions = catalogActions,
+                accountTags = pageTags
             )
         }
         snap("album")
@@ -878,7 +886,7 @@ class ScreenshotTest {
             SearchScreen(
                 query = "кино", onQueryChange = {}, results = shown, weeklyHits = emptyList(), trendTracks = emptyList(),
                 isSearching = false, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(),
-                onTrackClick = { _, _ -> }, onToggleLike = {},
+                onTrackClick = { _, _, _ -> }, onToggleLike = {},
                 artists = listOf(ArtistDto(id = JsonPrimitive(7), name = "Кино"), ArtistDto(id = JsonPrimitive(8), name = "Кино и немцы")).mapNotNull { it.toArtist() },
                 albums = listOf(album).mapNotNull { it.toAlbum() }
             )
@@ -892,7 +900,7 @@ class ScreenshotTest {
             SearchScreen(
                 query = "", onQueryChange = {}, results = emptyList(), weeklyHits = shown, trendTracks = shown,
                 isSearching = false, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(),
-                onTrackClick = { _, _ -> }, onToggleLike = {}, history = listOf("кино", "ария", "radio record")
+                onTrackClick = { _, _, _ -> }, onToggleLike = {}, history = listOf("кино", "ария", "radio record")
             )
         }
         snap("search_history")
@@ -904,7 +912,7 @@ class ScreenshotTest {
             SearchScreen(
                 query = "", onQueryChange = {}, results = emptyList(), weeklyHits = shown, trendTracks = shown,
                 isSearching = false, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(),
-                onTrackClick = { _, _ -> }, onToggleLike = {}, history = listOf("кино", "ария", "radio record"),
+                onTrackClick = { _, _, _ -> }, onToggleLike = {}, history = listOf("кино", "ария", "radio record"),
                 initiallyShowHistory = true
             )
         }
@@ -1022,7 +1030,7 @@ class ScreenshotTest {
         snap("next_car_split_loading")
     }
 
-    private val catalogActions = CatalogActions({}, {}, { _, _ -> }, { _, _ -> }, { _, _, _ -> }, {})
+    private val catalogActions = CatalogActions({}, {}, { _, _ -> }, { _, _ -> }, { _, _, _ -> }, { _, _ -> })
 
     @Test
     fun carPortrait() {
@@ -1104,7 +1112,7 @@ class ScreenshotTest {
         .mapIndexed { i, (title, n) -> org.tegro.yamp.domain.media.Playlist(org.tegro.yamp.domain.queue.MediaRef(plServer, "playlist", "p$i"), title, n, cover = null, isPublic = i == 2) }
 
     private fun plActions(ops: Set<org.tegro.yamp.domain.provider.PlaylistOp>, reason: org.tegro.yamp.domain.provider.PlaylistUnavailableReason? = null) = CatalogActions(
-        onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = {},
+        onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> },
         playlistOps = { ops }, playlistReason = { reason }
     )
 

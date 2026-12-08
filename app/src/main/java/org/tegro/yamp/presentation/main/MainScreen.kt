@@ -100,7 +100,9 @@ import org.tegro.yamp.presentation.update.UpdateViewModel
 import org.tegro.yamp.data.player.PlaybackController
 import org.tegro.yamp.utils.LocalStreamQuality
 import org.tegro.yamp.utils.toCoverUrl
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -141,6 +143,11 @@ fun MainScreen(
     val isBuffering by viewModel.isBuffering.collectAsStateWithLifecycle()
     val currentSource by viewModel.currentSource.collectAsStateWithLifecycle()
     val likedTrackIds by viewModel.likedTrackIds.collectAsStateWithLifecycle()
+    val likedByAccount by viewModel.likedIdsByAccount.collectAsStateWithLifecycle()
+    // The hearts of a page or a row's menu are its account's (5a-5); without one, the context's
+    val likedIn: (org.tegro.yamp.domain.account.AccountId?) -> Set<String> = { account ->
+        likedIdsIn(account, likedByAccount, likedTrackIds)
+    }
     val favoriteStationIds by radioVm.favoriteStationIds.collectAsStateWithLifecycle()
     val streamQuality by viewModel.streamQuality.collectAsStateWithLifecycle()
     val linkState by viewModel.linkState.collectAsStateWithLifecycle()
@@ -250,7 +257,7 @@ fun MainScreen(
     var accountQualityFor by remember { mutableStateOf<Triple<String, String, Boolean>?>(null) }
     var trackMenu by remember { mutableStateOf<TrackMenuRequest?>(null) }
     val trackMenuLauncher = remember {
-        TrackMenuLauncher { track, playlist -> trackMenu = TrackMenuRequest(track, playlist, pickPlaylist = false) }
+        TrackMenuLauncher { track, playlist, account -> trackMenu = TrackMenuRequest(track, playlist, pickPlaylist = false, account = account) }
     }
     val queueSwitcherLauncher = remember(queuesVm) { QueueSwitcherLauncher { queuesVm.open(it) } }
     // Album / artist actions: a long press on one, or the ⋮ of its page
@@ -271,7 +278,7 @@ fun MainScreen(
             onPlay = { tracks, trackId, shuffle -> catalogVm.play(tracks, trackId, shuffle) },
             onOpen = { catalogVm.open(it) },
             onLoadMore = { catalogVm.loadMore() },
-            onToggleLike = { viewModel.toggleLike(it) },
+            onToggleLike = { track, account -> viewModel.toggleLike(track, account) },
             onAddToEnd = viewModel::addToEnd,
             playlistOps = playlistsVm::supports,
             playlistReason = playlistsVm::unavailableReason,
@@ -385,7 +392,7 @@ fun MainScreen(
                                     state = catalogTop,
                                     currentTrackId = now.trackId,
                                     isPlaying = isPlaying,
-                                    likedTrackIds = likedTrackIds,
+                                    likedTrackIds = likedIn(catalogTop.page.account),
                                     contentBottom = contentBottom,
                                     actions = catalogActions,
                                     folderPins = folderPins,
@@ -402,7 +409,7 @@ fun MainScreen(
                                     actions = catalogActions,
                                     currentTrackId = now.trackId,
                                     isPlaying = isPlaying,
-                                    likedTrackIds = likedTrackIds,
+                                    likedTrackIds = likedIn(catalogTop.page.account),
                                     contentBottom = contentBottom,
                                     accountName = allAccountTags.firstOrNull { it.key == catalogTop.page.account.value }?.name,
                                     fallback = pageScreen
@@ -518,13 +525,14 @@ fun MainScreen(
                             coverModifier = Modifier.sharedCover(sharedScope, this, enabled = !lite && !track.isRadio),
                             onOpenAlbum = {
                                 val depth = catalogVm.stack.value.size
-                                catalogVm.openTrackAlbum(track)
+                                // The playing queue's account (5a-5; two users on one server share refs)
+                                catalogVm.openTrackAlbum(track, activeQueue?.queue?.account?.let { org.tegro.yamp.domain.account.AccountId(it) })
                                 // Only a page that really opened takes the player's place
                                 if (catalogVm.stack.value.size > depth) isPlayerExpanded = false
                             },
                             onOpenArtist = {
                                 val depth = catalogVm.stack.value.size
-                                catalogVm.openTrackArtist(track)
+                                catalogVm.openTrackArtist(track, activeQueue?.queue?.account?.let { org.tegro.yamp.domain.account.AccountId(it) })
                                 if (catalogVm.stack.value.size > depth) isPlayerExpanded = false
                             },
                             shown = transition.targetState == androidx.compose.animation.EnterExitState.Visible
@@ -547,10 +555,15 @@ fun MainScreen(
 
                 // Playback and playlist errors ("no connection", "station unavailable"), above the mini-player
                 val lifecycleOwner = LocalLifecycleOwner.current
+                val likeRefused = stringResource(org.tegro.yamp.R.string.playlist_msg_unavailable)
                 LaunchedEffect(lifecycleOwner) {
                     // Collected only while visible, so a message raised in the background falls back to a toast
                     lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                        merge(viewModel.playbackMessages, playlistsVm.messages).collect { snackbar.showSnackbar(it) }
+                        // A like the service refuses the account (no Plus) says why; other refusals only put the heart back
+                        val refusals = viewModel.likeRefusals
+                            .filterIsInstance<org.tegro.yamp.domain.provider.ProviderError.Unavailable>()
+                            .map { likeRefused }
+                        merge(viewModel.playbackMessages, playlistsVm.messages, refusals).collect { snackbar.showSnackbar(it) }
                     }
                 }
                 // A wave by a track has started: say so, and offer to undo it
@@ -612,7 +625,7 @@ fun MainScreen(
                 qualityDetails?.let { details -> QualityDetailsDialog(details) { qualityDetails = null } }
                 trackMenu?.let { request ->
                     TrackMenuHost(
-                        request, viewModel, playlistsVm, catalogVm, likedTrackIds, snackbar,
+                        request, viewModel, playlistsVm, catalogVm, likedIn(request.account), snackbar,
                         onDismiss = { trackMenu = null },
                         onLeavePlayer = { isPlayerExpanded = false }
                     )
@@ -620,7 +633,7 @@ fun MainScreen(
                 mediaMenu?.let { target ->
                     org.tegro.yamp.presentation.media.MediaMenuHost(
                         target, snackbar, mediaScope, onDismiss = { mediaMenu = null },
-                        onOpenArtist = { ref, name -> catalogVm.openArtist(ref, name) }
+                        onOpenArtist = { ref, name, account -> catalogVm.openArtist(ref, name, account) }
                     )
                 }
                 QueueSwitcherHost(queuesVm, snackbar)

@@ -78,10 +78,18 @@ import org.tegro.yamp.utils.russianQuantityString
 
 /** Opens the track menu. MainScreen provides it, so every [TrackItem] shows the "⋮" button. */
 fun interface TrackMenuLauncher {
-    fun open(track: Track, playlist: Playlist?)
+    /** [account]: whose the row is ([LocalTrackAccount]); null: none of its own. */
+    fun open(track: Track, playlist: Playlist?, account: org.tegro.yamp.domain.account.AccountId?)
 }
 
 val LocalTrackMenu = staticCompositionLocalOf<TrackMenuLauncher?> { null }
+
+/**
+ * The account the listed tracks belong to (5a-5): a library page's, its playlist's, a History row's. Their menus —
+ * the heart, "Add to playlist", the radio picker, "Open album / artist" — act on it. Null (the player's surfaces,
+ * Search for Yandex, the context's own lists): the account in context or the queue's, as each action had it.
+ */
+val LocalTrackAccount = staticCompositionLocalOf<org.tegro.yamp.domain.account.AccountId?> { null }
 
 /** The playlist whose tracks are listed, so the menu can offer "remove from playlist". */
 val LocalTrackMenuPlaylist = staticCompositionLocalOf<Playlist?> { null }

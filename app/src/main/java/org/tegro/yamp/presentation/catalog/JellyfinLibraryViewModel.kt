@@ -204,6 +204,10 @@ class JellyfinLibraryViewModel internal constructor(
             val provider = registry.provider(account) ?: return@forEach
             changeWatchers[account] = viewModelScope.launch {
                 // a scan ticks the signal in bursts: one count after it settles
+                // A likes sync or a heart changes the account's likes: those rows count again (5a-5)
+                provider.favorites?.let { favorites ->
+                    launch { favorites.likedIds.drop(1).debounce(WATCH_SETTLE_MS).collect { loadLiked(account, provider) } }
+                }
                 provider.changes.drop(1).debounce(WATCH_SETTLE_MS).collect { load(account) }
             }
         }
@@ -241,14 +245,17 @@ class JellyfinLibraryViewModel internal constructor(
             put(account, mapOf(LibraryRow.ALBUMS to c.albums, LibraryRow.ARTISTS to c.artists, LibraryRow.PLAYLISTS to c.playlists, LibraryRow.GENRES to c.genres))
         }
         // Yandex too: an account out of context counts its own likes (the one in context shows the main lists)
-        provider.library?.likedTracks()?.getOrNull()?.let { liked ->
-            put(account, mapOf(LibraryRow.LIKED to liked.size, LibraryRow.DOWNLOADED to liked.count { downloads.isKnownDownloaded(it.ref.id) }))
-        }
+        loadLiked(account, provider)
         if (account.provider == Provider.YANDEX) return
         provider.folders?.root()?.getOrNull()?.let { put(account, mapOf(LibraryRow.FOLDERS to it.folders.size)) }
         provider.browse?.recentAlbums(RECENT)?.getOrNull()?.let { recent ->
             _sections.update { list -> list.map { if (it.account == account) it.copy(recent = recent) else it } }
         }
+    }
+
+    private suspend fun loadLiked(account: AccountId, provider: org.tegro.yamp.domain.provider.MusicProvider) {
+        val liked = provider.library?.likedTracks()?.getOrNull() ?: return
+        put(account, mapOf(LibraryRow.LIKED to liked.size, LibraryRow.DOWNLOADED to liked.count { downloads.isKnownDownloaded(it.ref.id) }))
     }
 
     private fun put(account: AccountId, counts: Map<LibraryRow, Int>) =

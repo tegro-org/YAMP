@@ -188,7 +188,10 @@ fun BrowsePageScreen(
             when {
                 state.isLoading -> item(key = "loading") { HiFiSkeletonRows(Modifier.padding(top = 12.dp), count = 6) }
                 state.failed && items.isEmpty() && tracks.isEmpty() -> item(key = "failed") {
-                    HiFiErrorState(onRetry = actions.onRetry, message = stringResource(R.string.catalog_load_failed))
+                    HiFiErrorState(
+                        onRetry = actions.onRetry,
+                        message = stringResource(if (state.refused) R.string.playlist_msg_unavailable else R.string.catalog_load_failed)
+                    )
                 }
                 isTracks && tracks.isEmpty() -> item(key = "empty") {
                     HiFiEmptyState(
@@ -299,7 +302,7 @@ private fun browseVisual(
 ): BrowseVisual {
     val account = page.account
     val notConnected = stringResource(R.string.local_not_connected_short)
-    val hold = mediaHold(item)
+    val hold = mediaHold(item, account)
     return when (item) {
         is BrowseItem.OfAlbum -> BrowseVisual(
             title = item.album.title,
@@ -333,11 +336,11 @@ private fun browseVisual(
 
 /** A long press on an album or an artist: its actions (canvas am-search-album-jf); null for genres (a playlist's is [rememberPlaylistHold]). */
 @Composable
-private fun mediaHold(item: BrowseItem): (() -> Unit)? {
+private fun mediaHold(item: BrowseItem, account: org.tegro.yamp.domain.account.AccountId): (() -> Unit)? {
     val menu = org.tegro.yamp.presentation.media.LocalMediaMenu.current ?: return null
     val target = when (item) {
-        is BrowseItem.OfAlbum -> org.tegro.yamp.presentation.media.MediaTarget.of(item.album, stringResource(R.string.media_album_word))
-        is BrowseItem.OfArtist -> org.tegro.yamp.presentation.media.MediaTarget.of(item.artist, stringResource(R.string.media_artist_word))
+        is BrowseItem.OfAlbum -> org.tegro.yamp.presentation.media.MediaTarget.of(item.album, stringResource(R.string.media_album_word), account)
+        is BrowseItem.OfArtist -> org.tegro.yamp.presentation.media.MediaTarget.of(item.artist, stringResource(R.string.media_artist_word), account)
         else -> return null
     }
     return { menu.open(target) }

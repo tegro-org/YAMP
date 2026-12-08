@@ -221,6 +221,7 @@ fun PlaylistScreen(
         org.tegro.yamp.presentation.hifi.AppScale(appDensity) {
                     if (opened.tracks.isNotEmpty()) {
                         val queueSwitcher = org.tegro.yamp.presentation.queues.LocalQueueSwitcher.current
+                        val account = org.tegro.yamp.presentation.main.components.LocalTrackAccount.current?.value
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.track_menu_add_to_end)) },
                             leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, contentDescription = null) },
@@ -231,7 +232,7 @@ fun PlaylistScreen(
                             leadingIcon = { Icon(Icons.Rounded.Layers, contentDescription = null) },
                             onClick = {
                                 showMenu = false
-                                queueSwitcher?.open(org.tegro.yamp.presentation.queues.QueueSwitcherRequest.AddTo(opened.tracks, playlist.title))
+                                queueSwitcher?.open(org.tegro.yamp.presentation.queues.QueueSwitcherRequest.AddTo(opened.tracks, playlist.title, account))
                             }
                         )
                     }

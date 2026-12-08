@@ -94,7 +94,7 @@ class ScreenInsetsInstrumentedTest {
             SearchScreen(
                 query = "", onQueryChange = {}, results = emptyList(), weeklyHits = tracks.map { it.toTrack() }, trendTracks = tracks.map { it.toTrack() },
                 isSearching = false, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(),
-                onTrackClick = { _, _ -> }, onToggleLike = {}
+                onTrackClick = { _, _, _ -> }, onToggleLike = {}
             )
         }
         assertBelowStatusBar("Search")

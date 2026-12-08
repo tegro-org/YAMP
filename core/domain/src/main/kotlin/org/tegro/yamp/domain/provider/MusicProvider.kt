@@ -7,17 +7,19 @@ import org.tegro.yamp.domain.media.FolderLevel
 import org.tegro.yamp.domain.media.Genre
 import org.tegro.yamp.domain.media.Playlist
 import org.tegro.yamp.domain.media.Track
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.tegro.yamp.domain.queue.MediaRef
+import org.tegro.yamp.domain.queue.TrackRef
 
 /**
  * One signed-in account of a music service (C3, docs/phase-3-providers.md §2). What it can do is grouped into
  * small capabilities; a capability the service lacks is null and the UI hides what needs it. Every call names no
  * account: the provider is the account. Nothing here assumes a server or a network (local files, D25).
  *
- * Capabilities are added as screens move onto the models (steps 12–16), not speculatively: Favorites, playlist
+ * Capabilities are added as screens move onto the models (steps 12–16), not speculatively: favourites, playlist
  * editing, radio, home and folders come with the screens that use them.
  */
 interface MusicProvider {
@@ -29,6 +31,9 @@ interface MusicProvider {
     val library: Library? get() = null
     val search: Search? get() = null
     val catalog: Catalog? get() = null
+
+    /** Liking this account's tracks; null where the service has no likes to write yet: its lists show no heart. */
+    val favorites: Favorites? get() = null
 
     /** Creating, filling, reordering, renaming and deleting playlists; null where the service has no playlists to edit. */
     val playlistEdit: PlaylistEdit? get() = null
@@ -65,6 +70,27 @@ interface Library {
 
     /** [playlist]'s tracks in playlist order. */
     suspend fun playlistTracks(playlist: MediaRef): Outcome<List<Track>>
+}
+
+/**
+ * The account's favourite tracks (docs/one-page-per-section.md, 5a-5). One instance per account. Tracks only for now:
+ * 5b adds albums, artists and playlists, and the other providers. Failures are the kinds of [ProviderError].
+ */
+interface Favorites {
+    /** The liked tracks, live: what a heart shows. The held copy comes first, without a request. */
+    val likedIds: Flow<Set<TrackRef>>
+
+    /** Whether the list was ever read from the service: an empty list that was not is "not loaded", not "nothing liked". */
+    suspend fun isLoaded(): Boolean
+
+    /** Reads the list from the service unless that was done within [maxAgeMs]; true when it changed. */
+    suspend fun refresh(maxAgeMs: Long = 0L): Outcome<Boolean>
+
+    /**
+     * Likes or unlikes [track] (the whole track: the held list shows it at once). Without a connection the change
+     * stands and is sent later ([Outcome.Ok]); a refusal of the service takes it back and answers the error.
+     */
+    suspend fun set(track: Track, liked: Boolean): Outcome<Unit>
 }
 
 /** What a [PlaylistEdit] may be able to do; [PlaylistEdit.supports] says which, per account. */

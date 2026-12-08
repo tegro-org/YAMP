@@ -77,6 +77,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.tegro.yamp.R
+import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.media.Album
 import org.tegro.yamp.domain.media.Artist
 import org.tegro.yamp.domain.media.Track
@@ -90,6 +91,13 @@ import org.tegro.yamp.presentation.hifi.hifiAnodized
 import org.tegro.yamp.presentation.hifi.hifiRecessed
 
 internal enum class SearchFilter { ALL, TRACKS, ARTISTS, ALBUMS }
+
+/** Whose each search result is (D21), index for index with the result lists; empty: not known. */
+data class SearchAccounts(
+    val tracks: List<AccountId> = emptyList(),
+    val artists: List<AccountId> = emptyList(),
+    val albums: List<AccountId> = emptyList()
+)
 
 /**
  * Search: the field is a well cut into the page with the history button in its edge (recent queries pop
@@ -107,7 +115,8 @@ fun SearchScreen(
     currentTrackId: String?,
     isPlaying: Boolean,
     likedTrackIds: Set<String>,
-    onTrackClick: (String, List<Track>) -> Unit,
+    /** A tap on a track of a list; the account is the result's (null: the starter charts, the context's). */
+    onTrackClick: (String, List<Track>, AccountId?) -> Unit,
     onToggleLike: (Track) -> Unit,
     onLoadMoreHits: () -> Unit = {},
     onLoadMoreTrends: () -> Unit = {},
@@ -115,8 +124,8 @@ fun SearchScreen(
     artists: List<Artist> = emptyList(),
     albums: List<Album> = emptyList(),
     history: List<String> = emptyList(),
-    onArtistClick: (Artist) -> Unit = {},
-    onAlbumClick: (Album) -> Unit = {},
+    onArtistClick: (Artist, AccountId?) -> Unit = { _, _ -> },
+    onAlbumClick: (Album, AccountId?) -> Unit = { _, _ -> },
     onRemoveFromHistory: (String) -> Unit = {},
     onClearHistory: () -> Unit = {},
     onSubmit: () -> Unit = {},
@@ -124,7 +133,9 @@ fun SearchScreen(
     /** The results mix providers: provider badges on the rows (D21, D75). */
     badges: Boolean = false,
     /** A Yandex account is signed in: the starter charts come from it; without one a hint shows instead. */
-    yandex: Boolean = true
+    yandex: Boolean = true,
+    /** Whose each result is. */
+    accounts: SearchAccounts = SearchAccounts()
 ) {
     val isLandscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
         android.content.res.Configuration.ORIENTATION_LANDSCAPE
@@ -172,7 +183,7 @@ fun SearchScreen(
                     contentStart = contentStart,
                     contentBottom = contentBottom,
                     columns = if (isLandscape) landscapeColumns(org.tegro.yamp.utils.currentWindowSizeDp().widthDp) else 2,
-                    onTrackClick = onTrackClick,
+                    onTrackClick = { id, list -> onTrackClick(id, list, null) },
                     onLoadMoreHits = onLoadMoreHits,
                     onLoadMoreTrends = onLoadMoreTrends,
                     yandex = yandex
@@ -194,7 +205,8 @@ fun SearchScreen(
                     onToggleLike = onToggleLike,
                     onArtistClick = onArtistClick,
                     onAlbumClick = onAlbumClick,
-                    badges = badges
+                    badges = badges,
+                    accounts = accounts
                 )
             }
         }
