@@ -14,6 +14,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.tegro.yamp.R
 import org.tegro.yamp.domain.media.Track
 import org.tegro.yamp.presentation.common.id
+import org.tegro.yamp.presentation.common.isRadio
 import org.tegro.yamp.domain.media.Playlist
 import org.tegro.yamp.data.updater.UpdateCheckResult
 import org.tegro.yamp.presentation.account.AccountManagementDialog
@@ -63,6 +64,20 @@ internal fun TrackMenuHost(
     val scope = rememberCoroutineScope()
     val track = request.track
     val queueSwitcher = LocalQueueSwitcher.current
+    val downloadsVm: org.tegro.yamp.presentation.download.DownloadsViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
+    val downloadStates by downloadsVm.states.collectAsStateWithLifecycle()
+    val downloadAccount = downloadsVm.accountFor(track, account)
+    val holders by androidx.compose.runtime.produceState(emptyList<org.tegro.yamp.data.cache.DownloadOriginEntity>(), downloadAccount, track, downloadStates) {
+        value = downloadAccount?.let { downloadsVm.holdersOf(it, track.id) }.orEmpty()
+    }
+    val held = org.tegro.yamp.presentation.download.heldText(holders)
+    val downloadMenu = when {
+        downloadAccount == null || downloadAccount.provider == org.tegro.yamp.domain.account.Provider.LOCAL || track.isRadio ->
+            org.tegro.yamp.presentation.main.components.TrackDownloadMenu.Hidden
+        holders.isEmpty() -> org.tegro.yamp.presentation.main.components.TrackDownloadMenu.Start
+        held == null -> org.tegro.yamp.presentation.main.components.TrackDownloadMenu.Remove
+        else -> org.tegro.yamp.presentation.main.components.TrackDownloadMenu.Held(held)
+    }
     val trackLabel = listOfNotNull(track.title.ifEmpty { null }, track.artists.joinToString { it.name }.takeIf { it.isNotBlank() }).joinToString(" · ")
     TrackContextMenu(
         track = track,
@@ -95,6 +110,9 @@ internal fun TrackMenuHost(
                 catalogVm.openTrackArtist(track, account)
             }
         } else null,
+        download = downloadMenu,
+        onDownload = { downloadAccount?.let { downloadsVm.downloadSong(it, track) } },
+        onRemoveDownload = { holders.firstOrNull { it.type == org.tegro.yamp.data.cache.Downloads.SONG }?.let(downloadsVm::askRemove) },
         onOpenAlbum = if (track.album?.ref != null) {
             {
                 onLeavePlayer()

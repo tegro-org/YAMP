@@ -13,9 +13,8 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.tegro.yamp.data.provider.yandex.cache.PlaylistCacheManager
-import org.tegro.yamp.data.download.DownloadScheduler
+import org.tegro.yamp.data.download.DownloadTriggers
 import org.tegro.yamp.data.download.DownloadCleanup
-import org.tegro.yamp.data.download.LikedDownloads
 import org.tegro.yamp.data.network.YandexClients
 import org.tegro.yamp.data.provider.yandex.network.YandexMusicApi
 import org.tegro.yamp.data.player.PlaybackController
@@ -47,8 +46,7 @@ class AccountSessionManager @Inject constructor(
     private val playlistsRepository: UserPlaylistsRepository,
     private val cacheManager: PlaylistCacheManager,
     private val downloadCleanup: DownloadCleanup,
-    private val likedDownloads: LikedDownloads,
-    private val downloadScheduler: DownloadScheduler,
+    private val downloadTriggers: DownloadTriggers,
     private val likedDownloadActivity: org.tegro.yamp.data.download.DownloadActivity,
     private val httpClient: dagger.Lazy<okhttp3.OkHttpClient>,
     private val accountKeys: AccountKeyMigration,
@@ -88,14 +86,10 @@ class AccountSessionManager @Inject constructor(
     private val wavesEnsured = mutableSetOf<AccountId>()
 
     init {
-        // Any account's likes changed by a sync (start, pull, an account entered, its page opened): the files of the
-        // accounts with auto-download on follow (5a-5)
-        // A fresh list also takes what an account no longer likes out of its likes download (the keep rule decides the files)
-        libraryRepository.likesChanged.onEach { account ->
-            runCatching { likedDownloads.reconcileLikes(account) }
-                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it else Log.w(TAG, "Likes of $account not reconciled with its downloads", it) }
-            downloadScheduler.downloadAllLiked(auto = true)
-        }.launchIn(scope)
+        // An account's likes changed by a sync (start, pull, an account entered, its page opened): that account's likes download
+        // follows (5a-6): its fresh list takes back what it lost (the keep rule decides the files), and what is new joins it when
+        // its switch is on. No other account is touched, and nothing stopped is queued again
+        libraryRepository.likesChanged.onEach { account -> downloadTriggers.likesChanged(account) }.launchIn(scope)
         // The user moved into another account by making a queue of it active (D56): show that account's lists
         playbackController.accountEntered.onEach {
             loadCached()

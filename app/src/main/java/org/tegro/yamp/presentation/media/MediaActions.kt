@@ -87,10 +87,53 @@ fun interface MediaMenuLauncher {
 val LocalMediaMenu = staticCompositionLocalOf<MediaMenuLauncher?> { null }
 
 /** What a menu row does with the album's or artist's tracks. */
-enum class MediaAction { PLAY_NOW, SHUFFLE, PLAY_NEXT, ADD_TO_END, ADD_TO_QUEUE, ADD_TO_PLAYLIST }
+enum class MediaAction { PLAY_NOW, SHUFFLE, PLAY_NEXT, ADD_TO_END, ADD_TO_QUEUE, ADD_TO_PLAYLIST, DOWNLOAD }
 
 /** The menu's rows, in order (canvas `AmMenu`). Pure; unit-tested. */
-enum class MediaMenuRow { OPEN_ARTIST, PLAY_NOW, SHUFFLE, PLAY_NEXT, ADD_TO_END, ADD_TO_QUEUE, ADD_TO_PLAYLIST, START_RADIO, PIN, UNPIN, RENAME, DELETE }
+enum class MediaMenuRow {
+    OPEN_ARTIST, PLAY_NOW, SHUFFLE, PLAY_NEXT, ADD_TO_END, ADD_TO_QUEUE, ADD_TO_PLAYLIST, START_RADIO, PIN, UNPIN,
+
+    /** 5a-6: «Download»; the item's progress with its Cancel; «Remove download» (boards `p5-dl-*`). */
+    DOWNLOAD, DOWNLOAD_ACTIVE, REMOVE_DOWNLOAD,
+    RENAME, DELETE
+}
+
+/**
+ * What the item's menu says about its download (docs/downloads.md, "Holding and removing", the Cancel table): nothing for
+ * This device; «Download» when this account has no download of it; «Downloading 12 of 40» / «Waiting for its turn» with Cancel
+ * while songs are fetched or wait, with «Remove download» beside it once the first run has ended; «Remove download» otherwise.
+ */
+data class ItemDownloadMenu(
+    val start: Boolean = false,
+    val active: org.tegro.yamp.data.download.ItemState? = null,
+    val remove: Boolean = false
+) {
+    companion object {
+        val Hidden = ItemDownloadMenu()
+    }
+}
+
+/** The origin type an item menu's target is downloaded as. */
+fun MediaTarget.downloadType(): String = when {
+    isArtist -> org.tegro.yamp.data.cache.Downloads.ARTIST
+    isFolder -> org.tegro.yamp.data.cache.Downloads.FOLDER
+    isPlaylist -> org.tegro.yamp.data.cache.Downloads.PLAYLIST
+    else -> org.tegro.yamp.data.cache.Downloads.ALBUM
+}
+
+/** [target]'s download menu for [account] from the items [states]: its own account's origin only. */
+fun itemDownloadMenu(
+    target: MediaTarget,
+    account: org.tegro.yamp.domain.account.AccountId?,
+    states: List<org.tegro.yamp.data.download.ItemState>
+): ItemDownloadMenu {
+    // This device has nothing about downloads: its files are on the device already
+    if (account == null || account.provider == Provider.LOCAL || target.provider == Provider.LOCAL) return ItemDownloadMenu.Hidden
+    val type = target.downloadType()
+    val state = states.firstOrNull { it.origin.account == account.value && it.origin.type == type && it.origin.itemRef == target.ref.value }
+        ?: return ItemDownloadMenu(start = true)
+    return if (state.active) ItemDownloadMenu(active = state, remove = state.firstRunEnded) else ItemDownloadMenu(remove = true)
+}
 
 /**
  * The rows for [target]: "Play next" and "Add to end" only when the active queue can take its tracks (D84) — else
@@ -101,16 +144,24 @@ fun mediaMenuRows(
     target: MediaTarget,
     fitsActiveQueue: Boolean,
     /** The target's own account can take tracks into a playlist (its capability's ADD); the default is the old rule. */
-    canAddToPlaylist: Boolean = target.provider != Provider.LOCAL
+    canAddToPlaylist: Boolean = target.provider != Provider.LOCAL,
+    /** The item's download rows (5a-6); hidden by default (This device, previews). */
+    download: ItemDownloadMenu = ItemDownloadMenu.Hidden
 ): List<MediaMenuRow> = buildList {
+    fun downloadRows() {
+        if (download.start) add(MediaMenuRow.DOWNLOAD)
+        if (download.active != null) add(MediaMenuRow.DOWNLOAD_ACTIVE)
+        if (download.remove) add(MediaMenuRow.REMOVE_DOWNLOAD)
+    }
     if (target.isPlaylist) {
-        // A playlist's row menu (canvas `p5-pl-menu`): the queue actions, then what its account supports; no Download (5a-6)
+        // A playlist's row menu (canvas `p5-pl-menu`, `p5-dl-menu-playlist`): the queue actions, Download, then what its account supports
         add(MediaMenuRow.PLAY_NOW)
         if (fitsActiveQueue) {
             add(MediaMenuRow.PLAY_NEXT)
             add(MediaMenuRow.ADD_TO_END)
         }
         add(MediaMenuRow.ADD_TO_QUEUE)
+        downloadRows()
         if (PlaylistOp.RENAME in target.playlistOps) add(MediaMenuRow.RENAME)
         if (PlaylistOp.DELETE in target.playlistOps) add(MediaMenuRow.DELETE)
         return@buildList
@@ -128,6 +179,7 @@ fun mediaMenuRows(
     if (canAddToPlaylist) add(MediaMenuRow.ADD_TO_PLAYLIST)
     if (target.provider == Provider.YANDEX) add(MediaMenuRow.START_RADIO)
     if (target.isFolder) add(if (target.pinned) MediaMenuRow.UNPIN else MediaMenuRow.PIN)
+    downloadRows()
 }
 
 /**

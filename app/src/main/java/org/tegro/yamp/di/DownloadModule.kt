@@ -8,6 +8,8 @@ import org.tegro.yamp.data.account.AccountContext
 import org.tegro.yamp.data.download.DownloadAccounts
 import org.tegro.yamp.data.download.LikesRead
 import org.tegro.yamp.data.download.LikesReader
+import org.tegro.yamp.data.download.PlaybackGate
+import org.tegro.yamp.data.player.PlaybackController
 import org.tegro.yamp.data.provider.jellyfin.JellyfinAccountStore
 import org.tegro.yamp.data.provider.yandex.repository.LibraryRepository
 import org.tegro.yamp.domain.account.AccountId
@@ -24,6 +26,23 @@ object DownloadModule {
     fun provideLikesReader(library: LibraryRepository): LikesReader = LikesReader { account ->
         library.likedIdsOrNull(account)?.let { LikesRead.Ok(it) } ?: LikesRead.Unreadable
     }
+
+    /**
+     * The downloader never starts a file while playback needs the line: playing, and the playing track not whole on disk yet or
+     * just opened or buffering (docs/downloads.md, "Not starving playback"). Read from what the controller already exposes; the
+     * controller is not touched.
+     */
+    @Provides
+    @Singleton
+    fun providePlaybackGate(controller: dagger.Lazy<PlaybackController>): PlaybackGate = PlaybackGate {
+        val player = controller.get()
+        fun busy() = player.isPlaying.value &&
+            (player.isBuffering.value || player.progress.value < TRACK_SETTLE_MS || player.bufferedProgress.value != Long.MAX_VALUE)
+        while (busy()) kotlinx.coroutines.delay(GATE_POLL_MS)
+    }
+
+    private const val TRACK_SETTLE_MS = 3_000L
+    private const val GATE_POLL_MS = 2_000L
 
     @Provides
     @Singleton

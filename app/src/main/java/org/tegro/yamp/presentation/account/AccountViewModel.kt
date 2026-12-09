@@ -28,7 +28,7 @@ class AccountViewModel @Inject constructor(
     private val playbackController: org.tegro.yamp.data.player.PlaybackController,
     private val accountContextRef: org.tegro.yamp.data.account.AccountContext,
     private val settings: org.tegro.yamp.domain.repository.SettingsRepository,
-    private val downloadScheduler: org.tegro.yamp.data.download.DownloadScheduler,
+    private val downloadTriggers: org.tegro.yamp.data.download.DownloadTriggers,
     localOverview: org.tegro.yamp.data.provider.local.LocalOverviewModel,
     plusGate: org.tegro.yamp.data.account.PlusGate
 ) : ViewModel() {
@@ -61,7 +61,7 @@ class AccountViewModel @Inject constructor(
     fun setAutoDownload(account: String, enabled: Boolean) {
         viewModelScope.launch {
             settings.setAccountAutoDownload(account, enabled)
-            if (enabled) downloadScheduler.downloadAllLiked(auto = true)
+            if (enabled) downloadTriggers.switchTurnedOn(org.tegro.yamp.domain.account.AccountId(account))
         }
     }
 

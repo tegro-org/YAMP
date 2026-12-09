@@ -23,7 +23,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import org.tegro.yamp.data.account.AccountSessionManager
 import org.tegro.yamp.data.download.DownloadQueueState
-import org.tegro.yamp.data.download.DownloadScheduler
+import org.tegro.yamp.data.download.DownloadTriggers
+import org.tegro.yamp.data.download.ItemDownloads
+import org.tegro.yamp.data.download.ItemPhase
 import org.tegro.yamp.data.provider.yandex.toTrack
 import org.tegro.yamp.domain.media.Track
 import org.tegro.yamp.presentation.common.id
@@ -58,7 +60,8 @@ class MainViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val libraryRepository: LibraryRepository,
     private val downloadManager: TrackDownloadManager,
-    private val downloadScheduler: DownloadScheduler,
+    private val downloadTriggers: DownloadTriggers,
+    private val itemDownloads: ItemDownloads,
     networkMonitor: org.tegro.yamp.data.network.NetworkMonitor,
     private val reactions: org.tegro.yamp.data.player.TrackReactions,
     private val playRequests: PlayRequests,
@@ -118,12 +121,29 @@ class MainViewModel @Inject constructor(
             .launchIn(viewModelScope)
     }
 
-    val isDownloadingAll: StateFlow<Boolean> = downloadScheduler.isDownloadingAll
+    /** The likes / favourites downloads of every account (the library's «Download all collection»), as one activity. */
+    private val likesItems = itemDownloads.items.map { list -> list.filter { it.isLikes } }
+
+    val isDownloadingAll: StateFlow<Boolean> = likesItems.map { list -> list.any { it.active } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
-    val downloadAllState: StateFlow<DownloadQueueState> = downloadScheduler.downloadAllState
-        .stateIn(viewModelScope, SharingStarted.Eagerly, DownloadQueueState.IDLE)
+    val downloadAllState: StateFlow<DownloadQueueState> = likesItems.map { list ->
+        when {
+            list.any { it.phase == ItemPhase.RUNNING } -> DownloadQueueState.RUNNING
+            list.any { it.active } -> DownloadQueueState.WAITING
+            else -> DownloadQueueState.IDLE
+        }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, DownloadQueueState.IDLE)
     val downloadedTrackIds: StateFlow<Set<String>> = downloadManager.downloadedTrackIds
-    val downloadProgress = downloadManager.downloadProgress
+    /** How far the likes downloads are together: files through, files in all, the one being fetched. */
+    val downloadProgress: StateFlow<org.tegro.yamp.data.network.DownloadProgressInfo?> = likesItems.map { list ->
+        val active = list.filter { it.active }
+        if (active.isEmpty()) null else {
+            val running = active.firstOrNull { it.phase == ItemPhase.RUNNING }
+            org.tegro.yamp.data.network.DownloadProgressInfo(
+                active.sumOf { it.done }, active.sumOf { it.total }, running?.currentTitle.orEmpty(), running?.currentArtist.orEmpty()
+            )
+        }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val steeringWheelOnLeft: StateFlow<Boolean> = settingsRepository.steeringWheelOnLeft
         .stateIn(viewModelScope, SharingStarted.Eagerly, SettingsRepository.DEFAULT_STEERING_WHEEL_ON_LEFT)
@@ -178,7 +198,7 @@ class MainViewModel @Inject constructor(
 
         // Once per start: favourites set on a Jellyfin server (YAMP cannot set them) and likes from other devices
         // arrive for the accounts with auto-download on; nothing runs for the others
-        viewModelScope.launch { downloadScheduler.downloadAllLiked(auto = true) }
+        downloadTriggers.onStart()
 
         // Cached library instantly, then exactly one network sync per authorization
         viewModelScope.launch {
@@ -192,6 +212,9 @@ class MainViewModel @Inject constructor(
     // region Library actions
 
     /** Pull-to-refresh and the Library tab: sync likes (joins a sync already running). */
+    /** Pull-to-refresh also reads the downloads again: failed songs are queued, items refreshed (docs/downloads.md). */
+    fun pullDownloads() = downloadTriggers.onPull()
+
     fun loadLikedTracks() {
         viewModelScope.launch { session.syncLikes() }
     }
@@ -212,16 +235,6 @@ class MainViewModel @Inject constructor(
     fun dislikeTrack(track: Track) {
         if (track.ref.service != org.tegro.yamp.domain.account.Provider.YANDEX && !track.isRadio) return
         reactions.dislike(track)
-    }
-
-    /** Offline downloads run in WorkManager: they continue after the app is closed. */
-    fun downloadAllLikedTracks() {
-        viewModelScope.launch { downloadScheduler.downloadAllLiked() }
-    }
-
-    fun cancelDownloadAll() {
-        downloadScheduler.cancelAll()
-        downloadManager.setDownloadProgress(null)
     }
 
     /** What plays now and what the server offered, for the quality details in the player. */

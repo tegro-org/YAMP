@@ -5,7 +5,7 @@ import kotlinx.coroutines.CancellationException
 import android.util.Log
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.launchIn
-import org.tegro.yamp.data.download.DownloadScheduler
+import org.tegro.yamp.data.download.DownloadTriggers
 import org.tegro.yamp.data.download.LikedDownloads
 import org.tegro.yamp.data.provider.ProviderRegistry
 import org.tegro.yamp.data.provider.yandex.editErrorOf
@@ -61,7 +61,7 @@ class TrackReactions internal constructor(
         radioRepository: RadioRepository,
         playbackController: PlaybackController,
         likedDownloads: LikedDownloads,
-        downloadScheduler: DownloadScheduler,
+        downloadTriggers: DownloadTriggers,
         registry: ProviderRegistry,
         authRepository: AuthRepository
     ) : this(
@@ -74,8 +74,10 @@ class TrackReactions internal constructor(
         },
         object : ReactionDownloads {
             override suspend fun remove(trackId: String, by: AccountId?) = likedDownloads.removeUnlessLiked(trackId, by)
-            override suspend fun download(trackId: String, account: AccountId?) =
-                downloadScheduler.downloadTrack(trackId, account, auto = true)
+            override suspend fun download(trackId: String, account: AccountId?) {
+                // A new like joins the end of the queue when the account's switch is on (docs/downloads.md, "What runs when")
+                (account ?: authRepository.getActiveAccount()?.accountId())?.let(downloadTriggers::liked)
+            }
         },
         { registry.provider(it)?.favorites },
         { authRepository.getActiveAccount()?.accountId() }

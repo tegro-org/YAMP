@@ -233,7 +233,7 @@ class CatalogViewModel internal constructor(
         jellyfinAccounts: JellyfinAccountStore,
         folderPins: org.tegro.yamp.data.folders.FolderPins,
         downloadManager: org.tegro.yamp.data.network.TrackDownloadManager,
-        downloadScheduler: org.tegro.yamp.data.download.DownloadScheduler,
+        itemDownloads: org.tegro.yamp.data.download.ItemDownloads,
         accountContext: org.tegro.yamp.data.account.AccountContext,
         networkMonitor: org.tegro.yamp.data.network.NetworkMonitor,
         authRepository: org.tegro.yamp.domain.repository.AuthRepository,
@@ -247,7 +247,7 @@ class CatalogViewModel internal constructor(
                 playbackController.playTrack(trackId, tracks, source)
             override fun playAllLiked(shuffle: Boolean) = playbackController.playAllLikedTracks(shuffle)
         },
-        playRequests, registry, jellyfinAccounts, folderPins, AppCatalogDownloads(downloadManager, downloadScheduler),
+        playRequests, registry, jellyfinAccounts, folderPins, AppCatalogDownloads(downloadManager, itemDownloads),
         accountContext, networkMonitor.isConnectedFlow,
         authRepository.allAccounts.map { list -> list.filter { it.plusMissing }.map { it.accountId().value }.toSet() },
         savedState
@@ -418,13 +418,6 @@ class CatalogViewModel internal constructor(
         if (registry.provider(account) == null) return emptyList()
         return listOf(newState(CatalogPage.Browse(kind, saved.get<String>(KEY_TITLE).orEmpty(), account)))
     }
-
-    /** The header button of a Liked / Favourites page: this account's alone. */
-    fun downloadLikes(account: AccountId) {
-        viewModelScope.launch { downloads.download(account) }
-    }
-
-    fun cancelDownload(account: AccountId) = downloads.cancel(account)
 
     /**
      * What a page on the stack follows, one watcher per page. A Playlists page follows its account's `changes` (5a-4):

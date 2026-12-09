@@ -262,8 +262,10 @@ internal fun LibraryTab(
     historyVm: org.tegro.yamp.presentation.history.HistoryViewModel = hiltViewModel(),
     /** Opens a page of the catalog stack: an account's browse list or its Folders (gap (e)). */
     onOpenPage: (org.tegro.yamp.presentation.catalog.CatalogPage) -> Unit = {},
-    jellyfinVm: org.tegro.yamp.presentation.catalog.JellyfinLibraryViewModel = hiltViewModel()
+    jellyfinVm: org.tegro.yamp.presentation.catalog.JellyfinLibraryViewModel = hiltViewModel(),
+    downloadsVm: org.tegro.yamp.presentation.download.DownloadsViewModel = hiltViewModel()
 ) {
+    val downloadAllTitle = androidx.compose.ui.res.stringResource(org.tegro.yamp.R.string.settings_download_all)
     val sections by jellyfinVm.sections.collectAsStateWithLifecycle()
     val refreshing by jellyfinVm.refreshing.collectAsStateWithLifecycle()
     val accountTags by viewModel.accountTags.collectAsStateWithLifecycle()
@@ -338,7 +340,7 @@ internal fun LibraryTab(
             onListeningHistoryChange = settingsVm::setListeningHistory,
             onStreamCacheChange = settingsVm::setStreamCacheMb,
             onClearStreamCache = settingsVm::clearStreamCache,
-            onDownloadAll = { viewModel.downloadAllLikedTracks() },
+            onDownloadAll = { downloadsVm.downloadAll(downloadAllTitle) },
             onUpgradeDownloads = settingsVm::upgradeDownloads,
             onDownloadsOnCardChange = settingsVm::setDownloadsOnCard,
             onClearDownloads = { viewModel.clearMusicCache() },
@@ -369,11 +371,11 @@ internal fun LibraryTab(
         onTrackClick = { id -> viewModel.playTrack(id, tracks, PlaylistSource.LIBRARY) },
         onPlayAllClick = { viewModel.playAllLikedTracks() },
         onShuffleClick = { viewModel.shuffleLikedTracks() },
-        onDownloadAllClick = { viewModel.downloadAllLikedTracks() },
-        onCancelDownload = { viewModel.cancelDownloadAll() },
+        onDownloadAllClick = { downloadsVm.downloadAll(downloadAllTitle) },
+        onCancelDownload = { downloadsVm.cancelAllLikes() },
         settings = settings,
         settingsActions = settingsActions,
-        onRefresh = { jellyfinVm.refresh(); viewModel.loadLikedTracks() },
+        onRefresh = { jellyfinVm.refresh(); viewModel.loadLikedTracks(); viewModel.pullDownloads() },
         isRefreshing = refreshing,
         hasActiveTrack = now.hasTrack,
         playlists = userPlaylists,

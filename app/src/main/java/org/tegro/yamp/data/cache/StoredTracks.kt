@@ -157,6 +157,10 @@ object Downloads {
     /** An artist origin's `expand` for the "Popular" choice: it changes by itself and absorbs nothing. */
     const val EXPAND_POPULAR = "POPULAR"
 
+    /** An artist origin's `expand`: every release in release order (`ALBUMS`), and with singles, compilations and appearances. */
+    const val EXPAND_ALBUMS = "ALBUMS"
+    const val EXPAND_EXTRAS = "ALBUMS_EXTRAS"
+
     /** The origins that absorb earlier single-song downloads once every one of their songs is down. */
     fun absorbs(type: String, expand: String?): Boolean =
         type == ALBUM || type == PLAYLIST || type == FOLDER || type == ARTIST && expand != EXPAND_POPULAR
@@ -192,6 +196,11 @@ data class MembersChange(
     /** `SONG` origins of the same account that the item absorbed. */
     val absorbed: List<Long>
 )
+
+/** How many members of one origin are in each state (a member with no row counts as pending-less, not done). */
+data class OriginCount(val originId: Long, val total: Int, val done: Int, val pending: Int, val failed: Int, val bytes: Long)
+
+private const val STOP_CHUNK = 500
 
 /** A file now at [location] with [bytes] on disk. */
 data class MovedFile(val trackId: String, val location: String, val bytes: Long)
@@ -348,7 +357,46 @@ interface DownloadDao {
     @Query("SELECT DISTINCT originId FROM download_members WHERE trackId = :trackId")
     fun originsHolding(trackId: String): List<Long>
 
+    /** One origin's counts, by member state: what progress, the item's menu and its Cancel read. */
+    @Query(
+        "SELECT m.originId AS originId, COUNT(*) AS total, " +
+            "SUM(CASE WHEN s.state = 'DONE' THEN 1 ELSE 0 END) AS done, " +
+            "SUM(CASE WHEN s.state = 'PENDING' THEN 1 ELSE 0 END) AS pending, " +
+            "SUM(CASE WHEN s.state = 'FAILED' THEN 1 ELSE 0 END) AS failed, " +
+            "COALESCE(SUM(CASE WHEN s.state = 'DONE' THEN s.bytes ELSE 0 END), 0) AS bytes " +
+            "FROM download_members m LEFT JOIN stored_tracks s ON s.trackId = m.trackId AND s.kind = 'DOWNLOAD' GROUP BY m.originId"
+    )
+    fun originCounts(): List<OriginCount>
+
+    /** Every failed row that some origin holds goes to the end of the queue (app start, pull-to-refresh). */
+    @Query(
+        "UPDATE stored_tracks SET state = 'PENDING', updatedAt = :now WHERE kind = 'DOWNLOAD' AND state = 'FAILED' " +
+            "AND trackId IN (SELECT trackId FROM download_members)"
+    )
+    fun requeueFailed(now: Long): Int
+
+    /** Of [trackIds] the queued rows are marked failed: what a stop leaves behind (read as failed songs with «Retry»). */
+    @Query("UPDATE stored_tracks SET state = 'FAILED' WHERE kind = 'DOWNLOAD' AND state = 'PENDING' AND trackId IN (:trackIds)")
+    fun failPending(trackIds: List<String>): Int
+
+    /** The queued rows with the accounts of their members, oldest first: the worker's list. */
+    @Query(
+        "SELECT s.* FROM stored_tracks s WHERE s.kind = 'DOWNLOAD' AND s.state = 'PENDING' " +
+            "AND EXISTS (SELECT 1 FROM download_members m WHERE m.trackId = s.trackId) " +
+            "ORDER BY s.updatedAt, (SELECT MIN(m.originId) FROM download_members m WHERE m.trackId = s.trackId), " +
+            "(SELECT MIN(m.position) FROM download_members m WHERE m.trackId = s.trackId)"
+    )
+    fun pendingHeld(): List<StoredTrackEntity>
+
     // --- rules ---
+
+    /**
+     * Stop (user, 2026-12-09): the origin's queued rows that no other origin holds, except [current] (the file being fetched,
+     * which finishes), are marked failed so the worker leaves them. Nothing is removed. How many were stopped.
+     */
+    @Transaction
+    fun stop(originId: Long, current: String?): Int =
+        exclusiveMembers(originId).filter { it != current }.chunked(STOP_CHUNK).sumOf { failPending(it) }
 
     /** The origin of [hold], made or updated (title, expansion). */
     @Transaction
@@ -374,10 +422,15 @@ interface DownloadDao {
      * is finished.
      */
     @Transaction
-    fun setMembers(originId: Long, tracks: List<DownloadTrack>, now: Long, queue: Boolean): MembersChange? {
+    fun setMembers(originId: Long, tracks: List<DownloadTrack>, now: Long, queue: Boolean): MembersChange? =
+        setMembers(originId, tracks, now, queue, requeue = queue)
+
+    /** As above; with [requeue] off a `FAILED` row stays failed (a stopped item is not queued again by a sync, only at app start or a pull). */
+    @Transaction
+    fun setMembers(originId: Long, tracks: List<DownloadTrack>, now: Long, queue: Boolean, requeue: Boolean): MembersChange? {
         val origin = originById(originId) ?: return null
         val unique = tracks.distinctBy { it.trackId }
-        val kept = unique.filter { track -> touchRow(track, origin.account, now, queue) }
+        val kept = unique.filter { track -> touchRow(track, origin.account, now, queue, requeue) }
         val previous = memberIds(originId)
         clearMembers(originId)
         putMembers(kept.mapIndexed { at, track -> DownloadMemberEntity(originId, track.trackId, at) })
@@ -387,10 +440,16 @@ interface DownloadDao {
 
     /** Adds [tracks] to the members of [originId], after the ones it has; nothing is removed. Null when it no longer exists. */
     @Transaction
-    fun addMembers(originId: Long, tracks: List<DownloadTrack>, now: Long, queue: Boolean): MembersChange? {
+    fun addMembers(originId: Long, tracks: List<DownloadTrack>, now: Long, queue: Boolean): MembersChange? =
+        addMembers(originId, tracks, now, queue, requeue = queue)
+
+    @Transaction
+    fun addMembers(originId: Long, tracks: List<DownloadTrack>, now: Long, queue: Boolean, requeue: Boolean): MembersChange? {
         val origin = originById(originId) ?: return null
         val have = memberIds(originId).toSet()
-        val fresh = tracks.distinctBy { it.trackId }.filter { it.trackId !in have }.filter { touchRow(it, origin.account, now, queue) }
+        val fresh = tracks.distinctBy { it.trackId }.filter { it.trackId !in have }.filter { touchRow(it, origin.account, now, queue, requeue) }
+        // A member already there that failed or was stopped: queued again only when asked (app start, a pull, «Retry»)
+        if (requeue) tracks.filter { it.trackId in have }.forEach { touchRow(it, origin.account, now, queue, requeue) }
         val first = lastPosition(originId) + 1
         putMembers(fresh.mapIndexed { at, track -> DownloadMemberEntity(originId, track.trackId, first + at) })
         return MembersChange(emptyList(), absorb(originId))
@@ -532,14 +591,14 @@ private fun refreshed(row: StoredTrackEntity, track: DownloadTrack): StoredTrack
 
 
 /** Makes the row [track] needs; false when it cannot be a member (no row and no [queue]). */
-private fun DownloadDao.touchRow(track: DownloadTrack, account: String, now: Long, queue: Boolean): Boolean {
+private fun DownloadDao.touchRow(track: DownloadTrack, account: String, now: Long, queue: Boolean, requeue: Boolean): Boolean {
     val row = row(track.trackId)
     when {
         row == null -> {
             if (!queue) return false
             upsertRow(newRow(track, Downloads.PENDING, account, now))
         }
-        row.state == Downloads.FAILED && queue -> upsertRow(refreshed(row, track).copy(state = Downloads.PENDING, updatedAt = now))
+        row.state == Downloads.FAILED && requeue -> upsertRow(refreshed(row, track).copy(state = Downloads.PENDING, updatedAt = now))
         else -> refreshed(row, track).let { if (it != row) upsertRow(it) }
     }
     return true

@@ -303,6 +303,33 @@ class ScreenshotTest {
         snap("playlist")
     }
 
+    /** 5a-6, boards `p5-dl-menu-track`, `p5-dl-track-song`, `p5-dl-track-held`, `p5-dl-track-held-likes`: the track menu's download rows. */
+    private fun trackMenuWith(download: org.tegro.yamp.presentation.main.components.TrackDownloadMenu, liked: Boolean = false) = show {
+        TrackContextMenu(
+            track = shown[0], inPlaylist = null, playlists = playlists, isLiked = liked,
+            startWithPlaylists = false, onDismiss = {}, onPlayNext = {}, onToggleLike = {}, onAddTo = {},
+            onCreatePlaylist = {}, onRemoveFromPlaylist = {}, onOpenArtist = {}, onOpenAlbum = {}, download = download
+        )
+    }
+
+    @Test
+    fun trackMenuDownload() {
+        trackMenuWith(org.tegro.yamp.presentation.main.components.TrackDownloadMenu.Start)
+        snapScreen("track_menu_download")
+    }
+
+    @Test
+    fun trackMenuRemoveDownload() {
+        trackMenuWith(org.tegro.yamp.presentation.main.components.TrackDownloadMenu.Remove)
+        snapScreen("track_menu_download_song")
+    }
+
+    @Test
+    fun trackMenuHeldByAnAlbum() {
+        trackMenuWith(org.tegro.yamp.presentation.main.components.TrackDownloadMenu.Held("Downloaded with Album ‘Night Drive’ and Likes"), liked = true)
+        snapScreen("track_menu_download_held")
+    }
+
     @Test
     fun trackMenu() {
         show {

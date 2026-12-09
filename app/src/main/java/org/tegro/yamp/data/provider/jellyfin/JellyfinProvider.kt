@@ -73,6 +73,13 @@ class JellyfinProvider(
                 is Outcome.Ok -> Outcome.Ok(page.value.tracks)
                 is Outcome.Err -> page
             }
+
+        /** The server's list of this call, never the copy kept for an unreachable server. */
+        override suspend fun playlistTracksFresh(playlist: MediaRef): Outcome<List<Track>> =
+            when (val page = lib.playlist(playlist.id, fresh = true)) {
+                is Outcome.Ok -> Outcome.Ok(page.value.tracks)
+                is Outcome.Err -> page
+            }
     }
 
     /** Editing the account's playlists on the server (the track's own account only, D84), by the server's version. */
@@ -90,6 +97,8 @@ class JellyfinProvider(
         override suspend fun album(album: MediaRef): Outcome<Album> = lib.album(album.id)
         override suspend fun artist(artist: MediaRef): Outcome<ArtistPage> = lib.artist(artist.id)
         override suspend fun playlist(playlist: MediaRef): Outcome<Playlist> = lib.playlist(playlist.id)
+        override suspend fun albumFresh(album: MediaRef): Outcome<Album> = lib.album(album.id, fresh = true)
+        override suspend fun artistFresh(artist: MediaRef): Outcome<ArtistPage> = lib.artist(artist.id, fresh = true)
     }
 
     override val browse: Browse = object : Browse {
@@ -107,6 +116,7 @@ class JellyfinProvider(
         override suspend fun root(): Outcome<FolderLevel> = lib.folderRoot()
         override suspend fun level(folder: MediaRef): Outcome<FolderLevel> = lib.folderLevel(folder.id)
         override suspend fun tracks(folder: MediaRef): Outcome<List<Track>> = lib.folderTracks(folder.id)
+        override suspend fun tracksFresh(folder: MediaRef): Outcome<List<Track>> = lib.folderTracks(folder.id, fresh = true)
     }
 
     /** No resolver given (tests of the library alone): the controller gets "unavailable", never a wrong link. */

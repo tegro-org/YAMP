@@ -925,4 +925,56 @@
     <string name="plus_notice_title">%1$s is added</string>
     <string name="plus_notice_text">Its Yandex music and FM radio won’t play until the subscription is active. Its likes, playlists and queues are kept.</string>
     <string name="plus_notice_ok">OK</string>
+
+    <!-- Per-item downloads (5a-6, docs/downloads.md): the menus, the size popup, the Cancel prompt, the removal confirmations -->
+    <string name="download_row">Download</string>
+    <string name="download_row_remove">Remove download</string>
+    <string name="download_row_progress">Downloading %1$d of %2$d</string>
+    <string name="download_row_cancel">Cancel</string>
+    <string name="download_counting">Counting…</string>
+    <string name="download_size_line">%1$s, about %2$s</string>
+    <plurals name="download_already">
+        <item quantity="one">%1$d already on the device</item>
+        <item quantity="other">%1$d already on the device</item>
+    </plurals>
+    <string name="download_free">%1$s free on the device</string>
+    <string name="download_not_enough">Not enough space: %1$s free on the device. Nothing is downloaded.</string>
+    <string name="download_mobile_too">Downloads use mobile data too.</string>
+    <string name="download_close">Close</string>
+    <string name="download_artist_title">Download %1$s</string>
+    <string name="download_continue">Continue</string>
+    <string name="download_msg_nothing">Nothing to download</string>
+    <string name="download_stop_title">Stop downloading?</string>
+    <string name="download_stop_keep">Stop and keep what’s downloaded</string>
+    <string name="download_stop_later">The rest downloads later</string>
+    <string name="download_stop_remove">Remove all downloaded songs</string>
+    <string name="download_stop_likes_off">Removing also turns off auto-download of %1$s’s likes.</string>
+    <string name="download_stop_favourites_off">Removing also turns off auto-download of %1$s’s favourites.</string>
+    <string name="download_held_with">Downloaded with %1$s</string>
+    <string name="download_held_and">%1$s and %2$s</string>
+    <string name="download_type_album">Album ‘%1$s’</string>
+    <string name="download_type_artist">Artist ‘%1$s’</string>
+    <string name="download_type_playlist">Playlist ‘%1$s’</string>
+    <string name="download_type_folder">Folder ‘%1$s’</string>
+    <string name="download_type_song">Song ‘%1$s’</string>
+    <string name="download_type_likes">Likes</string>
+    <string name="download_type_favourites">Favourites</string>
+    <string name="download_likes_of">Likes · %1$s</string>
+    <string name="download_favourites_of">Favourites · %1$s</string>
+    <string name="download_remove_album">Remove the download of album “%1$s”?</string>
+    <string name="download_remove_artist">Remove the download of artist “%1$s”?</string>
+    <string name="download_remove_playlist">Remove the download of playlist “%1$s”?</string>
+    <string name="download_remove_folder">Remove the download of folder “%1$s”?</string>
+    <string name="download_remove_song">Remove the download of song “%1$s”?</string>
+    <string name="download_remove_likes">Remove the downloads of Likes?</string>
+    <string name="download_remove_favourites">Remove the downloads of Favourites?</string>
+    <string name="download_remove_frees">Frees about %1$s.</string>
+    <string name="download_remove_keeps">Tracks another download holds, or another account likes, stay on the device.</string>
+    <string name="download_remove_likes_off">Auto-download of %1$s’s likes is switched off too — otherwise the next sync would bring them back. You can turn it on again in the account’s settings.</string>
+    <string name="download_remove_action">Remove</string>
+    <string name="download_item_album">Album ‘%1$s’</string>
+    <string name="download_item_artist">Artist ‘%1$s’</string>
+    <string name="download_item_playlist">Playlist ‘%1$s’</string>
+    <string name="download_item_folder">Folder ‘%1$s’</string>
+    <string name="download_item_song">Song ‘%1$s’</string>
 </resources>

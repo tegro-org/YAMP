@@ -30,17 +30,8 @@ internal class RecordingCatalogPlayer(private val played: MutableList<String>) :
 internal class FakeCatalogDownloads : CatalogDownloads {
     override val savedIds = MutableStateFlow<Set<String>>(emptySet())
     private val runs = mutableMapOf<AccountId, MutableStateFlow<PageDownload>>()
-    val calls = java.util.concurrent.CopyOnWriteArrayList<String>()
 
     fun run(account: AccountId): MutableStateFlow<PageDownload> = synchronized(runs) { runs.getOrPut(account) { MutableStateFlow(PageDownload()) } }
 
     override fun of(account: AccountId): Flow<PageDownload> = run(account)
-
-    override suspend fun download(account: AccountId) {
-        calls += "download ${account.value}"
-    }
-
-    override fun cancel(account: AccountId) {
-        calls += "cancel ${account.value}"
-    }
 }

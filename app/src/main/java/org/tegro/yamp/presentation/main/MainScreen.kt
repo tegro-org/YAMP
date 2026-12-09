@@ -136,7 +136,8 @@ fun MainScreen(
     updateVm: UpdateViewModel = hiltViewModel(),
     catalogVm: CatalogViewModel = hiltViewModel(),
     crashVm: CrashLogViewModel = hiltViewModel(),
-    queuesVm: QueueSwitcherViewModel = hiltViewModel()
+    queuesVm: QueueSwitcherViewModel = hiltViewModel(),
+    downloadsVm: org.tegro.yamp.presentation.download.DownloadsViewModel = hiltViewModel()
 ) {
     val currentTrack by viewModel.currentTrack.collectAsStateWithLifecycle()
     val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
@@ -285,8 +286,8 @@ fun MainScreen(
             playlistOps = playlistsVm::supports,
             playlistReason = playlistsVm::unavailableReason,
             onCreatePlaylist = { account, title -> playlistsVm.create(title, account = account) },
-            onDownloadLikes = catalogVm::downloadLikes,
-            onCancelDownload = catalogVm::cancelDownload
+            onDownloadLikes = downloadsVm::downloadLikes,
+            onCancelDownload = downloadsVm::cancelLikes
         )
     }
     val folderActions = remember(catalogVm) {
@@ -646,6 +647,7 @@ fun MainScreen(
                     )
                 }
                 QueueSwitcherHost(queuesVm, snackbar)
+                org.tegro.yamp.presentation.download.DownloadHost(downloadsVm, snackbar)
                 PlusHost(viewModel, plusBlock, snackbar)
                 UpdateHost(updateVm)
                 AccountHost(

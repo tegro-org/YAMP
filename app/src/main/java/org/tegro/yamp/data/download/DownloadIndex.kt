@@ -28,6 +28,18 @@ import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** An item the user chose (or an account's likes) with its counts: what progress, menus and Settings rows read. */
+data class OriginState(
+    val origin: DownloadOriginEntity,
+    val total: Int,
+    val done: Int,
+    val pending: Int,
+    val failed: Int,
+    val bytes: Long
+) {
+    val id: Long get() = origin.id
+}
+
 /**
  * What is a download, why, and where its bytes are (5a-6, docs/downloads.md): the `DOWNLOAD` rows of the cache database
  * ([DownloadDao]) with the sets every reader asks, held in memory so no row, scan or `stat` is needed on the main thread
@@ -65,6 +77,11 @@ class DownloadIndex internal constructor(
     /** Σ bytes of those tracks: the Downloads total, files held by a like alone included. */
     val sizeBytes: StateFlow<Long> = _sizeBytes.asStateFlow()
 
+    private val _origins = MutableStateFlow<List<OriginState>>(emptyList())
+
+    /** Every item with its counts, refreshed with the rows (after each write): progress and the items' menus. */
+    val origins: StateFlow<List<OriginState>> = _origins.asStateFlow()
+
     @Volatile
     private var owners: Map<String, Set<String>> = emptyMap()
 
@@ -94,6 +111,11 @@ class DownloadIndex internal constructor(
             onLoaded(present)
             locations = present.associate { it.trackId to it.location }
             owners = dao.jellyfinOwners().groupBy({ it.trackId }, { it.account }).mapValues { it.value.toSet() }
+            val counts = dao.originCounts().associateBy { it.originId }
+            _origins.value = dao.origins().map { origin ->
+                val c = counts[origin.id]
+                OriginState(origin, c?.total ?: 0, c?.done ?: 0, c?.pending ?: 0, c?.failed ?: 0, c?.bytes ?: 0L)
+            }
             _sizeBytes.value = present.sumOf { it.bytes }
             _downloadedIds.value = present.mapTo(HashSet()) { it.trackId }
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -219,6 +241,9 @@ class DownloadIndex internal constructor(
         trackIds.distinct().chunked(CHUNK).flatMap { dao.rowsIn(it) }
     }
 
+    /** Every `DONE` download row: what the quality upgrade offers a better copy of. */
+    suspend fun doneRows(): List<StoredTrackEntity> = withContext(Dispatchers.IO) { dao.doneRows() }
+
     suspend fun allRowIds(): Set<String> = withContext(Dispatchers.IO) { dao.rowIds().toSet() }
 
     /** The backfill's write: every row not there yet, every hold of it; what is there stays. How many rows were new. */
@@ -228,8 +253,56 @@ class DownloadIndex internal constructor(
     }
 
     /** The members a refresh or a likes sync wrote may have changed what is absorbed; the change as the DAO reports it. */
-    suspend fun setMembers(originId: Long, tracks: List<DownloadTrack>, queue: Boolean): MembersChange? =
-        write { setMembers(originId, tracks, clock(), queue) }
+    suspend fun setMembers(originId: Long, tracks: List<DownloadTrack>, queue: Boolean, requeue: Boolean = queue): MembersChange? =
+        write { setMembers(originId, tracks, clock(), queue, requeue) }
+
+    /** Adds [tracks] after the members the origin has; nothing is removed. Null when the origin no longer exists. */
+    suspend fun addMembers(originId: Long, tracks: List<DownloadTrack>, queue: Boolean, requeue: Boolean = queue): MembersChange? =
+        write { addMembers(originId, tracks, clock(), queue, requeue) }
+
+    /** The origin of [hold], made or updated; its id. A user's tap or a trigger that may create an item. */
+    suspend fun ensureOrigin(hold: DownloadHold, subtitle: String?, coverUrl: String?): Long =
+        write { ensureOrigin(hold, subtitle, coverUrl, clock()) }
+
+    /** The origin of an item; null when it is not downloaded by [account]. */
+    suspend fun originOf(account: AccountId, type: String, itemRef: String): DownloadOriginEntity? =
+        withContext(Dispatchers.IO) { dao.origin(account.value, type, itemRef) }
+
+    suspend fun originById(id: Long): DownloadOriginEntity? = withContext(Dispatchers.IO) { dao.originById(id) }
+
+    /** The ids of [originId]'s members, in the item's order. */
+    suspend fun memberIdsOf(originId: Long): List<String> = withContext(Dispatchers.IO) { dao.memberIds(originId) }
+
+    /** The origins that hold [trackId] (of every account). */
+    suspend fun originsHolding(trackId: String): List<Long> = withContext(Dispatchers.IO) { dao.originsHolding(trackId) }
+
+    /** The accounts whose origins hold [trackId]. */
+    suspend fun accountsHolding(trackId: String): List<String> = withContext(Dispatchers.IO) { dao.accountsHolding(trackId) }
+
+    /** The queued rows some item holds, oldest first. */
+    suspend fun pendingHeld(): List<StoredTrackEntity> = withContext(Dispatchers.IO) { dao.pendingHeld() }
+
+    /** Whether the row of [trackId] is still there (a removal that nothing else wanted deletes it). */
+    suspend fun hasRow(trackId: String): Boolean = withContext(Dispatchers.IO) { dao.row(trackId) != null }
+
+    /** The row of [trackId]. */
+    suspend fun rowOf(trackId: String): StoredTrackEntity? = withContext(Dispatchers.IO) { dao.row(trackId) }
+
+    /** The origin's queued rows that nothing else holds, except [current], are marked failed. How many. */
+    suspend fun stop(originId: Long, current: String?): Int = write { stop(originId, current) }
+
+    /** The members of [originId] no other origin holds, with their rows: what removing the item may free. */
+    suspend fun exclusiveRows(originId: Long): List<StoredTrackEntity> = withContext(Dispatchers.IO) {
+        dao.exclusiveMembers(originId).chunked(CHUNK).flatMap { dao.rowsIn(it) }
+    }
+
+    /** Failed rows some item holds go to the end of the queue. How many. */
+    suspend fun requeueFailed(): Int = write { requeueFailed(clock()) }
+
+    /** A queued row failed (not for want of a connection). */
+    suspend fun markFailed(trackId: String) {
+        write { setState(trackId, Downloads.FAILED, clock()) }
+    }
 
     private fun likesHold(account: AccountId) = DownloadHold(account.value, Downloads.likesType(account.value))
 

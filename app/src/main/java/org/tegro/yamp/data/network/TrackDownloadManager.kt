@@ -14,6 +14,7 @@ import org.tegro.yamp.data.player.TrackSnapshot
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
@@ -152,6 +153,12 @@ class TrackDownloadManager @Inject constructor(
         return getLocalTrackFile(trackId) != null
     }
 
+    /** Free bytes where the next download goes: the card when the setting says so and it is in, else the device's own storage. */
+    suspend fun freeBytes(): Long = withContext(Dispatchers.IO) {
+        val dir = if (downloadsToCard()) cardDir() ?: tracksDir else tracksDir
+        runCatching { android.os.StatFs(dir.path).availableBytes }.getOrDefault(Long.MAX_VALUE)
+    }
+
     /** Main-thread friendly check against the in-memory index (no disk access). */
     fun isKnownDownloaded(trackId: String): Boolean = index.isDownloaded(trackId)
 
@@ -197,7 +204,12 @@ class TrackDownloadManager @Inject constructor(
          * The stream cache key the bytes of [url] are kept under once played whole (a Jellyfin conversion, D91): when all
          * of them are on disk the file is copied from there, with no request.
          */
-        cacheKey: String? = null
+        cacheKey: String? = null,
+        /**
+         * Asked once the bytes are in the temporary file, before the rename: false (the item was removed meanwhile and nothing
+         * else wants the file) discards them and saves nothing (user, 2026-12-09: Remove discards the file in progress).
+         */
+        stillWanted: suspend () -> Boolean = { true }
     ): Boolean {
         // One download per track: several jobs may want it at once (all liked, the like just given, a playlist,
         // the quality upgrade), and they would write the same temporary file together. The others wait and
@@ -205,7 +217,7 @@ class TrackDownloadManager @Inject constructor(
         // The locks stay in the map: dropping one while a job is about to take it would let two in again
         return trackLocks.getOrPut(trackId) { Mutex() }.withLock {
             val fetch = Fetch(url, quality, account, headers, http, cacheKey)
-            downloadNow(trackId, fetch, replace).also { ok ->
+            downloadNow(trackId, fetch, replace, stillWanted).also { ok ->
                 if (ok) record(trackId, fetch, snapshot, owner, likedBy, account, storedKey)
                 // A track is never both downloaded and cached (D-J): the copy it was fetched from is read, then its keys go
                 if (ok) runCatching { cachedStreams?.dropTrack(trackId) }
@@ -262,7 +274,18 @@ class TrackDownloadManager @Inject constructor(
         index.recordFile(row, holds)
     }
 
-    private suspend fun downloadNow(trackId: String, fetch: Fetch, replace: Boolean): Boolean = withContext(Dispatchers.IO) {
+    /**
+     * The copy loop of a download: one thread, in the background class, so a file being written never competes with the
+     * player's own reads and the keeper's writes for the CPU or the disk queue (docs/downloads.md, "Not starving playback").
+     */
+    private val copyDispatcher: kotlinx.coroutines.CoroutineDispatcher = java.util.concurrent.Executors.newSingleThreadExecutor { task ->
+        Thread({
+            runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND) }
+            task.run()
+        }, "yamp-download").apply { isDaemon = true }
+    }.asCoroutineDispatcher()
+
+    private suspend fun downloadNow(trackId: String, fetch: Fetch, replace: Boolean, stillWanted: suspend () -> Boolean): Boolean = withContext(copyDispatcher) {
         val url = fetch.url
         var quality = fetch.quality
         if (!replace && isTrackDownloaded(trackId)) return@withContext true
@@ -284,6 +307,11 @@ class TrackDownloadManager @Inject constructor(
             val flac = copyFromCache(fetch.cacheKey, tempFile, encrypted, key)
                 ?: fetchInto(cleanUrl, fetch, tempFile, encrawKey, encrypted, key)
             if (flac == null) {
+                tempFile.delete()
+                return@withContext false
+            }
+            if (!stillWanted()) {
+                android.util.Log.i("TrackDownloadManager", "Discarded $trackId: removed while it was fetched")
                 tempFile.delete()
                 return@withContext false
             }

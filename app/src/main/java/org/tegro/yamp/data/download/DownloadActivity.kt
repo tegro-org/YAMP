@@ -13,23 +13,11 @@ import org.tegro.yamp.domain.account.AccountId
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** One account's share of the running download: its files, how many are through, and whether the current one is its. */
-data class AccountDownload(
-    val done: Int,
-    val total: Int,
-    val active: Boolean,
-    val title: String = "",
-    val artist: String = ""
-)
-
-/** The queued run that is downloading now, by its [sequence], and the share of every account in it (`AccountId.value`). */
-data class RunProgress(val sequence: Long, val accounts: Map<String, AccountDownload>)
-
 /**
- * What the downloads of all accounts share (5a-5): the turn (one file at a time, whatever work asks), the progress of
- * the running run by account, and each account's "Cancel". Runs are numbered; a cancel covers the runs asked for before
- * it, so it stops one account without cancelling the work the others are in, and a later request starts again. The
- * numbers are kept on disk: queued work outlives the process.
+ * What the downloads of all accounts share (5a-5, 5a-6): the turn (one file at a time, whatever work asks), the marks of the
+ * items whose first run has ended, the accounts being signed out, and the "Cancel" numbers of older builds, which work already
+ * queued by one still reads. Cancel is now per item ([ItemDownloads.stop]). The numbers are kept on disk: queued work
+ * outlives the process.
  */
 @Singleton
 class DownloadActivity internal constructor(private val open: () -> SharedPreferences) {
@@ -41,13 +29,6 @@ class DownloadActivity internal constructor(private val open: () -> SharedPrefer
     /** Held while one file is fetched, so downloads never run side by side. */
     val turn = Mutex()
 
-    private val _run = MutableStateFlow<RunProgress?>(null)
-    val run: StateFlow<RunProgress?> = _run.asStateFlow()
-
-    fun publish(progress: RunProgress?) {
-        _run.value = progress
-    }
-
     private val _cancelled by lazy {
         MutableStateFlow(
             prefs.all.entries.filter { it.key.startsWith(CANCELLED) }
@@ -56,7 +37,7 @@ class DownloadActivity internal constructor(private val open: () -> SharedPrefer
         )
     }
 
-    /** The number of each account's last "Cancel". */
+    /** The number of each account's last "Cancel" of an older build. */
     val cancelled: StateFlow<Map<String, Long>> get() = _cancelled.asStateFlow()
 
     @Synchronized
@@ -66,14 +47,35 @@ class DownloadActivity internal constructor(private val open: () -> SharedPrefer
         return next
     }
 
-    /** Stops [account]'s part of every run asked for until now. */
-    fun cancel(account: AccountId) {
-        val at = nextSequence()
-        prefs.edit { putLong(CANCELLED + account.value, at) }
-        _cancelled.update { it + (account.value to at) }
+    fun isCancelled(account: AccountId, sequence: Long): Boolean = sequence < (_cancelled.value[account.value] ?: 0L)
+
+    private val _firstRunEnded by lazy {
+        MutableStateFlow(prefs.getStringSet(FIRST_RUN_ENDED, emptySet()).orEmpty().mapNotNull { it.toLongOrNull() }.toSet())
     }
 
-    fun isCancelled(account: AccountId, sequence: Long): Boolean = sequence < (_cancelled.value[account.value] ?: 0L)
+    /**
+     * The origins whose first run has ended (user, 2026-12-07): every song tried, or stopped with «Stop and keep». It ends
+     * once and stays ended, so it is kept here (no column: "Retry" or a sync makes members pending again, which says nothing).
+     * It decides only whether a Cancel asks.
+     */
+    val firstRunEnded: StateFlow<Set<Long>> get() = _firstRunEnded.asStateFlow()
+
+    @Synchronized
+    fun markFirstRunEnded(origins: Collection<Long>) {
+        val next = _firstRunEnded.value + origins
+        if (next == _firstRunEnded.value) return
+        _firstRunEnded.value = next
+        prefs.edit { putStringSet(FIRST_RUN_ENDED, next.mapTo(HashSet()) { it.toString() }) }
+    }
+
+    /** The origin is gone: its mark goes with it (an origin id is never reused, but the set must not grow for ever). */
+    @Synchronized
+    fun forgetFirstRuns(origins: Collection<Long>) {
+        val next = _firstRunEnded.value - origins.toSet()
+        if (next == _firstRunEnded.value) return
+        _firstRunEnded.value = next
+        prefs.edit { putStringSet(FIRST_RUN_ENDED, next.mapTo(HashSet()) { it.toString() }) }
+    }
 
     private val leaving = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
@@ -93,5 +95,6 @@ class DownloadActivity internal constructor(private val open: () -> SharedPrefer
         const val FILE = "download_runs"
         const val SEQUENCE = "sequence"
         const val CANCELLED = "cancelled|"
+        const val FIRST_RUN_ENDED = "first_run_ended"
     }
 }

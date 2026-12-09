@@ -505,4 +505,58 @@
         <item quantity="many">Сохранено %1$d из %2$d треков</item>
         <item quantity="other">Сохранено %1$d из %2$d треков</item>
     </plurals>
+
+    <!-- Загрузки по элементам (5a-6) -->
+    <string name="download_row">Скачать</string>
+    <string name="download_row_remove">Удалить загрузку</string>
+    <string name="download_row_progress">Скачивается %1$d из %2$d</string>
+    <string name="download_row_cancel">Отмена</string>
+    <string name="download_counting">Считаем…</string>
+    <string name="download_size_line">%1$s, примерно %2$s</string>
+    <plurals name="download_already">
+        <item quantity="one">%1$d уже на устройстве</item>
+        <item quantity="few">%1$d уже на устройстве</item>
+        <item quantity="many">%1$d уже на устройстве</item>
+        <item quantity="other">%1$d уже на устройстве</item>
+    </plurals>
+    <string name="download_free">На устройстве свободно %1$s</string>
+    <string name="download_not_enough">Не хватает места: на устройстве свободно %1$s. Скачивание не начнётся.</string>
+    <string name="download_mobile_too">Загрузка идёт и по мобильной сети.</string>
+    <string name="download_close">Закрыть</string>
+    <string name="download_artist_title">Скачать «%1$s»</string>
+    <string name="download_continue">Далее</string>
+    <string name="download_msg_nothing">Нечего скачивать</string>
+    <string name="download_stop_title">Остановить загрузку?</string>
+    <string name="download_stop_keep">Остановить и оставить скачанное</string>
+    <string name="download_stop_later">Остальное скачается позже</string>
+    <string name="download_stop_remove">Удалить всё скачанное</string>
+    <string name="download_stop_likes_off">Удаление выключит и автоскачивание «Мне нравится» для аккаунта %1$s.</string>
+    <string name="download_stop_favourites_off">Удаление выключит и автоскачивание избранного для аккаунта %1$s.</string>
+    <string name="download_held_with">Скачан с %1$s</string>
+    <string name="download_held_and">%1$s и %2$s</string>
+    <string name="download_type_album">альбомом «%1$s»</string>
+    <string name="download_type_artist">исполнителем «%1$s»</string>
+    <string name="download_type_playlist">плейлистом «%1$s»</string>
+    <string name="download_type_folder">папкой «%1$s»</string>
+    <string name="download_type_song">треком «%1$s»</string>
+    <string name="download_type_likes">«Мне нравится»</string>
+    <string name="download_type_favourites">избранным</string>
+    <string name="download_likes_of">Мне нравится · %1$s</string>
+    <string name="download_favourites_of">Избранное · %1$s</string>
+    <string name="download_remove_album">Удалить загрузку альбома «%1$s»?</string>
+    <string name="download_remove_artist">Удалить загрузку исполнителя «%1$s»?</string>
+    <string name="download_remove_playlist">Удалить загрузку плейлиста «%1$s»?</string>
+    <string name="download_remove_folder">Удалить загрузку папки «%1$s»?</string>
+    <string name="download_remove_song">Удалить загрузку трека «%1$s»?</string>
+    <string name="download_remove_likes">Удалить загрузки «Мне нравится»?</string>
+    <string name="download_remove_favourites">Удалить загрузки избранного?</string>
+    <string name="download_remove_frees">Освободится примерно %1$s.</string>
+    <string name="download_remove_keeps">Треки, которые держит другая загрузка или которые нравятся другому аккаунту, останутся на устройстве.</string>
+    <string name="download_remove_likes_off">Автоскачивание «Мне нравится» для аккаунта %1$s тоже выключится — иначе следующая синхронизация вернёт треки. Включить снова можно в настройках аккаунта.</string>
+    <string name="download_remove_action">Удалить</string>
+    <string name="download_item_album">Альбом «%1$s»</string>
+    <string name="download_item_artist">Исполнитель «%1$s»</string>
+    <string name="download_item_playlist">Плейлист «%1$s»</string>
+    <string name="download_item_folder">Папка «%1$s»</string>
+    <string name="download_item_song">Трек «%1$s»</string>
 </resources>

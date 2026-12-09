@@ -23,6 +23,9 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.HourglassEmpty
+import androidx.compose.material.icons.rounded.Downloading
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Person
@@ -91,6 +94,10 @@ fun MediaMenuHost(
     onOpenArtist: (org.tegro.yamp.domain.queue.MediaRef, String, org.tegro.yamp.domain.account.AccountId?) -> Unit = { _, _, _ -> }
 ) {
     val vm: MediaActionsViewModel = hiltViewModel()
+    val downloadsVm: org.tegro.yamp.presentation.download.DownloadsViewModel = hiltViewModel()
+    val downloadStates by downloadsVm.states.collectAsStateWithLifecycle()
+    val account = vm.accountOf(target)
+    val downloadMenu = itemDownloadMenu(target, account, downloadStates)
     val dialog by vm.artistDialog.collectAsStateWithLifecycle()
     val switcher = LocalQueueSwitcher.current
     val resources = androidx.compose.ui.platform.LocalResources.current
@@ -176,7 +183,8 @@ fun MediaMenuHost(
     if (menuOpen) {
         MediaMenuSheet(
             target = target,
-            rows = mediaMenuRows(target, fits, playlistsVm.canAddToPlaylist(target.ref, target.account)),
+            rows = mediaMenuRows(target, fits, playlistsVm.canAddToPlaylist(target.ref, target.account), downloadMenu),
+            download = downloadMenu,
             onDismiss = { menuOpen = false; if (dialog == null) onDismiss() },
             onRow = { row ->
                 menuOpen = false
@@ -191,6 +199,22 @@ fun MediaMenuHost(
                     }
                     MediaMenuRow.PIN, MediaMenuRow.UNPIN -> {
                         vm.togglePin(target)
+                        onDismiss()
+                    }
+                    MediaMenuRow.DOWNLOAD -> {
+                        if (target.isArtist) vm.chooseArtist(target, MediaAction.DOWNLOAD)
+                        else {
+                            account?.let { downloadsVm.downloadItem(downloadSpec(target, it, null)) }
+                            onDismiss()
+                        }
+                    }
+                    MediaMenuRow.DOWNLOAD_ACTIVE -> {
+                        downloadMenu.active?.let { downloadsVm.cancel(listOf(it.id)) }
+                        onDismiss()
+                    }
+                    MediaMenuRow.REMOVE_DOWNLOAD -> {
+                        val origin = downloadStates.firstOrNull { it.origin.account == account?.value && it.origin.type == target.downloadType() && it.origin.itemRef == target.ref.value }?.origin
+                        origin?.let(downloadsVm::askRemove)
                         onDismiss()
                     }
                     MediaMenuRow.RENAME -> renaming = true
@@ -221,7 +245,17 @@ fun MediaMenuHost(
         ArtistAddDialog(
             state = state,
             onConfirm = { choice, extras ->
-                if (state.action == MediaAction.ADD_TO_PLAYLIST) {
+                if (state.action == MediaAction.DOWNLOAD) {
+                    // The artist's choice, then the size popup with the real count (board `p5-dl-artist`)
+                    vm.dismissArtist()
+                    val expand = when {
+                        choice == ArtistChoice.POPULAR -> org.tegro.yamp.data.cache.Downloads.EXPAND_POPULAR
+                        extras -> org.tegro.yamp.data.cache.Downloads.EXPAND_EXTRAS
+                        else -> org.tegro.yamp.data.cache.Downloads.EXPAND_ALBUMS
+                    }
+                    account?.let { downloadsVm.downloadItem(downloadSpec(state.target, it, expand)) }
+                    onDismiss()
+                } else if (state.action == MediaAction.ADD_TO_PLAYLIST) {
                     vm.artistAction(choice, extras, onAddTo, onDone, { onFailed(it); onDismiss() }, onAddToPlaylist)
                     startPicking()
                 } else {
@@ -270,12 +304,23 @@ internal fun MediaMenuRow.action(): MediaAction? = when (this) {
     MediaMenuRow.ADD_TO_END -> MediaAction.ADD_TO_END
     MediaMenuRow.ADD_TO_QUEUE, MediaMenuRow.START_RADIO, MediaMenuRow.PIN, MediaMenuRow.UNPIN -> MediaAction.ADD_TO_QUEUE
     MediaMenuRow.ADD_TO_PLAYLIST -> MediaAction.ADD_TO_PLAYLIST
-    MediaMenuRow.OPEN_ARTIST, MediaMenuRow.RENAME, MediaMenuRow.DELETE -> null
+    MediaMenuRow.DOWNLOAD -> MediaAction.DOWNLOAD
+    MediaMenuRow.OPEN_ARTIST, MediaMenuRow.RENAME, MediaMenuRow.DELETE, MediaMenuRow.DOWNLOAD_ACTIVE, MediaMenuRow.REMOVE_DOWNLOAD -> null
 }
+
+/** The item as a download: what its origin is called and keyed by. */
+internal fun downloadSpec(target: MediaTarget, account: org.tegro.yamp.domain.account.AccountId, expand: String?) =
+    org.tegro.yamp.data.download.ItemSpec(account, target.downloadType(), target.ref.value, target.title, target.subtitle, target.cover, expand)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun MediaMenuSheet(target: MediaTarget, rows: List<MediaMenuRow>, onDismiss: () -> Unit, onRow: (MediaMenuRow) -> Unit) {
+internal fun MediaMenuSheet(
+    target: MediaTarget,
+    rows: List<MediaMenuRow>,
+    onDismiss: () -> Unit,
+    onRow: (MediaMenuRow) -> Unit,
+    download: ItemDownloadMenu = ItemDownloadMenu.Hidden
+) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val appDensity = androidx.compose.ui.platform.LocalDensity.current
@@ -288,14 +333,19 @@ internal fun MediaMenuSheet(target: MediaTarget, rows: List<MediaMenuRow>, onDis
     ) {
         org.tegro.yamp.presentation.hifi.AppScale(appDensity) {
             BackHandler { scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() } }
-            MediaMenuContent(target, rows, onRow)
+            MediaMenuContent(target, rows, download, onRow)
         }
     }
 }
 
 /** The sheet's content: header, rows, the footnote (canvas `AmMenu`). Separate so the goldens draw it. */
 @Composable
-internal fun MediaMenuContent(target: MediaTarget, rows: List<MediaMenuRow>, onRow: (MediaMenuRow) -> Unit) {
+internal fun MediaMenuContent(
+    target: MediaTarget,
+    rows: List<MediaMenuRow>,
+    download: ItemDownloadMenu = ItemDownloadMenu.Hidden,
+    onRow: (MediaMenuRow) -> Unit
+) {
     // Scrolls when the landscape sheet is shorter than the rows (2026-11-30): a folder's menu has more rows than fit
     // The bottom padding is inside the scroll: outside it the last row stopped 28 dp short of the sheet's edge
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 28.dp)) {
@@ -335,6 +385,17 @@ internal fun MediaMenuContent(target: MediaTarget, rows: List<MediaMenuRow>, onR
                 MediaMenuRow.SHUFFLE -> MenuRow(Icons.Rounded.Shuffle, stringResource(R.string.media_shuffle)) { onRow(row) }
                 MediaMenuRow.PIN -> MenuRow(Icons.Rounded.PushPin, stringResource(R.string.folders_pin)) { onRow(row) }
                 MediaMenuRow.UNPIN -> MenuRow(Icons.Outlined.PushPin, stringResource(R.string.folders_unpin)) { onRow(row) }
+                MediaMenuRow.DOWNLOAD -> MenuRow(Icons.Rounded.Download, stringResource(R.string.download_row)) { onRow(row) }
+                MediaMenuRow.DOWNLOAD_ACTIVE -> download.active?.let { state ->
+                    val waiting = state.phase != org.tegro.yamp.data.download.ItemPhase.RUNNING
+                    MenuRow(
+                        if (waiting) Icons.Rounded.HourglassEmpty else Icons.Rounded.Downloading,
+                        stringResource(if (waiting) R.string.download_waiting_turn_title else R.string.download_row_progress, state.done, state.total),
+                        trailing = stringResource(R.string.download_row_cancel),
+                        progress = if (waiting || state.total == 0) null else state.done.toFloat() / state.total
+                    ) { onRow(row) }
+                }
+                MediaMenuRow.REMOVE_DOWNLOAD -> MenuRow(Icons.Rounded.Delete, stringResource(R.string.download_row_remove)) { onRow(row) }
                 MediaMenuRow.RENAME -> MenuRow(Icons.Rounded.Edit, stringResource(R.string.playlist_rename)) { onRow(row) }
                 MediaMenuRow.DELETE -> MenuRow(Icons.Rounded.Delete, stringResource(R.string.playlist_delete_row), danger = true) { onRow(row) }
             }
@@ -350,7 +411,17 @@ internal fun MediaMenuContent(target: MediaTarget, rows: List<MediaMenuRow>, onR
 }
 
 @Composable
-private fun MenuRow(icon: ImageVector, text: String, note: String? = null, danger: Boolean = false, onClick: () -> Unit) {
+private fun MenuRow(
+    icon: ImageVector,
+    text: String,
+    note: String? = null,
+    danger: Boolean = false,
+    /** A quiet action word at the row's end (the download row's Cancel). */
+    trailing: String? = null,
+    /** A thin bar under the text (0..1). */
+    progress: Float? = null,
+    onClick: () -> Unit
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -360,10 +431,16 @@ private fun MenuRow(icon: ImageVector, text: String, note: String? = null, dange
     ) {
         Icon(icon, contentDescription = null, tint = if (danger) HiFi.Danger else Color.White.copy(alpha = 0.75f))
         Spacer(Modifier.width(16.dp))
-        Column {
+        Column(Modifier.weight(1f)) {
             Text(text, fontSize = 16.sp, color = if (danger) HiFi.Danger else Color.White)
             if (note != null) Text(note, fontSize = 13.sp, color = HiFi.TextTertiary)
+            if (progress != null) {
+                Box(Modifier.padding(top = 6.dp, end = 8.dp).fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.16f))) {
+                    Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(3.dp).background(Color.White.copy(alpha = 0.85f)))
+                }
+            }
         }
+        if (trailing != null) Text(trailing, fontSize = 14.sp, color = HiFi.TextSecondary)
     }
 }
 
@@ -385,29 +462,28 @@ internal fun ArtistAddDialog(state: ArtistDialogState, onConfirm: (ArtistChoice,
     }
     HiFiAlertDialog(
         onDismissRequest = onDismiss,
-        title = stringResource(if (play) R.string.media_artist_play_title else R.string.media_artist_add_title, state.target.title),
+        title = if (state.action == MediaAction.DOWNLOAD) stringResource(R.string.download_artist_title, state.target.title)
+        else stringResource(if (play) R.string.media_artist_play_title else R.string.media_artist_add_title, state.target.title),
         dismiss = { HiFiDialogAction(stringResource(R.string.queue_cancel), onDismiss, HiFiDialogActionKind.Quiet) },
         confirm = {
             HiFiDialogAction(
-                stringResource(if (play) R.string.media_play else R.string.media_add),
+                stringResource(if (state.action == MediaAction.DOWNLOAD) R.string.download_continue else if (play) R.string.media_play else R.string.media_add),
                 { onConfirm(effective, extras) },
                 enabled = counts != null && !(albumsEmpty && popularEmpty)
             )
         }
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(
-                stringResource(
-                    when (state.action) {
-                        MediaAction.PLAY_NOW, MediaAction.SHUFFLE -> R.string.media_target_play
-                        MediaAction.PLAY_NEXT -> R.string.media_target_next
-                        MediaAction.ADD_TO_END -> R.string.media_target_end
-                        MediaAction.ADD_TO_QUEUE -> R.string.media_target_queue
-                        MediaAction.ADD_TO_PLAYLIST -> R.string.media_target_playlist
-                    }
-                ),
-                fontSize = 14.sp
-            )
+            // A download names no queue: the board shows the choices only
+            val target = when (state.action) {
+                MediaAction.PLAY_NOW, MediaAction.SHUFFLE -> R.string.media_target_play
+                MediaAction.PLAY_NEXT -> R.string.media_target_next
+                MediaAction.ADD_TO_END -> R.string.media_target_end
+                MediaAction.ADD_TO_QUEUE -> R.string.media_target_queue
+                MediaAction.ADD_TO_PLAYLIST -> R.string.media_target_playlist
+                MediaAction.DOWNLOAD -> null
+            }
+            if (target != null) Text(stringResource(target), fontSize = 14.sp)
             when {
                 state.failed -> Text(stringResource(R.string.media_load_failed), color = HiFi.Danger, fontSize = 14.sp)
                 counts == null -> Text(stringResource(R.string.media_loading), fontSize = 14.sp)

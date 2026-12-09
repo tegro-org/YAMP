@@ -265,10 +265,6 @@ class OnePageViewModelsTest {
         downloads.run(f.idB).value = PageDownload(DownloadQueueState.WAITING, waitingForTurn = true)
         f.await("waiting") { vm.top().download?.state == DownloadQueueState.WAITING }
         assertTrue(vm.top().download!!.waitingForTurn)
-
-        vm.downloadLikes(f.idB)
-        vm.cancelDownload(f.idB)
-        assertEquals(listOf("download ${f.idB.value}", "cancel ${f.idB.value}"), downloads.calls.toList())
     }
 
     @Test

@@ -223,6 +223,8 @@ class MediaActionsViewModel internal constructor(
             }
             MediaAction.ADD_TO_QUEUE -> onAddTo(tracks, target.title)
             MediaAction.ADD_TO_PLAYLIST -> onAddToPlaylist(tracks)
+            // A download counts and starts through the downloads view model, never through the queue
+            MediaAction.DOWNLOAD -> Unit
         }
     }
 
@@ -244,6 +246,6 @@ class MediaActionsViewModel internal constructor(
     private fun catalogOf(account: AccountId?): Catalog? = account?.let(accounts::provider)?.catalog
 
     /** The target's own account, else (Yandex) the context account (D56), (other services) the one its ref names (D78). */
-    private fun accountOf(target: MediaTarget): AccountId? = target.account
+    fun accountOf(target: MediaTarget): AccountId? = target.account
         ?: if (target.ref.providerType == MediaRef.PROVIDER_YANDEX) accounts.context() else accounts.ofRef(target.ref)
 }

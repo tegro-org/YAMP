@@ -2,6 +2,9 @@ package org.tegro.yamp.presentation.main.components
 
 import org.tegro.yamp.domain.queue.service
 import androidx.compose.material.icons.rounded.Waves
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
@@ -76,6 +79,22 @@ import org.tegro.yamp.domain.media.Playlist
 import org.tegro.yamp.presentation.common.coverUri
 import org.tegro.yamp.utils.russianQuantityString
 
+/**
+ * What the track menu says about its download (docs/downloads.md, "The track menu"; boards `p5-dl-track-*`): nothing for This
+ * device; «Download» when this account holds the track with nothing; «Remove download» when only its own single-song entry does;
+ * a grey line naming the holders ([Held]) when an item or the likes of this account hold it.
+ */
+sealed interface TrackDownloadMenu {
+    data object Hidden : TrackDownloadMenu
+
+    data object Start : TrackDownloadMenu
+
+    data object Remove : TrackDownloadMenu
+
+    /** «Downloaded with Album ‘A’ and Likes»: no action. */
+    data class Held(val text: String) : TrackDownloadMenu
+}
+
 /** Opens the track menu. MainScreen provides it, so every [TrackItem] shows the "⋮" button. */
 fun interface TrackMenuLauncher {
     /** [account]: whose the row is ([LocalTrackAccount]); null: none of its own. */
@@ -131,7 +150,11 @@ fun TrackContextMenu(
     /** The account can create a playlist: the picker's «+» row. */
     canCreatePlaylist: Boolean = canAddToPlaylist,
     /** The opened playlist's account can remove from it (REMOVE): "Remove from playlist". */
-    canRemoveFromPlaylist: Boolean = true
+    canRemoveFromPlaylist: Boolean = true,
+    /** The track's download rows (5a-6), with what they do. */
+    download: TrackDownloadMenu = TrackDownloadMenu.Hidden,
+    onDownload: () -> Unit = {},
+    onRemoveDownload: () -> Unit = {}
 ) {
     // A Jellyfin track (step 25): queue actions and its server's playlists — likes come in P5, its radio
     // (Instant Mix) in P6, its artist/album pages from the menu with the merged Library
@@ -267,6 +290,18 @@ fun TrackContextMenu(
                         onRemoveFromPlaylist()
                         onDismiss()
                     }
+                }
+                when (download) {
+                    TrackDownloadMenu.Hidden -> Unit
+                    TrackDownloadMenu.Start -> ContextMenuItem(Icons.Rounded.Download, stringResource(R.string.download_row)) {
+                        onDownload()
+                        onDismiss()
+                    }
+                    TrackDownloadMenu.Remove -> ContextMenuItem(Icons.Rounded.Delete, stringResource(R.string.download_row_remove)) {
+                        onRemoveDownload()
+                        onDismiss()
+                    }
+                    is TrackDownloadMenu.Held -> ContextMenuItem(Icons.Rounded.DownloadDone, download.text, enabled = false) {}
                 }
                 if (onOpenArtist != null) {
                     ContextMenuItem(Icons.Default.Person, stringResource(R.string.track_menu_artist, (track.artists.firstOrNull { it.ref != null } ?: track.artists.firstOrNull())?.name.orEmpty())) {

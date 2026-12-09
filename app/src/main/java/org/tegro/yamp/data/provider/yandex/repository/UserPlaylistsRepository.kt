@@ -153,6 +153,23 @@ class UserPlaylistsRepository @Inject constructor(
         }
     }
 
+    /**
+     * [kind]'s tracks as the server has them now, for a download's refresh (docs/downloads.md, all-or-nothing): the list and the
+     * playlist are asked of the server, never read from the copy saved last, and a track whose details did not load is a failure,
+     * not a shorter playlist. Null when the server answered and the playlist is not there. Throws on any failed request.
+     */
+    suspend fun tracksFresh(kind: String, account: AccountId): List<TrackDetailsDto>? {
+        val folder = account.value
+        val known = fetchLists(folder).firstOrNull { it.kindString == kind } ?: return null
+        val full = apiOf(folder).getUserPlaylist(known.ownerUid ?: libraryRepository.resolveUid(folder), kind).result
+            ?: error("Empty playlist $kind")
+        check(full.tracks.all { it.trackId != null }) { "Playlist $kind: an entry names no track" }
+        val ids = full.tracks.mapNotNull { it.trackId }.distinct()
+        val tracks = resolveTracks(folder, full)
+        check(tracks.size == ids.size) { "Playlist $kind: ${ids.size - tracks.size} tracks did not load" }
+        return tracks
+    }
+
     /** Track metadata of a playlist fetched with its track list: cached for that revision, else embedded + fetched. */
     private suspend fun resolveTracks(folder: String, full: UserPlaylistDto): List<TrackDetailsDto> {
         cacheManager.loadPlaylistTracks(folder, full.kindString, full.revision).takeIf { it.isNotEmpty() }?.let { return it }

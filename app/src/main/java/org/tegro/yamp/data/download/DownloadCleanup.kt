@@ -120,6 +120,9 @@ class DownloadCleanup internal constructor(
         settle(listOf(trackId), Loss.IMPLICIT, setOf(account))
     }
 
+    /** Tracks that an item just lost (a refresh, a deleted playlist): each follows the rule as an implicit loss. */
+    suspend fun released(trackIds: List<String>): CleanupResult = serial.withLock { settle(trackIds, Loss.IMPLICIT, emptySet()) }
+
     /** Nobody is named: [trackId] is checked against the rule as it stands (an implicit loss when nothing holds it). */
     suspend fun settleTrack(trackId: String): CleanupResult = serial.withLock { settle(listOf(trackId), Loss.IMPLICIT, emptySet()) }
 

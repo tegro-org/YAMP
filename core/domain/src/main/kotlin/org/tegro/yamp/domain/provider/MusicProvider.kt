@@ -70,6 +70,13 @@ interface Library {
 
     /** [playlist]'s tracks in playlist order. */
     suspend fun playlistTracks(playlist: MediaRef): Outcome<List<Track>>
+
+    /**
+     * [playlistTracks] for what must not shrink silently (a download's refresh): from the service only, every track of it,
+     * never a copy saved earlier, an empty list for a failed answer or a track whose details did not load. [ProviderError.NotFound]
+     * only when the service answered and the playlist is gone. A provider with no such gap leaves it as it is.
+     */
+    suspend fun playlistTracksFresh(playlist: MediaRef): Outcome<List<Track>> = playlistTracks(playlist)
 }
 
 /**
@@ -172,7 +179,12 @@ data class ArtistPage(
     /** The provider's artist ids come from tags: a credit also counts when it names the artist among several. */
     val matchNames: Boolean = false,
     /** What the provider puts on a track that names no artist; null where such a track has no credits at all. */
-    val unknownArtist: MediaRef? = null
+    val unknownArtist: MediaRef? = null,
+    /**
+     * Every release list of the page was read to its end. False when a list was cut short (the service listed fewer than it counts,
+     * an empty page): taking "all of the artist" from it may miss releases, so a refresh of a download only adds (docs/downloads.md).
+     */
+    val releasesComplete: Boolean = true
 )
 
 /** Pages of the service's catalog, readable by any account. */
@@ -184,6 +196,12 @@ interface Catalog {
 
     /** The playlist with its tracks; a provider without playlist pages says not found. */
     suspend fun playlist(playlist: MediaRef): Outcome<Playlist> = Outcome.Err(ProviderError.NotFound)
+
+    /** [album] never from a copy kept for the session: what a refresh of a download asks. */
+    suspend fun albumFresh(album: MediaRef): Outcome<Album> = album(album)
+
+    /** [artist] never from a copy kept for the session: what a refresh of a download asks. */
+    suspend fun artistFresh(artist: MediaRef): Outcome<ArtistPage> = artist(artist)
 }
 
 /** How many of each a [Browse] library holds. */
@@ -217,4 +235,7 @@ interface Folders {
 
     /** Every track under [folder], subfolders included, in folder order and each album's disc / track order. */
     suspend fun tracks(folder: MediaRef): Outcome<List<Track>>
+
+    /** [tracks] from the service of this call only, never a copy kept for an unreachable one (a download's refresh). */
+    suspend fun tracksFresh(folder: MediaRef): Outcome<List<Track>> = tracks(folder)
 }
