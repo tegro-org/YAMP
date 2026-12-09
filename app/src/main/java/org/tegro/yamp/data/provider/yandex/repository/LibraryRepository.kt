@@ -123,13 +123,28 @@ class LibraryRepository @Inject constructor(
 
     private fun folderOf(account: AccountId?): String = account?.value ?: activeFolder
 
-    /** [folder]'s likes: held in memory, else read from its cache once. */
-    private suspend fun likesOf(folder: String): Likes {
+    /**
+     * [folder]'s likes: held in memory, else read from its cache once. Null when the cache could not be read: a storage error
+     * is not an empty list, so it is neither returned as one nor remembered as one.
+     */
+    private suspend fun likesOrNull(folder: String): Likes? {
         likesByAccount.value[folder]?.let { return it }
-        val cached = cacheManager.loadLikedTracks(folder)
+        val cached = cacheManager.loadLikedTracksOrNull(folder) ?: return null
         val loaded = Likes(cached, cached.map { it.idString }.toSet())
         likesByAccount.update { if (folder in it) it else it + (folder to loaded) }
         return likesByAccount.value[folder] ?: loaded
+    }
+
+    /** [likesOrNull] for what only shows the likes: an unreadable cache shows as empty this once and is read again next time. */
+    private suspend fun likesOf(folder: String): Likes = likesOrNull(folder) ?: Likes(emptyList(), emptySet())
+
+    /**
+     * [account]'s saved liked ids in the list's order, for the downloads' keep rule: from memory, else from the cache; null
+     * when the cache could not be read (never an empty list then). A list never saved is an empty one.
+     */
+    suspend fun likedIdsOrNull(account: AccountId): Set<String>? {
+        likesByAccount.value[account.value]?.let { return it.ids }
+        return cacheManager.loadLikedIdsOrNull(account.value)?.let { LinkedHashSet(it) }
     }
 
     /** [account]'s liked tracks from memory or its cache, whichever account the context is (step 10). */
@@ -276,8 +291,18 @@ class LibraryRepository @Inject constructor(
             }
 
             if (ids.isEmpty()) {
-                // Some accounts expose likes only through the "Liked" playlist (kind 3)
-                ids = runCatching { extractTrackIds(api.getPlaylistRaw(uid, "3").result) }.getOrDefault(emptyList())
+                // Some accounts expose likes only through the "Liked" playlist (kind 3). If that request fails, or answers
+                // nothing, the likes are not known to be empty: the sync fails and nothing is stored (a download held by a
+                // like must never lose it to an empty list that was only a failure)
+                val raw = try {
+                    api.getPlaylistRaw(uid, "3").result
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    return SyncResult(false, e).also { failSync(folder, e) }
+                }
+                if (raw == null) return SyncResult(false, IllegalStateException("Empty liked playlist answer")).also { failSync(folder, it.failure!!) }
+                ids = extractTrackIds(raw)
             }
 
             // A failed refresh keeps what was cached: never fewer details than before
@@ -310,6 +335,11 @@ class LibraryRepository @Inject constructor(
         } finally {
             if (syncStates[folder]?.syncing == true) changeSyncState(folder) { it.copy(syncing = false) }
         }
+    }
+
+    private fun failSync(folder: String, failure: Throwable) {
+        Log.w(TAG, "Likes of $folder not read: ${failure.javaClass.simpleName}")
+        changeSyncState(folder) { it.copy(failure = failure) }
     }
 
     private fun accountOf(folder: String): UserAccount? =

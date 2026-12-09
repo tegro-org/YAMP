@@ -1,0 +1,247 @@
+package org.tegro.yamp.data.download
+
+import android.content.Context
+import android.util.Log
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.tegro.yamp.data.cache.CacheDatabase
+import org.tegro.yamp.data.cache.DownloadDao
+import org.tegro.yamp.data.cache.DownloadHold
+import org.tegro.yamp.data.cache.DownloadOriginEntity
+import org.tegro.yamp.data.cache.DownloadTrack
+import org.tegro.yamp.data.cache.Downloads
+import org.tegro.yamp.data.cache.MembersChange
+import org.tegro.yamp.data.cache.StoredTrackEntity
+import org.tegro.yamp.domain.account.AccountId
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * What is a download, why, and where its bytes are (5a-6, docs/downloads.md): the `DOWNLOAD` rows of the cache database
+ * ([DownloadDao]) with the sets every reader asks, held in memory so no row, scan or `stat` is needed on the main thread
+ * or between tracks. Refreshed from Room on IO after each write, and when the card comes or goes.
+ *
+ * It owns data only: it never reads a likes list nor touches a file. The keep rule that needs them (a file stays while an
+ * account has a reason or a signed-in account likes it) is applied by [DownloadCleanup], which asks this index for the
+ * rows and writes the outcome back. Not to be confused with the Playback cache's `CacheIndex`.
+ */
+@Singleton
+class DownloadIndex internal constructor(
+    private val daoOf: () -> DownloadDao,
+    /** Whether the card's folder is there: a `CARD` row while it is not is not a download that can play. */
+    private val cardMounted: () -> Boolean,
+    private val clock: () -> Long = System::currentTimeMillis
+) {
+    @Inject
+    constructor(@ApplicationContext context: Context, card: CardStorage) :
+        this({ CacheDatabase.get(context).downloads() }, { card.cardRoot() != null })
+
+    private val dao by lazy(daoOf)
+
+    /** Held by every change of the rows and by every decision that deletes a file on them: check, then act. */
+    private val mutex = Mutex()
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private val _downloadedIds = MutableStateFlow<Set<String>>(emptySet())
+
+    /** The tracks that are `DONE` and whose file can be read now (any account's: the badge is device-wide). */
+    val downloadedIds: StateFlow<Set<String>> = _downloadedIds.asStateFlow()
+
+    private val _sizeBytes = MutableStateFlow(0L)
+
+    /** Σ bytes of those tracks: the Downloads total, files held by a like alone included. */
+    val sizeBytes: StateFlow<Long> = _sizeBytes.asStateFlow()
+
+    @Volatile
+    private var owners: Map<String, Set<String>> = emptyMap()
+
+    @Volatile
+    private var locations: Map<String, String> = emptyMap()
+
+    /** The rows that are about to be published, for what keeps a side file per track (the quality sidecars). Runs on IO. */
+    @Volatile
+    var onLoaded: (List<StoredTrackEntity>) -> Unit = {}
+
+    private val ready = CountDownLatch(1)
+
+    /** Reads the rows once, off the thread that asked; every question waits for it a moment ([WAIT_MS]) at most. */
+    fun start() {
+        scope.launch { reload() }
+    }
+
+    /** Re-reads the rows (and the card's presence) and publishes the sets. Blocking, on IO. */
+    // A storage error is logged and the sets stay as they were: the player must never fail on the index
+    @Suppress("TooGenericExceptionCaught")
+    @Synchronized
+    fun reload() {
+        try {
+            val rows = dao.doneRows()
+            val mounted = if (rows.any { it.location == Downloads.CARD }) cardMounted() else false
+            val present = rows.filter { it.location != Downloads.CARD || mounted }
+            onLoaded(present)
+            locations = present.associate { it.trackId to it.location }
+            owners = dao.jellyfinOwners().groupBy({ it.trackId }, { it.account }).mapValues { it.value.toSet() }
+            _sizeBytes.value = present.sumOf { it.bytes }
+            _downloadedIds.value = present.mapTo(HashSet()) { it.trackId }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "The download rows could not be read", e)
+        } finally {
+            ready.countDown()
+        }
+    }
+
+    private fun awaitReady() {
+        if (ready.count > 0L) runCatching { ready.await(WAIT_MS, TimeUnit.MILLISECONDS) }
+    }
+
+    /** The first read is over (or gave up). */
+    val isLoaded: Boolean get() = ready.count == 0L
+
+    /** Waits for the first read, a moment at most: for a reader that has more than the sets to answer from. */
+    fun awaitLoaded() = awaitReady()
+
+    /** Whether [trackId] is a download that can be read now. From memory. */
+    fun isDownloaded(trackId: String): Boolean {
+        awaitReady()
+        return trackId in _downloadedIds.value
+    }
+
+    /** The accounts a Jellyfin download is saved for: those whose origins hold it. Empty for a Yandex track. From memory. */
+    fun ownersOf(trackId: String): Set<String> {
+        awaitReady()
+        return owners[trackId].orEmpty()
+    }
+
+    /** A file is not where its row says: it stops counting at once, and an internal row goes (the card may only be out). */
+    fun fileMissing(trackId: String) {
+        val internal = locations[trackId] != Downloads.CARD
+        _downloadedIds.update { it - trackId }
+        if (!internal) return
+        scope.launch {
+            locked { deleteRow(trackId) }
+            reload()
+        }
+    }
+
+    // --- writes: one transaction each, then the sets are read again ---
+
+    /** Runs [block] on IO with the rows held: nothing else changes them meanwhile. No reload. */
+    suspend fun <T> locked(block: suspend DownloadDao.() -> T): T = withContext(Dispatchers.IO) { mutex.withLock { dao.block() } }
+
+    private suspend fun <T> write(block: DownloadDao.() -> T): T = withContext(Dispatchers.IO) {
+        mutex.withLock { dao.block() }.also { reload() }
+    }
+
+    /** Tells the sets that rows changed under [locked]. */
+    suspend fun changed() = withContext(Dispatchers.IO) { reload() }
+
+    /** A complete file: its row and the [holds] it now has, in one transaction (absorption included). */
+    suspend fun recordFile(row: StoredTrackEntity, holds: List<DownloadHold>) {
+        write { recordDone(row, holds, clock()) }
+    }
+
+    /** [holds] join a file that is already `DONE` (nothing was fetched); false when no `DONE` row is there to join. */
+    suspend fun holdFile(trackId: String, snapshot: DownloadTrack?, holds: List<DownloadHold>): Boolean =
+        write { holdDone(trackId, snapshot, holds, clock()) }
+
+    /** Files moved between the storages: their rows follow. */
+    suspend fun moved(items: List<org.tegro.yamp.data.cache.MovedFile>) {
+        if (items.isNotEmpty()) write { moved(items) }
+    }
+
+    /**
+     * The likes (Jellyfin: favourites) of [account] hold [tracks] that are on the device: the account's origin is made
+     * and they join it. Nothing is added for a track with no row, and nothing is removed. How many joined.
+     */
+    suspend fun holdLikes(account: AccountId, tracks: List<DownloadTrack>): Int {
+        if (tracks.isEmpty()) return 0
+        return write {
+            val originId = ensureOrigin(likesHold(account), null, null, clock())
+            val before = memberIds(originId).size
+            addMembers(originId, tracks, clock(), queue = false)
+            memberIds(originId).size - before
+        }
+    }
+
+    /**
+     * A fresh, successful likes list of [account]: members of its likes origin that are no longer liked leave it. Nothing
+     * is added. The tracks left with no member are returned for the cleanup to decide.
+     */
+    suspend fun reconcileLikes(account: AccountId, liked: List<DownloadTrack>): List<String> = write {
+        val origin = origin(account.value, Downloads.likesType(account.value), "") ?: return@write emptyList()
+        val current = memberIds(origin.id).toSet()
+        val keep = liked.filter { it.trackId in current }
+        setMembers(origin.id, keep, clock(), queue = false)?.released.orEmpty()
+    }
+
+    /** [trackId] leaves the likes origin of [account] (an unlike). True when no member of any account holds it now. */
+    suspend fun removeLike(account: AccountId, trackId: String): Boolean = write {
+        val origin = origin(account.value, Downloads.likesType(account.value), "")
+        if (origin == null) memberCount(trackId) == 0 else removeMember(origin.id, trackId)
+    }
+
+    /** The origin goes with its members; the tracks nothing holds now. */
+    suspend fun removeOrigin(originId: Long): List<String> = write { removeOrigin(originId) }
+
+    /** Every origin of [account] goes; the tracks nothing holds now. */
+    suspend fun removeAccount(account: AccountId): List<String> = write { removeAccount(account.value) }
+
+    /** Every origin of every account goes; every track is released. */
+    suspend fun removeAllOrigins(): List<String> = write { removeAllOrigins() }
+
+    /** The likes origin of [account], if it has one. */
+    suspend fun likesOrigin(account: AccountId): DownloadOriginEntity? = withContext(Dispatchers.IO) {
+        dao.origin(account.value, Downloads.likesType(account.value), "")
+    }
+
+    suspend fun holdersOf(account: AccountId, trackId: String): List<DownloadOriginEntity> = withContext(Dispatchers.IO) {
+        dao.holdersOf(account.value, trackId)
+    }
+
+    suspend fun rowsWithoutMembers(): List<StoredTrackEntity> = withContext(Dispatchers.IO) { dao.rowsWithoutMembers() }
+
+    suspend fun rowsOf(trackIds: Collection<String>): List<StoredTrackEntity> = withContext(Dispatchers.IO) {
+        trackIds.distinct().chunked(CHUNK).flatMap { dao.rowsIn(it) }
+    }
+
+    suspend fun allRowIds(): Set<String> = withContext(Dispatchers.IO) { dao.rowIds().toSet() }
+
+    /** The backfill's write: every row not there yet, every hold of it; what is there stays. How many rows were new. */
+    suspend fun adopt(rows: List<StoredTrackEntity>, holds: Map<String, List<DownloadHold>>): Int {
+        if (rows.isEmpty()) return 0
+        return write { adopt(rows, holds, clock()) }
+    }
+
+    /** The members a refresh or a likes sync wrote may have changed what is absorbed; the change as the DAO reports it. */
+    suspend fun setMembers(originId: Long, tracks: List<DownloadTrack>, queue: Boolean): MembersChange? =
+        write { setMembers(originId, tracks, clock(), queue) }
+
+    private fun likesHold(account: AccountId) = DownloadHold(account.value, Downloads.likesType(account.value))
+
+    private companion object {
+        const val TAG = "DownloadIndex"
+        const val WAIT_MS = 1_000L
+        const val CHUNK = 500
+    }
+}
+
+/** An index over an in-memory database that never leaves the process: for what is built without Hilt (tests). */
+internal fun inMemoryDownloadIndex(context: Context, cardMounted: () -> Boolean = { false }): DownloadIndex {
+    val db = androidx.room.Room.inMemoryDatabaseBuilder(context, CacheDatabase::class.java).allowMainThreadQueries().build()
+    return DownloadIndex({ db.downloads() }, cardMounted)
+}

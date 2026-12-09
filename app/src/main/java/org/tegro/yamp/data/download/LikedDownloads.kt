@@ -6,14 +6,19 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.withLock
 import org.tegro.yamp.data.account.AccountContext
 import org.tegro.yamp.data.account.PlusGate
+import org.tegro.yamp.data.cache.DownloadTrack
 import org.tegro.yamp.data.network.DownloadProgressInfo
 import org.tegro.yamp.data.network.TrackDownloadManager
 import org.tegro.yamp.data.network.TrackPreloadManager
+import org.tegro.yamp.data.player.OfflineMix
 import org.tegro.yamp.data.player.SoundMode
+import org.tegro.yamp.data.player.StreamCache
+import org.tegro.yamp.data.player.TrackSnapshot
 import org.tegro.yamp.data.provider.ProviderRegistry
 import org.tegro.yamp.data.provider.jellyfin.JellyfinClients
 import org.tegro.yamp.data.provider.jellyfin.JellyfinOnDevice
 import org.tegro.yamp.data.provider.yandex.providerErrorOf
+import org.tegro.yamp.data.provider.yandex.toTrack
 import org.tegro.yamp.data.provider.yandex.network.StreamVariants
 import org.tegro.yamp.data.provider.yandex.repository.LibraryRepository
 import org.tegro.yamp.domain.account.AccountId
@@ -71,7 +76,9 @@ class LikedDownloads internal constructor(
     private val jellyfinClients: JellyfinClients,
     private val settings: SettingsRepository,
     private val plusGate: PlusGate,
-    private val activity: DownloadActivity
+    private val activity: DownloadActivity,
+    private val index: DownloadIndex,
+    private val cleanup: DownloadCleanup
 ) {
     @Inject
     constructor(
@@ -85,10 +92,12 @@ class LikedDownloads internal constructor(
         jellyfinClients: JellyfinClients,
         settings: SettingsRepository,
         plusGate: PlusGate,
-        activity: DownloadActivity
+        activity: DownloadActivity,
+        index: DownloadIndex,
+        cleanup: DownloadCleanup
     ) : this(
         library, auth, context, downloads, preloadResolver(preload), soundMode, registry, jellyfinClients, settings,
-        plusGate, activity
+        plusGate, activity, index, cleanup
     )
 
     private enum class Result { DONE, FAILED, SKIPPED }
@@ -102,7 +111,7 @@ class LikedDownloads internal constructor(
     )
 
     /** A liked file and the accounts that like it. */
-    private class Wanted(val title: String, val artist: String, val accounts: MutableSet<AccountId> = LinkedHashSet())
+    private class Wanted(val track: DownloadTrack, val artist: String, val accounts: MutableSet<AccountId> = LinkedHashSet())
 
     /** Runs [request]; [onFile] hears of each file before it is fetched: done so far, all of them, its title. */
     suspend fun run(request: DownloadRequest, onFile: suspend (Int, Int, String) -> Unit = { _, _, _ -> }): DownloadOutcome {
@@ -227,26 +236,40 @@ class LikedDownloads internal constructor(
             for (track in library.likedTracksOf(account)) {
                 val id = track.idString
                 if (request.trackId != null && id != request.trackId) continue
-                wanted.getOrPut(id) { Wanted(track.title.orEmpty(), track.artists.firstOrNull()?.name.orEmpty()) }.accounts.add(account)
+                wanted.getOrPut(id) { Wanted(downloadTrackOf(track.toTrack()), track.artists.firstOrNull()?.name.orEmpty()) }.accounts.add(account)
             }
         }
+        val onDevice = wanted.keys.filter { downloads.isTrackDownloaded(it) }.toSet()
+        // A file that is there already needs no fetch, but the accounts that like it have it as their reason (members of their
+        // likes download): the file stays with them, and a sign-out of another account does not take it away
+        if (!request.upgrade) holdOnDevice(wanted, onDevice)
         return wanted.entries
-            .filter { (id, _) -> downloads.isTrackDownloaded(id) == request.upgrade }
+            .filter { (id, _) -> (id in onDevice) == request.upgrade }
             .map { (id, file) ->
-                Job(file.title, file.artist, file.accounts.toList()) { live ->
+                Job(file.track.title, file.artist, file.accounts.toList()) { live ->
                     // Still signed in and still liking it
                     val likers = live.filter { isSignedIn(it) && id in likedIds(it) }
                     when {
                         likers.isEmpty() -> Result.SKIPPED
                         request.upgrade -> upgrade(id, likers, refused)
-                        else -> fetch(id, likers, refused)
+                        else -> fetch(id, likers, refused, file.track)
                     }
                 }
             }
     }
 
-    /** A new file, through the first of [accounts] that has a stream for it. */
-    private suspend fun fetch(id: String, accounts: List<AccountId>, refused: MutableSet<AccountId>): Result {
+    /** The liked files already on the device become members of their likers' likes downloads. */
+    private suspend fun holdOnDevice(wanted: Map<String, Wanted>, onDevice: Set<String>) {
+        val byAccount = LinkedHashMap<AccountId, MutableList<DownloadTrack>>()
+        for ((id, file) in wanted) {
+            if (id !in onDevice) continue
+            file.accounts.forEach { byAccount.getOrPut(it) { mutableListOf() }.add(file.track) }
+        }
+        byAccount.forEach { (account, tracks) -> index.holdLikes(account, tracks) }
+    }
+
+    /** A new file, through the first of [accounts] that has a stream for it; every one of them holds it. */
+    private suspend fun fetch(id: String, accounts: List<AccountId>, refused: MutableSet<AccountId>, track: DownloadTrack): Result {
         var failed = false
         for (account in accounts) {
             when (val link = resolver.resolve(id, account)) {
@@ -254,9 +277,13 @@ class LikedDownloads internal constructor(
                 DownloadLink.None -> failed = true
                 is DownloadLink.Stream -> {
                     val stream = link.stream
-                    if (!downloads.downloadTrack(id, stream.url, stream.quality, account = account)) return Result.FAILED
-                    // Unliked by everyone (or the account signed out) while it was being fetched: not kept
-                    removeUnlessLiked(id, except = null)
+                    val saved = downloads.downloadTrack(
+                        id, stream.url, stream.quality, account = account, likedBy = accounts, snapshot = snapshotOf(track),
+                        storedKey = storedKeyOf(account, id, stream.quality)
+                    )
+                    if (!saved) return Result.FAILED
+                    // Unliked meanwhile by one of them (or signed out): it no longer holds the file, and when nobody does it goes
+                    accounts.filterNot { isSignedIn(it) && id in likedIds(it) }.forEach { cleanup.unliked(it, id) }
                     return Result.DONE
                 }
             }
@@ -285,7 +312,9 @@ class LikedDownloads internal constructor(
                     // A FLAC file is silent on a device in compatible sound, so the ordinary one is an upgrade
                     val silentFile = saved?.isLossless == true && soundMode.isCompatible()
                     if (saved != null && !silentFile && !StreamVariants.isBetter(stream.quality, saved)) continue
-                    val replaced = downloads.downloadTrack(id, stream.url, stream.quality, replace = true, account = account)
+                    val replaced = downloads.downloadTrack(
+                        id, stream.url, stream.quality, replace = true, account = account, storedKey = storedKeyOf(account, id, stream.quality)
+                    )
                     return if (replaced) Result.DONE else Result.FAILED
                 }
             }
@@ -315,7 +344,7 @@ class LikedDownloads internal constructor(
             favourites.mapNotNull { track ->
                 val itemId = track.ref.id
                 if (downloads.isTrackDownloaded(itemId) && JellyfinOnDevice.sameServer(downloads.ownersOf(itemId), account)) {
-                    downloads.addOwner(itemId, account)
+                    index.holdLikes(account, listOf(downloadTrackOf(track)))
                     return@mapNotNull null
                 }
                 Job(track.title, track.artists.firstOrNull()?.name.orEmpty(), listOf(account)) { fetchFavourite(account, track) }
@@ -329,27 +358,47 @@ class LikedDownloads internal constructor(
         val stream = (registry.jellyfinStreams(account)?.downloadStream(track.ref) as? Outcome.Ok)?.value ?: return Result.FAILED
         val saved = downloads.downloadTrack(
             track.ref.id, stream.uri, stream.quality?.let { TrackPreloadManager.StreamQuality(it.codec, it.bitrateKbps) },
-            headers = stream.headers, http = jellyfinClients.downloads, owner = account, cacheKey = stream.cacheKey
+            headers = stream.headers, http = jellyfinClients.downloads, owner = account, cacheKey = stream.cacheKey,
+            snapshot = OfflineMix.snapshotOf(track), storedKey = stream.cacheKey
         )
         // Signed out while it was being fetched: its claim on the file goes again
-        if (saved && !signedIn()) downloads.releaseOwner(account)
+        if (saved && !signedIn()) cleanup.removeAccount(account)
         return if (saved) Result.DONE else Result.FAILED
     }
 
     /**
-     * [except] no longer likes [trackId] (unlike, dislike): the file goes unless another signed-in account likes it —
-     * the rule of a sign-out, so an account's reason never takes away another's.
+     * [except] no longer likes [trackId] (unlike, dislike): it leaves that account's likes download, and the file stays while
+     * any account has a reason for it or any other signed-in account likes it (the keep rule, [DownloadCleanup]); otherwise
+     * it moves into the Playback cache (Yandex MP3 / AAC) or goes.
      */
     suspend fun removeUnlessLiked(trackId: String, except: AccountId?) {
-        val kept = auth.getAllAccounts().map { it.accountId() }
-            .any { it != except && !activity.isLeaving(it) && trackId in likedIds(it) }
-        if (!kept) downloads.removeTrack(trackId)
+        if (except != null) cleanup.unliked(except, trackId) else cleanup.settleTrack(trackId)
+    }
+
+    /**
+     * A fresh, successful likes list of [account] has arrived (the sync's own signal): what it no longer likes leaves its
+     * likes download. A failed or saved list never gets here.
+     */
+    suspend fun reconcileLikes(account: AccountId) {
+        if (activity.isLeaving(account) || !isSignedIn(account)) return
+        cleanup.reconcileLikes(account, library.likedTracksOf(account).map { downloadTrackOf(it.toTrack()) })
     }
 
     private suspend fun likedIds(account: AccountId): Set<String> = library.likedIdsFlow(account).first()
 
     private fun isSignedIn(account: AccountId): Boolean =
         !activity.isLeaving(account) && auth.getAllAccounts().any { it.accountId() == account }
+
+    private fun downloadTrackOf(track: org.tegro.yamp.domain.media.Track): DownloadTrack = OfflineMix.snapshotOf(track).let {
+        DownloadTrack(track.ref.id, it.ref, it.title.ifEmpty { track.ref.id }, it.artist, it.album, it.coverUrl, it.durationMs)
+    }
+
+    private fun snapshotOf(track: DownloadTrack) =
+        TrackSnapshot(track.ref, track.title, track.artist, track.album, track.coverUrl, track.durationMs)
+
+    /** The key a Yandex MP3 / AAC file may later move into the cache under; never a FLAC (stored decrypted, not what was sent). */
+    private fun storedKeyOf(account: AccountId, id: String, quality: TrackPreloadManager.StreamQuality?): String? =
+        quality?.takeIf { !it.isLossless }?.let { StreamCache.key(account.value, id, "${it.codec}-${it.bitrateKbps}") }
 
     private companion object {
         const val TAG = "LikedTracksDownload"

@@ -14,6 +14,7 @@ import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 import org.tegro.yamp.data.cache.CacheDatabase
+import org.tegro.yamp.data.provider.yandex.toTrack
 import org.tegro.yamp.data.cache.CacheKeyMigration
 import org.tegro.yamp.data.cache.ListItemEntity
 import org.tegro.yamp.data.cache.TrackEntity
@@ -52,6 +53,29 @@ class PlaylistCacheManager @Inject constructor(
 
     suspend fun loadLikedTracks(userFolder: String): List<TrackDetailsDto> =
         loadList(sanitizeUserFolder(userFolder), LIKED)
+
+    /** [loadLikedTracks], or null when the list could not be read (a storage error; an empty list is an answer). */
+    suspend fun loadLikedTracksOrNull(userFolder: String): List<TrackDetailsDto>? {
+        val owner = sanitizeUserFolder(userFolder)
+        return io { dao().loadTracks(owner, LIKED).mapNotNull { runCatching { json.decodeFromString<TrackDetailsDto>(it) }.getOrNull() } }
+    }
+
+    /**
+     * The ids of [userFolder]'s saved likes in their order, or null when the list could not be read: a storage error is
+     * not "no likes" (the downloads' keep rule must never read it as an empty list).
+     */
+    suspend fun loadLikedIdsOrNull(userFolder: String): List<String>? =
+        io { dao().loadIds(sanitizeUserFolder(userFolder), LIKED) }
+
+    /**
+     * What the cached lists say each of [ids] is (every list's tracks are stored once, whichever account's list holds them);
+     * a track that is not cached is not in the map. For the downloads' backfill, which needs a title and a cover for a file.
+     */
+    suspend fun cachedTracks(ids: List<String>): Map<String, org.tegro.yamp.domain.media.Track> = io {
+        ids.chunked(TRACKS_CHUNK).flatMap { dao().tracksById(it) }.mapNotNull { entity ->
+            runCatching { json.decodeFromString<TrackDetailsDto>(entity.json).toTrack() }.getOrNull()?.let { entity.id to it }
+        }.toMap()
+    }.orEmpty()
 
     /** Server revision of the likes list the cached tracks correspond to (incremental sync). */
     suspend fun saveLikesRevision(userFolder: String, revision: Int) =
@@ -250,6 +274,7 @@ class PlaylistCacheManager @Inject constructor(
 
     private companion object {
         const val TAG = "PlaylistCache"
+        const val TRACKS_CHUNK = 500
         const val LIKED = "liked"
         const val WAVE = "wave"
         const val RECENT = "recent"

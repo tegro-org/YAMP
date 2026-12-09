@@ -9,6 +9,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -117,6 +118,11 @@ class LikedDownloadsTest {
 
     private lateinit var downloads: TrackDownloadManager
     private lateinit var liked: LikedDownloads
+    private lateinit var index: DownloadIndex
+    private lateinit var cleanup: DownloadCleanup
+    private val accounts = FakeDownloadAccounts()
+    private val playbackCache = FakeCache()
+    private val savedLikes = LikesReader { account -> LikesRead.Ok(f.library.likedIdsFlow(account).first()) }
 
     @Before
     fun setUp(): Unit = runBlocking {
@@ -125,10 +131,13 @@ class LikedDownloadsTest {
         prefs.edit().clear().commit()
         f.clean()
         likes(a = listOf("1", "3"), b = listOf("2", "3"))
-        downloads = TrackDownloadManager(context, OkHttpClient.Builder().addInterceptor(files).build())
+        index = inMemoryDownloadIndex(context)
+        downloads = TrackDownloadManager(context, OkHttpClient.Builder().addInterceptor(files).build(), index = index)
+        accounts.yandex = listOf(f.idA, f.idB)
+        cleanup = cleanupOf(index, downloads, savedLikes, accounts, playbackCache, leaving = activity::isLeaving)
         liked = LikedDownloads(
             f.library, f.auth, f.accountContext, downloads, resolver, soundMode, f.registry, f.jellyfinClients, settings,
-            plusGate, activity
+            plusGate, activity, index, cleanup
         )
     }
 
@@ -161,7 +170,8 @@ class LikedDownloadsTest {
         File(tracksDir, "$id.mp3").writeBytes(byteArrayOf(1, 2, 3))
         quality?.let { File(tracksDir, "$id.quality").writeText(it) }
         owner?.let { File(tracksDir, "$id.owner").writeText(it) }
-        downloads.refresh()
+        // What was there before this build: the backfill indexes it as the app does at its start
+        runBlocking { backfillOf(index, downloads, savedLikes, accounts).run() }
     }
 
     // Row 16
@@ -406,10 +416,9 @@ class LikedDownloadsTest {
     @Test
     fun theSignOutOfOneAccountKeepsWhatTheOtherLikes() = runBlocking {
         liked.run(manual())
-        // The sign-out's own rule over the saved likes (D62), now that both accounts' files are here
-        val staying = f.cache.loadLikedTracks(f.idA.value).map { it.idString }.toSet()
-        SignOutPlan.downloadsToRemove(f.cache.loadLikedTracks(f.idB.value).map { it.idString }, staying)
-            .forEach { downloads.removeTrack(it) }
+        // The sign-out's own rule (D62), now that both accounts' files are here: B's reasons go, what A likes stays
+        accounts.yandex = listOf(f.idA)
+        cleanup.removeAccount(f.idB)
         assertEquals(listOf("1", "3"), saved())
     }
 
@@ -445,6 +454,7 @@ class LikedDownloadsTest {
 
     @Test
     fun whatIsAlreadyOnTheDeviceIsNeitherFetchedAgainNorDeleted() = runBlocking {
+        accounts.jellyfin = listOf(AccountId("jellyfin:srv:alex"))
         file("1", quality = "flac:1411")
         file("3")
         // Unliked on another device long ago, and a Jellyfin download with its owner
@@ -467,5 +477,79 @@ class LikedDownloadsTest {
         val mix = f.library.likedTracks.value.map { it.idString }.filter { downloads.isKnownDownloaded(it) }
         assertEquals(listOf("1", "3"), mix)
         assertFalse("2" in f.library.likedIds.value)
+    }
+
+    // 5a-6 steps 2 and 3: the downloads are in the index, and an unlike goes through the keep rule
+
+    private fun members(account: AccountId): List<String> =
+        runBlocking { index.locked { origin(account.value, org.tegro.yamp.data.cache.Downloads.LIKES, "")?.let { memberIds(it.id) }.orEmpty() } }
+
+    @Test
+    fun aRunMakesEveryLikerAMemberOfItsLikesDownloadAndRecordsWhatMayMoveIntoTheCache() = runBlocking {
+        switches(a = true, b = true)
+        liked.run(auto())
+
+        assertEquals(listOf("1", "3"), members(f.idA))
+        assertEquals(listOf("2", "3"), members(f.idB).sorted())
+        val rows = index.rowsOf(listOf("1", "3")).associateBy { it.trackId }
+        assertEquals("yandex:301|1|mp3-320", rows.getValue("1").cacheKey)
+        assertEquals("Liked 1", rows.getValue("1").title)
+        assertEquals("fetched through the account that had a stream", f.idA.value, rows.getValue("3").fetchAccount)
+        assertEquals(setOf("1", "2", "3"), downloads.downloadedTrackIds.value)
+    }
+
+    @Test
+    fun aLikedFileAlreadyOnTheDeviceBecomesAMemberWithoutAFetch() = runBlocking {
+        likes(a = listOf("5"), b = listOf("6"))
+        file("1", quality = "mp3:192")
+        assertEquals("nobody held it when it was indexed", emptyList<String>(), members(f.idA))
+        likes(a = listOf("1"), b = listOf("6"))
+        switches(a = true, b = false)
+
+        liked.run(manual(f.idA))
+
+        assertEquals(emptyList<String>(), fetched.toList())
+        assertEquals(listOf("1"), members(f.idA))
+        assertEquals("the file and its quality are as they were", "mp3:192", File(tracksDir, "1.quality").readText())
+    }
+
+    @Test
+    fun anUnlikeMovesTheFileIntoTheCacheUnlessAnotherAccountLikesIt() = runBlocking {
+        switches(a = true, b = true)
+        liked.run(auto())
+        likes(a = listOf("3"), b = listOf("2", "3"))
+
+        liked.removeUnlessLiked("1", f.idA)
+        liked.removeUnlessLiked("3", f.idB)
+
+        assertEquals(listOf("2", "3"), saved())
+        assertEquals("moved, not deleted", listOf("1"), playbackCache.imported.map { it.trackId })
+        assertEquals(f.idA.value, playbackCache.imported.single().account)
+        assertEquals(listOf("3"), members(f.idA))
+        assertEquals("3 is still in anna's likes download and B likes it", listOf("2"), members(f.idB))
+    }
+
+    @Test
+    fun aFileUnlikedWhileItWasBeingFetchedIsNotKept() = runBlocking {
+        switches(a = true, b = false)
+        onResolve = { id, _ -> if (id == "1") likes(a = listOf("3"), b = listOf("2", "3")) }
+
+        liked.run(auto())
+
+        assertEquals(listOf("3"), saved())
+        assertEquals(listOf("1"), playbackCache.imported.map { it.trackId })
+    }
+
+    @Test
+    fun aFreshLikesListTakesWhatLeftItOutOfTheLikesDownload() = runBlocking {
+        switches(a = true, b = true)
+        liked.run(auto())
+        likes(a = listOf("3"), b = listOf("2", "3"))
+
+        liked.reconcileLikes(f.idA)
+
+        assertEquals(listOf("3"), members(f.idA))
+        assertEquals(listOf("2", "3"), saved())
+        assertEquals(listOf("1"), playbackCache.imported.map { it.trackId })
     }
 }

@@ -42,12 +42,4 @@ class SignOutPlanTest {
         val jellyfin = listOf(org.tegro.yamp.domain.account.AccountId.jellyfin("srv1", "u1"))
         assertEquals(org.tegro.yamp.domain.account.AccountId.yandex("1001"), SignOutPlan.fallbackAny(listOf(yandex), defaultUid = null, jellyfinStaying = jellyfin))
     }
-
-    @Test
-    fun aDownloadStaysWhileAnotherAccountLikesIt() {
-        assertEquals(
-            listOf("1", "3"),
-            SignOutPlan.downloadsToRemove(leavingLikes = listOf("1", "2", "3", "1"), stayingLikes = setOf("2", "9"))
-        )
-    }
 }

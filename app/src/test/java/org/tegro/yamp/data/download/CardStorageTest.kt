@@ -96,7 +96,7 @@ class CardStorageTest {
 
     @Test
     fun aDownloadGoesToTheCardEncryptedWhenChosen() = runBlocking {
-        val downloads = TrackDownloadManager(context, client, card(wanted = true))
+        val downloads = TrackDownloadManager(context, client, card(wanted = true), index = inMemoryDownloadIndex(context) { true })
         assertTrue(downloads.downloadTrack("7", "https://example.com/t", TrackPreloadManager.StreamQuality("mp3", 192)))
 
         val file = downloads.getLocalTrackFile("7")
@@ -111,7 +111,7 @@ class CardStorageTest {
 
     @Test
     fun withoutTheChoiceDownloadsStayInside() = runBlocking {
-        val downloads = TrackDownloadManager(context, client, card(wanted = false))
+        val downloads = TrackDownloadManager(context, client, card(wanted = false), index = inMemoryDownloadIndex(context) { true })
         assertTrue(downloads.downloadTrack("8", "https://example.com/t"))
         assertEquals("mp3", downloads.getLocalTrackFile("8")?.extension)
         assertArrayEquals(music, downloads.getLocalTrackFile("8")!!.readBytes())
@@ -119,7 +119,7 @@ class CardStorageTest {
 
     @Test
     fun movingToTheCardAndBackKeepsEveryTrackWhole() = runBlocking {
-        val inside = TrackDownloadManager(context, client, card(wanted = false))
+        val inside = TrackDownloadManager(context, client, card(wanted = false), index = inMemoryDownloadIndex(context) { true })
         for (id in listOf("1", "2", "3")) inside.downloadTrack(id, "https://example.com/$id", TrackPreloadManager.StreamQuality("mp3", 320))
 
         val progress = mutableListOf<Pair<Int, Int>>()
@@ -144,12 +144,16 @@ class CardStorageTest {
 
     @Test
     fun removingAndClearingReachTheCard() = runBlocking {
-        val downloads = TrackDownloadManager(context, client, card(wanted = true))
+        val index = inMemoryDownloadIndex(context) { true }
+        val downloads = TrackDownloadManager(context, client, card(wanted = true), index = index)
+        val cleanup = cleanupOf(index, downloads, FakeLikes(), FakeDownloadAccounts())
         downloads.downloadTrack("5", "https://example.com/5")
-        downloads.removeTrack("5")
-        assertFalse(downloads.isKnownDownloaded("5"))
         downloads.downloadTrack("6", "https://example.com/6")
-        downloads.clearMusicCache()
+        assertTrue(downloads.isKnownDownloaded("5"))
+        // «Remove all»: every download file goes, the card's too
+        cleanup.removeAll()
+        assertFalse(downloads.isKnownDownloaded("5"))
+        assertFalse(downloads.isKnownDownloaded("6"))
         assertTrue(cardRoot.walk().none { it.isFile && it.extension != "tmp" && it.name != "tracks" })
     }
 }
