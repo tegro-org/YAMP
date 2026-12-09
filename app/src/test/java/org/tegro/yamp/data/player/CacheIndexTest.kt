@@ -121,4 +121,29 @@ class CacheIndexTest {
         assertEquals(listOf("a|2|mp3-320"), pick(keys, entries, touched = touched)!!.keys)
         assertEquals(listOf("a|1|mp3-320"), pick(keys - "a|2|mp3-320", entries, touched = touched)!!.keys)
     }
+
+    // 5a-6, step 8: a row greyed offline asks again when the cache's set of complete tracks moves
+
+    @Test
+    fun theVersionTicksOnEveryChangeOfTheCompleteSetAndOnNothingElse() {
+        val index = CacheIndex()
+        val entry = CachedTrack("yandex:1", "7", "yandex:1|7|mp3-320", 10, added = 1)
+        assertEquals(0, index.version.value)
+
+        index.put(entry)
+        assertEquals(1, index.version.value)
+
+        assertFalse("a stale key drops nothing", index.removeKey(entry.prefix, "yandex:1|7|mp3-128"))
+        assertEquals(1, index.version.value)
+        assertTrue(index.removeKey(entry.prefix, entry.key))
+        assertEquals(2, index.version.value)
+
+        index.put(entry)
+        index.removeIf { false }
+        assertEquals("removing nothing does not tick", 3, index.version.value)
+        index.removeIf { true }
+        assertEquals(4, index.version.value)
+        index.clear()
+        assertEquals(5, index.version.value)
+    }
 }

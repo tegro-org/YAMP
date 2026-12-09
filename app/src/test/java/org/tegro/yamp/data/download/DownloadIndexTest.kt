@@ -171,6 +171,32 @@ class DownloadIndexTest {
     }
 
     @Test
+    fun aMoveTakesThePlayingFileLastAndOnlyAfterItHasLeft() = runBlocking {
+        cardMounted = true
+        var asked = 0
+        var movedBeforeThePlayingOne: List<String>? = null
+        val playing = object : PlayingTracks {
+            // First the move looks at what is in use; later it waits for the playing track to leave
+            override fun now(): Set<String> {
+                asked++
+                if (asked == 1) return setOf("1")
+                // The rows' locations are written in batches; the files themselves are what moved
+                movedBeforeThePlayingOne = cardRoot.walkTopDown().filter { it.isFile && it.extension == "enc" }.map { it.nameWithoutExtension }.toList()
+                return emptySet()
+            }
+            override val changes = kotlinx.coroutines.flow.emptyFlow<Set<String>>()
+        }
+        val downloads = TrackDownloadManager(context, client, testCard(context, cardRoot.apply { mkdirs() }, key, false), index = index, playing = playing)
+        downloads.downloadTrack("1", "https://x/1", StreamQuality("mp3", 320), account = anna, likedBy = listOf(anna))
+        downloads.downloadTrack("2", "https://x/2", StreamQuality("mp3", 320), account = anna, likedBy = listOf(anna))
+
+        assertTrue(downloads.moveAll(toCard = true) { _, _ -> })
+
+        assertEquals("the other file was already on the card when the playing one was taken", listOf("2"), movedBeforeThePlayingOne)
+        assertEquals(setOf("1", "2"), runBlocking { index.rowsOf(listOf("1", "2")) }.filter { it.location == Downloads.CARD }.map { it.trackId }.toSet())
+    }
+
+    @Test
     fun theCacheSweepAsksTheIndexAYandexDownloadIsAnyAccountsAndAJellyfinOneItsServers() = runBlocking {
         val downloads = manager()
         downloads.downloadTrack("12345", "https://x/1", account = anna, likedBy = listOf(anna))

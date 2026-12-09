@@ -42,6 +42,7 @@ class MediaLibraryTree @Inject constructor(
     private val accountContext: AccountContext,
     private val registry: ProviderRegistry,
     private val folderPins: FolderPins,
+    private val downloadedLibrary: org.tegro.yamp.data.download.DownloadedLibrary,
     private val plusGate: org.tegro.yamp.data.account.PlusGate = org.tegro.yamp.data.account.PlusGate.None
 ) {
     private val accountTree = AccountBrowseTree(
@@ -61,8 +62,21 @@ class MediaLibraryTree @Inject constructor(
             folders = context.getString(R.string.library_row_folders),
             downloaded = context.getString(R.string.auto_downloaded),
             playAll = context.getString(R.string.auto_play_all),
-            notConnected = context.getString(R.string.local_not_connected)
+            notConnected = context.getString(R.string.local_not_connected),
+            downloadedSongs = context.getString(R.string.car_downloaded_songs),
+            itemTitle = { type, name ->
+                context.getString(
+                    when (type) {
+                        org.tegro.yamp.data.cache.Downloads.ALBUM -> R.string.download_item_album
+                        org.tegro.yamp.data.cache.Downloads.ARTIST -> R.string.download_item_artist
+                        org.tegro.yamp.data.cache.Downloads.PLAYLIST -> R.string.download_item_playlist
+                        else -> R.string.download_item_folder
+                    },
+                    name
+                )
+            }
         ),
+        downloads = downloadedLibrary::snapshot,
         player = object : BrowsePlayer {
             override fun play(account: AccountId, tracks: List<Track>, startId: String?) {
                 // The Yandex account in context plays as its Library does; any other account in its own queue

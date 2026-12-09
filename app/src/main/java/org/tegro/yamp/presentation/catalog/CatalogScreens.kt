@@ -109,7 +109,9 @@ class CatalogActions(
     val onCreatePlaylist: (AccountId, String) -> Unit = { _, _ -> },
     /** The Liked page's download button and its progress dialog's Cancel: that account's downloads only (5a-5). */
     val onDownloadLikes: (AccountId) -> Unit = {},
-    val onCancelDownload: (AccountId) -> Unit = {}
+    val onCancelDownload: (AccountId) -> Unit = {},
+    /** The Downloaded page's Songs section and its Play / Shuffle: exactly these tracks, in the page's account (5a-6). */
+    val onPlaySection: (tracks: List<Track>, trackId: String?, shuffle: Boolean) -> Unit = { _, _, _ -> }
 )
 
 /** The page on top of the catalog stack: an artist or an album. Back returns to the previous page. */
@@ -153,6 +155,10 @@ private fun CatalogPageContent(
 ) {
     if (state.page is CatalogPage.Browse) {
         val tag = accountTags.firstOrNull { it.key == state.page.account?.value }
+        if (state.page.kind == BrowseKind.DOWNLOADED) {
+            DownloadedPage(state, contentBottom, actions, currentTrackId, isPlaying, tag?.name, tag?.takeIf { accountTags.size > 1 }, likedTrackIds)
+            return
+        }
         BrowsePageScreen(
             state, contentBottom, actions, currentTrackId, isPlaying, viewMode, tag?.name,
             // Markers only with more than one account (D58)

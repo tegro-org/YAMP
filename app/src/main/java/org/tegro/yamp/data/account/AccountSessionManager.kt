@@ -344,15 +344,11 @@ class AccountSessionManager @Inject constructor(
     }
 
     /**
-     * Drops the active user's cached lists and its likes download: the files no other account has a reason for or likes go
-     * (the keep rule), then reloads.
+     * Drops the active user's cached lists (Settings → Developer, «Clear cached library lists») and reloads. Downloads are not
+     * touched: «Remove all» in Settings → Storage → Downloads is their own removal (docs/downloads.md, 5a-6).
      */
     suspend fun clearMusicCache() {
-        withContext(Dispatchers.IO) {
-            val active = authRepository.getActiveAccount()?.accountId()
-            cacheManager.clearUserCache(activeFolder)
-            if (active != null) downloadCleanup.removeLikes(active)
-        }
+        withContext(Dispatchers.IO) { cacheManager.clearUserCache(activeFolder) }
         reloadAfterCacheClear()
     }
 

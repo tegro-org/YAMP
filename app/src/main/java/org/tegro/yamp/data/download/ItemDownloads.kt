@@ -56,7 +56,9 @@ data class ItemState(
     /** Waiting behind another item that is being fetched (not for the network, not for Plus). */
     val behindOthers: Boolean = false,
     val currentTitle: String = "",
-    val currentArtist: String = ""
+    val currentArtist: String = "",
+    /** A single song the account's likes download holds too: no row of its own in Settings. */
+    val likeHeld: Boolean = false
 ) {
     val id: Long get() = origin.id
 
@@ -172,7 +174,8 @@ class ItemDownloads internal constructor(
                 origin = state.origin, total = state.total, done = state.done, pending = state.pending, failed = state.failed,
                 bytes = state.bytes, phase = phase, firstRunEnded = state.id in ended,
                 behindOthers = phase == ItemPhase.WAITING && running,
-                currentTitle = if (here) current?.title.orEmpty() else "", currentArtist = if (here) current?.artist.orEmpty() else ""
+                currentTitle = if (here) current?.title.orEmpty() else "", currentArtist = if (here) current?.artist.orEmpty() else "",
+                likeHeld = state.likeHeld
             )
         }
     }.distinctUntilChanged()
@@ -184,7 +187,8 @@ class ItemDownloads internal constructor(
         ItemState(
             state.origin, state.total, state.done, state.pending, state.failed, state.bytes,
             if (here) ItemPhase.RUNNING else if (state.pending > 0) ItemPhase.WAITING else ItemPhase.IDLE,
-            state.id in activity.firstRunEnded.value, behindOthers = !here && state.pending > 0 && current != null
+            state.id in activity.firstRunEnded.value, behindOthers = !here && state.pending > 0 && current != null,
+            likeHeld = state.likeHeld
         )
     }
 
@@ -243,6 +247,31 @@ class ItemDownloads internal constructor(
         activity.forgetFirstRuns(listOf(originId))
         if (origin.type == Downloads.LIKES || origin.type == Downloads.FAVOURITES) settings.setAccountAutoDownload(origin.account, false)
         return result
+    }
+
+    /**
+     * «Remove all» (Settings → Storage → Downloads): every account's reasons go and every download file with them, liked ones too.
+     * Auto-download of likes is switched off for every account that had a likes / favourites item, or the next sync would bring the
+     * files back. Nothing is fetched afterwards: the queue is empty.
+     */
+    suspend fun removeAll(): CleanupResult {
+        val likers = likesOf().map { it.account }.distinct()
+        val ids = index.origins.value.map { it.id }
+        val result = cleanup.removeAll()
+        activity.forgetFirstRuns(ids)
+        likers.forEach { settings.setAccountAutoDownload(it, false) }
+        return result
+    }
+
+    /** The accounts whose auto-download «Remove all» would switch off: those with a likes / favourites item. */
+    fun likersNow(): List<AccountId> = likesOf().map { AccountId(it.account) }.distinct()
+
+    /** The rows of the item's members, in its order: Settings' read-only details. */
+    suspend fun membersOf(originId: Long): List<StoredTrackEntity> = index.memberRows(originId)
+
+    /** «Retry» of a failed song: it goes to the end of the queue and the worker starts. */
+    suspend fun retry(trackId: String) {
+        if (index.requeueOne(trackId)) enqueue(true)
     }
 
     /** About how many bytes removing the item frees: its downloaded members that no other item holds (other accounts' likes not counted). */

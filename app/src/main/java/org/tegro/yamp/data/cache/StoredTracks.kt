@@ -368,6 +368,28 @@ interface DownloadDao {
     )
     fun originCounts(): List<OriginCount>
 
+    /** The rows of [originId]'s members in the item's order (a member with no row is left out): the Settings details and the Downloaded page. */
+    @Query(
+        "SELECT s.* FROM download_members m JOIN stored_tracks s ON s.trackId = m.trackId AND s.kind = 'DOWNLOAD' " +
+            "WHERE m.originId = :originId ORDER BY m.position"
+    )
+    fun memberRows(originId: Long): List<StoredTrackEntity>
+
+    /**
+     * The single-song origins whose song the same account's likes (favourites) download also holds: their Settings row is
+     * hidden, the heart is the way to drop the song (docs/downloads.md, "Holding and removing").
+     */
+    @Query(
+        "SELECT DISTINCT o.id FROM download_origins o JOIN download_members m ON m.originId = o.id WHERE o.type = 'SONG' AND EXISTS (" +
+            "SELECT 1 FROM download_origins l JOIN download_members lm ON lm.originId = l.id " +
+            "WHERE l.account = o.account AND l.type IN ('LIKES', 'FAVOURITES') AND lm.trackId = m.trackId)"
+    )
+    fun songOriginsHeldByLikes(): List<Long>
+
+    /** One failed row goes to the end of the queue: its «Retry». */
+    @Query("UPDATE stored_tracks SET state = 'PENDING', updatedAt = :now WHERE kind = 'DOWNLOAD' AND state = 'FAILED' AND trackId = :trackId")
+    fun requeueOne(trackId: String, now: Long): Int
+
     /** Every failed row that some origin holds goes to the end of the queue (app start, pull-to-refresh). */
     @Query(
         "UPDATE stored_tracks SET state = 'PENDING', updatedAt = :now WHERE kind = 'DOWNLOAD' AND state = 'FAILED' " +

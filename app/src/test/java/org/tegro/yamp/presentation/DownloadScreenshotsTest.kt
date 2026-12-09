@@ -196,4 +196,11 @@ class DownloadScreenshotsTest {
         show { org.tegro.yamp.presentation.download.RemoveDialog(DownloadAsk.Remove(item, "Night Drive", 46_000_000), names, {}, {}) }
         snap("download_remove_album")
     }
+
+    @Test
+    fun removeConfirmationOfTheLikesSaysAutoDownloadGoesOff() {
+        val item = state(pending = 0, ended = true, done = 168, type = Downloads.LIKES)
+        show { org.tegro.yamp.presentation.download.RemoveDialog(DownloadAsk.Remove(item, "Anna", 1_200_000_000), names, {}, {}) }
+        snap("download_remove_likes")
+    }
 }

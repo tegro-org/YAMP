@@ -559,4 +559,34 @@
     <string name="download_item_playlist">Плейлист «%1$s»</string>
     <string name="download_item_folder">Папка «%1$s»</string>
     <string name="download_item_song">Трек «%1$s»</string>
+    <!-- Загрузки в настройках и страница «Скачанное» (5a-6, шаги 6-8) -->
+    <string name="settings_downloads_remove_all">Удалить всё</string>
+    <plurals name="settings_downloads_card_out">
+        <item quantity="one">%1$d загрузка на SD-карте, которая не вставлена</item>
+        <item quantity="few">%1$d загрузки на SD-карте, которая не вставлена</item>
+        <item quantity="many">%1$d загрузок на SD-карте, которая не вставлена</item>
+        <item quantity="other">%1$d загрузки на SD-карте, которая не вставлена</item>
+    </plurals>
+    <string name="download_count_of">%1$d из %2$d</string>
+    <string name="download_track_failed">Не скачался</string>
+    <string name="download_track_waiting">Ждёт очереди</string>
+    <string name="download_retry">Повторить</string>
+    <string name="download_remove_all_title">Удалить все загрузки?</string>
+    <string name="download_remove_all_off">Автоскачивание «Мне нравится» и избранного выключится для аккаунтов: %1$s. Включить снова можно в настройках аккаунтов.</string>
+    <string name="settings_lists_title">Очистить кэш списков</string>
+    <string name="settings_lists_hint">«Мне нравится», плейлисты и альбомы загрузятся с сервиса заново. Загрузки останутся.</string>
+    <string name="settings_lists_confirm_title">Очистить кэш списков?</string>
+    <string name="settings_lists_confirm_text">«Мне нравится», плейлисты и альбомы загрузятся с сервиса заново. Скачанные треки останутся на устройстве.</string>
+    <string name="downloaded_section_likes">Мне нравится</string>
+    <string name="downloaded_section_favourites">Избранное</string>
+    <string name="downloaded_section_songs">Треки</string>
+    <string name="downloaded_section_folders">Папки</string>
+    <string name="downloaded_section_albums">Альбомы</string>
+    <string name="downloaded_section_artists">Исполнители</string>
+    <string name="downloaded_section_playlists">Плейлисты</string>
+    <string name="downloaded_all">Все</string>
+    <string name="downloaded_likes_all_title">Мне нравится</string>
+    <string name="downloaded_favourites_all_title">Избранное</string>
+    <string name="downloaded_item_tracks">%1$s · %2$s</string>
+    <string name="car_downloaded_songs">Треки</string>
 </resources>

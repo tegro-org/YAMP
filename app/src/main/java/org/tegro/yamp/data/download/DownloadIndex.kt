@@ -35,7 +35,9 @@ data class OriginState(
     val done: Int,
     val pending: Int,
     val failed: Int,
-    val bytes: Long
+    val bytes: Long,
+    /** A single-song item whose song the same account's likes download holds too: its Settings row is hidden. */
+    val likeHeld: Boolean = false
 ) {
     val id: Long get() = origin.id
 }
@@ -77,6 +79,11 @@ class DownloadIndex internal constructor(
     /** Σ bytes of those tracks: the Downloads total, files held by a like alone included. */
     val sizeBytes: StateFlow<Long> = _sizeBytes.asStateFlow()
 
+    private val _cardOut = MutableStateFlow(0)
+
+    /** How many `DONE` files sit on the SD card while it is not inserted: they do not play and stay (Settings says so). */
+    val cardOut: StateFlow<Int> = _cardOut.asStateFlow()
+
     private val _origins = MutableStateFlow<List<OriginState>>(emptyList())
 
     /** Every item with its counts, refreshed with the rows (after each write): progress and the items' menus. */
@@ -112,11 +119,13 @@ class DownloadIndex internal constructor(
             locations = present.associate { it.trackId to it.location }
             owners = dao.jellyfinOwners().groupBy({ it.trackId }, { it.account }).mapValues { it.value.toSet() }
             val counts = dao.originCounts().associateBy { it.originId }
+            val held = dao.songOriginsHeldByLikes().toSet()
             _origins.value = dao.origins().map { origin ->
                 val c = counts[origin.id]
-                OriginState(origin, c?.total ?: 0, c?.done ?: 0, c?.pending ?: 0, c?.failed ?: 0, c?.bytes ?: 0L)
+                OriginState(origin, c?.total ?: 0, c?.done ?: 0, c?.pending ?: 0, c?.failed ?: 0, c?.bytes ?: 0L, origin.id in held)
             }
             _sizeBytes.value = present.sumOf { it.bytes }
+            _cardOut.value = rows.size - present.size
             _downloadedIds.value = present.mapTo(HashSet()) { it.trackId }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -295,6 +304,12 @@ class DownloadIndex internal constructor(
     suspend fun exclusiveRows(originId: Long): List<StoredTrackEntity> = withContext(Dispatchers.IO) {
         dao.exclusiveMembers(originId).chunked(CHUNK).flatMap { dao.rowsIn(it) }
     }
+
+    /** The rows of [originId]'s members in the item's order (the details of a Settings row, the Downloaded page). */
+    suspend fun memberRows(originId: Long): List<StoredTrackEntity> = withContext(Dispatchers.IO) { dao.memberRows(originId) }
+
+    /** One failed row goes to the end of the queue («Retry»). True when it was failed. */
+    suspend fun requeueOne(trackId: String): Boolean = write { requeueOne(trackId, clock()) } > 0
 
     /** Failed rows some item holds go to the end of the queue. How many. */
     suspend fun requeueFailed(): Int = write { requeueFailed(clock()) }

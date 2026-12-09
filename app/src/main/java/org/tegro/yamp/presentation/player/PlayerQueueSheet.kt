@@ -52,6 +52,7 @@ import org.tegro.yamp.presentation.hifi.GlassPillButton
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.UsbOff
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
@@ -695,6 +696,7 @@ private fun QueueRow(
     dimmed: Boolean = false
 ) {
     val absent = org.tegro.yamp.presentation.sources.absentVolumeOf(item.ref, org.tegro.yamp.presentation.sources.LocalAbsentVolumes.current)
+    val mark = org.tegro.yamp.presentation.main.components.rememberTrackMark(item, null)
     // Swipe left to remove: a red "Убрать" plate shows under the row
     val swipe = rememberSwipeToDismissBoxState()
     val remove by rememberUpdatedState(onRemove)
@@ -739,12 +741,20 @@ private fun QueueRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(
-            Modifier.weight(1f).graphicsLayer { alpha = if (absent != null) ABSENT_ALPHA else if (dimmed) DIMMED_ALPHA else 1f },
+            Modifier.weight(1f).graphicsLayer { alpha = if (absent != null || mark.greyed) ABSENT_ALPHA else if (dimmed) DIMMED_ALPHA else 1f },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             QueueCover(item)
             QueueTexts(item, bold = false, modifier = Modifier.weight(1f), absent = absent)
+        }
+        if (mark.downloaded) {
+            Icon(
+                imageVector = androidx.compose.material.icons.Icons.Rounded.DownloadDone,
+                tint = Color.White.copy(alpha = 0.62f),
+                contentDescription = stringResource(R.string.cd_skachan),
+                modifier = Modifier.size(18.dp)
+            )
         }
         val removeDescription = stringResource(R.string.cd_udalit_iz_ocheredi)
         Box(

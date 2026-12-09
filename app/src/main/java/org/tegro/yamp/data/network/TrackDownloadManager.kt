@@ -9,6 +9,7 @@ import org.tegro.yamp.data.cache.MovedFile
 import org.tegro.yamp.data.cache.StoredTrackEntity
 import org.tegro.yamp.data.download.CardStorage
 import org.tegro.yamp.data.download.DownloadIndex
+import org.tegro.yamp.data.download.PlayingTracks
 import org.tegro.yamp.data.download.inMemoryDownloadIndex
 import org.tegro.yamp.data.player.TrackSnapshot
 import android.content.Context
@@ -45,7 +46,9 @@ class TrackDownloadManager @Inject constructor(
     /** What the stream cache holds whole (D91): a converted track played to its end is copied, not fetched again. */
     private val cachedStreams: org.tegro.yamp.data.player.CachedStreams? = null,
     /** What is downloaded, why and where (5a-6): the sets below read it. Built in memory where there is no Hilt (tests). */
-    private val index: DownloadIndex = inMemoryDownloadIndex(context)
+    private val index: DownloadIndex = inMemoryDownloadIndex(context),
+    /** The tracks the player has open or is about to open: a move never takes their file from under it. */
+    private val playing: PlayingTracks = PlayingTracks.None
 ) {
     private val tracksDir = File(context.filesDir, "tracks").apply {
         if (!exists()) mkdirs()
@@ -428,6 +431,10 @@ class TrackDownloadManager @Inject constructor(
      * Moves every downloaded track to the card (encrypting) or back to the internal storage (decrypting),
      * one at a time: each track is complete in its new place before the old copy goes, so stopping half-way
      * loses nothing. [onProgress] gets (moved, total). Returns false when it could not finish.
+     *
+     * The playing and the next track are not touched until they leave (docs/downloads.md, "SD-card move"): they go last, each after
+     * it is no longer in use; one still in use after [BUSY_WAIT_MS] stays where it is (both places are read, so it plays; the next
+     * move or the startup reconcile finds it). Each file's row follows it (batched every 10 and at the end).
      */
     suspend fun moveAll(toCard: Boolean, onProgress: (Int, Int) -> Unit): Boolean = withContext(Dispatchers.IO) {
         val cardTracks = cardDir() ?: return@withContext false
@@ -437,11 +444,18 @@ class TrackDownloadManager @Inject constructor(
         } else {
             cardTracks.listFiles { f -> f.extension == CardStorage.EXTENSION && f.length() > 0 }.orEmpty()
         }
+        val inUse = playing.now()
+        val (busy, free) = sources.partition { it.nameWithoutExtension in inUse }
         var moved = 0
         val movedRows = mutableListOf<MovedFile>()
         onProgress(0, sources.size)
-        for (source in sources) {
+        for (source in free + busy) {
             val id = source.nameWithoutExtension
+            if (source in busy && !awaitLeft(id)) {
+                moved++
+                onProgress(moved, sources.size)
+                continue
+            }
             val targetDir = if (toCard) cardTracks else tracksDir
             val target = if (toCard) cardFile(cardTracks, id) else internalFile(id)
             val temp = File(targetDir, "$id.tmp")
@@ -478,6 +492,17 @@ class TrackDownloadManager @Inject constructor(
         }
         index.moved(movedRows)
         true
+    }
+
+    /** Waits until [trackId] is neither playing nor next; false when it still is after [BUSY_WAIT_MS]. */
+    private suspend fun awaitLeft(trackId: String): Boolean {
+        var waited = 0L
+        while (trackId in playing.now()) {
+            if (waited >= BUSY_WAIT_MS) return false
+            kotlinx.coroutines.delay(BUSY_POLL_MS)
+            waited += BUSY_POLL_MS
+        }
+        return true
     }
 
     /**
@@ -520,6 +545,8 @@ class TrackDownloadManager @Inject constructor(
     private companion object {
         const val OWNER_EXTENSION = "owner"
         const val STALE_TEMP_MS = 10 * 60_000L
+        const val BUSY_WAIT_MS = 10 * 60_000L
+        const val BUSY_POLL_MS = 1_000L
         const val FLAC_MARK = "fLaC"
         const val OGG_HEAD_BYTES = 300L
         const val OGG_SEGMENTS_AT = 26

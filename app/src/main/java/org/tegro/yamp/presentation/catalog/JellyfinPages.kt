@@ -115,9 +115,9 @@ fun BrowsePageScreen(
     val list = rememberLazyListState()
     val tracks = state.tracks.orEmpty()
     val items = state.browse?.items.orEmpty()
-    val isTracks = page.kind == BrowseKind.FAVOURITES || page.kind == BrowseKind.DOWNLOADED
+    val isTracks = page.kind == BrowseKind.FAVOURITES || page.kind.isDownloaded
     // Downloads are a working set: a list in both modes. Genres have no art worth a card.
-    val grid = viewMode == ViewMode.GRID && page.kind != BrowseKind.DOWNLOADED && page.kind != BrowseKind.GENRES
+    val grid = viewMode == ViewMode.GRID && !page.kind.isDownloaded && page.kind != BrowseKind.GENRES
     val backLabel = stringResource(R.string.cd_nazad)
     // The Playlists page (5a-4): what the page's account can do decides the «+», the row menu and the old-server hint
     val playlistsPage = page.kind == BrowseKind.PLAYLISTS
@@ -247,7 +247,7 @@ fun BrowsePageScreen(
                 }
                 isTracks && tracks.isEmpty() -> item(key = "empty") {
                     HiFiEmptyState(
-                        icon = if (page.kind == BrowseKind.DOWNLOADED) Icons.Rounded.DownloadDone else Icons.Rounded.FavoriteBorder,
+                        icon = if (page.kind.isDownloaded) Icons.Rounded.DownloadDone else Icons.Rounded.FavoriteBorder,
                         title = stringResource(emptyTracksText(page))
                     )
                 }
@@ -340,11 +340,8 @@ fun BrowsePageScreen(
 
 /** An empty Liked / Favourites list says so; an empty Downloaded one says what fills it. */
 @androidx.annotation.StringRes
-private fun emptyTracksText(page: CatalogPage.Browse): Int = when {
-    page.kind != BrowseKind.DOWNLOADED -> R.string.jellyfin_list_empty
-    page.account.provider == org.tegro.yamp.domain.account.Provider.YANDEX -> R.string.library_downloaded_empty
-    else -> R.string.library_downloaded_jellyfin_empty
-}
+private fun emptyTracksText(page: CatalogPage.Browse): Int =
+    if (page.kind.isDownloaded) emptyDownloadedText(page) else R.string.jellyfin_list_empty
 
 /**
  * The Liked / Favourites header's download button: starts the account's own download; while that runs or waits it shows

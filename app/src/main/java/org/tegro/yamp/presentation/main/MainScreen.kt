@@ -153,6 +153,15 @@ fun MainScreen(
     val streamQuality by viewModel.streamQuality.collectAsStateWithLifecycle()
     val linkState by viewModel.linkState.collectAsStateWithLifecycle()
     val linkProblem by viewModel.linkProblem.collectAsStateWithLifecycle()
+    // The downloaded badge and the offline grey of every track row, from in-memory sets (5a-6)
+    val marksVm: TrackMarksViewModel = hiltViewModel()
+    val markedDownloads by marksVm.marks.downloaded.collectAsStateWithLifecycle()
+    val cacheTick by marksVm.marks.cacheTick.collectAsStateWithLifecycle()
+    val trackMarks = remember(markedDownloads, cacheTick, linkState) {
+        org.tegro.yamp.presentation.main.components.TrackMarkState(
+            markedDownloads, linkState == org.tegro.yamp.data.player.LinkState.NONE, cacheTick, marksVm.marks::inCache
+        )
+    }
     val catalogStack by catalogVm.stack.collectAsStateWithLifecycle()
     val catalogTab by catalogVm.stackTab.collectAsStateWithLifecycle()
     val parkedPages by catalogVm.parked.collectAsStateWithLifecycle()
@@ -279,6 +288,7 @@ fun MainScreen(
             onOpenArtist = { id, name -> catalogVm.openArtist(id, name) },
             onOpenAlbum = { id, title -> catalogVm.openAlbum(id, title) },
             onPlay = { tracks, trackId, shuffle -> catalogVm.play(tracks, trackId, shuffle) },
+            onPlaySection = { tracks, trackId, shuffle -> catalogVm.playSection(tracks, trackId, shuffle) },
             onOpen = { catalogVm.open(it) },
             onLoadMore = { catalogVm.loadMore() },
             onToggleLike = { track, account -> viewModel.toggleLike(track, account) },
@@ -356,6 +366,7 @@ fun MainScreen(
         LocalStreamQuality provides streamQuality,
         LocalLinkState provides linkState,
         LocalTrackMenu provides trackMenuLauncher,
+        org.tegro.yamp.presentation.main.components.LocalTrackMarks provides trackMarks,
         LocalQueueSwitcher provides queueSwitcherLauncher,
         org.tegro.yamp.presentation.common.LocalPlusBlock provides plusBlock,
         org.tegro.yamp.presentation.main.components.LocalWaveTab provides isAuthorizedYandex,

@@ -2,6 +2,7 @@ package org.tegro.yamp.data.player
 
 import org.tegro.yamp.data.cache.StoredTrackEntity
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.flow.update
 
 /**
  * What a cached track is, for the offline mix (docs/playback-cache.md, "Data model"): the same fields as the queue
@@ -139,23 +140,37 @@ internal class CacheIndex {
     @Volatile
     var loaded = false
 
+    private val _version = kotlinx.coroutines.flow.MutableStateFlow(0)
+
+    /**
+     * Ticks after every change of the set of complete tracks (5a-6): a row that is greyed offline asks [get] again when it moves.
+     * A state flow, so bursts coalesce; the tick is an in-memory increment, nothing is read or written for it.
+     */
+    val version: kotlinx.coroutines.flow.StateFlow<Int> = _version
+
+    private fun changed() = _version.update { it + 1 }
+
     fun get(prefix: String): CachedTrack? = byTrack[prefix]
 
     fun put(entry: CachedTrack) {
         byTrack[entry.prefix] = entry
+        changed()
     }
 
     /** Drops the entry of [prefix] while it is still [key] (a better key put meanwhile stays). True if it was dropped. */
     fun removeKey(prefix: String, key: String): Boolean {
         val entry = byTrack[prefix] ?: return false
-        return entry.key == key && byTrack.remove(prefix, entry)
+        return (entry.key == key && byTrack.remove(prefix, entry)).also { if (it) changed() }
     }
 
     fun removeIf(predicate: (CachedTrack) -> Boolean) {
-        byTrack.values.removeIf(predicate)
+        if (byTrack.values.removeIf(predicate)) changed()
     }
 
-    fun clear() = byTrack.clear()
+    fun clear() {
+        byTrack.clear()
+        changed()
+    }
 
     fun all(): List<CachedTrack> = byTrack.values.toList()
 }

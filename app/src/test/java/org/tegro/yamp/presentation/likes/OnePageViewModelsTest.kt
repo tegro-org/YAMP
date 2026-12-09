@@ -510,5 +510,67 @@ class OnePageViewModelsTest {
 
     // endregion
 
+    // region 5a-6, step 7: the Downloaded page's sections, its taps, an item offline
+
+    private fun track(id: String) = org.tegro.yamp.domain.media.Track(
+        org.tegro.yamp.domain.queue.TrackRef.of("yandex", id), "T$id", emptyList(), null, 1000L, null, explicit = false
+    )
+
+    @Test
+    fun theDownloadedPageCarriesTheAccountsOwnSongsAndItemsAndFollowsThem() = runBlocking {
+        f.synced()
+        downloads.downloadedState(f.idB, org.tegro.yamp.data.download.AccountDownloads(listOf(track("5")), emptyList()))
+        val vm = catalog()
+        vm.open(page(BrowseKind.DOWNLOADED, f.idA))
+        f.await("page loaded") { !vm.top().isLoading }
+        assertEquals("another account's songs are not shown", emptyList<String>(), vm.top().downloaded?.songs?.map { it.ref.id }.orEmpty())
+
+        downloads.downloadedState(f.idA).value = org.tegro.yamp.data.download.AccountDownloads(listOf(track("6")), emptyList())
+        f.await("songs") { vm.top().downloaded?.songs?.map { it.ref.id } == listOf("6") }
+    }
+
+    @Test
+    fun aSectionIsQueuedFromTheTappedSongInThePagesAccountAndNeverSwappedForTheLikes() = runBlocking {
+        f.synced()
+        for (account in listOf(f.idA, f.idB)) {
+            val vm = catalog()
+            vm.open(page(BrowseKind.DOWNLOADED, account))
+            f.await("page loaded") { !vm.top().isLoading }
+            played.clear()
+
+            vm.playSection(listOf(track("6"), track("7")), "7")
+            vm.playSection(listOf(track("6"), track("7")), null, shuffle = false)
+
+            val where = if (account == f.accountContext.current()) "context" else "in ${account.value}"
+            assertEquals(
+                listOf("$where: 6, 7 from 7 · LIBRARY", "$where: 6, 7 from 6 · LIBRARY"),
+                played.toList()
+            )
+        }
+    }
+
+    @Test
+    fun anItemOpensOfflineFromItsStoredMembersAndASongThatIsNotThereStaysInTheList() = runBlocking {
+        f.synced()
+        f.offline = true
+        val origin = org.tegro.yamp.data.cache.DownloadOriginEntity(
+            1, f.idA.value, org.tegro.yamp.data.cache.Downloads.ALBUM, "yandex:album:4242", null, "Night Drive", null, null, 0L
+        )
+        downloads.stored[Triple(f.idA, org.tegro.yamp.data.cache.Downloads.ALBUM, "yandex:album:4242")] =
+            org.tegro.yamp.presentation.catalog.StoredItem(origin, listOf(track("1"), track("2"), track("3")))
+        val vm = catalog()
+
+        vm.open(CatalogPage.Album("4242", "Night Drive", f.idA))
+
+        f.await("album from the store") { vm.top().album?.tracks?.size == 3 }
+        assertFalse(vm.top().failed)
+        assertEquals("Night Drive", vm.top().album?.title)
+        // An album the account did not download still fails offline
+        vm.open(CatalogPage.Album("9999", "Other", f.idA))
+        f.await("failed") { vm.top().failed }
+    }
+
+    // endregion
+
     private fun trackDto(id: String) = TrackDetailsDto(id = JsonPrimitive(id), title = "Liked $id")
 }

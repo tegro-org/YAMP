@@ -63,6 +63,9 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Downloading
+import androidx.compose.material.icons.rounded.HourglassEmpty
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
@@ -149,7 +152,12 @@ fun PlaylistScreen(
     /** What the playlist's account supports (its `PlaylistEdit.supports`): the ⋮ menu offers only that. */
     ops: Set<PlaylistOp> = PlaylistOp.entries.toSet(),
     /** Yandex tracks have hearts; another provider's do not (no likes yet). */
-    showLike: Boolean = true
+    showLike: Boolean = true,
+    /** What the ⋮ menu says about this playlist's download (5a-6): «Download», its progress with Cancel, «Remove download». */
+    download: org.tegro.yamp.presentation.media.ItemDownloadMenu = org.tegro.yamp.presentation.media.ItemDownloadMenu.Hidden,
+    onDownload: () -> Unit = {},
+    onCancelDownload: () -> Unit = {},
+    onRemoveDownload: () -> Unit = {}
 ) {
     val playlist = opened.playlist
     // Track order being edited (null — normal view); saved as one change with "Done"
@@ -198,7 +206,7 @@ fun PlaylistScreen(
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                 )
             }
-            val hasMenuItems = opened.tracks.isNotEmpty() || ops.any { it in MENU_OPS }
+            val hasMenuItems = opened.tracks.isNotEmpty() || ops.any { it in MENU_OPS } || download.start || download.active != null || download.remove
             if (editedOrder == null && hasMenuItems) Box {
                 Box(
                     modifier = Modifier
@@ -236,6 +244,33 @@ fun PlaylistScreen(
                             }
                         )
                     }
+                    if (download.start) DropdownMenuItem(
+                        text = { Text(stringResource(R.string.download_row)) },
+                        leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null) },
+                        onClick = { showMenu = false; onDownload() }
+                    )
+                    download.active?.let { state ->
+                        val waiting = state.phase != org.tegro.yamp.data.download.ItemPhase.RUNNING
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text(stringResource(if (waiting) R.string.download_waiting_turn_title else R.string.download_row_progress, state.done, state.total))
+                                    if (!waiting && state.total > 0) {
+                                        Spacer(Modifier.height(6.dp))
+                                        org.tegro.yamp.presentation.hifi.HiFiProgressBar({ state.done.toFloat() / state.total }, Modifier.fillMaxWidth(), height = 3.dp)
+                                    }
+                                }
+                            },
+                            leadingIcon = { Icon(if (waiting) Icons.Rounded.HourglassEmpty else Icons.Rounded.Downloading, contentDescription = null) },
+                            trailingIcon = { Text(stringResource(R.string.download_row_cancel), color = HiFi.TextTertiary, fontSize = 13.sp) },
+                            onClick = { showMenu = false; onCancelDownload() }
+                        )
+                    }
+                    if (download.remove) DropdownMenuItem(
+                        text = { Text(stringResource(R.string.download_row_remove)) },
+                        leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
+                        onClick = { showMenu = false; onRemoveDownload() }
+                    )
                     if (PlaylistOp.RENAME in ops) DropdownMenuItem(
                         text = { Text(stringResource(R.string.playlist_rename)) },
                         leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },

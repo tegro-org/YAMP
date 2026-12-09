@@ -3,7 +3,13 @@ package org.tegro.yamp.presentation.catalog
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
+import org.tegro.yamp.data.cache.DownloadOriginEntity
+import org.tegro.yamp.data.download.AccountDownloads
+import org.tegro.yamp.data.download.DownloadedLibrary
+import org.tegro.yamp.data.download.toTrack
+import org.tegro.yamp.domain.media.Track
 import org.tegro.yamp.data.cache.Downloads
 import org.tegro.yamp.data.download.DownloadQueueState
 import org.tegro.yamp.data.download.ItemDownloads
@@ -28,13 +34,32 @@ internal interface CatalogDownloads {
     val savedIds: StateFlow<Set<String>>
 
     fun of(account: AccountId): Flow<PageDownload>
+
+    /** What the account downloaded apart from its likes: its songs and one group per item (the Downloaded page). */
+    fun downloaded(account: AccountId): Flow<AccountDownloads> = emptyFlow()
+
+    /** An item the account downloaded, with all its stored members: the page of that item offline. Null when it is none of its items. */
+    suspend fun stored(account: AccountId, type: String, itemRef: String): StoredItem? = null
 }
+
+/** A downloaded item as stored (docs/downloads.md, "Downloaded page"): its snapshot and every member in the item's order. */
+class StoredItem(val origin: DownloadOriginEntity, val tracks: List<Track>)
 
 internal class AppCatalogDownloads(
     manager: TrackDownloadManager,
-    private val items: ItemDownloads
+    private val items: ItemDownloads,
+    private val library: DownloadedLibrary
 ) : CatalogDownloads {
     override val savedIds: StateFlow<Set<String>> = manager.downloadedTrackIds
+
+    override fun downloaded(account: AccountId): Flow<AccountDownloads> = library.of(account)
+
+    override suspend fun stored(account: AccountId, type: String, itemRef: String): StoredItem? {
+        val origin = items.itemsNow().firstOrNull { it.origin.account == account.value && it.origin.type == type && it.origin.itemRef == itemRef }?.origin
+            ?: return null
+        val tracks = items.membersOf(origin.id).map { it.toTrack() }
+        return if (tracks.isEmpty()) null else StoredItem(origin, tracks)
+    }
 
     override fun of(account: AccountId): Flow<PageDownload> = items.items.map { list ->
         val likes = list.firstOrNull { it.isLikes && it.origin.account == account.value }

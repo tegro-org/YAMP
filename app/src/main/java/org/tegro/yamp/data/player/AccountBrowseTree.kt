@@ -4,6 +4,8 @@ import android.net.Uri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import org.tegro.yamp.data.folders.PinnedFolder
+import org.tegro.yamp.data.download.AccountDownloads
+import org.tegro.yamp.data.download.ordered
 import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.account.Provider
 import org.tegro.yamp.domain.account.ProviderAccount
@@ -43,7 +45,11 @@ data class BrowseLabels(
     val downloaded: String,
     val playAll: String,
     /** A local folder on a volume that is not connected (D96): listed, not playable. */
-    val notConnected: String = ""
+    val notConnected: String = "",
+    /** The car's Downloaded node: the group of songs downloaded one by one. */
+    val downloadedSongs: String = "Songs",
+    /** The car's Downloaded node: the group header of an item, `type` a `Downloads` type, `name` its title ("Album ‘X’"). */
+    val itemTitle: (type: String, name: String) -> String = { _, name -> name }
 )
 
 /**
@@ -65,7 +71,9 @@ class AccountBrowseTree(
     private val artwork: (String?) -> Uri?,
     private val labels: BrowseLabels,
     private val player: BrowsePlayer,
-    private val nowMs: () -> Long = System::currentTimeMillis
+    private val nowMs: () -> Long = System::currentTimeMillis,
+    /** What [account] downloaded, from the index (no network): the Downloaded node's songs and item groups. */
+    private val downloads: suspend (AccountId) -> AccountDownloads = { AccountDownloads.Empty }
 ) {
     /** Short memory of track lists, so the paging of one list and the pick that follows don't ask again. */
     private val memo = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<Track>>>()
@@ -103,7 +111,32 @@ class AccountBrowseTree(
                 )
             }
             FOLDERS, FOLDER -> folderLevel(account.id, provider, id.arg.takeIf { id.kind == FOLDER }?.let(MediaRef::parse))
+            DOWNLOADED -> downloadedGroups(account.id, provider, account.provider).flatMap { group ->
+                val groupNode = node(DOWNLOADED, account.id, group.arg)
+                group.tracks.map { trackItem(groupNode, it, group = group.title) }
+            }
             else -> tracksOf(id, provider)?.map { trackItem(parentId, it) }
+        }
+    }
+
+    /** One group of the Downloaded node: [arg] is in its tracks' ids, so a pick plays this group. */
+    private class DownloadedGroupList(val arg: String, val title: String, val tracks: List<Track>)
+
+    /**
+     * The Downloaded node as a flat list with group headers (docs/downloads.md, "Car media browser"): Liked / Favourites (the liked
+     * songs that have a file, in the likes list's own order), Songs (those downloaded one by one and not under Liked), then one group
+     * per album, artist, playlist and folder, by type and then by name, each complete. Empty groups are left out.
+     */
+    private suspend fun downloadedGroups(account: AccountId, provider: MusicProvider, service: Provider): List<DownloadedGroupList> {
+        val likes = provider.library?.likedTracks()?.getOrNull()?.filter { isDownloaded(it.ref) }.orEmpty()
+        val mine = downloads(account)
+        val liked = likes.mapTo(HashSet()) { it.ref.value }
+        val songs = mine.songs.filter { it.ref.value !in liked }
+        return listOfNotNull(
+            likes.takeIf { it.isNotEmpty() }?.let { DownloadedGroupList("", if (service == Provider.JELLYFIN) labels.favourites else labels.liked, it) },
+            songs.takeIf { it.isNotEmpty() }?.let { DownloadedGroupList(SONGS_ARG, labels.downloadedSongs, it) }
+        ) + mine.groups.ordered(AccountDownloads.CAR_ORDER).filter { it.tracks.isNotEmpty() }.map {
+            DownloadedGroupList(it.key, labels.itemTitle(it.origin.type, it.origin.title), it.tracks)
         }
     }
 
@@ -267,7 +300,8 @@ class AccountBrowseTree(
         memo[memoKey]?.takeIf { nowMs() - it.first < MEMO_MS }?.let { return it.second }
         val tracks = when {
             id.kind == LIKED -> provider.library?.likedTracks()?.getOrNull()
-            id.kind == DOWNLOADED -> provider.library?.likedTracks()?.getOrNull()?.filter { isDownloaded(it.ref) }
+            id.kind == DOWNLOADED -> downloadedGroups(id.account, provider, accounts().firstOrNull { it.id == id.account }?.provider ?: Provider.YANDEX)
+                .firstOrNull { it.arg == id.arg }?.tracks
             id.kind == PLAYLIST && ref != null -> provider.library?.playlistTracks(ref)?.getOrNull()
             id.kind == ALBUM && ref != null -> provider.catalog?.album(ref)?.getOrNull()?.tracks
             wholeFolder && ref != null -> provider.folders?.tracks(ref)?.getOrNull()
@@ -286,12 +320,13 @@ class AccountBrowseTree(
         memo[key] = nowMs() to tracks
     }
 
-    private fun trackItem(nodeId: String, track: Track, lead: String? = null): MediaItem = playable(
+    private fun trackItem(nodeId: String, track: Track, lead: String? = null, group: String? = null): MediaItem = playable(
         nodeId + SEP + track.ref.value,
         track.title,
         listOfNotNull(lead, track.artists.joinToString(", ") { it.name }.ifBlank { null }).joinToString(" · "),
         artwork(track.cover?.url(ART_PX)),
-        MediaMetadata.MEDIA_TYPE_MUSIC
+        MediaMetadata.MEDIA_TYPE_MUSIC,
+        group
     )
 
     private fun folder(
@@ -316,7 +351,7 @@ class AccountBrowseTree(
         )
         .build()
 
-    private fun playable(id: String, title: String, subtitle: String, art: Uri?, mediaType: Int): MediaItem = MediaItem.Builder()
+    private fun playable(id: String, title: String, subtitle: String, art: Uri?, mediaType: Int, group: String? = null): MediaItem = MediaItem.Builder()
         .setMediaId(id)
         .setMediaMetadata(
             MediaMetadata.Builder()
@@ -326,6 +361,10 @@ class AccountBrowseTree(
                 .setIsBrowsable(false)
                 .setIsPlayable(true)
                 .setMediaType(mediaType)
+                .apply {
+                    // A browser that shows group titles (Android Auto) heads each run of items with it; one that does not shows the same list
+                    if (group != null) setExtras(android.os.Bundle().apply { putString(GROUP_TITLE_HINT, group) })
+                }
                 .build()
         )
         .build()
@@ -382,6 +421,10 @@ class AccountBrowseTree(
         const val FOLDER = "fd"
         const val PLAY_FOLDER = "fdall"
         const val SEARCH = "srch"
+
+        /** The Downloaded node's group of songs downloaded one by one (the Liked group has an empty arg, as before). */
+        const val SONGS_ARG = "songs"
+        private const val GROUP_TITLE_HINT = "android.media.browse.CONTENT_STYLE_GROUP_TITLE_HINT"
 
         /** A node's id: `n|<kind>|<account>|<arg>`. */
         fun node(kind: String, account: AccountId, arg: String = ""): String = listOf(NODE, kind, account.value, arg).joinToString(SEP.toString())

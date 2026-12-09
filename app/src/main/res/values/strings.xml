@@ -289,8 +289,6 @@
     <string name="settings_storage">Хранилище</string>
     <string name="settings_storage_value">Скачано %1$s</string>
     <string name="settings_clear">Очистить</string>
-    <string name="settings_clear_confirm_title">Очистить хранилище?</string>
-    <string name="settings_clear_confirm_text">Скачанные треки будут удалены с устройства. Их можно будет скачать снова.</string>
     <string name="settings_steering">Сторона руля</string>
     <string name="settings_steering_left_short">Левый</string>
     <string name="settings_steering_right_short">Правый</string>
@@ -977,4 +975,32 @@
     <string name="download_item_playlist">Playlist ‘%1$s’</string>
     <string name="download_item_folder">Folder ‘%1$s’</string>
     <string name="download_item_song">Song ‘%1$s’</string>
+    <!-- Downloads in Settings → Storage and the Downloaded page (5a-6, steps 6-8) -->
+    <string name="settings_downloads_remove_all">Remove all</string>
+    <plurals name="settings_downloads_card_out">
+        <item quantity="one">%1$d download is on the SD card, which is not inserted</item>
+        <item quantity="other">%1$d downloads are on the SD card, which is not inserted</item>
+    </plurals>
+    <string name="download_count_of">%1$d of %2$d</string>
+    <string name="download_track_failed">Failed to download</string>
+    <string name="download_track_waiting">Waiting</string>
+    <string name="download_retry">Retry</string>
+    <string name="download_remove_all_title">Remove all downloads?</string>
+    <string name="download_remove_all_off">Auto-download of likes and favourites is switched off for %1$s. You can turn it on again in the accounts’ settings.</string>
+    <string name="settings_lists_title">Clear cached library lists</string>
+    <string name="settings_lists_hint">Likes, playlists and albums are read from the service again. Downloads stay.</string>
+    <string name="settings_lists_confirm_title">Clear cached lists?</string>
+    <string name="settings_lists_confirm_text">Likes, playlists and albums are read from the service again. Downloaded tracks stay on the device.</string>
+    <string name="downloaded_section_likes">Likes</string>
+    <string name="downloaded_section_favourites">Favourites</string>
+    <string name="downloaded_section_songs">Songs</string>
+    <string name="downloaded_section_folders">Folders</string>
+    <string name="downloaded_section_albums">Albums</string>
+    <string name="downloaded_section_artists">Artists</string>
+    <string name="downloaded_section_playlists">Playlists</string>
+    <string name="downloaded_all">All</string>
+    <string name="downloaded_likes_all_title">Likes</string>
+    <string name="downloaded_favourites_all_title">Favourites</string>
+    <string name="downloaded_item_tracks">%1$s · %2$s</string>
+    <string name="car_downloaded_songs">Songs</string>
 </resources>

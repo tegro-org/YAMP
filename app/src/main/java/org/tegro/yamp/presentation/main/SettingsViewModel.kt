@@ -36,6 +36,8 @@ class SettingsViewModel @Inject constructor(
     private val soundMode: SoundMode,
     private val playbackController: PlaybackController,
     private val downloadManager: TrackDownloadManager,
+    private val items: org.tegro.yamp.data.download.ItemDownloads,
+    private val downloadIndex: org.tegro.yamp.data.download.DownloadIndex,
     private val downloadScheduler: DownloadScheduler,
     private val storage: org.tegro.yamp.data.download.DownloadStorage,
     private val equalizer: org.tegro.yamp.data.player.SystemEqualizer,
@@ -110,7 +112,24 @@ class SettingsViewModel @Inject constructor(
             lib.copy(developerSection = section, allowNoPlus = allow)
         }
 
-    val state: StateFlow<SettingsUiState> = combine(sound, look, scale, library, storage.state) { s, l, sc, lib, card ->
+    /** The Downloads section: the rows (a «Song» the account's likes hold is left out), the total and what «Remove all» touches. */
+    private val downloads: Flow<org.tegro.yamp.presentation.main.components.DownloadsUi> =
+        combine(items.items, signedInAccounts.accounts, downloadManager.cacheSizeBytes, downloadIndex.cardOut) { states, accounts, total, cardOut ->
+            fun name(account: String) = accounts.firstOrNull { it.id.value == account }?.displayName ?: account
+            val rows = states.filter { !it.likeHeld }.map { org.tegro.yamp.presentation.main.components.DownloadRow(it, name(it.origin.account)) }
+            org.tegro.yamp.presentation.main.components.DownloadsUi(
+                rows = rows, totalBytes = total, cardOut = cardOut,
+                autoOffNames = states.filter { it.isLikes }.map { name(it.origin.account) }.distinct()
+            )
+        }
+
+    val state: StateFlow<SettingsUiState> = combine(combine(sound, look, scale, library, storage.state, ::listOf), downloads) { parts, dl ->
+        @Suppress("UNCHECKED_CAST")
+        val s = parts[0] as Sound
+        val l = parts[1] as Look
+        val sc = parts[2] as Scale
+        val lib = parts[3] as Library
+        val card = parts[4] as org.tegro.yamp.data.download.StorageStatus
         SettingsUiState(
             compatibleSound = s.compatible,
             crossfadeMs = s.crossfade,
@@ -139,6 +158,7 @@ class SettingsViewModel @Inject constructor(
             allowYandexWithoutPlus = lib.allowNoPlus,
             groupQueues = lib.groupQueues,
             storage = card,
+            downloads = dl,
             startPage = l.startPage,
             expandPlayerOnPlay = l.expand,
             swipeToCloseMiniPlayer = l.swipe,
@@ -217,6 +237,30 @@ class SettingsViewModel @Inject constructor(
             streamCache.clear()
             streamCacheTick.value++
         }
+    }
+
+    /** The songs of an opened Downloads row, in the item's order. */
+    suspend fun downloadTracks(originId: Long): List<org.tegro.yamp.presentation.main.components.DownloadTrackRow> =
+        items.membersOf(originId).map {
+            org.tegro.yamp.presentation.main.components.DownloadTrackRow(
+                it.trackId, it.title, it.artist, it.coverUrl, it.bytes,
+                failed = it.state == org.tegro.yamp.data.cache.Downloads.FAILED,
+                waiting = it.state == org.tegro.yamp.data.cache.Downloads.PENDING
+            )
+        }
+
+    suspend fun downloadFreed(originId: Long): Long = items.freedBytes(originId)
+
+    fun removeDownload(originId: Long) {
+        viewModelScope.launch { items.remove(originId) }
+    }
+
+    fun removeAllDownloads() {
+        viewModelScope.launch { items.removeAll() }
+    }
+
+    fun retryDownload(trackId: String) {
+        viewModelScope.launch { items.retry(trackId) }
     }
 
     fun upgradeDownloads() {

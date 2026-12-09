@@ -109,6 +109,7 @@ class ItemDownloadsTest {
     private lateinit var index: DownloadIndex
     private lateinit var items: ItemDownloads
     private lateinit var cleanup: DownloadCleanup
+    private val settings = FakeSettingsRepository()
     private val savedLikes = LikesReader { account -> LikesRead.Ok(emptySet()).also { account.value } }
 
     @Before
@@ -124,7 +125,7 @@ class ItemDownloadsTest {
         cleanup = cleanupOf(index, downloads, savedLikes, accounts, FakeCache(), leaving = activity::isLeaving)
         items = ItemDownloads(
             index, downloads, cleanup, activity, accounts, plusGate, resolver, f.registry, f.jellyfinClients,
-            ItemExpansion { providers[it] }, FakeSettingsRepository(), PlaybackGate.Open, { online }, { queued.incrementAndGet() }
+            ItemExpansion { providers[it] }, settings, PlaybackGate.Open, { online }, { queued.incrementAndGet() }
         )
     }
 
@@ -270,6 +271,72 @@ class ItemDownloadsTest {
         items.drain()
         assertEquals("finished: the single-song entry goes", 0, items.itemsNow().count { it.origin.type == Downloads.SONG })
         assertEquals(2, state(origin).done)
+    }
+
+    // --- Settings → Storage → Downloads (5a-6, step 6) ---
+
+    @Test
+    fun aSongTheAccountsLikesDownloadHoldsHasNoRowOfItsOwnUntilTheUnlikeAndOtherAccountsKeepTheirs() = runBlocking {
+        val likes = items.start(ItemSpec.likes(f.idA), tracks("1", "2"), replace = true, requeue = true, userAsked = true)!!
+        val song = items.startSong(f.idA, track("1"))!!
+        val others = items.startSong(f.idB, track("1"))!!
+        items.drain()
+
+        assertTrue("A's likes hold the song: its Song row is hidden", state(song).likeHeld)
+        assertFalse("B's likes do not: its row stays", state(others).likeHeld)
+        assertFalse(state(likes).likeHeld)
+
+        // The unlike: the track leaves A's likes download and the Song row comes back
+        items.start(ItemSpec.likes(f.idA), tracks("2"), replace = true, requeue = false, userAsked = false)
+        assertFalse(state(song).likeHeld)
+    }
+
+    @Test
+    fun aSongWithNoLikesDownloadHasItsRowEvenWhenHeartedBecauseTheHeartAloneBlocksNothing() = runBlocking {
+        val song = items.startSong(f.idA, track("1"))!!
+        items.drain()
+        assertFalse(state(song).likeHeld)
+    }
+
+    @Test
+    fun theDetailsListsEveryMemberInItsOrderWithItsStateAndRetryQueuesOnlyTheFailedOne() = runBlocking {
+        unwilling += "2"
+        val origin = album(f.idA, "yandex:album:1", "3", "2", "1")
+        items.drain()
+
+        val rows = items.membersOf(origin)
+        assertEquals(listOf("3", "2", "1"), rows.map { it.trackId })
+        assertEquals(listOf(Downloads.DONE, Downloads.FAILED, Downloads.DONE), rows.map { it.state })
+        assertTrue("sizes are the bytes on disk", rows.filter { it.state == Downloads.DONE }.all { it.bytes > 0 })
+
+        unwilling.clear()
+        val before = queued.get()
+        items.retry("2")
+        assertEquals("the worker starts", before + 1, queued.get())
+        items.drain()
+        assertEquals(listOf(Downloads.DONE, Downloads.DONE, Downloads.DONE), items.membersOf(origin).map { it.state })
+        // A song that did not fail is not queued again
+        items.retry("1")
+        assertEquals(before + 1, queued.get())
+    }
+
+    @Test
+    fun removeAllDeletesEveryFileLikedOnesTooDropsEveryAccountsReasonsAndSwitchesAutoDownloadOffForThoseWithALikesItem() = runBlocking {
+        items.start(ItemSpec.likes(f.idB), tracks("3"), replace = true, requeue = true, userAsked = true)
+        album(f.idA, "yandex:album:1", "1", "2")
+        items.startSong(f.idA, track("3"))
+        settings.setAccountAutoDownload(f.idB.value, true)
+        settings.setAccountAutoDownload(f.idA.value, true)
+        items.drain()
+        assertEquals(listOf("1", "2", "3"), saved())
+        assertEquals(listOf(f.idB), items.likersNow())
+
+        items.removeAll()
+
+        assertEquals(emptyList<String>(), saved())
+        assertTrue(items.itemsNow().isEmpty())
+        assertEquals("only the account with a likes item", false, settings.accountAutoDownloads.value[org.tegro.yamp.domain.repository.SettingsRepository.accountAutoDownloadKey(f.idB.value)])
+        assertEquals(true, settings.accountAutoDownloads.value[org.tegro.yamp.domain.repository.SettingsRepository.accountAutoDownloadKey(f.idA.value)])
     }
 
     // --- refresh ---

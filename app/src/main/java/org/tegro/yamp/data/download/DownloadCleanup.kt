@@ -1,6 +1,7 @@
 package org.tegro.yamp.data.download
 
 import android.util.Log
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.tegro.yamp.data.cache.DownloadTrack
@@ -57,8 +58,8 @@ internal interface DownloadCache {
 enum class Loss { IMPLICIT, EXPLICIT }
 
 /** What a cleanup did, for the log and the tests. */
-data class CleanupResult(val kept: Int = 0, val moved: Int = 0, val deleted: Int = 0) {
-    operator fun plus(other: CleanupResult) = CleanupResult(kept + other.kept, moved + other.moved, deleted + other.deleted)
+data class CleanupResult(val kept: Int = 0, val moved: Int = 0, val deleted: Int = 0, val deferred: Int = 0) {
+    operator fun plus(other: CleanupResult) = CleanupResult(kept + other.kept, moved + other.moved, deleted + other.deleted, deferred + other.deferred)
 }
 
 /**
@@ -92,7 +93,8 @@ class DownloadCleanup internal constructor(
         streamCache: StreamCache,
         likes: LikesReader,
         accounts: DownloadAccounts,
-        activity: DownloadActivity
+        activity: DownloadActivity,
+        playing: PlayingTracks
     ) : this(
         index,
         object : DownloadFiles {
@@ -107,10 +109,46 @@ class DownloadCleanup internal constructor(
                 streamCache.importExisting(account, trackId, quality, file, snapshot)
         },
         likes, accounts, activity::isLeaving
-    )
+    ) {
+        this.playing = playing
+    }
+
+    /** The player's tracks: a file of the playing or the next track is handled once it leaves. */
+    internal var playing: PlayingTracks = PlayingTracks.None
 
     /** One cleanup at a time: they read the likes, then change files. */
     private val serial = Mutex()
+
+    /**
+     * Rows whose last holder is gone but whose file the player has open or is about to: the row and the file stay (so a crash in
+     * between is found at startup as a leftover, [settleLeftovers]) and go when the track leaves.
+     */
+    private val deferred = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+    private var watcher: kotlinx.coroutines.Job? = null
+
+    /** The tracks waiting for the player to let go of their file. */
+    internal fun deferredNow(): Set<String> = deferred.toSet()
+
+    private fun watchDeferred() {
+        if (watcher?.isActive == true) return
+        watcher = scope.launch { playing.changes.collect { finishDeferred(it) } }
+    }
+
+    /** The deferred deletes whose track is no longer in [inUse]: their file and row go (unless something holds them again). */
+    internal suspend fun finishDeferred(inUse: Set<String> = playing.now()) = serial.withLock {
+        for (id in deferred.toList().filter { it !in inUse }) {
+            index.locked {
+                if (memberCount(id) == 0) {
+                    files.delete(id)
+                    deleteRow(id)
+                }
+            }
+            deferred -= id
+        }
+        index.changed()
+        if (deferred.isEmpty()) watcher?.cancel()
+    }
 
     // --- the entry points ---
 
@@ -198,7 +236,9 @@ class DownloadCleanup internal constructor(
             result += release(row, loss)
         }
         index.changed()
-        if (result.moved + result.deleted > 0) Log.i(TAG, "Downloads released ($loss): ${result.moved} moved to the cache, ${result.deleted} deleted, ${result.kept} kept")
+        if (result.moved + result.deleted + result.deferred > 0) {
+            Log.i(TAG, "Downloads released ($loss): ${result.moved} moved to the cache, ${result.deleted} deleted, ${result.deferred} waiting for the player, ${result.kept} kept")
+        }
         return result
     }
 
@@ -208,12 +248,23 @@ class DownloadCleanup internal constructor(
         if (loss == Loss.IMPLICIT && row.state == Downloads.DONE) imported = moveIntoCache(row)
         // The row is looked at again with the rows held: a reason that came meanwhile keeps the file
         var gone = false
+        var waits = false
         index.locked {
             if (memberCount(row.trackId) == 0) {
-                files.delete(row.trackId)
-                deleteRow(row.trackId)
-                gone = true
+                if (row.trackId in playing.now()) {
+                    // The player has it open or opens it next: it goes when the track leaves
+                    deferred += row.trackId
+                    waits = true
+                } else {
+                    files.delete(row.trackId)
+                    deleteRow(row.trackId)
+                    gone = true
+                }
             }
+        }
+        if (waits) {
+            watchDeferred()
+            return CleanupResult(deferred = 1)
         }
         return when {
             !gone -> CleanupResult(kept = 1)

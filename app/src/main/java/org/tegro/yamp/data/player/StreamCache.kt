@@ -402,6 +402,9 @@ class StreamCache internal constructor(
     /** The index is built: nothing is saved ahead before, it would not know what it holds. */
     val indexReady: Boolean get() = index.loaded
 
+    /** Ticks when the set of complete cached tracks changes (5a-6): a row greyed offline asks [hasPlayable] again. In memory only. */
+    val version: kotlinx.coroutines.flow.StateFlow<Int> get() = index.version
+
     /**
      * The free-space floor: a track is saved ahead only while [expectedBytes] more would leave [MIN_FREE_BYTES] free,
      * at every cache size. The track being played still fills its own entry. Not for the main thread (it asks the disk).

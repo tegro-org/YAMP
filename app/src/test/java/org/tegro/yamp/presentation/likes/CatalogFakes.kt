@@ -8,6 +8,8 @@ import org.tegro.yamp.domain.media.Track
 import org.tegro.yamp.presentation.catalog.CatalogDownloads
 import org.tegro.yamp.presentation.catalog.CatalogPlayer
 import org.tegro.yamp.presentation.catalog.PageDownload
+import org.tegro.yamp.presentation.catalog.StoredItem
+import org.tegro.yamp.data.download.AccountDownloads
 
 /** Notes what the catalog pages ask to be played; the source is noted when it is not the plain search one. */
 internal class RecordingCatalogPlayer(private val played: MutableList<String>) : CatalogPlayer {
@@ -34,4 +36,18 @@ internal class FakeCatalogDownloads : CatalogDownloads {
     fun run(account: AccountId): MutableStateFlow<PageDownload> = synchronized(runs) { runs.getOrPut(account) { MutableStateFlow(PageDownload()) } }
 
     override fun of(account: AccountId): Flow<PageDownload> = run(account)
+
+    private val downloaded = mutableMapOf<AccountId, MutableStateFlow<AccountDownloads>>()
+
+    /** What the account downloaded apart from its likes (the Downloaded page's other sections). */
+    fun downloadedState(account: AccountId, value: AccountDownloads? = null): MutableStateFlow<AccountDownloads> = synchronized(downloaded) {
+        downloaded.getOrPut(account) { MutableStateFlow(AccountDownloads.Empty) }.also { if (value != null) it.value = value }
+    }
+
+    override fun downloaded(account: AccountId): Flow<AccountDownloads> = downloadedState(account)
+
+    /** The stored items by account, type and item ref: what an item's page shows offline. */
+    val stored = mutableMapOf<Triple<AccountId, String, String>, StoredItem>()
+
+    override suspend fun stored(account: AccountId, type: String, itemRef: String): StoredItem? = stored[Triple(account, type, itemRef)]
 }

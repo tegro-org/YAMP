@@ -86,6 +86,49 @@ class DownloadCleanupTest {
         index.locked { origin(account.value, type, "")?.let { memberIds(it.id) }.orEmpty() }
     }
 
+    // --- a file the player has open (5a-6, step 8) ---
+
+    private class FakePlaying(var ids: Set<String>) : PlayingTracks {
+        override fun now() = ids
+        override val changes = kotlinx.coroutines.flow.emptyFlow<Set<String>>()
+    }
+
+    @Test
+    fun aFileThePlayerHasOpenOrIsAboutToOpenIsDeletedOnlyWhenTheTrackLeaves() = runBlocking {
+        yandex("1")
+        yandex("2")
+        val playing = FakePlaying(setOf("1"))
+        cleanup.playing = playing
+
+        val result = cleanup.removeAll()
+
+        assertEquals(1, result.deferred)
+        assertEquals(1, result.deleted)
+        assertTrue("the playing file and its row stay (so a crash finds them as a leftover)", present("1") && row("1") != null)
+        assertFalse(present("2"))
+        assertEquals(setOf("1"), cleanup.deferredNow())
+
+        playing.ids = emptySet()
+        cleanup.finishDeferred()
+
+        assertFalse(present("1"))
+        assertNull(row("1"))
+        assertEquals(emptySet<String>(), cleanup.deferredNow())
+    }
+
+    @Test
+    fun aDeferredDeleteDoesNothingWhenSomethingHoldsTheTrackAgainByThen() = runBlocking {
+        yandex("1")
+        cleanup.playing = FakePlaying(setOf("1"))
+        cleanup.removeAll()
+        index.ensureOrigin(DownloadHold(anna.value, Downloads.SONG, "yandex:track:1", "T", null), null, null)
+            .let { index.addMembers(it, listOf(DownloadTrack("1", "yandex:track:1", "T", "A")), queue = false, requeue = false) }
+
+        cleanup.finishDeferred(emptySet())
+
+        assertTrue("held again: the file stays", present("1"))
+    }
+
     // --- the keep rule ---
 
     @Test
