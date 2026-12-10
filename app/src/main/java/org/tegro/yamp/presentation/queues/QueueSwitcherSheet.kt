@@ -37,6 +37,7 @@ import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Sensors
@@ -75,6 +76,7 @@ import org.tegro.yamp.presentation.hifi.hifiAnodized
 import org.tegro.yamp.presentation.hifi.hifiPress
 import org.tegro.yamp.utils.CoverSize
 import org.tegro.yamp.utils.cover
+import org.tegro.yamp.utils.russianQuantityString
 
 /** The canvas numbers (Design/yamp/queues.jsx `QueueRow`, `QueueSheetHeader`) for a phone row or a big car row. */
 internal class RowDims(val big: Boolean, private val factor: Float) {
@@ -104,13 +106,23 @@ internal fun QueueSwitcherSheet(
     /** A tap on a removed account's queue (D62): it opens, its tracks unavailable (canvas `ac-removed-open`). */
     onRemoved: (QueueRowState) -> Unit = {},
     /** A hold on a removed account's queue: its menu, Delete only (canvas `ac-menu-removed`). */
-    onRemovedMenu: ((QueueRowState) -> Unit)? = null
+    onRemovedMenu: ((QueueRowState) -> Unit)? = null,
+    /** A tap on an account's offline mix row (5a-6): its mix plays in its own queue. */
+    onOfflineMix: (OfflineMixRowState) -> Unit = {}
 ) {
     val window = org.tegro.yamp.utils.currentWindowSizeDp()
     val carScale = if (car) carScaleOf(window.widthDp.dp, window.heightDp.dp, window.heightDp.dp, isLandscape = true) else 1f
     val adding = state.mode as? QueueSwitcherRequest.AddTo
     val radio = state.mode as? QueueSwitcherRequest.StartRadio
+    // An account's offline mix is not a queue of the list: it is the account's row while the account cannot be reached, and an
+    // ordinary playing queue while it plays (5a-6, canvas `p5-mix-list`, `p5-mix-playing`); never a target of a picker
     val signedIn = state.queues.filterNot(state::isRemoved)
+        .filterNot { it.offlineMix && (!it.isActive || state.mode !is QueueSwitcherRequest.Switch) }
+    val offline = if (state.mode is QueueSwitcherRequest.Switch) {
+        state.offlineMix.filter { row -> state.tagOf(row.account) != null && state.queues.none { it.offlineMix && it.isActive && it.account == row.account } }
+    } else {
+        emptyList()
+    }
     val rows = when {
         // Only queues that can hold the tracks (D84)
         adding != null -> signedIn.filter { it.editable && adding.fits(it.account) }.map { it.copy(isActive = false) }
@@ -147,7 +159,7 @@ internal fun QueueSwitcherSheet(
             if (radio != null) {
                 item(key = "keep") { KeepRow(keepHistory, onKeepHistory, d) }
             }
-            queueItems(rows, state, d, onSelect, onLongPress)
+            queueItems(rows, offline, state, d, onSelect, onLongPress, onOfflineMix)
             if (removed.isNotEmpty()) {
                 item(key = "removed") { RemovedRow(removed.size, removedOpen) { removedOpen = !removedOpen } }
                 if (removedOpen) {
@@ -188,13 +200,18 @@ internal fun QueueSwitcherSheet(
  */
 private fun LazyListScope.queueItems(
     rows: List<QueueRowState>,
+    offline: List<OfflineMixRowState>,
     state: QueueSwitcherUiState,
     d: RowDims,
     onSelect: (QueueRowState) -> Unit,
-    onLongPress: ((QueueRowState) -> Unit)?
+    onLongPress: ((QueueRowState) -> Unit)?,
+    onOfflineMix: (OfflineMixRowState) -> Unit
 ) {
     val longPress = { row: QueueRowState -> if (d.big || onLongPress == null) null else ({ onLongPress(row) }) }
     if (!state.multiAccount || !state.grouped) {
+        items(offline, key = { "offline:${it.account}" }) { row ->
+            OfflineMixRow(row, d, onClick = { onOfflineMix(row) }, mark = if (state.multiAccount) state.tagOf(row.account) else null)
+        }
         items(rows, key = { it.id }) { row ->
             QueueRow(row, d, onClick = { onSelect(row) }, onLongClick = longPress(row), mark = if (state.multiAccount) state.tagOf(row.account) else null, dim = state.isBlocked(row))
         }
@@ -203,11 +220,69 @@ private fun LazyListScope.queueItems(
     val unbound = rows.filter { state.tagOf(it.account) == null }
     items(unbound, key = { it.id }) { row -> QueueRow(row, d, onClick = { onSelect(row) }, onLongClick = longPress(row)) }
     state.accounts.forEach { tag ->
-        // Stable: the account's My Wave first, the rest in the manual order
-        val group = rows.filter { it.account == tag.key }.sortedBy { if (it.kind == QueueKind.WAVE) 0 else 1 }
-        if (group.isEmpty()) return@forEach
+        // Stable: the account's offline mix first (the row, or the mix while it plays), then its My Wave, the rest in the manual order
+        val group = rows.filter { it.account == tag.key }.sortedBy { if (it.offlineMix) 0 else if (it.kind == QueueKind.WAVE) 1 else 2 }
+        val offlineRow = offline.firstOrNull { it.account == tag.key }
+        if (group.isEmpty() && offlineRow == null) return@forEach
         item(key = "account:${tag.key}") { AccountHeader(tag, big = d.big, plusMissing = tag.key in state.plusBlocked) }
+        offlineRow?.let { row -> item(key = "offline:${row.account}") { OfflineMixRow(row, d, onClick = { onOfflineMix(row) }) } }
         items(group, key = { it.id }) { row -> QueueRow(row, d, onClick = { onSelect(row) }, onLongClick = longPress(row), dim = state.isBlocked(row)) }
+    }
+}
+
+/**
+ * An account's offline mix, listed while the account cannot be reached and has something offline (canvas `p5-mix-list`,
+ * `p5-mix-head`): the cloud-off tile, «Офлайн-микс» and «Нет связи · N треков». A tap plays the mix; there is no progress, no
+ * position, no menu — it is the account's way to its own music, not a queue to edit.
+ */
+@Composable
+private fun OfflineMixRow(row: OfflineMixRowState, d: RowDims, onClick: () -> Unit, mark: AccountTag? = null) {
+    val shape = RoundedCornerShape(d.dp(18f, 24f))
+    val size = d.dp(52f, 68f)
+    val tile = RoundedCornerShape(d.dp(10f, 14f))
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(d.dp(78f, 100f))
+            .clip(shape)
+            .hifiPress(onClick)
+            .padding(start = d.dp(12f, 16f), end = d.dp(14f, 20f)),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(d.dp(12f, 18f))
+    ) {
+        Box(Modifier.size(size).clip(tile).background(HiFi.Placeholder).border(1.dp, HiFi.Hairline, tile), contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.CloudOff, contentDescription = null, tint = HiFi.TextSecondary, modifier = Modifier.size(size / 2))
+        }
+        Column(Modifier.weight(1f)) {
+            val name: @Composable () -> Unit = {
+                Text(
+                    stringResource(R.string.queue_offline_mix_name),
+                    color = Color.White,
+                    fontSize = d.sp(17f, 24f),
+                    lineHeight = d.sp(22f, 30f),
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (mark == null) {
+                name()
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(d.dp(7f, 10f))) {
+                    AccountMark(mark, d.dp(18f, 26f))
+                    name()
+                }
+            }
+            val tracks = russianQuantityString(row.tracks, R.string.tracks_count_one, R.string.tracks_count_few, R.string.tracks_count_many)
+            Text(
+                "${stringResource(R.string.queue_offline_mix_no_link)} · $tracks",
+                color = HiFi.TextSecondary,
+                fontSize = d.sp(13f, 17f),
+                lineHeight = d.sp(17f, 22f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 

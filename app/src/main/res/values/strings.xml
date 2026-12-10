@@ -316,7 +316,10 @@
     <string name="queue_remove">Убрать</string>
     <string name="queue_main_name">Основная</string>
     <string name="queue_my_wave_name">Моя волна</string>
-    <string name="queue_offline_mix_name">Что есть на устройстве</string>
+    <string name="queue_offline_mix_name">Offline mix</string>
+    <string name="queue_offline_mix_no_link">No connection</string>
+    <string name="msg_offline_mix_playing">No connection — playing %1$s\'s offline mix</string>
+    <string name="msg_offline_mix_empty">No offline music for this account</string>
     <string name="update_err_empty_response">Пустой ответ от GitHub</string>
     <string name="update_err_no_apk">Релиз %1$s найден, но файла APK в нём нет</string>
     <string name="update_err_network">Не удалось проверить обновления: нет связи</string>

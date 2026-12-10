@@ -4,11 +4,15 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.tegro.yamp.data.player.PlaybackController
 import org.tegro.yamp.domain.repository.AuthRepository
 import org.tegro.yamp.domain.repository.SettingsRepository
@@ -38,10 +42,16 @@ data class QueueRowState(
     /** A radio's Keep (D52); false for every other kind. */
     val keepHistory: Boolean = false,
     /** The account the queue is bound to (`AccountId.value`, D57); null for a queue of no account. */
-    val account: String? = null
+    val account: String? = null,
+    /** An account's offline mix (5a-6): listed only while it is the active queue, or as its account's offline row. */
+    val offlineMix: Boolean = false
 ) {
     val editable: Boolean get() = kind == QueueKind.STATIC
 }
+
+/** An account's offline mix row (canvas `p5-mix-list`): the account cannot be reached and has [tracks] tracks offline. */
+@Immutable
+data class OfflineMixRowState(val account: String, val tracks: Int)
 
 /** What a removed account's opened queue shows (canvas `ac-removed-open`, D62). */
 @Immutable
@@ -63,7 +73,9 @@ data class QueueSwitcherUiState(
     /** Signed-out accounts' names by key, for their hidden queues' marker (D62). */
     val removedNames: Map<String, String> = emptyMap(),
     /** The Yandex accounts without Plus (D101): their queues stay, dimmed and tappable, under a header that says why. */
-    val plusBlocked: Set<String> = emptySet()
+    val plusBlocked: Set<String> = emptySet(),
+    /** The offline mix rows of the accounts that cannot be reached now (5a-6): checked while the list is open. */
+    val offlineMix: List<OfflineMixRowState> = emptyList()
 ) {
     fun isBlocked(row: QueueRowState): Boolean = row.account != null && row.account in plusBlocked
 
@@ -102,10 +114,15 @@ class QueueSwitcherViewModel @Inject constructor(
     authRepository: AuthRepository,
     settings: SettingsRepository,
     signedInAccounts: org.tegro.yamp.data.account.SignedInAccounts,
-    plusGate: org.tegro.yamp.data.account.PlusGate
+    plusGate: org.tegro.yamp.data.account.PlusGate,
+    private val offlineMixAccounts: org.tegro.yamp.data.player.OfflineMixAccounts
 ) : ViewModel() {
 
     private val mode = MutableStateFlow<QueueSwitcherRequest?>(null)
+
+    /** The accounts that cannot be reached and have something offline: asked when the list opens, again while it stays open. */
+    private val offlineMix = MutableStateFlow<List<OfflineMixRowState>>(emptyList())
+    private var probing: kotlinx.coroutines.Job? = null
 
     val state: StateFlow<QueueSwitcherUiState> = combine(
         playbackController.queues, mode, signedInAccounts.accounts, settings.groupQueuesByAccount, authRepository.removedAccountNames
@@ -119,15 +136,36 @@ class QueueSwitcherViewModel @Inject constructor(
             removedNames = removed
         )
     }.combine(plusGate.blocked) { state, blocked -> state.copy(plusBlocked = blocked) }
+        .combine(offlineMix) { state, rows -> state.copy(offlineMix = rows) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), QueueSwitcherUiState(emptyList(), null, null))
 
     fun open(request: QueueSwitcherRequest) {
         mode.value = request
+        if (request is QueueSwitcherRequest.Switch) startProbing() else probing?.cancel()
     }
 
     fun close() {
         mode.value = null
+        probing?.cancel()
+        offlineMix.value = emptyList()
     }
+
+    /** The reachability of the accounts, only while the list is open: one short check per server, then again every [PROBE_INTERVAL_MS]. */
+    private fun startProbing() {
+        probing?.cancel()
+        probing = viewModelScope.launch {
+            while (true) {
+                val rows = withContext(Dispatchers.IO) {
+                    offlineMixAccounts.rows(playbackController.playingAccount, playbackController.linkState.value == org.tegro.yamp.data.player.LinkState.NONE)
+                }
+                offlineMix.value = rows.map { OfflineMixRowState(it.account.value, it.tracks) }
+                delay(PROBE_INTERVAL_MS)
+            }
+        }
+    }
+
+    /** A tap on an account's offline mix row: its mix plays in its own queue and stays until the user leaves it. */
+    fun playOfflineMix(account: String) = playbackController.playOfflineMixOf(org.tegro.yamp.domain.account.AccountId(account))
 
     fun switchTo(queueId: Long) = playbackController.switchQueue(queueId)
 
@@ -197,7 +235,12 @@ class QueueSwitcherViewModel @Inject constructor(
             total = size,
             isActive = isActive,
             keepHistory = queue.kind == QueueKind.RADIO && queue.keepHistory,
-            account = queue.account
+            account = queue.account,
+            offlineMix = queue.origin == PlaybackController.OFFLINE_MIX_ORIGIN
         )
+    }
+
+    private companion object {
+        const val PROBE_INTERVAL_MS = 10_000L
     }
 }

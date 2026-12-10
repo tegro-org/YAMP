@@ -133,6 +133,8 @@ class PlaybackControllerTest {
     private val nextFetch = org.tegro.yamp.data.player.fakes.FakeNextTrackFetch()
     /** The Playback cache's index: a test makes tracks complete in it ([FakePlaybackCache.put]). */
     private val cache = org.tegro.yamp.data.player.fakes.FakePlaybackCache()
+    /** What each account has downloaded (the offline mix): a test sets a list per account key. */
+    private val downloaded = org.tegro.yamp.data.player.fakes.FakeOfflineDownloads()
     private val resolver = FakeTrackUrlResolver()
     private val store = PlaybackStateStore(context, json)
     /**
@@ -221,7 +223,8 @@ class PlaybackControllerTest {
         local: org.tegro.yamp.data.provider.local.LocalAccountStore? = null,
         localPlayback: LocalPlayback = LocalPlayback.None,
         plusGate: org.tegro.yamp.data.account.PlusGate = this.plusGate,
-        ahead: AheadCache = AheadCache.None
+        ahead: AheadCache = AheadCache.None,
+        offlineDownloads: org.tegro.yamp.data.download.OfflineDownloads = this.downloaded
     ): PlaybackController {
         val legacyImport = LegacySessionImport(store, cacheManager, RoomQueueStore(db.queueDao(), db.dao()), QueueTrackBridge(db.dao(), json))
         val controller = PlaybackController(
@@ -238,7 +241,8 @@ class PlaybackControllerTest {
             audioRouter,
             localPlayback,
             plusGate,
-            ahead
+            ahead,
+            offlineDownloads
         )
         controllers += controller
         await { controller.awaitRestoredSession() }
@@ -1058,43 +1062,317 @@ class PlaybackControllerTest {
         assertEquals(listOf(copy.key), cache.removed)
     }
 
+    // region The offline mix, one per account (5a-6, docs/downloads.md)
+
+    /** The messages the controller shows from now on. */
+    private fun PlaybackController.collectMessages(): java.util.concurrent.CopyOnWriteArrayList<String> {
+        val messages = java.util.concurrent.CopyOnWriteArrayList<String>()
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined).launch { this@collectMessages.messages.collect { messages += it } }
+        return messages
+    }
+
+    /** A second Yandex account, "passenger" (`yandex:1002`), signed in beside the driver. */
+    private fun signInPassenger(): String {
+        auth.allAccounts.value = auth.allAccounts.value + org.tegro.yamp.domain.model.UserAccount(uid = "1002", login = "passenger", token = "token2")
+        return "yandex:1002"
+    }
+
+    /** The mix queues now, each with the account that owns it. */
+    private fun PlaybackController.mixQueues() = queues.value.filter { it.queue.origin == PlaybackController.OFFLINE_MIX_ORIGIN }
+
     @Test
-    fun offlineTheMixIsBuiltFromEveryAccountsCompleteTracksOnePerTrackAndEachPlaysThroughItsOwnKey() {
+    fun offlineTheMixOfAnAccountHoldsOnlyItsOwnCacheAndDownloadsAndPlaysThroughItsOwnKey() {
         val (controller, home, jellyfinTracks) = jellyfinSetup("controller_mix_accounts")
-        val second = org.tegro.yamp.domain.model.UserAccount(uid = "1002", login = "passenger", token = "token2")
-        auth.allAccounts.value = auth.allAccounts.value + second
-        val jellyfinRef = jellyfinTracks[0].ref.value
+        val passenger = signInPassenger()
+        // The driver's: 5 cached (also by the passenger), 7 with no name; the passenger's: 5, 6; the server account's: j1
         cache.put(account, "5", "mp3-192", snapshot("5"))
-        // The same track cached under the other Yandex account too: it is one track
-        cache.put("yandex:1002", "5", "mp3-192", snapshot("5"))
-        cache.put("yandex:1002", "6", "mp3-192", snapshot("6"))
-        cache.put(home.id.value, "j1", "direct", TrackSnapshot(jellyfinRef, "Song j1", "", durationMs = 180_000L), url = "http://10.0.2.2:8096/Audio/j1/universal")
-        // A cached track no snapshot names cannot be shown
         cache.put(account, "7", "mp3-192")
+        cache.put(passenger, "5", "mp3-192", snapshot("5"))
+        cache.put(passenger, "6", "mp3-192", snapshot("6"))
+        cache.put(home.id.value, "j1", "direct", TrackSnapshot(jellyfinTracks[0].ref.value, "Song j1", "", durationMs = 180_000L), url = "http://10.0.2.2:8096/Audio/j1/universal")
+        downloaded.tracks[account] = playlist("d1")
+        downloaded.tracks[passenger] = playlist("d2", "d3")
+        resolver.copies += setOf("d1", "d2", "d3")
         goOffline()
 
         controller.playTrack("1", playlist("1", "2"), PlaylistSource.LIBRARY)
         controller.settle()
 
-        val mix = controller.activeQueue.value!!
-        assertEquals(PlaybackController.OFFLINE_MIX_ORIGIN, mix.queue.origin)
-        assertEquals(setOf("5", "6", "j1"), mix.tracks.map { it.ref.id }.toSet())
-        assertEquals("one entry per track", 3, mix.tracks.size)
-        val keyOf = mapOf(
-            "5" to cache.key(account, "5"), "6" to cache.key("yandex:1002", "6"), "j1" to cache.key(home.id.value, "j1")
-        )
-        val first = engine.played.last()
-        assertEquals("the first plays through its own account's key", keyOf[first.trackId], first.key)
-        // The others come in turn, each through its own key: the Jellyfin one is not played by the Yandex context
-        repeat(2) {
-            engine.sounds()
-            controller.playNext()
-            controller.settle()
-            val played = engine.played.last()
-            assertEquals("${played.trackId} through its own account's key", keyOf[played.trackId], played.key)
-        }
-        assertEquals("every track of the mix played once", setOf("5", "6", "j1"), engine.played.map { it.trackId }.toSet())
+        val driversMix = controller.activeQueue.value!!
+        assertEquals(PlaybackController.OFFLINE_MIX_ORIGIN, driversMix.queue.origin)
+        assertEquals("the mix is the driver's: its own cache, then its own downloads", listOf("5", "d1"), driversMix.tracks.map { it.ref.id })
+        assertEquals(account, driversMix.queue.account)
+        assertEquals("the cached track plays through the driver's own key", cache.key(account, "5"), engine.played.last().key)
+
+        // The passenger's queue falls back to the passenger's own mix, in a queue of its own
+        controller.createQueue("Passenger", passenger)
+        controller.settle()
+        controller.switchQueue(controller.queues.value.first { it.queue.name == "Passenger" }.queue.id)
+        controller.settle()
+        controller.playTrack("1", playlist("1", "2"), PlaylistSource.LIBRARY)
+        controller.settle()
+
+        val passengersMix = controller.activeQueue.value!!
+        assertEquals(PlaybackController.OFFLINE_MIX_ORIGIN, passengersMix.queue.origin)
+        assertEquals(passenger, passengersMix.queue.account)
+        assertEquals(setOf("5", "6", "d2", "d3"), passengersMix.tracks.map { it.ref.id }.toSet())
+        assertEquals("the cached ones first", setOf("5", "6"), passengersMix.tracks.take(2).map { it.ref.id }.toSet())
+        assertNotEquals("one queue per account", driversMix.queue.id, passengersMix.queue.id)
+        assertEquals("two mix queues, one each", 2, controller.mixQueues().size)
+        assertEquals("the driver's mix was not touched", listOf("5", "d1"), await { controller.peekQueue(driversMix.queue.id) }!!.tracks.map { it.ref.id })
     }
+
+    @Test
+    fun offlineAJellyfinAccountsMixIsItsOwnAndTwoUsersOfOneServerStayApart() {
+        val first = org.tegro.yamp.data.provider.jellyfin.JellyfinAccount(
+            serverUrl = "http://10.0.2.2:8096", serverId = "srv1", serverName = "Home Media", userId = "u1", userName = "alex", token = "t1"
+        )
+        val second = first.copy(userId = "u2", userName = "sam", token = "t2")
+        val store = org.tegro.yamp.data.provider.jellyfin.JellyfinAccountStore {
+            context.getSharedPreferences("controller_mix_two_users", android.content.Context.MODE_PRIVATE)
+        }.apply { add(first); add(second) }
+        val streams = object : org.tegro.yamp.domain.provider.StreamResolver {
+            override fun cached(track: org.tegro.yamp.domain.queue.TrackRef): org.tegro.yamp.domain.provider.ResolvedStream? = null
+            override suspend fun resolve(
+                track: org.tegro.yamp.domain.queue.TrackRef,
+                prefs: org.tegro.yamp.domain.provider.StreamPrefs
+            ): org.tegro.yamp.domain.provider.Outcome<org.tegro.yamp.domain.provider.ResolvedStream> =
+                org.tegro.yamp.domain.provider.Outcome.Ok(org.tegro.yamp.domain.provider.ResolvedStream("http://10.0.2.2:8096/Audio/${track.id}/universal"))
+            override fun invalidate(track: org.tegro.yamp.domain.queue.TrackRef) = Unit
+        }
+        val controller = controller(jellyfin = store, otherStreams = { who -> streams.takeIf { who == first.id || who == second.id } })
+        val refs = org.tegro.yamp.provider.jellyfin.JellyfinRefs("srv1")
+        fun song(id: String) = Track(ref = refs.track(id), title = "Song $id", artists = emptyList(), album = null, durationMs = 180_000L, cover = null, explicit = false)
+        fun snap(id: String) = TrackSnapshot(refs.track(id).value, "Song $id", "", durationMs = 180_000L)
+        cache.put(first.id.value, "j9", "direct", snap("j9"), url = "http://10.0.2.2:8096/Audio/j9/universal")
+        cache.put(second.id.value, "j8", "direct", snap("j8"), url = "http://10.0.2.2:8096/Audio/j8/universal")
+        // The file of a download is the server's; whose it is depends on the account that holds it
+        downloaded.tracks[first.id.value] = listOf(song("dj1"))
+        downloaded.tracks[second.id.value] = listOf(song("dj2"))
+        resolver.copies += setOf("dj1", "dj2")
+        goOffline()
+
+        controller.playInAccount(first.id, listOf(song("j1"), song("j2")), "j1")
+        controller.settle()
+
+        val firstMix = controller.activeQueue.value!!
+        assertEquals(PlaybackController.OFFLINE_MIX_ORIGIN, firstMix.queue.origin)
+        assertEquals(first.id.value, firstMix.queue.account)
+        assertEquals(listOf("j9", "dj1"), firstMix.tracks.map { it.ref.id })
+        assertEquals("plays under its own user's key, not the other user of the server's", cache.key(first.id.value, "j9"), engine.played.last().key)
+
+        controller.playInAccount(second.id, listOf(song("j1"), song("j2")), "j1")
+        controller.settle()
+
+        val secondMix = controller.activeQueue.value!!
+        assertEquals(second.id.value, secondMix.queue.account)
+        assertEquals(listOf("j8", "dj2"), secondMix.tracks.map { it.ref.id })
+        assertNotEquals(firstMix.queue.id, secondMix.queue.id)
+        assertEquals(cache.key(second.id.value, "j8"), engine.played.last().key)
+    }
+
+    @Test
+    fun theFallbackSaysWhoseMixPlaysButTheBannerAndTheRowDoNot() {
+        val controller = controller()
+        val messages = controller.collectMessages()
+        cache.put(account, "5", "mp3-192", snapshot("5"))
+        resolver.urls["5"] = resolver.url("5")
+        goOffline()
+
+        controller.playTrack("1", playlist("1", "2"), PlaylistSource.LIBRARY)
+        controller.settle()
+
+        assertEquals(PlaybackController.OFFLINE_MIX_ORIGIN, controller.activeQueue.value!!.queue.origin)
+        assertEquals(listOf(context.getString(R.string.msg_offline_mix_playing, "driver")), messages.toList())
+        assertEquals("No connection — playing driver's offline mix", messages.single())
+
+        // The banner's «Скачанные» on the mix that plays, and a tap on the account's row: no message of their own
+        messages.clear()
+        controller.playOfflineMix()
+        controller.settle()
+        controller.playOfflineMixOf(org.tegro.yamp.domain.account.AccountId(account))
+        controller.settle()
+        assertTrue("asked for, so not announced: $messages", messages.isEmpty())
+    }
+
+    @Test
+    fun anAccountWithNothingOfflineGetsTheMessageAndSilenceNeverAnotherAccountsMusic() {
+        val controller = controller()
+        val passenger = signInPassenger()
+        // Only the other account has something, in the cache and as a download
+        cache.put(passenger, "6", "mp3-192", snapshot("6"))
+        downloaded.tracks[passenger] = playlist("d2")
+        resolver.copies += "d2"
+        val messages = controller.collectMessages()
+        goOffline()
+
+        controller.playTrack("1", playlist("1", "2"), PlaylistSource.LIBRARY)
+        controller.settle()
+
+        assertEquals(listOf("No offline music for this account"), messages.toList())
+        assertTrue("nothing of the other account plays", engine.played.none { it.trackId == "6" || it.trackId == "d2" })
+        assertTrue("no mix was made", controller.mixQueues().isEmpty())
+        assertTrue("the queue stays where it was", controller.activeQueue.value!!.tracks.map { it.ref.id } == listOf("1", "2"))
+    }
+
+    @Test
+    fun aNetworkFailureMidTrackUsesTheMixOfTheAccountOfThePlayingQueue() {
+        val controller = controller()
+        val passenger = signInPassenger()
+        cache.put(account, "5", "mp3-192", snapshot("5"))
+        cache.put(passenger, "6", "mp3-192", snapshot("6"))
+        controller.createQueue("Passenger", passenger)
+        controller.settle()
+        controller.switchQueue(controller.queues.value.first { it.queue.name == "Passenger" }.queue.id)
+        controller.settle()
+        controller.playing("1", playlist("1", "2"))
+
+        engine.fail("1", 8_000L, "ERROR_CODE_IO_NETWORK_CONNECTION_FAILED")
+        controller.settle()
+
+        val mix = controller.activeQueue.value!!
+        assertEquals(passenger, mix.queue.account)
+        assertEquals("the passenger's queue fell back to the passenger's music only", listOf("6"), mix.tracks.map { it.ref.id })
+    }
+
+    @Test
+    fun anOlderSharedMixQueueIsTheMixOfItsOwnerAndTheOthersGetTheirOwn() {
+        val queues = manager()
+        val passenger = signInPassenger()
+        // The one app-wide mix queue of an older build: made under the driver, holding the driver's and the passenger's tracks
+        val old = await {
+            val made = queues.create("Что есть на устройстве", account = account)
+            queues.switchTo(made.id, null)
+            queues.replaceActive(listOf(track("5"), track("6")), PlaybackController.OFFLINE_MIX_ORIGIN, null, "x", account)
+            queues.leave(null)
+            made
+        }
+        val controller = controller(queueManager = queues)
+        cache.put(account, "5", "mp3-192", snapshot("5"))
+        cache.put(passenger, "6", "mp3-192", snapshot("6"))
+        controller.playTrack("1", playlist("1", "2"), PlaylistSource.LIBRARY)
+        controller.settle()
+        goOffline()
+
+        engine.fail("1", 8_000L, "ERROR_CODE_IO_NETWORK_CONNECTION_FAILED")
+        controller.settle()
+
+        val mix = controller.activeQueue.value!!
+        assertEquals("the driver's own fallback reuses the old queue", old.id, mix.queue.id)
+        assertEquals("and refills it with the driver's tracks only", listOf("5"), mix.tracks.map { it.ref.id })
+
+        controller.createQueue("Passenger", passenger)
+        controller.settle()
+        controller.switchQueue(controller.queues.value.first { it.queue.name == "Passenger" }.queue.id)
+        controller.settle()
+        controller.playTrack("1", playlist("1", "2"), PlaylistSource.LIBRARY)
+        controller.settle()
+        assertNotEquals("the passenger gets a mix of its own", old.id, controller.activeQueue.value!!.queue.id)
+        assertEquals(listOf("6"), controller.activeQueue.value!!.tracks.map { it.ref.id })
+    }
+
+    @Test
+    fun anEntryOfAnOlderMixQueueThatItsAccountCannotHoldKeepsItsPerTrackAccount() {
+        val home = org.tegro.yamp.data.provider.jellyfin.JellyfinAccount(
+            serverUrl = "http://10.0.2.2:8096", serverId = "srv1", serverName = "Home Media", userId = "u1", userName = "alex", token = "t0k"
+        )
+        val store = org.tegro.yamp.data.provider.jellyfin.JellyfinAccountStore {
+            context.getSharedPreferences("controller_old_mix_entry", android.content.Context.MODE_PRIVATE)
+        }.apply { add(home) }
+        val refs = org.tegro.yamp.provider.jellyfin.JellyfinRefs("srv1")
+        val j1 = Track(ref = refs.track("j1"), title = "Song j1", artists = emptyList(), album = null, durationMs = 180_000L, cover = null, explicit = false)
+        val queues = manager()
+        // An older mix queue of the driver that still holds a Jellyfin track cached under the server account
+        await {
+            val made = queues.create("Что есть на устройстве", account = account)
+            queues.switchTo(made.id, null)
+            queues.replaceActive(listOf(j1), PlaybackController.OFFLINE_MIX_ORIGIN, null, "x", account)
+        }
+        cache.put(home.id.value, "j1", "direct", url = "http://10.0.2.2:8096/Audio/j1/universal")
+        val streams = object : org.tegro.yamp.domain.provider.StreamResolver {
+            override fun cached(track: org.tegro.yamp.domain.queue.TrackRef): org.tegro.yamp.domain.provider.ResolvedStream? = null
+            override suspend fun resolve(
+                track: org.tegro.yamp.domain.queue.TrackRef,
+                prefs: org.tegro.yamp.domain.provider.StreamPrefs
+            ): org.tegro.yamp.domain.provider.Outcome<org.tegro.yamp.domain.provider.ResolvedStream> =
+                org.tegro.yamp.domain.provider.Outcome.Ok(org.tegro.yamp.domain.provider.ResolvedStream("http://10.0.2.2:8096/Audio/${track.id}/universal"))
+            override fun invalidate(track: org.tegro.yamp.domain.queue.TrackRef) = Unit
+        }
+        goOffline()
+        val controller = controller(queueManager = queues, jellyfin = store, otherStreams = { who -> streams.takeIf { who == home.id } })
+
+        controller.play()
+        controller.settle()
+
+        assertEquals("through the server account's key, as the queue's own account cannot hold it", cache.key(home.id.value, "j1"), engine.played.last().key)
+    }
+
+    @Test
+    fun theOfflineMixQueueIsRenamedOnceUnlessTheUserNamedIt() {
+        val queues = manager()
+        val passenger = signInPassenger()
+        val (legacy, own, plain) = await {
+            val a = queues.create(OfflineMixMigration.LEGACY_NAME, account = account).also {
+                queues.switchTo(it.id, null)
+                queues.replaceActive(listOf(track("5")), PlaybackController.OFFLINE_MIX_ORIGIN, null, "x", account)
+            }
+            val b = queues.create("My drive mix", account = passenger).also {
+                queues.switchTo(it.id, null)
+                queues.replaceActive(listOf(track("6")), PlaybackController.OFFLINE_MIX_ORIGIN, null, "x", passenger)
+            }
+            // A queue of the user's that happens to carry the old words but is no mix
+            val c = queues.create(OfflineMixMigration.LEGACY_NAME, account = account)
+            Triple(a, b, c)
+        }
+        var done = false
+        val migration = OfflineMixMigration(queues, { "Offline mix" }, { done }, { done = true })
+
+        assertTrue(await { migration.run() })
+        val names = queues.queues.value.associate { it.queue.id to it.queue.name }
+        assertEquals("Offline mix", names[legacy.id])
+        assertEquals("a name of the user's own stays", "My drive mix", names[own.id])
+        assertEquals("only mix queues are renamed", OfflineMixMigration.LEGACY_NAME, names[plain.id])
+
+        // Once: renamed back by the user, it is left alone at the next start
+        await { queues.rename(legacy.id, OfflineMixMigration.LEGACY_NAME) }
+        assertFalse(await { migration.run() })
+        assertEquals(OfflineMixMigration.LEGACY_NAME, queues.queues.value.first { it.queue.id == legacy.id }.queue.name)
+    }
+
+    @Test
+    fun aMixPickedFromTheListStaysAndOneEnteredByTheFallbackReturnsToTheQueueItLeft() {
+        val controller = controller()
+        cache.put(account, "5", "mp3-192", snapshot("5"))
+        cache.put(account, "6", "mp3-192", snapshot("6"))
+        resolver.urls["5"] = resolver.url("5")
+        resolver.urls["6"] = resolver.url("6")
+        val left = playlist("1", "2")
+
+        // The row: no place to go back to; with the link good a track end moves on inside the mix
+        controller.playing("1", left)
+        controller.playOfflineMixOf(org.tegro.yamp.domain.account.AccountId(account))
+        controller.settle()
+        val mixId = controller.activeQueue.value!!.queue.id
+        assertEquals(PlaybackController.OFFLINE_MIX_ORIGIN, controller.activeQueue.value!!.queue.origin)
+        engine.sounds()
+        controller.playNext()
+        controller.settle()
+        assertEquals("a mix picked from the list stays", mixId, controller.activeQueue.value!!.queue.id)
+
+        // The fallback: the music left a queue, and goes back to it once the link is good
+        controller.switchQueue(controller.queues.value.first { it.queue.origin != PlaybackController.OFFLINE_MIX_ORIGIN }.queue.id)
+        controller.settle()
+        val leftId = controller.activeQueue.value!!.queue.id
+        controller.playOfflineMix()
+        controller.settle()
+        assertEquals(mixId, controller.activeQueue.value!!.queue.id)
+        engine.sounds()
+        controller.playNext()
+        controller.settle()
+        assertEquals("the banner's mix returns to the queue it left", leftId, controller.activeQueue.value!!.queue.id)
+    }
+
+    // endregion
 
     @Test
     fun aNetworkFailureWithNothingCachedOfTheTrackGoesToTheMixOfWhatIsCachedElsewhere() {

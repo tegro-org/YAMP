@@ -68,4 +68,42 @@ class OfflineMixTest {
         assertTrue(track.artists.isEmpty())
         assertNull(OfflineMix.trackOf(TrackSnapshot("yandex:track:1", "Song", "A")).cover)
     }
+
+    private fun track(id: String) = OfflineMix.trackOf(snapshot(id))
+
+    @Test
+    fun anAccountsMixIsItsCachedTracksThenItsDownloadsThatPlayEachOnce() {
+        val cached = listOf(track("c1"), track("both"), track("c2"))
+        val downloaded = listOf(track("d1"), track("both"), track("d2"), track("flac"))
+
+        val mix = OfflineMix.mixOf(cached, downloaded, playable = { it in setOf("d1", "d2", "both") }, shuffle = { it.reversed() })
+
+        // A cached track that is a download too is the download's (never both, D104); a download that does not play is left out
+        assertEquals(listOf("c1", "c2", "d2", "both", "d1"), mix.map { it.ref.id })
+    }
+
+    @Test
+    fun theRowsCountIsTheSizeOfTheMixFromIdsAlone() {
+        val cached = listOf(entry("a", "c1"), entry("a", "both"), entry("a", "unnamed", named = false))
+        val downloadedIds = setOf("d1", "both", "flac")
+
+        assertEquals("c1 + both + d1; the unnamed one cannot be shown, the lossless one does not play", 3, OfflineMix.countOf(cached, downloadedIds) { it in setOf("d1", "both") })
+        assertEquals(0, OfflineMix.countOf(emptyList(), emptySet()) { true })
+    }
+
+    @Test
+    fun aMixQueueIsFoundByItsAccountAndOnlyByIt() {
+        fun summary(id: Long, account: String?, origin: String?) = org.tegro.yamp.domain.queue.QueueSummary(
+            org.tegro.yamp.domain.queue.PlayQueue(id, "q$id", org.tegro.yamp.domain.queue.QueueKind.STATIC, origin = origin, account = account), null, 0, false
+        )
+        val queues = listOf(
+            summary(1, "yandex:1", "LIBRARY"), summary(2, "yandex:2", PlaybackController.OFFLINE_MIX_ORIGIN),
+            summary(3, "jellyfin:srv/u1", PlaybackController.OFFLINE_MIX_ORIGIN), summary(4, null, PlaybackController.OFFLINE_MIX_ORIGIN)
+        )
+
+        assertEquals(2L, OfflineMix.queueOf(queues, "yandex:2")?.queue?.id)
+        assertEquals(3L, OfflineMix.queueOf(queues, "jellyfin:srv/u1")?.queue?.id)
+        assertNull("a queue that is no mix is not one, and an account with none has none", OfflineMix.queueOf(queues, "yandex:1"))
+        assertNull(OfflineMix.queueOf(queues, "jellyfin:srv/u2"))
+    }
 }

@@ -208,6 +208,9 @@ data class MovedFile(val trackId: String, val location: String, val bytes: Long)
 /** One account holding one file in an origin (a join row). */
 data class MemberOwner(val trackId: String, val account: String)
 
+/** One member of an item of [account], with the item's [type] (`LIKES` and `FAVOURITES` are the likes items). */
+data class AccountMember(val account: String, val trackId: String, val type: String)
+
 /**
  * The `DOWNLOAD` rows of [StoredTrackEntity] and the origins and members behind them (docs/downloads.md, "Data model"):
  * the rules, each in one transaction. Blocking calls, on IO. A row is a download while it has a member of any account or
@@ -315,6 +318,13 @@ interface DownloadDao {
             "JOIN stored_tracks s ON s.trackId = m.trackId AND s.kind = 'DOWNLOAD' WHERE s.ref LIKE 'jellyfin%'"
     )
     fun jellyfinOwners(): List<MemberOwner>
+
+    /** Every account's members with the type of the item that holds them: the sets of an account's downloads. */
+    @Query(
+        "SELECT DISTINCT o.account AS account, m.trackId AS trackId, o.type AS type FROM download_members m " +
+            "JOIN download_origins o ON o.id = m.originId"
+    )
+    fun accountMembers(): List<AccountMember>
 
     /** Members of [originId] whose download is not `DONE` (no row counts as not done). */
     @Query(

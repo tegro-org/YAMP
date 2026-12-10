@@ -61,6 +61,7 @@ import org.tegro.yamp.presentation.queues.DeleteQueueDialog
 import org.tegro.yamp.presentation.account.AccountTag
 import org.tegro.yamp.presentation.account.accountTags
 import org.tegro.yamp.domain.model.UserAccount
+import org.tegro.yamp.domain.account.toProviderAccount
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import org.tegro.yamp.presentation.queues.QueueMenuSheet
@@ -631,6 +632,72 @@ class QueueScreenshotsTest {
     fun carPillWithMarker() {
         show { Car(account = anna) }
         snap("accounts_wide_head_car")
+    }
+
+    // ---- 5a-6: the offline mix per account (docs/downloads.md; canvas boards `p5-mix-*`)
+
+    /** The canvas `useJfAccount()` ("Home Media", Jellyfin) beside Anna. */
+    private val homeMedia = org.tegro.yamp.domain.account.ProviderAccount(
+        org.tegro.yamp.domain.account.Provider.JELLYFIN, org.tegro.yamp.domain.account.AccountId.jellyfin("srv1", "u1"), "Home Media", null, false
+    )
+    private val mixAccounts = org.tegro.yamp.presentation.account.providerAccountTags(
+        listOf(homeMedia, UserAccount(uid = "1001", login = "anna", displayName = "Anna", token = "t").toProviderAccount())
+    )
+
+    private fun mixState(playing: Boolean): QueueSwitcherUiState {
+        val jf = mixAccounts[0].key
+        val own = QueueRowState(40, "Home Media", QueueKind.STATIC, "Night Drive", "Lumen Lane", null, 0.38f, 4, 37, isActive = false, account = jf)
+        val mix = QueueRowState(
+            41, "Offline mix", QueueKind.STATIC, "Paper Lanterns", "The Quiet Coast", null, 0.2f, 3, 128, isActive = playing, account = jf, offlineMix = true
+        )
+        val anna = accountQueues.take(2).map { it.copy(isActive = it.id == 11L && !playing) }
+        // Not playing: the mix queue is in the list of queues but is shown as the account's row, with the account unreachable
+        return QueueSwitcherUiState(
+            listOf(mix, own) + anna, activeId = if (playing) 41 else 11, mode = QueueSwitcherRequest.Switch(car = false), accounts = mixAccounts,
+            offlineMix = if (playing) emptyList() else listOf(org.tegro.yamp.presentation.queues.OfflineMixRowState(jf, 128))
+        )
+    }
+
+    /** Home Media cannot be reached: its offline mix row first under its header; Anna's group is unchanged (`p5-mix-list`). */
+    @Test
+    fun offlineMixRowPhone() {
+        show { QueueSwitcherSheet(mixState(playing = false), car = false, side = PanelSide.RIGHT, onDismiss = {}, onSelect = {}, onLongPress = {}, onNew = {}) }
+        snapScreen("queue_switcher_offline_mix")
+    }
+
+    /** The row's playing state: the mix is an ordinary playing queue, first under its account (`p5-mix-playing`). */
+    @Test
+    fun offlineMixPlayingPhone() {
+        show { QueueSwitcherSheet(mixState(playing = true), car = false, side = PanelSide.RIGHT, onDismiss = {}, onSelect = {}, onLongPress = {}, onNew = {}) }
+        snapScreen("queue_switcher_offline_mix_playing")
+    }
+
+    /** The head unit's panel: the same row, big (`p5-mix-head`). */
+    @Test
+    @Config(qualifiers = WIDE_HEAD_UNIT)
+    fun offlineMixRowWideHeadUnit() {
+        show {
+            Car(account = mixAccounts[1])
+            QueueSwitcherSheet(mixState(playing = false), car = true, side = PanelSide.LEFT, onDismiss = {}, onSelect = {}, onLongPress = null, onNew = {})
+        }
+        snapScreen("queue_switcher_offline_mix_head")
+    }
+
+    /** The fallback's message and the banner (`p5-mix-fallback`), and the message when nothing is offline (`p5-mix-empty`). */
+    @Test
+    fun offlineMixMessages() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        show {
+            androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().padding(top = 40.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
+                org.tegro.yamp.presentation.hifi.HiFiSnackbar(context.getString(org.tegro.yamp.R.string.msg_offline_mix_playing, "Home Media"))
+                org.tegro.yamp.presentation.hifi.HiFiSnackbar(context.getString(org.tegro.yamp.R.string.msg_offline_mix_empty))
+                org.tegro.yamp.presentation.main.components.LinkProblemBanner(
+                    problem = org.tegro.yamp.data.player.LinkProblem(network = true), onRetry = {}, onOffline = {},
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+            }
+        }
+        snapScreen("queue_offline_mix_messages")
     }
 
     /** The player's queue sheet: the playing queue's account in its header. */

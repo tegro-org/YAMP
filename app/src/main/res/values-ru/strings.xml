@@ -2,6 +2,10 @@
 <!-- Russian texts of the keys introduced since Phase 1 (ARCHITECTURE K1). The older keys are Russian in
      values/ until the string migration (K4) moves them here. -->
 <resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="queue_offline_mix_name">Офлайн-микс</string>
+    <string name="queue_offline_mix_no_link">Нет связи</string>
+    <string name="msg_offline_mix_playing">Нет сети — играет офлайн-микс аккаунта %1$s</string>
+    <string name="msg_offline_mix_empty">Нет музыки без сети для этого аккаунта</string>
     <string name="queue_switcher_title">Очереди</string>
     <string name="queue_switcher_hint">Нажмите, чтобы переключить · удерживайте для действий</string>
     <string name="queue_new">Новая очередь</string>

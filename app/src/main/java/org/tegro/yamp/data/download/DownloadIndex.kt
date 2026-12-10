@@ -92,6 +92,13 @@ class DownloadIndex internal constructor(
     @Volatile
     private var owners: Map<String, Set<String>> = emptyMap()
 
+    /** Per account: the `DONE` songs its items hold, readable now ([itemTracks]: without its likes item's). */
+    @Volatile
+    private var held: Map<String, Set<String>> = emptyMap()
+
+    @Volatile
+    private var heldByItems: Map<String, Set<String>> = emptyMap()
+
     @Volatile
     private var locations: Map<String, String> = emptyMap()
 
@@ -118,6 +125,10 @@ class DownloadIndex internal constructor(
             onLoaded(present)
             locations = present.associate { it.trackId to it.location }
             owners = dao.jellyfinOwners().groupBy({ it.trackId }, { it.account }).mapValues { it.value.toSet() }
+            val members = dao.accountMembers().filter { it.trackId in locations }
+            held = members.groupBy({ it.account }, { it.trackId }).mapValues { it.value.toSet() }
+            heldByItems = members.filter { it.type != Downloads.LIKES && it.type != Downloads.FAVOURITES }
+                .groupBy({ it.account }, { it.trackId }).mapValues { it.value.toSet() }
             val counts = dao.originCounts().associateBy { it.originId }
             val held = dao.songOriginsHeldByLikes().toSet()
             _origins.value = dao.origins().map { origin ->
@@ -156,6 +167,21 @@ class DownloadIndex internal constructor(
     fun ownersOf(trackId: String): Set<String> {
         awaitReady()
         return owners[trackId].orEmpty()
+    }
+
+    /**
+     * The `DONE` songs that [account]'s items hold, likes item included, readable now: its downloads for the offline mix (docs/downloads.md).
+     * A song a like holds with no item is not here (the account's likes say). From memory.
+     */
+    fun heldBy(account: String): Set<String> {
+        awaitReady()
+        return held[account].orEmpty()
+    }
+
+    /** [heldBy] without the account's likes item: what the Downloaded page lists beside the likes (songs and items). From memory. */
+    fun itemTracksOf(account: String): Set<String> {
+        awaitReady()
+        return heldByItems[account].orEmpty()
     }
 
     /** A file is not where its row says: it stops counting at once, and an internal row goes (the card may only be out). */

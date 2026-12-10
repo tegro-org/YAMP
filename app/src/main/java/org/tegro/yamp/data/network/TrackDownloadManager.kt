@@ -18,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import org.tegro.yamp.domain.account.AccountId
@@ -173,6 +174,18 @@ class TrackDownloadManager @Inject constructor(
 
     /** The accounts a Jellyfin track was downloaded for (its origins' accounts); empty for a Yandex track. From memory. */
     fun ownersOf(trackId: String): Set<String> = index.ownersOf(trackId)
+
+    /**
+     * The songs [account]'s items hold that are on the device, its likes item apart: what the Downloaded page lists beside the
+     * liked songs, for the Library row's count. From memory.
+     */
+    fun itemTracksOf(account: String): Set<String> {
+        val onDevice = index.downloadedIds.value
+        return index.itemTracksOf(account).filterTo(HashSet()) { it in onDevice }
+    }
+
+    /** Ticks when the rows changed (an item came, went or moved a song): the sets above are read again. */
+    val itemsChanged: kotlinx.coroutines.flow.Flow<Unit> get() = index.origins.map { }
 
     /**
      * Saves the track for offline listening. With [replace] an existing copy is swapped for the new one

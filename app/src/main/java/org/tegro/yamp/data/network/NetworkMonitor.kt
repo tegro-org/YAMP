@@ -136,10 +136,13 @@ class NetworkMonitor @Inject constructor(
      * Whether [host] answers at all on 443. The service may answer while the server the streams come from does
      * not (a network letting only some addresses through): that is not a weak link.
      */
-    suspend fun isReachable(host: String, timeoutMs: Int = 1500): Boolean = withContext(Dispatchers.IO) {
+    suspend fun isReachable(host: String, timeoutMs: Int = 1500): Boolean = isReachable(host, 443, timeoutMs)
+
+    /** Whether [host] answers on [port]: a Jellyfin server may sit on its own port (the queue list's offline mix row). */
+    suspend fun isReachable(host: String, port: Int, timeoutMs: Int): Boolean = withContext(Dispatchers.IO) {
         try {
             Socket().use { socket ->
-                socket.connect(InetSocketAddress(host, 443), timeoutMs)
+                socket.connect(InetSocketAddress(host, port), timeoutMs)
             }
             true
         } catch (e: java.io.IOException) {
