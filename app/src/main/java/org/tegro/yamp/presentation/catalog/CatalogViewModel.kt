@@ -4,15 +4,22 @@ import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import org.tegro.yamp.data.favourites.heartsTracks
 import org.tegro.yamp.data.provider.yandex.ArtistParts
 import org.tegro.yamp.data.provider.yandex.toArtistParts
 import org.tegro.yamp.data.provider.yandex.toAlbum
+import org.tegro.yamp.data.provider.yandex.isForeignPlaylist
 import org.tegro.yamp.data.provider.yandex.providerErrorOf
 import org.tegro.yamp.domain.provider.Favorites
 import org.tegro.yamp.domain.provider.Library
 import org.tegro.yamp.domain.provider.ProviderError
 import org.tegro.yamp.domain.queue.fitsQueueOf
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import org.tegro.yamp.domain.provider.FavKind
+import org.tegro.yamp.domain.provider.MusicProvider
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
@@ -134,8 +141,16 @@ sealed interface BrowseItem {
     data class OfGenre(val genre: Genre) : BrowseItem { override val key get() = genre.ref.value }
 }
 
-/** A browse list loaded so far; [next] asks for more. */
-data class BrowseList(val items: List<BrowseItem>, val next: Page.Cursor?, val loadingMore: Boolean = false)
+/**
+ * A browse list loaded so far; [next] asks for more. [groups] (5b step 6a): the first [BrowseGroups.favourites] of [items] are the
+ * page's favourites, the rest is «All»; null = one plain list.
+ */
+data class BrowseList(
+    val items: List<BrowseItem>,
+    val next: Page.Cursor?,
+    val loadingMore: Boolean = false,
+    val groups: BrowseGroups? = null
+)
 
 /** An artist's page: who, the popular tracks, the albums (only those that can be opened). */
 data class ArtistPage(
@@ -161,7 +176,7 @@ data class CatalogPageState(
     val liked: List<Track>? = null,
     /** The Downloaded page's other sections (5a-6): the account's single songs and its items; null until the index answers. */
     val downloaded: org.tegro.yamp.data.download.AccountDownloads? = null,
-    /** The page's account can write likes (its provider has `Favorites`): its rows have hearts. */
+    /** The page's account can favourite tracks (its provider's `Favorites` supports TRACK, 5b): its rows have hearts. */
     val hearts: Boolean = false,
     /** A Liked page of a Yandex account without Plus: a hint and no download button. */
     val noPlus: Boolean = false,
@@ -392,7 +407,7 @@ class CatalogViewModel internal constructor(
         page,
         serverName = page.account?.let(::serverName),
         accountLabel = page.account?.let(::sharedServerLabel),
-        hearts = isLikes(page) && page.account?.let(registry::provider)?.favorites != null,
+        hearts = isLikes(page) && page.account?.let(registry::provider)?.favorites.heartsTracks(),
         fromPlayer = fromPlayer
     )
 
@@ -441,6 +456,10 @@ class CatalogViewModel internal constructor(
      * another list — reloads it in place. A Liked / Downloaded page follows the likes and the files ([watchLikes]).
      */
     private val watchers = mutableMapOf<CatalogPage, Job>()
+
+    /** The Albums / Artists pages that show «Favourites» above «All» (5b step 6a): what each keeps to derive its list, and its heart watcher. */
+    private val groupSources = mutableMapOf<CatalogPage, GroupSource>()
+    private val groupWatchers = mutableMapOf<CatalogPage, Job>()
 
     init {
         _parked.value = restored()
@@ -497,9 +516,12 @@ class CatalogViewModel internal constructor(
         watchers[page] = viewModelScope.launch {
             // The signal's current value is the load that just happened; each later tick is a write
             provider.changes.drop(1).collect {
-                val loaded = browse(page, null)
+                // A page with «Favourites» above the rest reads both again (5b step 6b): an edit may rename, add or remove a favourite too
+                val loaded = if (groupsFavourites(page, provider)) loadGrouped(page, provider)
+                else browse(page, null).mapState { p -> { s: CatalogPageState -> s.copy(browse = BrowseList(p.items, p.next)) } }
                 if (loaded is Outcome.Ok) {
-                    replace(page) { it.copy(browse = BrowseList(loaded.value.items, loaded.value.next), failed = false, isLoading = false) }
+                    replace(page) { loaded.value(it).copy(failed = false, isLoading = false) }
+                    watchGroups(page)
                 }
             }
         }
@@ -508,6 +530,8 @@ class CatalogViewModel internal constructor(
     private fun pruneWatchers() {
         val open = _stack.value.map { it.page }.toSet()
         watchers.keys.filter { it !in open }.forEach { watchers.remove(it)?.cancel() }
+        groupWatchers.keys.filter { it !in open }.forEach { groupWatchers.remove(it)?.cancel() }
+        groupSources.keys.retainAll(open)
     }
 
     /** Liked, Downloaded or a playlist: a list of the account's own library. */
@@ -566,7 +590,10 @@ class CatalogViewModel internal constructor(
         }
     }
 
-    /** The next page of the browse list on top, once its end comes into view. */
+    /**
+     * The next page of the browse list on top, once its end comes into view. A grouped page (5b) skips its favourites in «All», so a
+     * page may add nothing the list shows: the next one is read at once, up to the end, instead of waiting for a scroll that cannot happen.
+     */
     fun loadMore() {
         val top = _stack.value.lastOrNull() ?: return
         val page = top.page as? CatalogPage.Browse ?: return
@@ -575,12 +602,33 @@ class CatalogViewModel internal constructor(
         if (list.loadingMore) return
         replace(page) { it.copy(browse = list.copy(loadingMore = true)) }
         viewModelScope.launch {
-            val more = browse(page, next)
-            replace(page) { state ->
-                val shown = state.browse ?: return@replace state
+            var cursor: Page.Cursor? = next
+            while (cursor != null) {
+                val source = groupSources[page]
+                val more = browse(page, cursor)
+                cursor = null
+                if (groupSources[page] !== source) break
                 when (more) {
-                    is Outcome.Ok -> state.copy(browse = BrowseList(shown.items + more.value.items, more.value.next), offline = isOffline(page))
-                    is Outcome.Err -> state.copy(browse = shown.copy(loadingMore = false), offline = isOffline(page))
+                    is Outcome.Ok -> {
+                        val items = more.value
+                        if (source == null) {
+                            replace(page) { state ->
+                                val shown = state.browse ?: return@replace state
+                                state.copy(browse = BrowseList(shown.items + items.items, items.next), offline = isOffline(page))
+                            }
+                        } else {
+                            val before = source.allSize()
+                            source.append(items.items, items.total)
+                            val nothingNew = items.next != null && source.allSize() == before
+                            val updated = source.list(items.next, loadingMore = nothingNew)
+                            replace(page) { state -> if (state.browse == null) state else state.copy(browse = updated, offline = isOffline(page)) }
+                            if (nothingNew) cursor = items.next
+                        }
+                    }
+                    is Outcome.Err -> replace(page) { state ->
+                        val shown = state.browse ?: return@replace state
+                        state.copy(browse = shown.copy(loadingMore = false), offline = isOffline(page))
+                    }
                 }
             }
         }
@@ -647,7 +695,7 @@ class CatalogViewModel internal constructor(
             is CatalogPage.Playlist -> {
                 // A Yandex playlist's tracks are read by the playlist screen itself (revision, offline copy, the
                 // failure's reason): the page only needs the entry of the list
-                val found = if (page.account.provider == Provider.YANDEX) listedPlaylist(library, ref(JellyfinRefs.KIND_PLAYLIST))
+                val found = if (page.account.provider == Provider.YANDEX) listedPlaylist(provider, ref(JellyfinRefs.KIND_PLAYLIST), page.title)
                 else provider.catalog?.playlist(ref(JellyfinRefs.KIND_PLAYLIST)).orMissing()
                 found.mapState { p -> { s -> s.copy(playlist = p) } }
             }
@@ -657,6 +705,9 @@ class CatalogViewModel internal constructor(
                     val change: (CatalogPageState) -> CatalogPageState = { s -> s.copy(liked = liked, tracks = shown) }
                     change
                 }
+                BrowseKind.ALBUMS, BrowseKind.ARTISTS, BrowseKind.PLAYLISTS ->
+                    if (groupsFavourites(page, provider)) loadGrouped(page, provider)
+                    else browse(page, null).mapState { p -> { s -> s.copy(browse = BrowseList(p.items, p.next)) } }
                 else -> browse(page, null).mapState { p -> { s -> s.copy(browse = BrowseList(p.items, p.next)) } }
             }
             is FolderPage -> {
@@ -683,7 +734,99 @@ class CatalogViewModel internal constructor(
                 else -> state
             }
         }
+        if (loaded is Outcome.Ok && page is CatalogPage.Browse) watchGroups(page)
         if (offline) retryLater(page)
+    }
+
+    /**
+     * Whether [page] shows «Favourites» above the rest (5b steps 6a and 6b): the Albums and Artists pages of Jellyfin and This device, and the
+     * Playlists page of those two and of a Yandex account that can favourite playlists. On the first two the list is the whole library and
+     * the favourites are a part of it; on a Yandex Playlists page the favourites are other users' playlists above the account's own. A Yandex
+     * Albums / Artists page is its liked items only: nothing to group.
+     */
+    private fun groupsFavourites(page: CatalogPage.Browse, provider: MusicProvider): Boolean {
+        val favorites = provider.favorites ?: return false
+        if (provider.browse == null) return false
+        val service = page.account.provider
+        return when (page.kind) {
+            BrowseKind.ALBUMS, BrowseKind.ARTISTS -> service == Provider.JELLYFIN || service == Provider.LOCAL
+            BrowseKind.PLAYLISTS -> service == Provider.JELLYFIN || service == Provider.LOCAL ||
+                service == Provider.YANDEX && FavKind.PLAYLIST in favorites.supports
+            else -> false
+        }
+    }
+
+    /**
+     * A page with «Favourites» and the rest: the first page and the account's favourites are read together. Jellyfin reads the favourites
+     * whole from the server (the list is paged, a favourite can be on a page not read yet); Yandex reads the playlists of other users it
+     * liked (apart from the own list); This device has the whole list at once and only asks which of them are favourites. A favourites
+     * list that cannot be read leaves the plain list (the next load asks again) — it must not break the page.
+     */
+    private suspend fun loadGrouped(page: CatalogPage.Browse, provider: MusicProvider): Outcome<(CatalogPageState) -> CatalogPageState> {
+        val favorites = provider.favorites ?: return Outcome.Err(ProviderError.NotFound)
+        val kind = when (page.kind) {
+            BrowseKind.ALBUMS -> FavKind.ALBUM
+            BrowseKind.ARTISTS -> FavKind.ARTIST
+            else -> FavKind.PLAYLIST
+        }
+        val local = page.account.provider == Provider.LOCAL
+        val separate = page.kind == BrowseKind.PLAYLISTS && page.account.provider == Provider.YANDEX
+        val (first, read) = coroutineScope {
+            val read = async { if (local) null else readFavourites(page, provider) }
+            browse(page, null) to read.await()
+        }
+        val firstPage = when (first) {
+            is Outcome.Err -> return first
+            is Outcome.Ok -> first.value
+        }
+        val source = when {
+            local -> GroupSource(kind, byName = false, read = emptyList(), FavouriteMembers(favorites.favouriteIds(kind).first().mapTo(HashSet()) { it.value }))
+            read is Outcome.Ok -> GroupSource(kind, byName = !separate, read = read.value, FavouriteMembers(read.value.mapTo(HashSet()) { it.key }), separate = separate)
+            else -> null
+        }
+        val list = if (source == null) {
+            groupSources.remove(page)
+            BrowseList(firstPage.items, firstPage.next)
+        } else {
+            source.append(firstPage.items, firstPage.total)
+            groupSources[page] = source
+            source.list(firstPage.next)
+        }
+        val change: (CatalogPageState) -> CatalogPageState = { s -> s.copy(browse = list) }
+        return Outcome.Ok(change)
+    }
+
+    private suspend fun readFavourites(page: CatalogPage.Browse, provider: MusicProvider): Outcome<List<BrowseItem>> {
+        val browse = provider.browse ?: return Outcome.Err(ProviderError.NotFound)
+        return when (page.kind) {
+            BrowseKind.ALBUMS -> browse.favouriteAlbums().mapState { albums -> albums.map(BrowseItem::OfAlbum) }
+            BrowseKind.PLAYLISTS -> browse.favouritePlaylists().mapState { playlists -> playlists.map(BrowseItem::OfPlaylist) }
+            else -> browse.favouriteArtists().mapState { artists -> artists.map(BrowseItem::OfArtist) }
+        }
+    }
+
+    /**
+     * A grouped page follows its account's hearts (5b): an item favourited or un-favourited anywhere — a row's menu, a header heart,
+     * another page — changes group at once, no reload, the list keeps its place. One watcher per page, started again by every load
+     * (a load is a new point to measure from, [FavouriteMembers]). A Yandex Playlists page whose heart made a favourite it has not
+     * read (a playlist of someone else, not among its own) reads the favourites again.
+     */
+    private fun watchGroups(page: CatalogPage.Browse) {
+        groupWatchers.remove(page)?.cancel()
+        val source = groupSources[page] ?: return
+        val provider = registry.provider(page.account) ?: return
+        val favorites = provider.favorites ?: return
+        groupWatchers[page] = viewModelScope.launch {
+            favorites.favouriteIds(source.kind).collect { ids ->
+                if (source.members.update(ids.mapTo(HashSet()) { it.value })) {
+                    if (source.needsRead()) (readFavourites(page, provider) as? Outcome.Ok)?.let { source.reread(it.value) }
+                    replace(page) { state ->
+                        val shown = state.browse ?: return@replace state
+                        state.copy(browse = source.list(shown.next, shown.loadingMore))
+                    }
+                }
+            }
+        }
     }
 
     /**
@@ -713,11 +856,18 @@ class CatalogViewModel internal constructor(
         }
     }
 
-    private suspend fun listedPlaylist(library: Library?, ref: MediaRef): Outcome<Playlist> {
-        val listed = library?.playlists().orMissing()
-        return when (listed) {
-            is Outcome.Ok -> listed.value.firstOrNull { it.ref == ref }.orMissing()
-            is Outcome.Err -> listed
+    /**
+     * A Yandex playlist's entry of the list: the account's own, else — one of another user the account liked (5b step 6b) — the entry of
+     * its liked list. When that list cannot be read (offline) the page is built from its title alone: the tracks have their own load, and
+     * a copy saved earlier still opens. A playlist that is in neither list is gone.
+     */
+    private suspend fun listedPlaylist(provider: MusicProvider, ref: MediaRef, title: String): Outcome<Playlist> {
+        val own = provider.library?.playlists().orMissing()
+        if (own is Outcome.Ok) own.value.firstOrNull { it.ref == ref }?.let { return Outcome.Ok(it) }
+        if (!provider.account.isForeignPlaylist(ref)) return if (own is Outcome.Err) own else Outcome.Err(ProviderError.NotFound)
+        return when (val liked = provider.browse?.favouritePlaylists().orMissing()) {
+            is Outcome.Ok -> liked.value.firstOrNull { it.ref == ref }.orMissing()
+            is Outcome.Err -> Outcome.Ok(Playlist(ref, title, 0, null, isPublic = false))
         }
     }
 
@@ -810,7 +960,7 @@ class CatalogViewModel internal constructor(
         }
 
         inline fun <T> Outcome<Page<T>>.pageOf(item: (T) -> BrowseItem): Outcome<Page<BrowseItem>> = when (this) {
-            is Outcome.Ok -> Outcome.Ok(Page(value.items.map(item), value.next))
+            is Outcome.Ok -> Outcome.Ok(Page(value.items.map(item), value.next, value.total))
             is Outcome.Err -> this
         }
     }

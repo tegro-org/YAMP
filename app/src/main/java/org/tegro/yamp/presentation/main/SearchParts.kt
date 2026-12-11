@@ -64,6 +64,7 @@ import org.tegro.yamp.presentation.hifi.hifiSoftShadow
 import org.tegro.yamp.R
 import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.presentation.main.components.LocalTrackAccount
+import org.tegro.yamp.presentation.main.components.LocalTrackHearts
 import androidx.compose.runtime.CompositionLocalProvider
 import org.tegro.yamp.domain.media.Album
 import org.tegro.yamp.domain.media.Artist
@@ -245,8 +246,11 @@ internal fun ResultsList(
     onAlbumClick: (Album, AccountId?) -> Unit,
     /** The results mix providers (D21, D75): each row leads its second line with a provider badge. */
     badges: Boolean = false,
-    accounts: SearchAccounts = SearchAccounts()
+    accounts: SearchAccounts = SearchAccounts(),
+    /** Every account's liked ids (5b): another provider's result shows its own account's hearts, a Yandex one the context's. */
+    likedIdsByAccount: Map<String, Set<String>> = emptyMap()
 ) {
+    val hearts = LocalTrackHearts.current
     if (results.isEmpty() && artists.isEmpty() && albums.isEmpty()) {
         HiFiEmptyState(
             icon = Icons.Rounded.SearchOff,
@@ -340,7 +344,7 @@ internal fun ResultsList(
                         row.forEach { (index, track) ->
                             Box(Modifier.weight(1f)) {
                                 CompositionLocalProvider(LocalTrackAccount provides ownOf(accounts.tracks.getOrNull(index))) {
-                                    TrackItem(track = track, isPlaying = isPlaying && track.id == currentTrackId, isLiked = likedTrackIds.contains(track.id), onToggleLike = { onToggleLike(track) }, onClick = { tapTrack(index, track) }, showLike = track.ref.service == Provider.YANDEX, badge = track.ref.service.takeIf { badges })
+                                    TrackItem(track = track, isPlaying = isPlaying && track.id == currentTrackId, isLiked = likedIdsIn(ownOf(accounts.tracks.getOrNull(index)), likedIdsByAccount, likedTrackIds).contains(track.id), onToggleLike = { onToggleLike(track) }, onClick = { tapTrack(index, track) }, showLike = hearts.canHeart(track, ownOf(accounts.tracks.getOrNull(index))), badge = track.ref.service.takeIf { badges })
                                 }
                             }
                         }
@@ -351,7 +355,7 @@ internal fun ResultsList(
                 itemsIndexed(shown, key = { i, t -> "t_" + keyOf(accounts.tracks, i, t.id) }, contentType = { _, _ -> "track" }) { index, track ->
                     Box(Modifier.padding(start = contentStart - 12.dp, end = 8.dp).appearOnce(appearance, track.id, index)) {
                         CompositionLocalProvider(LocalTrackAccount provides ownOf(accounts.tracks.getOrNull(index))) {
-                            TrackItem(track = track, isPlaying = isPlaying && track.id == currentTrackId, isLiked = likedTrackIds.contains(track.id), onToggleLike = { onToggleLike(track) }, onClick = { tapTrack(index, track) }, showLike = track.ref.service == Provider.YANDEX, badge = track.ref.service.takeIf { badges })
+                            TrackItem(track = track, isPlaying = isPlaying && track.id == currentTrackId, isLiked = likedIdsIn(ownOf(accounts.tracks.getOrNull(index)), likedIdsByAccount, likedTrackIds).contains(track.id), onToggleLike = { onToggleLike(track) }, onClick = { tapTrack(index, track) }, showLike = hearts.canHeart(track, ownOf(accounts.tracks.getOrNull(index))), badge = track.ref.service.takeIf { badges })
                         }
                     }
                 }

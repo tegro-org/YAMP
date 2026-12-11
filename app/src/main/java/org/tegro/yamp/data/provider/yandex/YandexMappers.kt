@@ -8,6 +8,7 @@ import org.tegro.yamp.data.dto.R128Dto
 import org.tegro.yamp.data.dto.TrackAlbumDto
 import org.tegro.yamp.data.dto.TrackDetailsDto
 import org.tegro.yamp.data.dto.UserPlaylistDto
+import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.media.Album
 import org.tegro.yamp.domain.media.AlbumKind
 import org.tegro.yamp.domain.media.AlbumBrief
@@ -125,6 +126,19 @@ fun UserPlaylistDto.toPlaylist(): Playlist? {
         tracks = tracks.mapNotNull { it.track?.toTrack() }
     )
 }
+
+/** The owner in a Yandex playlist ref's id (`<owner>:<kind>`); null for a ref cached before the owner was stored. */
+internal fun MediaRef.playlistOwner(): String? = if (':' in id) id.substringBefore(':').takeIf { it.isNotBlank() } else null
+
+/** The kind (the playlist's number under its owner) in a Yandex playlist ref's id. */
+internal fun MediaRef.playlistKind(): String = id.substringAfterLast(':')
+
+/**
+ * [ref] is another user's playlist that [account] favourited (5b step 6b): its owner is named and is not the account. Such a playlist is
+ * read-only (the account cannot edit it) and its tracks are cached under `owner:kind` (`PlaylistCacheManager`), not under the bare
+ * kind of the account's own.
+ */
+internal fun AccountId.isForeignPlaylist(ref: MediaRef): Boolean = ref.playlistOwner()?.let { it != id } ?: false
 
 private const val KIND_ARTIST = "artist"
 private const val KIND_ALBUM = "album"

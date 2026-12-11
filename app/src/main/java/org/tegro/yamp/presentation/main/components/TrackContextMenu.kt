@@ -151,6 +151,8 @@ fun TrackContextMenu(
     canCreatePlaylist: Boolean = canAddToPlaylist,
     /** The opened playlist's account can remove from it (REMOVE): "Remove from playlist". */
     canRemoveFromPlaylist: Boolean = true,
+    /** The track's own account's provider can favourite tracks (5b): the like row. Hidden, not disabled, when it cannot. */
+    canLike: Boolean = LocalTrackHearts.current.canHeart(track, LocalTrackAccount.current),
     /** The track's download rows (5a-6), with what they do. */
     download: TrackDownloadMenu = TrackDownloadMenu.Hidden,
     onDownload: () -> Unit = {},
@@ -315,9 +317,13 @@ fun TrackContextMenu(
                         onDismiss()
                     }
                 }
-                if (ownService) ContextMenuItem(
+                if (canLike) ContextMenuItem(
                     if (isLiked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                    stringResource(if (isLiked) R.string.track_menu_unlike else R.string.track_menu_like),
+                    // Yandex's own word is Liked; another provider's (Jellyfin, This device) says favourites, like an album's row (5b)
+                    stringResource(
+                        if (ownService) (if (isLiked) R.string.track_menu_unlike else R.string.track_menu_like)
+                        else (if (isLiked) R.string.fav_remove else R.string.fav_add)
+                    ),
                     iconTint = if (isLiked) org.tegro.yamp.presentation.hifi.HiFi.Love else Color.White.copy(alpha = 0.75f)
                 ) {
                     onToggleLike()

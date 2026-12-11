@@ -58,6 +58,7 @@ import org.tegro.yamp.data.player.PlaylistSource
 import org.tegro.yamp.data.player.SessionButtons
 import org.tegro.yamp.data.player.TrackReactions
 import org.tegro.yamp.domain.media.Track
+import org.tegro.yamp.domain.queue.service
 import org.tegro.yamp.domain.repository.AuthRepository
 import org.tegro.yamp.presentation.common.artistNames
 import org.tegro.yamp.presentation.common.isRadio
@@ -142,12 +143,16 @@ internal fun widgetNowOf(
     canWave: Boolean,
     cover: Bitmap? = null,
     glow: Bitmap? = null,
-    hasAccount: Boolean = true
+    hasAccount: Boolean = true,
+    /** The track's own account can favourite it (5b): the notification's rule. The default is the pre-5b one, a Yandex track. */
+    canHeart: Boolean = track?.ref?.service == org.tegro.yamp.domain.account.Provider.YANDEX,
+    /** The heart is filled; the default reads the Yandex ids / stations, a track of another provider passes its own account's answer. */
+    liked: Boolean = track != null && widgetLiked(track, likedIds, stationIds)
 ): WidgetNow {
     if (track == null) {
         return WidgetNow(null, null, playing, false, false, false, false, null, 0, 0, null, null, null, canWave, hasAccount)
     }
-    val kinds = SessionButtons.kindsFor(track, widgetLiked(track, likedIds, stationIds))
+    val kinds = SessionButtons.kindsFor(track, liked, canHeart)
     val duration = track.durationMs ?: 0L
     return WidgetNow(
         title = track.title.ifBlank { "—" },
@@ -289,7 +294,7 @@ internal enum class WidgetReaction { TOGGLE_LIKE, DISLIKE }
 
 /**
  * The reaction an action asks for, or null when it is unknown or the track allows none (a stale widget must not
- * like a Jellyfin track). Pure; unit-tested.
+ * like a track whose account cannot favourite). Pure; unit-tested.
  */
 @OptIn(UnstableApi::class)
 internal fun widgetReactionOf(action: String?, allowed: List<SessionButtons.Kind>): WidgetReaction? = when {
@@ -324,7 +329,7 @@ class WidgetActionReceiver : BroadcastReceiver() {
         val track = deps.playbackController().currentTrack.value ?: return
         if (!widgetReactionTargets(displayed, track.ref.value)) return
         val reactions = deps.reactions()
-        when (widgetReactionOf(action, SessionButtons.kindsFor(track, reactions.isLiked(track)))) {
+        when (widgetReactionOf(action, SessionButtons.kindsFor(track, reactions.isLiked(track), reactions.canHeart(track)))) {
             WidgetReaction.TOGGLE_LIKE -> reactions.toggleLike(track)
             WidgetReaction.DISLIKE -> reactions.dislike(track)
             null -> Unit

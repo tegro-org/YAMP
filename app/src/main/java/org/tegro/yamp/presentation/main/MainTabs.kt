@@ -40,7 +40,12 @@ data class NowPlaying(
     val isPlaying: Boolean,
     val isBuffering: Boolean,
     val source: PlaylistSource,
-    val likedTrackIds: Set<String>
+    val likedTrackIds: Set<String>,
+    /**
+     * The heart of [track] is filled: in its own account's favourites (5b), not only the Yandex context's [likedTrackIds] (which
+     * stay the hearts of the context's rows). The default is the Yandex reading.
+     */
+    val trackLiked: Boolean = track?.id?.let { it in likedTrackIds } == true
 ) {
     val trackId: String? get() = track?.id
     val hasTrack: Boolean get() = track != null
@@ -132,7 +137,7 @@ internal fun HomeTab(
         isPlaying = now.isPlaying,
         // The ring loads the page's own music: the wave, or the queue's track (never a station's stream)
         isLoading = now.isBuffering && if (wavePage) now.source == PlaylistSource.VIBE else now.source != PlaylistSource.RADIO,
-        isLiked = now.trackId?.let { it in now.likedTrackIds } == true,
+        isLiked = now.trackLiked,
         progress = progress,
         shelf = shelf,
         shimmer = isFetchingWave || now.isBuffering,
@@ -171,7 +176,10 @@ internal fun HomeTab(
         return
     }
     val actions = remember(homeVm) {
-        HomeJellyfinActions(onOpen = onOpenPage, onPlayFolder = onPlayFolder, onPlayFavourites = homeVm::playFavourites)
+        HomeJellyfinActions(
+            onOpen = onOpenPage, onPlayFolder = onPlayFolder, onPlayFavourites = homeVm::playFavourites,
+            onToggleLike = { track, account -> viewModel.toggleLike(track, account) }
+        )
     }
     HomeWithGroups(
         groups = shownGroups,
@@ -188,7 +196,8 @@ internal fun HomeTab(
         queueName = active?.queue?.name.orEmpty(),
         controlsOnLeft = steeringWheelOnLeft,
         actions = actions,
-        onHeroHidden = onHeroHidden
+        onHeroHidden = onHeroHidden,
+        likedIdsByAccount = viewModel.likedIdsByAccount.collectAsStateWithLifecycle().value
     ) { bottom -> screen(bottom) }
 }
 
@@ -240,6 +249,7 @@ internal fun SearchTab(
             SearchAccounts(found.tracks.map { it.account }, found.artists.map { it.account }, found.albums.map { it.account })
         },
         badges = found.showBadges,
+        likedIdsByAccount = viewModel.likedIdsByAccount.collectAsStateWithLifecycle().value,
         yandex = viewModel.isAuthorized.collectAsStateWithLifecycle().value,
         onRemoveFromHistory = { searchVm.removeFromHistory(it) },
         onClearHistory = { searchVm.clearHistory() },

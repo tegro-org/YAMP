@@ -93,6 +93,9 @@ enum class MediaAction { PLAY_NOW, SHUFFLE, PLAY_NEXT, ADD_TO_END, ADD_TO_QUEUE,
 enum class MediaMenuRow {
     OPEN_ARTIST, PLAY_NOW, SHUFFLE, PLAY_NEXT, ADD_TO_END, ADD_TO_QUEUE, ADD_TO_PLAYLIST, START_RADIO, PIN, UNPIN,
 
+    /** 5b: «Add to favourites» / «Remove from favourites» for an album, artist or playlist (boards `p5-album-menu-heart`…); the same words for every provider. */
+    FAVOURITE, UNFAVOURITE,
+
     /** 5a-6: «Download»; the item's progress with its Cancel; «Remove download» (boards `p5-dl-*`). */
     DOWNLOAD, DOWNLOAD_ACTIVE, REMOVE_DOWNLOAD,
     RENAME, DELETE
@@ -146,8 +149,16 @@ fun mediaMenuRows(
     /** The target's own account can take tracks into a playlist (its capability's ADD); the default is the old rule. */
     canAddToPlaylist: Boolean = target.provider != Provider.LOCAL,
     /** The item's download rows (5a-6); hidden by default (This device, previews). */
-    download: ItemDownloadMenu = ItemDownloadMenu.Hidden
+    download: ItemDownloadMenu = ItemDownloadMenu.Hidden,
+    /**
+     * The favourite row (5b): null = the item's account cannot favourite this kind (the row is hidden, never disabled); true = it is a
+     * favourite («Remove from favourites»); false = it is not («Add to favourites»). Never offered for a folder.
+     */
+    favourite: Boolean? = null
 ): List<MediaMenuRow> = buildList {
+    fun favouriteRow() {
+        if (favourite != null && !target.isFolder) add(if (favourite) MediaMenuRow.UNFAVOURITE else MediaMenuRow.FAVOURITE)
+    }
     fun downloadRows() {
         if (download.start) add(MediaMenuRow.DOWNLOAD)
         if (download.active != null) add(MediaMenuRow.DOWNLOAD_ACTIVE)
@@ -161,6 +172,7 @@ fun mediaMenuRows(
             add(MediaMenuRow.ADD_TO_END)
         }
         add(MediaMenuRow.ADD_TO_QUEUE)
+        favouriteRow()
         downloadRows()
         if (PlaylistOp.RENAME in target.playlistOps) add(MediaMenuRow.RENAME)
         if (PlaylistOp.DELETE in target.playlistOps) add(MediaMenuRow.DELETE)
@@ -179,6 +191,7 @@ fun mediaMenuRows(
     if (canAddToPlaylist) add(MediaMenuRow.ADD_TO_PLAYLIST)
     if (target.provider == Provider.YANDEX) add(MediaMenuRow.START_RADIO)
     if (target.isFolder) add(if (target.pinned) MediaMenuRow.UNPIN else MediaMenuRow.PIN)
+    favouriteRow()
     downloadRows()
 }
 

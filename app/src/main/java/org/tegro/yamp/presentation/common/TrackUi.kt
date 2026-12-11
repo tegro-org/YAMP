@@ -19,8 +19,18 @@ val Track.id: String get() = ref.value.substringAfter(':').substringAfter(':')
 /** An FM station dressed as a track: no duration, a logo instead of a cover. */
 val Track.isRadio: Boolean get() = ref.value.startsWith(MediaRef.PROVIDER_RADIO + ":")
 
-/** Like / dislike exist only for Yandex tracks; Jellyfin and local favourites and FM stations have none (yet). */
+/**
+ * The pre-5b rule: like and dislike for Yandex tracks only. The player's heart is now decided by the track's own account
+ * (`TrackHearts`, docs/favourites.md §7); this stays the default of a screen drawn without the app's providers (a preview, a
+ * screenshot test) and the rule of [supportsDislikes].
+ */
 val Track.supportsLikes: Boolean get() = !isRadio && ref.service == org.tegro.yamp.domain.account.Provider.YANDEX
+
+/**
+ * "Не нравится", "Start radio" and the wave exist for Yandex tracks only, outside the favourites capability (D54,
+ * docs/favourites.md §1): a Jellyfin or This device track has a heart but no dislike, so its dislike slot stays empty.
+ */
+val Track.supportsDislikes: Boolean get() = supportsLikes
 
 /** The cover as the image helpers take it (a size template, a bundled image or a full URL); null without one. */
 val Track.coverUri: String? get() = cover?.key

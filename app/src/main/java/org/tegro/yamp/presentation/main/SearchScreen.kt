@@ -135,7 +135,9 @@ fun SearchScreen(
     /** A Yandex account is signed in: the starter charts come from it; without one a hint shows instead. */
     yandex: Boolean = true,
     /** Whose each result is. */
-    accounts: SearchAccounts = SearchAccounts()
+    accounts: SearchAccounts = SearchAccounts(),
+    /** Every account's liked ids by account key, for the hearts of another provider's results (5b). */
+    likedIdsByAccount: Map<String, Set<String>> = emptyMap()
 ) {
     val isLandscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
         android.content.res.Configuration.ORIENTATION_LANDSCAPE
@@ -206,7 +208,8 @@ fun SearchScreen(
                     onArtistClick = onArtistClick,
                     onAlbumClick = onAlbumClick,
                     badges = badges,
-                    accounts = accounts
+                    accounts = accounts,
+                    likedIdsByAccount = likedIdsByAccount
                 )
             }
         }

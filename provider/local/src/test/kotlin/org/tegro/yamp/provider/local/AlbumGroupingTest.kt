@@ -206,4 +206,18 @@ class AlbumGroupingTest {
         assertEquals(listOf("A", "B"), AlbumGrouping.libraryArtists(TrackTags(artist = "A feat. B")))
         assertEquals(emptyList<String>(), AlbumGrouping.libraryArtists(TrackTags()))
     }
+
+    @Test
+    fun aKeyKnowsItsKindAndItsVolume() {
+        val tagged = AlbumGrouping.albumKey(LocalPath("V1", "Music/a/01.mp3"), TrackTags(album = "Copper Sky", albumArtist = "Hollow Pines"))
+        val folder = AlbumGrouping.albumKey(LocalPath("6917-1912", "Music/Mix/01.mp3"), TrackTags(album = "Mix"))
+        assertFalse("a tag key does not change with its folder", AlbumGrouping.isDirKey(tagged))
+        assertTrue("a folder key goes with its folder", AlbumGrouping.isDirKey(folder))
+        assertEquals("V1", AlbumGrouping.volumeOfKey(tagged))
+        assertEquals("6917-1912", AlbumGrouping.volumeOfKey(folder))
+        // A volume root's album: the folder part is empty
+        assertEquals("V2", AlbumGrouping.volumeOfKey(AlbumGrouping.albumKey(LocalPath("V2", "01.mp3"), TrackTags(album = "Root"))))
+        assertNull(AlbumGrouping.volumeOfKey("nothing"))
+        assertNull(AlbumGrouping.volumeOfKey(""))
+    }
 }

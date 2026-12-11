@@ -62,6 +62,8 @@ import androidx.compose.ui.zIndex
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Downloading
@@ -151,13 +153,15 @@ fun PlaylistScreen(
     accountName: String? = null,
     /** What the playlist's account supports (its `PlaylistEdit.supports`): the ⋮ menu offers only that. */
     ops: Set<PlaylistOp> = PlaylistOp.entries.toSet(),
-    /** Yandex tracks have hearts; another provider's do not (no likes yet). */
+    /** The playlist's account can favourite tracks (its provider's `Favorites`): its rows have hearts; false: none, not a dead one. */
     showLike: Boolean = true,
     /** What the ⋮ menu says about this playlist's download (5a-6): «Download», its progress with Cancel, «Remove download». */
     download: org.tegro.yamp.presentation.media.ItemDownloadMenu = org.tegro.yamp.presentation.media.ItemDownloadMenu.Hidden,
     onDownload: () -> Unit = {},
     onCancelDownload: () -> Unit = {},
-    onRemoveDownload: () -> Unit = {}
+    onRemoveDownload: () -> Unit = {},
+    /** The playlist's own favourite (5b): a heart in the header left of the ⋮ and a row in it; null where its account cannot favourite playlists. */
+    favourite: org.tegro.yamp.presentation.media.ItemFavourite? = null
 ) {
     val playlist = opened.playlist
     // Track order being edited (null — normal view); saved as one change with "Done"
@@ -190,7 +194,7 @@ fun PlaylistScreen(
     val trackColumns = org.tegro.yamp.presentation.common.ListColumns.of(
         (org.tegro.yamp.utils.currentWindowSizeDp().widthDp - 32).dp
     )
-    val menu: @Composable () -> Unit = {
+    val menuButtons: @Composable () -> Unit = {
             editedOrder?.let { order ->
                 Text(
                     text = stringResource(R.string.playlist_reorder_done),
@@ -206,7 +210,7 @@ fun PlaylistScreen(
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                 )
             }
-            val hasMenuItems = opened.tracks.isNotEmpty() || ops.any { it in MENU_OPS } || download.start || download.active != null || download.remove
+            val hasMenuItems = opened.tracks.isNotEmpty() || ops.any { it in MENU_OPS } || favourite != null || download.start || download.active != null || download.remove
             if (editedOrder == null && hasMenuItems) Box {
                 Box(
                     modifier = Modifier
@@ -242,6 +246,18 @@ fun PlaylistScreen(
                                 showMenu = false
                                 queueSwitcher?.open(org.tegro.yamp.presentation.queues.QueueSwitcherRequest.AddTo(opened.tracks, playlist.title, account))
                             }
+                        )
+                    }
+                    favourite?.let { fav ->
+                        DropdownMenuItem(
+                            text = { Text(stringResource(if (fav.on) R.string.fav_remove else R.string.fav_add)) },
+                            leadingIcon = {
+                                Icon(
+                                    if (fav.on) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, contentDescription = null,
+                                    tint = if (fav.on) HiFi.Love else androidx.compose.material3.LocalContentColor.current
+                                )
+                            },
+                            onClick = { showMenu = false; fav.toggle() }
                         )
                     }
                     if (download.start) DropdownMenuItem(
@@ -296,6 +312,10 @@ fun PlaylistScreen(
                 }
 }
             }
+    }
+    // The heart stands left of the ⋮ (canvas `p5-playlist-heart`); not while the order is being edited, when only "Done" is there
+    val menu: @Composable () -> Unit = {
+        org.tegro.yamp.presentation.catalog.HeaderButtons(favourite.takeIf { editedOrder == null }, menuButtons)
     }
     // While it loads or after a failure the list says nothing, and the playlist itself knows its size
     val trackCount = if (opened.isLoading || opened.failed) playlist.trackCount else opened.tracks.size

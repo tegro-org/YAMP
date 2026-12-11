@@ -16,7 +16,7 @@ import java.io.File
 
 /**
  * Every schema change ships a migration and a test (ARCHITECTURE F1). v1 → v2: the queues of Phase 1; v2 → v3:
- * the listening history (Phase 1b); v3 → v4: a radio's Keep flag (Phase 2); v4 → v5: accounts (Phase 2a); v5 → v6: the shared track index (Phase 5a-1). An old database is built from the exported `schemas/…/N.json` exactly as
+ * the listening history (Phase 1b); v3 → v4: a radio's Keep flag (Phase 2); v4 → v5: accounts (Phase 2a); v5 → v6: the shared track index (Phase 5a-1); v6 → v7: the favourites mirror and the shared offline queue, with the Yandex queue imported (Phase 5b). An old database is built from the exported `schemas/…/N.json` exactly as
  * Room created it; Room then opens it with the migrations and validates the result against the entities — a
  * wrong CREATE in a migration fails here, not on a user's device. (Robolectric does not see test assets,
  * hence no MigrationTestHelper.)
@@ -38,7 +38,7 @@ class CacheDatabaseMigrationTest {
             assertEquals(listOf("42"), db.dao().loadIds("u", "liked"))
             assertEquals(0, db.queueDao().count())
             assertEquals(0, db.historyDao().count())
-            assertEquals(6, db.openHelper.readableDatabase.version)
+            assertEquals(7, db.openHelper.readableDatabase.version)
         } finally {
             db.close()
         }
@@ -67,7 +67,7 @@ class CacheDatabaseMigrationTest {
             // The orphan rule now reads the history table too
             db.dao().deleteOrphanTracks()
             assertEquals(listOf("42"), db.dao().tracksById(listOf("42")).map { it.id })
-            assertEquals(6, db.openHelper.readableDatabase.version)
+            assertEquals(7, db.openHelper.readableDatabase.version)
         } finally {
             db.close()
         }
@@ -94,7 +94,7 @@ class CacheDatabaseMigrationTest {
             assertEquals("track:42", wave.seed)
             assertEquals("an old queue has Keep off", false, wave.keepHistory)
             assertEquals(1, db.historyDao().count())
-            assertEquals(6, db.openHelper.readableDatabase.version)
+            assertEquals(7, db.openHelper.readableDatabase.version)
         } finally {
             db.close()
         }
@@ -122,7 +122,7 @@ class CacheDatabaseMigrationTest {
                 generateSequence { if (c.moveToNext()) c.getString(c.getColumnIndexOrThrow("name")) else null }.toList()
             }
             assertEquals(listOf("index_queues_account"), indices)
-            assertEquals(6, db.openHelper.readableDatabase.version)
+            assertEquals(7, db.openHelper.readableDatabase.version)
         } finally {
             db.close()
         }
@@ -147,7 +147,7 @@ class CacheDatabaseMigrationTest {
             assertEquals(listOf("42"), db.dao().tracksById(listOf("42")).map { it.id })
             assertEquals("yandex:1", db.queueDao().queues().single().account)
             assertEquals(1, db.historyDao().count())
-            assertEquals(6, db.openHelper.readableDatabase.version)
+            assertEquals(7, db.openHelper.readableDatabase.version)
 
             // The three tables exist, empty, with the keys and the cascade of docs/downloads.md
             val sql = db.openHelper.writableDatabase
@@ -189,8 +189,84 @@ class CacheDatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun aV6DatabaseGainsTheFavouritesTablesAndItsYandexQueueMovesIntoThem() = runBlocking {
+        val file = File(context.filesDir, "migration-test-6.db").apply { delete() }
+        createFromSchema(file, version = 6) { db ->
+            fun pending(owner: String, position: Int, saved: String) =
+                db.execSQL("INSERT INTO list_items (owner, list, position, trackId) VALUES ('$owner', 'pending_reactions', $position, '$saved')")
+            // Account A: a like later taken back (the last word wins), a dislike, an id with a colon in it, two entries that mean nothing
+            pending("yandex:301", 0, "LIKE:9")
+            pending("yandex:301", 1, "DISLIKE:3")
+            pending("yandex:301", 2, "UNLIKE:9")
+            pending("yandex:301", 3, "LIKE:5:77")
+            pending("yandex:301", 4, "nonsense")
+            pending("yandex:301", 5, "LIKE:")
+            pending("yandex:301", 6, "SKIP:8")
+            // Account B has its own word about the same track
+            pending("yandex:302", 0, "LIKE:9")
+            // Lists that are not the queue stay
+            db.execSQL("INSERT INTO list_items (owner, list, position, trackId) VALUES ('yandex:301', 'liked', 0, '42')")
+        }
+
+        val db = open(file)
+        try {
+            assertEquals(7, db.openHelper.readableDatabase.version)
+            val a = db.favourites().pending("yandex:301")
+            assertEquals(
+                listOf("DISLIKE yandex:track:3", "UNLIKE yandex:track:9", "LIKE yandex:track:5:77"),
+                a.map { "${it.wanted} ${it.itemRef}" }
+            )
+            assertEquals(setOf("TRACK"), a.map { it.kind }.toSet())
+            assertEquals("the order of the old queue is kept", listOf(1L, 2L, 3L), a.map { it.queuedAt })
+            assertEquals(listOf("LIKE yandex:track:9"), db.favourites().pending("yandex:302").map { "${it.wanted} ${it.itemRef}" })
+
+            // The old rows are gone, the other lists are not, and the queue is not where the cache looks for track lists any more
+            assertEquals(emptyList<String>(), db.dao().loadIds("yandex:301", "pending_reactions"))
+            assertEquals(emptyList<String>(), db.dao().loadIds("yandex:302", "pending_reactions"))
+            assertEquals(listOf("42"), db.dao().loadIds("yandex:301", "liked"))
+
+            // Idempotent: a second run finds nothing to move and changes nothing
+            CacheDatabase.importPendingReactions(db.openHelper.writableDatabase)
+            assertEquals(a, db.favourites().pending("yandex:301"))
+            assertEquals(1, db.favourites().pending("yandex:302").size)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun aV6DatabaseWithNothingQueuedGainsTwoEmptyTablesAndKeepsItsData() = runBlocking {
+        val file = File(context.filesDir, "migration-test-6-empty.db").apply { delete() }
+        createFromSchema(file, version = 6)
+
+        val db = open(file)
+        try {
+            assertEquals(7, db.openHelper.readableDatabase.version)
+            assertEquals(listOf("42"), db.dao().loadIds("u", "liked"))
+            val sql = db.openHelper.writableDatabase
+            fun count(table: String) = sql.query("SELECT COUNT(*) FROM `$table`").use { it.moveToFirst(); it.getInt(0) }
+            assertEquals(listOf(0, 0), listOf("favourite_items", "pending_favourites").map(::count))
+
+            // One row per account + kind + item; another account or kind may have the same item
+            sql.execSQL("INSERT INTO pending_favourites (account, kind, itemRef, wanted, queuedAt) VALUES ('jellyfin:s/u', 'ALBUM', 'jellyfin@s:album:1', 'LIKE', 1)")
+            sql.execSQL("INSERT INTO pending_favourites (account, kind, itemRef, wanted, queuedAt) VALUES ('jellyfin:s/v', 'ALBUM', 'jellyfin@s:album:1', 'LIKE', 2)")
+            val twice = runCatching {
+                sql.execSQL("INSERT INTO pending_favourites (account, kind, itemRef, wanted, queuedAt) VALUES ('jellyfin:s/u', 'ALBUM', 'jellyfin@s:album:1', 'UNLIKE', 3)")
+            }
+            assertTrue("the queue holds one change per item", twice.isFailure)
+            sql.execSQL("INSERT INTO favourite_items (account, kind, itemRef, addedAt) VALUES ('jellyfin:s/u', 'ALBUM', 'jellyfin@s:album:1', 1)")
+            val mirrored = runCatching {
+                sql.execSQL("INSERT INTO favourite_items (account, kind, itemRef, addedAt) VALUES ('jellyfin:s/u', 'ALBUM', 'jellyfin@s:album:1', 2)")
+            }
+            assertTrue("the mirror holds an item once", mirrored.isFailure)
+        } finally {
+            db.close()
+        }
+    }
+
     private fun open(file: File): CacheDatabase = Room.databaseBuilder(context, CacheDatabase::class.java, file.absolutePath)
-        .addMigrations(CacheDatabase.MIGRATION_1_2, CacheDatabase.MIGRATION_2_3, CacheDatabase.MIGRATION_3_4, CacheDatabase.MIGRATION_4_5, CacheDatabase.MIGRATION_5_6)
+        .addMigrations(CacheDatabase.MIGRATION_1_2, CacheDatabase.MIGRATION_2_3, CacheDatabase.MIGRATION_3_4, CacheDatabase.MIGRATION_4_5, CacheDatabase.MIGRATION_5_6, CacheDatabase.MIGRATION_6_7)
         .allowMainThreadQueries()
         .build()
 

@@ -293,6 +293,24 @@ class PlaylistsViewModelTest {
     }
 
     @Test
+    fun aPlaylistTheAccountOnlyLikedIsOpenedAndReadButOffersNoEdit() = withViewModel { vm, said ->
+        val liked = otherYandex.seed("Someone else's", "1", "2", "3")
+        otherYandex.readOnly += liked.ref
+
+        vm.open(liked, otherYandex.account)
+
+        assertEquals("its tracks load", listOf("1", "2", "3"), vm.opened.value?.tracks?.map { it.id })
+        assertTrue("no edit rows: the page's capability is empty for it", vm.supportsOf(otherYandex.account, liked.ref).isEmpty())
+        assertTrue("and for its tracks' menu (no Remove from playlist)", vm.supportsFor(liked).isEmpty())
+        assertFalse(vm.canEdit(otherYandex.account, liked.ref))
+        val own = otherYandex.seed("Mine", "4")
+        assertEquals("the account's own keep the capability", PlaylistOp.entries.toSet(), vm.supportsOf(otherYandex.account, own.ref))
+        assertEquals("the account's «+» is the account's capability, whatever playlist is asked", PlaylistOp.entries.toSet(), vm.supports(otherYandex.account))
+        assertTrue(said.isEmpty())
+        vm.close()
+    }
+
+    @Test
     fun theViewModelPassesTheCapabilitysReasonOn() = withViewModel { vm, _ ->
         val noPlus = FakePlaylistProvider(AccountId.yandex("402"), emptySet()).apply { unavailableReason = PlaylistUnavailableReason.NO_SUBSCRIPTION }
         val old = FakePlaylistProvider(AccountId.jellyfin("old", "u2"), emptySet()).apply { unavailableReason = PlaylistUnavailableReason.SERVER_VERSION }

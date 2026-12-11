@@ -16,7 +16,7 @@ import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** What an account's saved likes say: the ids, or that they could not be read (never an empty list). */
+/** What an account's saved likes (a Jellyfin account's favourite tracks) say: the ids, or that they could not be read (never an empty list). */
 sealed interface LikesRead {
     data class Ok(val ids: Set<String>) : LikesRead
 
@@ -24,7 +24,10 @@ sealed interface LikesRead {
     data object Unreadable : LikesRead
 }
 
-/** The saved likes of an account, read without the network. A list never read is an empty [LikesRead.Ok], as built. */
+/**
+ * The saved likes of an account, read without the network. A Yandex list never read is an empty [LikesRead.Ok], as built; a Jellyfin
+ * account's mirror never read from the server is [LikesRead.Unreadable] (the app starts with nothing known of its favourites).
+ */
 fun interface LikesReader {
     suspend fun likedIds(account: AccountId): LikesRead
 }
@@ -73,8 +76,9 @@ data class CleanupResult(val kept: Int = 0, val moved: Int = 0, val deleted: Int
  * that could not be read keeps the file. A file's row stays until its file is handled; one found without a member (and no
  * like) at startup is an implicit loss whatever cut the earlier cleanup short ([settleLeftovers]).
  *
- * Jellyfin favourites are not consulted by the rule yet (they are not saved on the device, and 5a-5 never did): a Jellyfin
- * file is held by its members alone.
+ * A like is a favourite of a Jellyfin account too (5b, D110 decision 3): a favourited Jellyfin track keeps its file, read from the
+ * account's mirror of favourite ids, never the network, and held to the same rule: a mirror that was never read from the server or
+ * cannot be read holds everything.
  */
 @Singleton
 class DownloadCleanup internal constructor(
@@ -292,14 +296,14 @@ class DownloadCleanup internal constructor(
     }
 
     /**
-     * Of [trackIds], those a signed-in account other than [ignore] (and not leaving) likes. Yandex accounts only: a file is
-     * held by a like of its own service. A list that could not be read holds everything it might have.
+     * Of [trackIds], those a signed-in account other than [ignore] (and not leaving) likes: a Yandex like or a Jellyfin favourite. A
+     * list that could not be read (or a Jellyfin mirror never read) holds everything it might have.
      */
     private suspend fun likeHeld(trackIds: List<String>, ignore: Set<AccountId>): Set<String> {
         if (trackIds.isEmpty()) return emptySet()
         val wanted = trackIds.toSet()
         val held = mutableSetOf<String>()
-        for (account in accounts.yandex()) {
+        for (account in accounts.yandex() + accounts.jellyfin()) {
             if (account in ignore || leaving(account)) continue
             when (val read = likes.likedIds(account)) {
                 is LikesRead.Ok -> held += read.ids.filter { it in wanted }

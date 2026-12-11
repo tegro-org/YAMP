@@ -1,9 +1,12 @@
 package org.tegro.yamp.data.provider.yandex
 
+import org.tegro.yamp.data.favourites.FavouriteStore
+import org.tegro.yamp.data.favourites.FavouriteSyncs
 import org.tegro.yamp.data.provider.yandex.repository.CatalogRepository
 import org.tegro.yamp.data.provider.yandex.repository.LibraryRepository
 import org.tegro.yamp.data.provider.yandex.repository.SearchRepository
 import org.tegro.yamp.data.provider.yandex.repository.UserPlaylistsRepository
+import org.tegro.yamp.data.provider.yandex.repository.YandexFavouriteItems
 import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.media.Album
 import org.tegro.yamp.domain.media.Artist
@@ -25,11 +28,7 @@ import org.tegro.yamp.domain.provider.Search
 import org.tegro.yamp.domain.provider.SearchResult
 import org.tegro.yamp.domain.provider.StreamResolver
 import org.tegro.yamp.domain.queue.MediaRef
-import org.tegro.yamp.domain.queue.TrackRef
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.map
 import java.io.IOException
 import java.io.InterruptedIOException
 import kotlin.coroutines.cancellation.CancellationException
@@ -46,6 +45,10 @@ class YandexProvider(
     private val playlistsRepository: UserPlaylistsRepository,
     private val searchRepository: SearchRepository,
     private val catalogRepository: CatalogRepository,
+    /** Albums, artists and playlists (5b step 5): the service calls, the mirror and queue, where the sync registers; none: tracks only. */
+    favouriteItems: YandexFavouriteItems? = null,
+    favouriteStore: FavouriteStore? = null,
+    favouriteSyncs: FavouriteSyncs? = null,
     /** The Plus gate's own predicate for this account (D101), asked at each call so a later "Plus found" takes effect. */
     private val blockedByPlus: (AccountId) -> Boolean = { false }
 ) : MusicProvider {
@@ -58,6 +61,10 @@ class YandexProvider(
             outcome { playlistsRepository.playlistsForRead(account).mapNotNull { it.toPlaylist() } }
 
         override suspend fun playlistTracks(playlist: MediaRef): Outcome<List<Track>> = outcome {
+            // Another user's playlist the account liked (5b step 6b) is not in its own list: asked by owner:kind, cached under it
+            if (account.isForeignPlaylist(playlist)) {
+                return@outcome playlistsRepository.foreignTracks(account, playlist.playlistOwner().orEmpty(), playlist.playlistKind()).map { it.toTrack() }
+            }
             val dto = playlistsRepository.playlistsForRead(account).firstOrNull { it.toPlaylist()?.ref == playlist }
                 ?: return Outcome.Err(ProviderError.NotFound)
             playlistsRepository.tracks(dto, account).map { it.toTrack() }
@@ -65,28 +72,20 @@ class YandexProvider(
 
         override suspend fun playlistTracksFresh(playlist: MediaRef): Outcome<List<Track>> = outcome {
             // The kind is in the ref ("owner:kind"): the saved list is not asked, so a list not loaded yet is not a missing playlist
-            playlistsRepository.tracksFresh(playlist.id.substringAfterLast(':'), account)?.map { it.toTrack() } ?: return Outcome.Err(ProviderError.NotFound)
+            val owner = playlist.playlistOwner()?.takeIf { account.isForeignPlaylist(playlist) }
+            playlistsRepository.tracksFresh(playlist.playlistKind(), account, owner)?.map { it.toTrack() } ?: return Outcome.Err(ProviderError.NotFound)
         }
     }
 
-    /** Likes of this account, whichever account the screens show (5a-5). A 451 (no Plus) is [ProviderError.Unavailable]. */
-    override val favorites: Favorites = object : Favorites {
-        override val likedIds: Flow<Set<TrackRef>> =
-            libraryRepository.likedIdsFlow(account).map { ids -> ids.mapTo(HashSet()) { TrackRef.yandex(it) } }
+    /**
+     * Likes of this account, whichever account the screens show (5a-5), and its liked albums, artists and playlists (5b step 5).
+     * A 451 (no Plus) is [ProviderError.Unavailable].
+     */
+    private val yandexFavorites = YandexFavorites(
+        account, libraryRepository, favouriteItems, favouriteStore, favouriteSyncs, blockedByPlus = blockedByPlus
+    )
 
-        override val likedTracks: Flow<List<Track>> =
-            libraryRepository.likedTracksFlow(account).map { list -> list.map { it.toTrack() } }
-
-        override suspend fun isLoaded(): Boolean = libraryRepository.likesLoaded(account)
-
-        override suspend fun refresh(maxAgeMs: Long): Outcome<Boolean> = outcome { libraryRepository.refreshLikes(account, maxAgeMs) }
-
-        override suspend fun set(track: Track, liked: Boolean): Outcome<Unit> {
-            val done = CompletableDeferred<Throwable?>()
-            libraryRepository.changeLike(track.toYandexTrack(), liked, account) { done.complete(it) }
-            return done.await()?.let { Outcome.Err(editErrorOf(it)) } ?: Outcome.Ok(Unit)
-        }
-    }
+    override val favorites: Favorites = yandexFavorites
 
     override val playlistEdit: PlaylistEdit = YandexPlaylistEditor(account, playlistsRepository) { blockedByPlus(account) }
 
@@ -116,11 +115,13 @@ class YandexProvider(
             BrowseCounts(albums = albums, artists = artists, genres = 0, playlists = playlists)
         }
 
-        override suspend fun albums(cursor: Page.Cursor?): Outcome<Page<Album>> =
-            outcome { Page(libraryRepository.likedAlbumsOf(account).mapNotNull { it.toAlbum() }) }
+        // The liked lists are read whole, as before; the favourites mirror takes the same answer, so a heart and the page agree
+        override suspend fun albums(cursor: Page.Cursor?): Outcome<Page<Album>> = outcome { Page(yandexFavorites.likedAlbums()) }
 
-        override suspend fun artists(cursor: Page.Cursor?): Outcome<Page<Artist>> =
-            outcome { Page(libraryRepository.likedArtistsOf(account).mapNotNull { it.toArtist() }) }
+        override suspend fun artists(cursor: Page.Cursor?): Outcome<Page<Artist>> = outcome { Page(yandexFavorites.likedArtists()) }
+
+        /** Other users' playlists the account liked, apart from its own [playlists] (the Playlists page's «Favourites» group). */
+        override suspend fun favouritePlaylists(): Outcome<List<Playlist>> = outcome { yandexFavorites.likedPlaylists() }
 
         override suspend fun genres(cursor: Page.Cursor?): Outcome<Page<Genre>> = Outcome.Ok(Page(emptyList()))
 

@@ -19,6 +19,9 @@ import org.tegro.yamp.data.cache.CacheKeyMigration
 import org.tegro.yamp.data.cache.ListItemEntity
 import org.tegro.yamp.data.cache.TrackEntity
 import org.tegro.yamp.data.cache.ValueEntity
+import org.tegro.yamp.data.favourites.FavouriteStore
+import org.tegro.yamp.data.repository.PendingReactions
+import org.tegro.yamp.domain.provider.FavKind
 
 /**
  * Offline copy of the user's lists — likes, playlists, the wave queue, history — and the shared charts,
@@ -153,19 +156,25 @@ class PlaylistCacheManager @Inject constructor(
     suspend fun loadRecentTrackIds(userFolder: String): List<String> =
         io { dao().loadIds(sanitizeUserFolder(userFolder), RECENT) }.orEmpty()
 
-    /** Likes and dislikes that have not reached the server yet, in their saved form. */
-    suspend fun savePendingReactions(userFolder: String, reactions: List<String>) {
-        val owner = sanitizeUserFolder(userFolder)
-        io {
-            database.withTransaction {
-                dao().deleteList(owner, PENDING_REACTIONS)
-                dao().insertItems(reactions.mapIndexed { i, saved -> ListItemEntity(owner, PENDING_REACTIONS, i, saved) })
-            }
-        }
-    }
+    /** The shared offline queue of favourites (Phase 5b): Yandex track likes and dislikes wait here, per account key. */
+    private val favourites by lazy { FavouriteStore(database.favourites()) }
 
-    suspend fun loadPendingReactions(userFolder: String): List<String> =
-        io { dao().loadIds(sanitizeUserFolder(userFolder), PENDING_REACTIONS) }.orEmpty()
+    /**
+     * Runs [block] on the shared favourites queue ([FavouriteStore]) on the IO dispatcher, after the key migration, as the rest of
+     * the cache; null when the storage failed (logged). [accountKey] is the owner key to use for an account folder.
+     */
+    suspend fun <T> withFavourites(block: suspend FavouriteStore.() -> T): T? = io { favourites.block() }
+
+    /** The owner key of [userFolder]'s rows, also in the shared queue. */
+    fun accountKey(userFolder: String): String = sanitizeUserFolder(userFolder)
+
+    /** Likes and dislikes of Yandex tracks that have not reached the server yet, in their saved form, oldest first. */
+    suspend fun loadPendingReactions(userFolder: String): List<String> {
+        val owner = sanitizeUserFolder(userFolder)
+        return io {
+            favourites.pending(owner).filter { it.kind == FavKind.TRACK }.mapNotNull { PendingReactions.of(it)?.saved }
+        }.orEmpty()
+    }
 
     suspend fun clearUserCache(userFolder: String): Boolean {
         val owner = sanitizeUserFolder(userFolder)
@@ -278,7 +287,6 @@ class PlaylistCacheManager @Inject constructor(
         const val LIKED = "liked"
         const val WAVE = "wave"
         const val RECENT = "recent"
-        const val PENDING_REACTIONS = "pending_reactions"
         const val WEEKLY_HITS = "weekly_hits"
         const val TRENDS = "trends"
         const val POPULAR = "popular"

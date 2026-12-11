@@ -126,6 +126,14 @@
     <string name="playlist_readonly_hint">This server version does not support editing playlists</string>
     <string name="playlist_readonly_no_plus">Editing playlists needs a Yandex Plus subscription</string>
     <string name="playlist_msg_unavailable">Yandex refuses this action for this account. Check its Plus subscription</string>
+    <string name="fav_msg_forbidden">This account can’t change favourites on the server. The heart is back as it was</string>
+    <string name="fav_msg_unsupported">This server does not support favourites. The heart is back as it was</string>
+    <string name="fav_msg_failed">Couldn’t change favourites. Check the connection</string>
+    <string name="fav_add">Add to favourites</string>
+    <string name="fav_remove">Remove from favourites</string>
+    <string name="browse_group_favourites">Favourites · %1$d</string>
+    <string name="browse_group_all">All · %1$d</string>
+    <string name="browse_group_own">My playlists · %1$d</string>
     <string name="playlists_empty">No playlists yet. Tap + to create one.</string>
     <string name="playlist_save_as">Save as playlist</string>
     <plurals name="playlist_msg_saved_partial">

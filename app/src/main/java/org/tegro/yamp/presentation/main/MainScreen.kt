@@ -100,7 +100,6 @@ import org.tegro.yamp.presentation.update.UpdateViewModel
 import org.tegro.yamp.data.player.PlaybackController
 import org.tegro.yamp.utils.LocalStreamQuality
 import org.tegro.yamp.utils.toCoverUrl
-import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
@@ -185,7 +184,9 @@ fun MainScreen(
         )
     }
 
-    val now = NowPlaying(currentTrack, isPlaying, isBuffering, currentSource, likedTrackIds)
+    // The heart of the playing track is its own account's: the context's likes for a Yandex track, the account's favourites for another provider's
+    val trackLiked = currentTrack?.let { it.id in likedIn(viewModel.trackHearts.otherAccountOf(it)) } == true
+    val now = NowPlaying(currentTrack, isPlaying, isBuffering, currentSource, likedTrackIds, trackLiked)
 
     // The tab chosen in this session; before any choice, the one the settings open on
     var chosenTab by rememberSaveable { mutableStateOf<MainTab?>(null) }
@@ -294,6 +295,7 @@ fun MainScreen(
             onToggleLike = { track, account -> viewModel.toggleLike(track, account) },
             onAddToEnd = viewModel::addToEnd,
             playlistOps = playlistsVm::supports,
+            playlistEditable = playlistsVm::canEdit,
             playlistReason = playlistsVm::unavailableReason,
             onCreatePlaylist = { account, title -> playlistsVm.create(title, account = account) },
             onDownloadLikes = downloadsVm::downloadLikes,
@@ -366,6 +368,8 @@ fun MainScreen(
         LocalStreamQuality provides streamQuality,
         LocalLinkState provides linkState,
         LocalTrackMenu provides trackMenuLauncher,
+        org.tegro.yamp.presentation.main.components.LocalTrackHearts provides viewModel.trackHearts,
+        org.tegro.yamp.presentation.media.LocalItemHearts provides viewModel.itemHearts,
         org.tegro.yamp.presentation.main.components.LocalTrackMarks provides trackMarks,
         LocalQueueSwitcher provides queueSwitcherLauncher,
         org.tegro.yamp.presentation.common.LocalPlusBlock provides plusBlock,
@@ -576,14 +580,17 @@ fun MainScreen(
 
                 // Playback and playlist errors ("no connection", "station unavailable"), above the mini-player
                 val lifecycleOwner = LocalLifecycleOwner.current
-                val likeRefused = stringResource(org.tegro.yamp.R.string.playlist_msg_unavailable)
+                val refusalTexts = mapOf(
+                    org.tegro.yamp.R.string.playlist_msg_unavailable to stringResource(org.tegro.yamp.R.string.playlist_msg_unavailable),
+                    org.tegro.yamp.R.string.fav_msg_forbidden to stringResource(org.tegro.yamp.R.string.fav_msg_forbidden),
+                    org.tegro.yamp.R.string.fav_msg_unsupported to stringResource(org.tegro.yamp.R.string.fav_msg_unsupported),
+                    org.tegro.yamp.R.string.fav_msg_failed to stringResource(org.tegro.yamp.R.string.fav_msg_failed)
+                )
                 LaunchedEffect(lifecycleOwner) {
                     // Collected only while visible, so a message raised in the background falls back to a toast
                     lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                        // A like the service refuses the account (no Plus) says why; other refusals only put the heart back
-                        val refusals = viewModel.likeRefusals
-                            .filterIsInstance<org.tegro.yamp.domain.provider.ProviderError.Unavailable>()
-                            .map { likeRefused }
+                        // A favourite the service refuses (no Plus, not allowed, not supported, failed) puts the heart back and says why
+                        val refusals = viewModel.likeRefusals.map { refusalTexts.getValue(favouriteRefusalMessage(it)) }
                         merge(viewModel.playbackMessages, playlistsVm.messages, refusals).collect { snackbar.showSnackbar(it) }
                     }
                 }
@@ -646,7 +653,7 @@ fun MainScreen(
                 qualityDetails?.let { details -> QualityDetailsDialog(details) { qualityDetails = null } }
                 trackMenu?.let { request ->
                     TrackMenuHost(
-                        request, viewModel, playlistsVm, catalogVm, likedIn(request.account), snackbar,
+                        request, viewModel, playlistsVm, catalogVm, likedIn(request.account ?: viewModel.trackHearts.otherAccountOf(request.track)), snackbar,
                         onDismiss = { trackMenu = null },
                         onLeavePlayer = { isPlayerExpanded = false }
                     )
@@ -752,7 +759,7 @@ private fun PlayerHost(
         isPlaying = now.isPlaying,
         isLoading = now.isBuffering,
         controlsOnLeft = steeringWheelOnLeft,
-        isLiked = if (track.isRadio) stationId in favoriteStationIds else track.id in now.likedTrackIds,
+        isLiked = if (track.isRadio) stationId in favoriteStationIds else now.trackLiked,
         progress = progress,
         queue = queue,
         sourceLabel = playerSourceLabelRes(now.source, track.isRadio)?.let { stringResource(it) }.orEmpty(),

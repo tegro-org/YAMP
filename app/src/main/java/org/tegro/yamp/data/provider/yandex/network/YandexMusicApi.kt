@@ -44,6 +44,15 @@ interface YandexMusicApi {
         @retrofit2.http.Query("rich") rich: Boolean = true
     ): ResponseWrapper<List<org.tegro.yamp.data.dto.LikedAlbumDto>>
 
+    /**
+     * Other users' playlists the account liked: each entry names the playlist (`uid` of its owner, `kind`, title, count; no tracks) and
+     * when. The account's own playlists are not here (they are `playlists/list`).
+     */
+    @GET("users/{userId}/likes/playlists")
+    suspend fun getLikedPlaylists(
+        @Path("userId") userId: String
+    ): ResponseWrapper<List<org.tegro.yamp.data.dto.LikedPlaylistDto>>
+
     /** The artists the user liked (without timestamps: the artists themselves). */
     @GET("users/{userId}/likes/artists")
     suspend fun getLikedArtists(
@@ -186,6 +195,50 @@ interface YandexMusicApi {
     suspend fun unlikeTrack(
         @Path("userId") userId: String,
         @retrofit2.http.Field("track-ids") trackIds: String
+    ): ResponseWrapper<kotlinx.serialization.json.JsonElement>
+
+    /** Likes an album ([albumIds] one id); the form field of the service is `album-ids`. */
+    @retrofit2.http.POST("users/{userId}/likes/albums/add-multiple")
+    @retrofit2.http.FormUrlEncoded
+    suspend fun likeAlbum(
+        @Path("userId") userId: String,
+        @retrofit2.http.Field("album-ids") albumIds: String
+    ): ResponseWrapper<kotlinx.serialization.json.JsonElement>
+
+    @retrofit2.http.POST("users/{userId}/likes/albums/remove")
+    @retrofit2.http.FormUrlEncoded
+    suspend fun unlikeAlbum(
+        @Path("userId") userId: String,
+        @retrofit2.http.Field("album-ids") albumIds: String
+    ): ResponseWrapper<kotlinx.serialization.json.JsonElement>
+
+    @retrofit2.http.POST("users/{userId}/likes/artists/add-multiple")
+    @retrofit2.http.FormUrlEncoded
+    suspend fun likeArtist(
+        @Path("userId") userId: String,
+        @retrofit2.http.Field("artist-ids") artistIds: String
+    ): ResponseWrapper<kotlinx.serialization.json.JsonElement>
+
+    @retrofit2.http.POST("users/{userId}/likes/artists/remove")
+    @retrofit2.http.FormUrlEncoded
+    suspend fun unlikeArtist(
+        @Path("userId") userId: String,
+        @retrofit2.http.Field("artist-ids") artistIds: String
+    ): ResponseWrapper<kotlinx.serialization.json.JsonElement>
+
+    /** Likes a playlist; [playlistIds] is one `owner:kind` (the owner's uid and the playlist's number). */
+    @retrofit2.http.POST("users/{userId}/likes/playlists/add-multiple")
+    @retrofit2.http.FormUrlEncoded
+    suspend fun likePlaylist(
+        @Path("userId") userId: String,
+        @retrofit2.http.Field("playlist-ids") playlistIds: String
+    ): ResponseWrapper<kotlinx.serialization.json.JsonElement>
+
+    @retrofit2.http.POST("users/{userId}/likes/playlists/remove")
+    @retrofit2.http.FormUrlEncoded
+    suspend fun unlikePlaylist(
+        @Path("userId") userId: String,
+        @retrofit2.http.Field("playlist-ids") playlistIds: String
     ): ResponseWrapper<kotlinx.serialization.json.JsonElement>
 
     @retrofit2.http.POST("users/{userId}/dislikes/tracks/add-multiple")

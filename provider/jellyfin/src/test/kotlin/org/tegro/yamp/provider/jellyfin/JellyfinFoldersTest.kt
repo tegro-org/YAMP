@@ -44,7 +44,7 @@ class JellyfinFoldersTest {
         override suspend fun items(
             userId: String, includeItemTypes: String?, parentId: String?, recursive: Boolean?, sortBy: String?,
             startIndex: Int?, limit: Int?, fields: String?, albumArtistIds: String?, artistIds: String?, genreIds: String?,
-            sortOrder: String?, filters: String?, searchTerm: String?
+            sortOrder: String?, filters: String?, searchTerm: String?, enableUserData: Boolean?
         ): ItemsResultDto {
             down?.let { throw it }
             calls += "items:$includeItemTypes:$parentId:$recursive:$startIndex:$limit:$fields"

@@ -2,6 +2,7 @@ package org.tegro.yamp.data.provider
 
 import org.tegro.yamp.data.provider.jellyfin.JellyfinAccountStore
 import org.tegro.yamp.data.provider.jellyfin.JellyfinClients
+import org.tegro.yamp.data.provider.jellyfin.JellyfinFavorites
 import org.tegro.yamp.data.provider.jellyfin.JellyfinProvider
 import org.tegro.yamp.data.provider.jellyfin.JellyfinVersionRefresh
 import org.tegro.yamp.data.provider.jellyfin.cache.JellyfinDatabases
@@ -18,6 +19,7 @@ import org.tegro.yamp.domain.provider.MusicProvider
 import org.tegro.yamp.domain.provider.StreamResolver
 import org.tegro.yamp.domain.repository.AuthRepository
 import org.tegro.yamp.provider.jellyfin.JellyfinApiFactory
+import org.tegro.yamp.provider.jellyfin.JellyfinFavourites
 import org.tegro.yamp.provider.jellyfin.JellyfinLibrary
 import org.tegro.yamp.provider.jellyfin.JellyfinMappers
 import org.tegro.yamp.provider.jellyfin.JellyfinRefs
@@ -61,7 +63,12 @@ class ProviderRegistry @Inject constructor(
     private val local: org.tegro.yamp.data.provider.local.LocalProvider? = null,
     private val localAccount: org.tegro.yamp.data.provider.local.LocalAccountStore? = null,
     /** The Plus gate (D101): a refused Yandex account's provider offers no playlist editing; none in tests that do not need it. */
-    private val plusGate: org.tegro.yamp.data.account.PlusGate = org.tegro.yamp.data.account.PlusGate.None
+    private val plusGate: org.tegro.yamp.data.account.PlusGate = org.tegro.yamp.data.account.PlusGate.None,
+    /** A Jellyfin account's favourites (5b): the mirror and queue, and where its sync registers; none in tests that do not need them. */
+    private val favouriteStore: org.tegro.yamp.data.favourites.FavouriteStore? = null,
+    private val favouriteSyncs: org.tegro.yamp.data.favourites.FavouriteSyncs? = null,
+    /** A Yandex account's liked albums, artists and playlists (5b step 5); none: its provider favourites tracks only. */
+    private val yandexFavouriteItems: org.tegro.yamp.data.provider.yandex.repository.YandexFavouriteItems? = null
 ) : StreamResolvers {
 
     private val resolvers = ConcurrentHashMap<String, StreamResolver>()
@@ -102,6 +109,7 @@ class ProviderRegistry @Inject constructor(
     /** Drops [account]'s provider (sign-out): a later sign-in builds a fresh one. */
     fun forget(account: AccountId) {
         providers.remove(account.value)
+        favouriteSyncs?.unregister(account)
         resolvers.remove(account.value)
         jellyfinStreams.remove(account.value)
     }
@@ -118,9 +126,11 @@ class ProviderRegistry @Inject constructor(
         return providers.getOrPut(account.value) {
             val base = JellyfinApiFactory.baseUrl(stored.serverUrl).toString()
             versionRefresh.ifStale(account) { api.publicSystemInfo().version }
+            val lib = JellyfinLibrary(api, stored.userId, JellyfinMappers(JellyfinRefs(stored.serverId), base), jellyfinDatabases.cache(account))
+            val version = { jellyfinAccounts.account(account)?.serverVersion }
             JellyfinProvider(
                 account,
-                JellyfinLibrary(api, stored.userId, JellyfinMappers(JellyfinRefs(stored.serverId), base), jellyfinDatabases.cache(account)),
+                lib,
                 streams = JellyfinStreamResolver(
                     baseUrl = base,
                     userId = stored.userId,
@@ -135,7 +145,10 @@ class ProviderRegistry @Inject constructor(
                     online = { onDevice?.online() ?: true },
                     converts = jellyfinClients::converts
                 ).also { jellyfinStreams[account.value] = it },
-                serverVersion = { jellyfinAccounts.account(account)?.serverVersion }
+                serverVersion = version,
+                favorites = favouriteStore?.let { store ->
+                    favouriteSyncs?.let { syncs -> JellyfinFavorites(account, JellyfinFavourites(lib, version), store, syncs) }
+                }
             )
         }
     }
@@ -144,7 +157,8 @@ class ProviderRegistry @Inject constructor(
         YandexProvider(
             account, forAccount(account),
             libraryRepository, playlistsRepository, searchRepository, catalogRepository,
-            blockedByPlus = plusGate::blocks
+            blockedByPlus = plusGate::blocks,
+            favouriteItems = yandexFavouriteItems, favouriteStore = favouriteStore, favouriteSyncs = favouriteSyncs
         )
     }
 }

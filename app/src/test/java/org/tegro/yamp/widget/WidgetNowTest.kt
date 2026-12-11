@@ -74,6 +74,31 @@ class WidgetNowTest {
     }
 
     @Test
+    fun `a Jellyfin or This device track gets the heart and no thumb when its account can favourite tracks`() {
+        for (other in listOf(jellyfin, local)) {
+            // The state is the track's own account's answer; the Yandex ids (here holding the same id) are not consulted
+            val liked = widgetNowOf(other, true, PlaylistSource.LIBRARY, setOf(other.ref.id), emptySet(), 50_000L, "Live", true, canHeart = true, liked = true)
+            assertTrue(liked.canLike)
+            assertFalse(liked.canDislike)
+            assertTrue(liked.isLiked)
+            val notLiked = widgetNowOf(other, true, PlaylistSource.LIBRARY, setOf(other.ref.id), emptySet(), 50_000L, "Live", true, canHeart = true, liked = false)
+            assertTrue(notLiked.canLike)
+            assertFalse(notLiked.isLiked)
+            // An old server / no account: no heart, whatever else is said
+            val none = widgetNowOf(other, true, PlaylistSource.LIBRARY, emptySet(), emptySet(), 50_000L, "Live", true, canHeart = false, liked = true)
+            assertFalse(none.canLike || none.canDislike || none.isLiked)
+        }
+    }
+
+    @Test
+    fun `a widget press on a Jellyfin heart toggles and a stale thumb does nothing`() {
+        val kinds = SessionButtons.kindsFor(jellyfin, liked = false, canHeart = true)
+        assertEquals(WidgetReaction.TOGGLE_LIKE, widgetReactionOf(WidgetActionReceiver.ACTION_LIKE, kinds))
+        assertNull(widgetReactionOf(WidgetActionReceiver.ACTION_DISLIKE, kinds))
+        assertNull(widgetReactionOf(WidgetActionReceiver.ACTION_LIKE, SessionButtons.kindsFor(jellyfin, liked = false, canHeart = false)))
+    }
+
+    @Test
     fun `progress is clamped and absent without a duration`() {
         assertEquals(1f, now(yandex, position = 900_000L).progress!!, 0f)
         assertEquals(0f, now(yandex, position = -5L).progress!!, 0f)

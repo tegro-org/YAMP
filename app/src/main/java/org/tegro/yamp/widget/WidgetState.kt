@@ -275,7 +275,8 @@ class WidgetStateHub @Inject constructor(
         positionOf = ref ?: positionOf
         Playing(shown, playing, source, position)
     }
-    private val library = combine(reactions.likedTrackIds, reactions.favoriteStationIds, yandex, signedInAccounts.accounts) { liked, stations, yandex, accounts ->
+    // The other providers' favourites are part of what a widget follows, so the heart of a playing Jellyfin / This device track is redrawn
+    private val library = combine(reactions.likedTrackIds, reactions.favoriteStationIds, yandex, signedInAccounts.accounts, reactions.likedByOthers) { liked, stations, yandex, accounts, _ ->
         Library(liked, stations, yandex, accounts.isNotEmpty())
     }
 
@@ -299,7 +300,10 @@ class WidgetStateHub @Inject constructor(
         canWave = library.yandex,
         cover = player.shown.art.cover,
         glow = player.shown.art.glow,
-        hasAccount = library.anyAccount
+        hasAccount = library.anyAccount,
+        // The notification's rule (5b): the shown track's own account decides the heart and its state
+        canHeart = player.shown.track?.let(reactions::canHeart) ?: false,
+        liked = player.shown.track?.let(reactions::isLiked) ?: false
     )
 
     /**

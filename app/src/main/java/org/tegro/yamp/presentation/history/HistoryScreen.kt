@@ -189,8 +189,8 @@ private fun HistoryTrack(
         subtitle = if (showQueue && !row.queueName.isNullOrBlank()) "$artist · ${row.queueName}" else null,
         onToggleLike = { onToggleLike(track, row.account) },
         onClick = { onTrackClick(track, row.account) },
-        // A Jellyfin track has no likes yet (P5); it plays under its own account (D84, step 25)
-        showLike = track.ref.service == org.tegro.yamp.domain.account.Provider.YANDEX
+        // The heart of the account the row played under (5b): its provider's favourites decide
+        showLike = org.tegro.yamp.presentation.main.components.LocalTrackHearts.current.canHeart(track, row.account)
     )
 }
 

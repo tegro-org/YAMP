@@ -60,4 +60,18 @@ class TrackUiTest {
         )
         assertFalse(jellyfin.supportsLikes)
     }
+
+    @Test
+    fun theDislikeStaysWithYandexTracksOnly() {
+        // 5b step 7: the heart is the track's own account's capability; "Не нравится" (and the wave) are not part of it
+        assertTrue(dto("1").toTrack().supportsDislikes)
+        assertFalse(dto("station-7", isRadio = true).toTrack().supportsDislikes)
+        for (provider in listOf("jellyfin@srv1", "local")) {
+            val other = org.tegro.yamp.domain.media.Track(
+                ref = org.tegro.yamp.domain.queue.TrackRef.of(provider, "x"),
+                title = "Song", artists = emptyList(), album = null, durationMs = 1000, cover = null, explicit = false
+            )
+            assertFalse(provider, other.supportsDislikes)
+        }
+    }
 }

@@ -6,6 +6,9 @@ import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import org.tegro.yamp.data.account.AccountContext
 import org.tegro.yamp.data.download.DownloadAccounts
+import org.tegro.yamp.data.download.favouriteTrackLikes
+import org.tegro.yamp.data.favourites.FavouriteStore
+import org.tegro.yamp.domain.account.Provider
 import org.tegro.yamp.data.download.LikesRead
 import org.tegro.yamp.data.download.LikesReader
 import org.tegro.yamp.data.download.DownloadIndex
@@ -29,8 +32,9 @@ import javax.inject.Singleton
 object DownloadModule {
     @Provides
     @Singleton
-    fun provideLikesReader(library: LibraryRepository): LikesReader = LikesReader { account ->
-        library.likedIdsOrNull(account)?.let { LikesRead.Ok(it) } ?: LikesRead.Unreadable
+    fun provideLikesReader(library: LibraryRepository, favourites: FavouriteStore): LikesReader = LikesReader { account ->
+        if (account.provider == Provider.JELLYFIN) favourites.favouriteTrackLikes(account)
+        else library.likedIdsOrNull(account)?.let { LikesRead.Ok(it) } ?: LikesRead.Unreadable
     }
 
     /**

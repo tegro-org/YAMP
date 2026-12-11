@@ -10,6 +10,12 @@ sealed interface Outcome<out T> {
     data class Err(val error: ProviderError) : Outcome<Nothing>
 }
 
+/**
+ * What a capability of a provider is asked to do, for [ProviderError.Unsupported]: [PlaylistOp] for playlist editing,
+ * [FavKind] for favourites. Domain only names the kind, never a text.
+ */
+sealed interface Capability
+
 /** Why a provider call failed, in the terms the UI and the player act on. */
 sealed interface ProviderError {
     data object Network : ProviderError
@@ -27,8 +33,11 @@ sealed interface ProviderError {
     /** The service refuses this account the action (not the owner, no permission). */
     data object Forbidden : ProviderError
 
-    /** The account cannot do [op] (an old server, a device list); never reached the service. */
-    data class Unsupported(val op: PlaylistOp) : ProviderError
+    /**
+     * The account cannot do [op] — a [PlaylistOp] or a [FavKind] (an old server, a device list); never reached the service.
+     * One error for every capability: the UI maps the kind of [op] to its text.
+     */
+    data class Unsupported(val op: Capability) : ProviderError
 }
 
 inline fun <T, R> Outcome<T>.map(transform: (T) -> R): Outcome<R> = when (this) {

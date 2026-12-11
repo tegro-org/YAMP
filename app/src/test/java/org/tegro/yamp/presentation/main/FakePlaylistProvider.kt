@@ -45,6 +45,10 @@ class FakePlaylistProvider(
 
     val calls = mutableListOf<String>()
 
+    /** Playlists of another user that the account only liked (Yandex): readable, not editable ([PlaylistEdit.canEdit]). */
+    val readOnly = mutableSetOf<MediaRef>()
+    override fun canEdit(playlist: MediaRef): Boolean = playlist !in readOnly
+
     /** Why [supports] is empty, when a test says so. */
     override var unavailableReason: org.tegro.yamp.domain.provider.PlaylistUnavailableReason? = null
     var failNext: ProviderError? = null

@@ -62,7 +62,8 @@ internal fun CatalogPlaylistPage(
     val downloadsVm: org.tegro.yamp.presentation.download.DownloadsViewModel = androidx.hilt.navigation.compose.hiltViewModel()
     val downloadStates by downloadsVm.states.collectAsStateWithLifecycle()
     val resources = androidx.compose.ui.platform.LocalResources.current
-    val ops = playlistsVm.supports(page.account)
+    // Another user's playlist the account liked (Yandex) has none of the edit rows
+    val ops = playlistsVm.supportsOf(page.account, playlist.ref)
     val target = remember(playlist.ref, playlist.title, playlist.trackCount, page.account) {
         val subtitle = resources.getString(org.tegro.yamp.R.string.media_playlist_word) + " · " +
             resources.getString(
@@ -72,6 +73,8 @@ internal fun CatalogPlaylistPage(
         org.tegro.yamp.presentation.media.MediaTarget.of(playlist, subtitle, page.account, ops)
     }
     val downloadMenu = org.tegro.yamp.presentation.media.itemDownloadMenu(target, page.account, downloadStates)
+    // The playlist's own account's favourite (5b): a heart and a menu row where that account can favourite playlists
+    val favourite = org.tegro.yamp.presentation.media.rememberItemFavourite(page.account, org.tegro.yamp.domain.provider.FavKind.PLAYLIST, playlist.ref)
     // The rows' menus act on the page's account (5a-5)
     CompositionLocalProvider(LocalTrackAccount provides page.account) {
     PlaylistScreen(
@@ -94,7 +97,8 @@ internal fun CatalogPlaylistPage(
         onAddToEnd = actions.onAddToEnd,
         accountName = accountName,
         ops = ops,
-        showLike = page.account.provider == Provider.YANDEX,
+        showLike = org.tegro.yamp.presentation.main.components.LocalTrackHearts.current.canHeartIn(page.account),
+        favourite = favourite,
         download = downloadMenu,
         onDownload = { downloadsVm.downloadItem(org.tegro.yamp.presentation.media.downloadSpec(target, page.account, null)) },
         onCancelDownload = { downloadMenu.active?.let { downloadsVm.cancel(listOf(it.id)) } },

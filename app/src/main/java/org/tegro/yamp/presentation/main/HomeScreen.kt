@@ -89,7 +89,10 @@ import org.tegro.yamp.R
 import org.tegro.yamp.domain.media.Track
 import org.tegro.yamp.presentation.common.coverUri
 import org.tegro.yamp.presentation.common.id
-import org.tegro.yamp.presentation.common.supportsLikes
+import org.tegro.yamp.presentation.common.supportsDislikes
+import org.tegro.yamp.presentation.common.isRadio
+import org.tegro.yamp.data.favourites.canHeartPlaying
+import org.tegro.yamp.presentation.main.components.LocalTrackHearts
 import org.tegro.yamp.data.queue.ActiveQueue
 import org.tegro.yamp.domain.queue.QueueKind
 import org.tegro.yamp.presentation.hifi.GlassCircleButton
@@ -495,6 +498,8 @@ private fun WaveTrackInfo(
     /** A tap on the title opens the player (canvas `pl-main`). */
     onOpenPlayer: (() -> Unit)? = null
 ) {
+    // The heart is the shown track's own account's (5b); "Не нравится" stays the Yandex track's
+    val hearts = LocalTrackHearts.current
     AnimatedContent(
         targetState = track to startsWith,
         contentKey = { (playing, next) -> playing?.id ?: ("idle:" + next?.id) },
@@ -525,12 +530,12 @@ private fun WaveTrackInfo(
             }
         } else {
             Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                if (shown.supportsLikes && likeButtons) {
+                if (shown.supportsDislikes && likeButtons) {
                     GlassCircleButton(onClick = onDislike, contentDescription = stringResource(R.string.cd_ne_nravitsya), size = 48.dp) {
                         Icon(Icons.Rounded.HeartBroken, contentDescription = null, tint = Color.White.copy(alpha = 0.86f), modifier = Modifier.size(21.dp))
                     }
                 } else {
-                    // Keeps the title centred where the buttons would be (Jellyfin tracks have no likes yet)
+                    // Keeps the title centred where the button would be (a Jellyfin / This device track has no dislike)
                     Spacer(Modifier.size(48.dp))
                 }
                 val openPlayer = stringResource(R.string.wave_player)
@@ -567,7 +572,7 @@ private fun WaveTrackInfo(
                         textAlign = TextAlign.Center
                     )
                 }
-                if (shown.supportsLikes && likeButtons) {
+                if (!shown.isRadio && hearts.canHeartPlaying(shown) && likeButtons) {
                     GlassCircleButton(onClick = onLike, contentDescription = stringResource(R.string.cd_nravitsya), size = 48.dp) {
                         Icon(
                             if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,

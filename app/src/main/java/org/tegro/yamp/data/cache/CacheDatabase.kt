@@ -96,15 +96,26 @@ interface CacheDao {
     @Query("DELETE FROM cache_values WHERE owner = :owner")
     suspend fun deleteOwnerValues(owner: String)
 
+    @Query("DELETE FROM pending_favourites WHERE account = :owner")
+    suspend fun deleteOwnerPending(owner: String)
+
+    @Query("DELETE FROM favourite_items WHERE account = :owner")
+    suspend fun deleteOwnerFavourites(owner: String)
+
     @Transaction
     suspend fun deleteOwner(owner: String) {
         deleteOwnerItems(owner)
         deleteOwnerValues(owner)
+        deleteOwnerPending(owner)
+        deleteOwnerFavourites(owner)
         deleteOrphanTracks()
     }
 
     /** Every account key that owns rows ([SHARED] included). */
-    @Query("SELECT owner FROM list_items UNION SELECT owner FROM cache_values")
+    @Query(
+        "SELECT owner FROM list_items UNION SELECT owner FROM cache_values " +
+            "UNION SELECT account FROM pending_favourites UNION SELECT account FROM favourite_items"
+    )
     suspend fun owners(): List<String>
 
     @Query("UPDATE list_items SET owner = :to WHERE owner = :from AND list NOT IN (SELECT list FROM list_items WHERE owner = :to)")
@@ -113,14 +124,23 @@ interface CacheDao {
     @Query("UPDATE cache_values SET owner = :to WHERE owner = :from AND `key` NOT IN (SELECT `key` FROM cache_values WHERE owner = :to)")
     suspend fun moveOwnerValues(from: String, to: String)
 
+    @Query("UPDATE OR IGNORE pending_favourites SET account = :to WHERE account = :from")
+    suspend fun moveOwnerPending(from: String, to: String)
+
+    @Query("UPDATE OR IGNORE favourite_items SET account = :to WHERE account = :from")
+    suspend fun moveOwnerFavourites(from: String, to: String)
+
     /**
      * Re-keys an account's rows (Phase 2a). A list or value [to] already has is kept and the old one dropped:
-     * the newer key was written by the app after the change, the old one before it.
+     * the newer key was written by the app after the change, the old one before it. The same for the favourites
+     * mirror and the queue of changes: an item [to] already has stays as it is.
      */
     @Transaction
     suspend fun renameOwner(from: String, to: String) {
         moveOwnerItems(from, to)
         moveOwnerValues(from, to)
+        moveOwnerPending(from, to)
+        moveOwnerFavourites(from, to)
         deleteOwner(from)
     }
 
@@ -133,10 +153,18 @@ interface CacheDao {
     @Query("DELETE FROM tracks")
     suspend fun deleteAllTracks()
 
+    @Query("DELETE FROM pending_favourites")
+    suspend fun deleteAllPending()
+
+    @Query("DELETE FROM favourite_items")
+    suspend fun deleteAllFavourites()
+
     @Transaction
     suspend fun deleteAll() {
         deleteAllItems()
         deleteAllValues()
+        deleteAllPending()
+        deleteAllFavourites()
         deleteAllTracks()
     }
 
@@ -153,9 +181,10 @@ interface CacheDao {
         TrackEntity::class, ListItemEntity::class, ValueEntity::class,
         org.tegro.yamp.data.queue.QueueEntity::class, org.tegro.yamp.data.queue.QueueEntryEntity::class,
         org.tegro.yamp.data.history.HistoryEntity::class,
-        StoredTrackEntity::class, DownloadOriginEntity::class, DownloadMemberEntity::class
+        StoredTrackEntity::class, DownloadOriginEntity::class, DownloadMemberEntity::class,
+        FavouriteItemEntity::class, PendingFavouriteEntity::class
     ],
-    version = 6
+    version = 7
 )
 abstract class CacheDatabase : RoomDatabase() {
     abstract fun dao(): CacheDao
@@ -163,6 +192,7 @@ abstract class CacheDatabase : RoomDatabase() {
     abstract fun historyDao(): org.tegro.yamp.data.history.HistoryDao
     abstract fun storedTracks(): StoredTrackDao
     abstract fun downloads(): DownloadDao
+    abstract fun favourites(): FavouriteDao
 
     companion object {
         /** Owner of the lists every account shares (charts). Never a sanitized folder name. */
@@ -174,7 +204,7 @@ abstract class CacheDatabase : RoomDatabase() {
         /** One database per process, also for tests that build their own cache manager. */
         fun get(context: Context): CacheDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, CacheDatabase::class.java, "music_cache.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                 .build()
                 .also { instance = it }
         }
@@ -263,6 +293,42 @@ abstract class CacheDatabase : RoomDatabase() {
                 )
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_download_members_trackId` ON `download_members` (`trackId`)")
             }
+        }
+
+        /**
+         * v6 → v7: favourites for every provider (docs/favourites.md §2, §3): `favourite_items` (the mirror) and `pending_favourites`
+         * (the one offline queue). The SQL is Room's own export (`schemas/…/7.json`). Then the one-time import of the Yandex queue
+         * that was kept in `list_items` ([importPendingReactions]), so a like made before the upgrade is still sent.
+         */
+        val MIGRATION_6_7 = object : androidx.room.migration.Migration(6, 7) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `favourite_items` (`account` TEXT NOT NULL, `kind` TEXT NOT NULL, `itemRef` TEXT NOT NULL, " +
+                        "`addedAt` INTEGER NOT NULL, PRIMARY KEY(`account`, `kind`, `itemRef`))"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `pending_favourites` (`account` TEXT NOT NULL, `kind` TEXT NOT NULL, `itemRef` TEXT NOT NULL, " +
+                        "`wanted` TEXT NOT NULL, `queuedAt` INTEGER NOT NULL, PRIMARY KEY(`account`, `kind`, `itemRef`))"
+                )
+                importPendingReactions(db)
+            }
+        }
+
+        /**
+         * Moves the Yandex queue of likes, unlikes and dislikes (`list_items`, list `pending_reactions`, entries `LIKE|UNLIKE|DISLIKE:<trackId>`,
+         * one list per account) into `pending_favourites` as rows of kind `TRACK` with the ref `yandex:track:<id>`, and removes the old rows.
+         * The last word about a track wins (a later position replaces an earlier one), accounts stay apart, an entry that is not of that
+         * form is dropped. Idempotent: once the old rows are gone a second run finds nothing.
+         */
+        fun importPendingReactions(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+            db.execSQL(
+                "INSERT OR REPLACE INTO `pending_favourites` (`account`, `kind`, `itemRef`, `wanted`, `queuedAt`) " +
+                    "SELECT `owner`, 'TRACK', 'yandex:track:' || substr(`trackId`, instr(`trackId`, ':') + 1), " +
+                    "substr(`trackId`, 1, instr(`trackId`, ':') - 1), `position` FROM `list_items` " +
+                    "WHERE `list` = 'pending_reactions' AND instr(`trackId`, ':') > 1 AND length(`trackId`) > instr(`trackId`, ':') " +
+                    "AND substr(`trackId`, 1, instr(`trackId`, ':') - 1) IN ('LIKE', 'UNLIKE', 'DISLIKE') ORDER BY `position`"
+            )
+            db.execSQL("DELETE FROM `list_items` WHERE `list` = 'pending_reactions'")
         }
     }
 }

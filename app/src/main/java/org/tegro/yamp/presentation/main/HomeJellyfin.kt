@@ -168,7 +168,9 @@ class HomeJellyfinViewModel @Inject constructor(
 class HomeJellyfinActions(
     val onOpen: (CatalogPage) -> Unit,
     val onPlayFolder: (AccountId, String, Boolean) -> Unit,
-    val onPlayFavourites: (AccountId, Boolean, Track?) -> Unit
+    val onPlayFavourites: (AccountId, Boolean, Track?) -> Unit,
+    /** The heart of a favourites row, on the group's account (5b). */
+    val onToggleLike: (Track, AccountId) -> Unit = { _, _ -> }
 )
 
 /** How much of the first Jellyfin group shows above the tab bar on the first screen (canvas `hj-home-c`). */
@@ -193,6 +195,8 @@ internal fun HomeWithGroups(
     controlsOnLeft: Boolean,
     actions: HomeJellyfinActions,
     onHeroHidden: (Boolean) -> Unit,
+    /** Every account's liked ids by account key, for the hearts of the favourites rows (5b). */
+    likedIdsByAccount: Map<String, Set<String>> = emptyMap(),
     scroll: ScrollState = rememberScrollState(),
     hero: @Composable (bottom: Dp) -> Unit
 ) {
@@ -208,7 +212,12 @@ internal fun HomeWithGroups(
                 // The group's rows and menus are its account's (two users on one server share refs)
                 androidx.compose.runtime.CompositionLocalProvider(
                     org.tegro.yamp.presentation.main.components.LocalTrackAccount provides group.account
-                ) { HomeJellyfinGroupView(group, tags.firstOrNull { it.key == group.account.value }, headers, actions) }
+                ) {
+                    HomeJellyfinGroupView(
+                        group, tags.firstOrNull { it.key == group.account.value }, headers, actions,
+                        liked = likedIdsIn(group.account, likedIdsByAccount, emptySet())
+                    )
+                }
                 Spacer(Modifier.height(18.dp))
             }
             Spacer(Modifier.height(contentBottom))
@@ -239,7 +248,11 @@ internal fun HomeWithGroups(
 
 /** One account's group: its header (marker, name, J) when [header], Pinned folders · Recently added · Favourites. */
 @Composable
-internal fun HomeJellyfinGroupView(group: HomeJellyfinGroup, tag: AccountTag?, header: Boolean, actions: HomeJellyfinActions) {
+internal fun HomeJellyfinGroupView(
+    group: HomeJellyfinGroup, tag: AccountTag?, header: Boolean, actions: HomeJellyfinActions,
+    /** The group's account's liked ids: the hearts of its favourites rows (5b). */
+    liked: Set<String> = emptySet()
+) {
     val foldersTitle = stringResource(R.string.folders_title)
     val albumsTitle = stringResource(R.string.jellyfin_lib_albums)
     val favouritesTitle = stringResource(R.string.home_favourites)
@@ -312,7 +325,12 @@ internal fun HomeJellyfinGroupView(group: HomeJellyfinGroup, tag: AccountTag?, h
                     .padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 8.dp)
             ) {
                 group.favourites.forEach { track ->
-                    TrackItem(track = track, isPlaying = false, onClick = { actions.onPlayFavourites(group.account, false, track) }, showLike = false)
+                    TrackItem(
+                        track = track, isPlaying = false, isLiked = track.ref.id in liked,
+                        onToggleLike = { actions.onToggleLike(track, group.account) },
+                        onClick = { actions.onPlayFavourites(group.account, false, track) },
+                        showLike = org.tegro.yamp.presentation.main.components.LocalTrackHearts.current.canHeart(track, group.account)
+                    )
                 }
                 Row(Modifier.padding(horizontal = 8.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     MetalPillButton(stringResource(R.string.cd_slushat), { actions.onPlayFavourites(group.account, false, null) }, Modifier.weight(1f), icon = Icons.Rounded.PlayArrow, height = 44.dp)

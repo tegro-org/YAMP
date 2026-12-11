@@ -38,7 +38,7 @@ class JellyfinLibraryTest {
         override suspend fun items(
             userId: String, includeItemTypes: String?, parentId: String?, recursive: Boolean?, sortBy: String?,
             startIndex: Int?, limit: Int?, fields: String?, albumArtistIds: String?, artistIds: String?, genreIds: String?,
-            sortOrder: String?, filters: String?, searchTerm: String?
+            sortOrder: String?, filters: String?, searchTerm: String?, enableUserData: Boolean?
         ): ItemsResultDto {
             down?.let { throw it }
             calls += "items:$includeItemTypes:$parentId:$startIndex:$limit"
@@ -57,7 +57,9 @@ class JellyfinLibraryTest {
             return (result("items-albums.json").items + result("playlists.json").items + result("artists.json").items).first { it.id == itemId }
         }
 
-        override suspend fun albumArtists(userId: String, searchTerm: String?, sortBy: String?, startIndex: Int?, limit: Int?, fields: String?) =
+        override suspend fun albumArtists(
+            userId: String, searchTerm: String?, sortBy: String?, startIndex: Int?, limit: Int?, fields: String?, isFavorite: Boolean?, enableUserData: Boolean?
+        ) =
             down?.let { throw it } ?: result("artists.json").let { r ->
                 searchTerm?.let { term -> r.copy(items = r.items.filter { it.name.orEmpty().contains(term, ignoreCase = true) }) } ?: r
             }.window(startIndex, limit)

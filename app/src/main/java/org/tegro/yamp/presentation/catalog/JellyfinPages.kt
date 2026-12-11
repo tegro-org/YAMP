@@ -49,6 +49,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -77,6 +79,7 @@ import org.tegro.yamp.presentation.hifi.HiFiActivityIndicator
 import org.tegro.yamp.presentation.hifi.HiFiEmptyState
 import org.tegro.yamp.presentation.hifi.HiFiErrorState
 import org.tegro.yamp.presentation.hifi.HiFiSkeletonRows
+import org.tegro.yamp.presentation.hifi.HiFiSectionHeader
 import org.tegro.yamp.presentation.hifi.HiFiType
 import org.tegro.yamp.presentation.hifi.hifiPress
 import org.tegro.yamp.presentation.hifi.appearOnce
@@ -169,14 +172,21 @@ fun BrowsePageScreen(
             onDismiss = { naming = false }
         )
     }
-    val holdPlaylist = org.tegro.yamp.presentation.media.rememberPlaylistHold(page.account, ops)
+    // A playlist of another user that the account liked (Yandex) has no rename / delete in its menu
+    val holdPlaylist = org.tegro.yamp.presentation.media.rememberPlaylistHold(page.account, ops) { actions.playlistEditable(page.account, it.ref) }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val cards = remember(maxWidth) { adaptiveGridLayout(maxWidth - 32.dp, gap = 12.dp) }
         // List mode: as many columns of rows as the width takes (S4, ListColumns)
         val rowColumns = if (grid) 1 else ListColumns.of(maxWidth - 32.dp)
         val perRow = if (grid) cards.columns else rowColumns
-        val rows = remember(items, perRow, grid) { items.chunked(perRow) }
+        // «Favourites · N» / «All · N» (5b step 6a): headers between row groups; a page without favourites has none
+        val groups = state.browse?.groups
+        val favouritesText = groups?.let { stringResource(R.string.browse_group_favourites, it.favourites) }
+        val allText = groups?.let { stringResource(if (it.own) R.string.browse_group_own else R.string.browse_group_all, it.all) }
+        val rows = remember(items, groups, perRow, grid, favouritesText, allText) {
+            browseEntries(items, groups, perRow, grid, favouritesText.orEmpty(), allText.orEmpty())
+        }
         val nearEnd by remember(rows) {
             derivedStateOf { (list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= list.layoutInfo.totalItemsCount - 3 }
         }
@@ -299,9 +309,14 @@ fun BrowsePageScreen(
                     HiFiEmptyState(icon = Icons.Rounded.LibraryMusic, title = stringResource(R.string.jellyfin_list_empty))
                 }
                 else -> {
-                itemsIndexed(rows, key = { _, row -> row.joinToString("|") { it.key } }) { rowIndex, row ->
+                itemsIndexed(rows, key = { _, entry -> entry.key }, contentType = { _, entry -> entry.type }) { _, entry ->
+                    if (entry is BrowseEntry.Header) {
+                        BrowseGroupHeader(entry.text, entry.gap)
+                        return@itemsIndexed
+                    }
+                    val row = (entry as BrowseEntry.Cells).items
                     if (grid) {
-                        Row(Modifier.fillMaxWidth().padding(top = if (rowIndex == 0) 12.dp else 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(top = entry.gap), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             row.forEach { item ->
                                 val visual = browseVisual(item, page, actions, holdPlaylist)
                                 MediaCard(
@@ -336,6 +351,62 @@ fun BrowsePageScreen(
             }
         }
     }
+}
+
+/**
+ * One line of a browse list: a group header, or a row of cells (one item in a phone's List, [perRow] in columns and Grid). [gap] is the
+ * space above it: a header's, or a Grid row's (12 dp above the page's first row, 24 between rows; under a header the board's 4 dp).
+ */
+private sealed interface BrowseEntry {
+    val key: String
+    val type: String
+    val gap: Dp
+
+    class Header(override val key: String, val text: String, override val gap: Dp) : BrowseEntry {
+        override val type get() = "group_header"
+    }
+
+    class Cells(val items: List<BrowseItem>, override val gap: Dp) : BrowseEntry {
+        override val key get() = items.joinToString("|") { it.key }
+        override val type get() = "row"
+    }
+}
+
+/**
+ * [items] as lines: without [groups] the plain list (every row in the same way as before the groups), with them «Favourites · N»,
+ * the first [BrowseGroups.favourites] items, then «All · N», the rest — each group chunked on its own, so a header always stands
+ * alone on a line and spans every column of List and every card of Grid. Pure.
+ */
+private fun browseEntries(
+    items: List<BrowseItem>,
+    groups: BrowseGroups?,
+    perRow: Int,
+    grid: Boolean,
+    favouritesText: String,
+    allText: String
+): List<BrowseEntry> {
+    if (groups == null) {
+        return items.chunked(perRow).mapIndexed { i, row -> BrowseEntry.Cells(row, if (grid) (if (i == 0) 12.dp else 24.dp) else 0.dp) }
+    }
+    fun group(cells: List<BrowseItem>) = cells.chunked(perRow).mapIndexed { i, row ->
+        BrowseEntry.Cells(row, if (grid) (if (i == 0) 4.dp else 24.dp) else 0.dp)
+    }
+    val favourites = items.take(groups.favourites)
+    val all = items.drop(groups.favourites)
+    return buildList {
+        add(BrowseEntry.Header("group:favourites", favouritesText, 0.dp))
+        addAll(group(favourites))
+        if (all.isNotEmpty()) {
+            add(BrowseEntry.Header("group:all", allText, if (grid) 12.dp else 4.dp))
+            addAll(group(all))
+        }
+    }
+}
+
+/** «Favourites · 2» / «All · 484»: the built section header (the folder level's «Tracks · 2»), plain, not sticky, one line of the page. */
+@Composable
+private fun BrowseGroupHeader(text: String, gap: Dp) {
+    HiFiSectionHeader(text, Modifier.padding(top = gap).height(40.dp).semantics { heading() })
 }
 
 /** An empty Liked / Favourites list says so; an empty Downloaded one says what fills it. */

@@ -1,5 +1,6 @@
 package org.tegro.yamp.data.provider.local.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -103,7 +104,7 @@ data class TrackEntity(
     }
 }
 
-/** A favourite track (user data; the toggle needs the Phase 5 Favorites capability). */
+/** A favourite track (user data): [ref] is the track's ref when it was favourited, resolved through the moves at read time. */
 @Entity(tableName = "favourites")
 data class FavouriteEntity(@PrimaryKey val ref: String, val addedAt: Long)
 
@@ -111,13 +112,30 @@ data class FavouriteEntity(@PrimaryKey val ref: String, val addedAt: Long)
 @Entity(tableName = "moves", indices = [Index("newRef")])
 data class MoveEntity(@PrimaryKey val oldRef: String, val newRef: String, val at: Long)
 
-/** A playlist on the device (user data, v2): a title and when it was made and last changed (epoch ms). */
+/**
+ * A favourite album (user data, v3). [albumKey] is the grouping key the album had when it was favourited (`tag|…` keys are
+ * stable, `dir|…` keys change when a folder moves); [title] and [albumArtist] (the artists joined by `;`, as the album page
+ * shows them) are what a moved `dir|…` album is found again by.
+ */
+@Entity(tableName = "favourite_albums")
+data class FavouriteAlbumEntity(@PrimaryKey val albumKey: String, val title: String, val albumArtist: String, val addedAt: Long)
+
+/** A favourite artist (user data, v3): [nameKey] is the normalised name, the one the artist ref is hashed from; [displayName] as tagged. */
+@Entity(tableName = "favourite_artists")
+data class FavouriteArtistEntity(@PrimaryKey val nameKey: String, val displayName: String, val addedAt: Long)
+
+/**
+ * A playlist on the device (user data, v2): a title and when it was made and last changed (epoch ms). [favourite] and
+ * [favouritedAt] (v3) are the heart of the playlist: a flag on the row, so a rescan, a rename and every edit keep it.
+ */
 @Entity(tableName = "playlists")
 data class PlaylistEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val title: String,
     val createdAt: Long,
-    val updatedAt: Long
+    val updatedAt: Long,
+    @ColumnInfo(defaultValue = "0") val favourite: Boolean = false,
+    val favouritedAt: Long? = null
 )
 
 /**

@@ -12,6 +12,7 @@ import org.tegro.yamp.domain.provider.ArtistPage
 import org.tegro.yamp.domain.provider.Browse
 import org.tegro.yamp.domain.provider.BrowseCounts
 import org.tegro.yamp.domain.provider.Catalog
+import org.tegro.yamp.domain.provider.Favorites
 import org.tegro.yamp.domain.provider.Folders
 import org.tegro.yamp.domain.provider.Library
 import org.tegro.yamp.domain.provider.MusicProvider
@@ -43,8 +44,13 @@ class JellyfinProvider(
      * The account's stored server version, asked at every use (not captured), so a refreshed value takes effect.
      * Null / blank / unparseable: the account's playlists are read-only (docs/playlist-editing.md).
      */
-    serverVersion: () -> String? = { null }
+    serverVersion: () -> String? = { null },
+    /** The account's favourites (5b): the server's read and write under the shared sync; none in tests that browse only. */
+    favorites: Favorites? = null
 ) : MusicProvider {
+
+    /** Hearts and favourite writes of this account, by the server's version ([Favorites.supports]); null: no hearts at all. */
+    override val favorites: Favorites? = favorites
 
     override val reachable: StateFlow<Boolean> get() = lib.reachable
 
@@ -109,6 +115,9 @@ class JellyfinProvider(
         override suspend fun playlists(cursor: Page.Cursor?): Outcome<Page<Playlist>> = lib.playlists(cursor)
         override suspend fun genreAlbums(genre: MediaRef, cursor: Page.Cursor?): Outcome<Page<Album>> = lib.genreAlbums(genre.id, cursor)
         override suspend fun recentAlbums(limit: Int): Outcome<List<Album>> = lib.recentAlbums(limit)
+        override suspend fun favouriteAlbums(): Outcome<List<Album>> = lib.favouriteAlbums()
+        override suspend fun favouriteArtists(): Outcome<List<Artist>> = lib.favouriteArtists()
+        override suspend fun favouritePlaylists(): Outcome<List<Playlist>> = lib.favouritePlaylists()
     }
 
     /** The file tree (Phase 4b). */

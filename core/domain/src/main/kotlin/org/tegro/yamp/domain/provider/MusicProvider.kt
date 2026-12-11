@@ -10,6 +10,9 @@ import org.tegro.yamp.domain.media.Track
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.asStateFlow
 import org.tegro.yamp.domain.queue.MediaRef
 import org.tegro.yamp.domain.queue.TrackRef
@@ -79,11 +82,25 @@ interface Library {
     suspend fun playlistTracksFresh(playlist: MediaRef): Outcome<List<Track>> = playlistTracks(playlist)
 }
 
+/** What can be a favourite: the kinds of items a [Favorites] may hold; [Favorites.supports] says which, per account. */
+enum class FavKind : Capability { TRACK, ALBUM, ARTIST, PLAYLIST }
+
+/** Why a [Favorites] cannot write some kind: the UI picks its one-line hint by it (docs/favourites.md §1; as [PlaylistUnavailableReason]). */
+enum class FavUnavailableReason { SERVER_VERSION, NO_SUBSCRIPTION }
+
 /**
- * The account's favourite tracks (docs/one-page-per-section.md, 5a-5). One instance per account. Tracks only for now:
- * 5b adds albums, artists and playlists, and the other providers. Failures are the kinds of [ProviderError].
+ * The account's favourites (docs/one-page-per-section.md, 5a-5; docs/favourites.md, 5b). One instance per account.
+ * The members for tracks are the ones of 5a; the kind-keyed ones ([favouriteIds], [favourites], [set] by item) are
+ * the same for all four [FavKind]s. A kind outside [supports] answers [ProviderError.Unsupported] without calling
+ * the service. Failures are the kinds of [ProviderError].
  */
 interface Favorites {
+    /** The kinds this account can favourite; per account / server version. Today's implementers hold tracks only. */
+    val supports: Set<FavKind> get() = setOf(FavKind.TRACK)
+
+    /** Why [supports] lacks kinds, when there is a particular reason; null when it is complete or there is none. */
+    val unavailableReason: FavUnavailableReason? get() = null
+
     /** The liked tracks, live: what a heart shows. The held copy comes first, without a request. */
     val likedIds: Flow<Set<TrackRef>>
 
@@ -101,10 +118,42 @@ interface Favorites {
      * stands and is sent later ([Outcome.Ok]); a refusal of the service takes it back and answers the error.
      */
     suspend fun set(track: Track, liked: Boolean): Outcome<Unit>
+
+    /** The favourites of [kind], live: what the heart of any row of that kind shows (an empty set for a kind outside [supports]). */
+    fun favouriteIds(kind: FavKind): Flow<Set<MediaRef>> =
+        if (kind == FavKind.TRACK) likedIds.map { ids -> ids.mapTo(HashSet()) { it.ref } } else flowOf(emptySet())
+
+    /**
+     * The favourites of [kind] as references, newest first, as the service lists them: what a mirror reads. Pages show the
+     * cards through [Browse] / [Catalog]. [ProviderError.Unsupported] for a kind outside [supports].
+     */
+    suspend fun favourites(kind: FavKind): Outcome<List<MediaRef>> =
+        if (kind == FavKind.TRACK) Outcome.Ok(likedTracks.first().map { it.ref.ref }) else Outcome.Err(ProviderError.Unsupported(kind))
+
+    /**
+     * Favourites or un-favourites [item] of [kind]: the same promise as [set] for a track (the heart changes at once;
+     * without a connection the change stands and is sent later; a refusal takes it back and answers the error).
+     * [ProviderError.Unsupported] for a kind outside [supports], without calling the service. An implementer that lists a
+     * kind in [supports] overrides this for it.
+     */
+    suspend fun set(item: MediaRef, kind: FavKind, on: Boolean): Outcome<Unit> = Outcome.Err(ProviderError.Unsupported(kind))
+
+    /**
+     * Whether this particular [item] of [kind] can be a favourite: a heart or a menu row is drawn only when it can. By default every
+     * item of a supported kind can; a service that refuses some items (Yandex: a playlist you own) says so here, so the heart is
+     * hidden, never shown disabled. In memory only: asked while a page draws.
+     */
+    fun canFavourite(item: MediaRef, kind: FavKind): Boolean = kind in supports
 }
 
+fun Favorites.can(kind: FavKind): Boolean = kind in supports
+
+/** Runs [call] when [kind] is supported, else answers [ProviderError.Unsupported] — the one gate every provider uses. */
+inline fun <T> Favorites.gated(kind: FavKind, call: () -> Outcome<T>): Outcome<T> =
+    if (kind in supports) call() else Outcome.Err(ProviderError.Unsupported(kind))
+
 /** What a [PlaylistEdit] may be able to do; [PlaylistEdit.supports] says which, per account. */
-enum class PlaylistOp { CREATE, ADD, REMOVE, MOVE, RENAME, SET_PUBLIC, DELETE }
+enum class PlaylistOp : Capability { CREATE, ADD, REMOVE, MOVE, RENAME, SET_PUBLIC, DELETE }
 
 /** Why a read-only [PlaylistEdit] cannot edit: the UI picks its one-line hint by it (docs/playlist-editing.md). */
 enum class PlaylistUnavailableReason { SERVER_VERSION, NO_SUBSCRIPTION }
@@ -123,6 +172,12 @@ interface PlaylistEdit {
 
     /** Why [supports] is empty, when there is a particular reason; null when it is not empty or there is none. */
     val unavailableReason: PlaylistUnavailableReason? get() = null
+
+    /**
+     * Whether [playlist] is the account's to edit. [supports] says what the account can do; a playlist of another user that the
+     * account only favourited (Yandex) is open to none of it: no rename, delete, reorder, public / private, add or remove.
+     */
+    fun canEdit(playlist: MediaRef): Boolean = true
 
     /** A new, private playlist holding [tracks]. */
     suspend fun create(title: String, tracks: List<Track>): Outcome<Playlist>
@@ -221,6 +276,24 @@ interface Browse {
 
     /** The albums added to the library last, newest first (Home's "Recently added"). */
     suspend fun recentAlbums(limit: Int): Outcome<List<Album>> = Outcome.Ok(emptyList())
+
+    /**
+     * The playlists the account favourited, the Playlists page's «Favourites» group. Yandex: the playlists of OTHER people the account
+     * liked, newest first, apart from its own [playlists]. Jellyfin: the server's favourite playlists, by name, whole — they are also
+     * in the paged [playlists], the page skips them in «All» (as albums). Empty where the page has the whole list in hand (This
+     * device). A failure is an error, never "no favourites".
+     */
+    suspend fun favouritePlaylists(): Outcome<List<Playlist>> = Outcome.Ok(emptyList())
+
+    /**
+     * The albums the account favourited, by name, whole (a short list), as cards: the Albums page's «Favourites» group when the list
+     * itself is paged and a favourite may lie on a page not read yet (Jellyfin). Empty where the page has the whole list in hand
+     * (This device) or lists liked albums only (Yandex). A failure is an error, never "no favourites".
+     */
+    suspend fun favouriteAlbums(): Outcome<List<Album>> = Outcome.Ok(emptyList())
+
+    /** The same for artists: the Artists page's «Favourites» group. */
+    suspend fun favouriteArtists(): Outcome<List<Artist>> = Outcome.Ok(emptyList())
 }
 
 /**

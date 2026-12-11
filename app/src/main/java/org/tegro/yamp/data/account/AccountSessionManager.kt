@@ -52,7 +52,10 @@ class AccountSessionManager @Inject constructor(
     private val accountKeys: AccountKeyMigration,
     private val streamCache: org.tegro.yamp.data.player.StreamCache,
     private val plusGate: PlusGate,
-    private val journal: PlaybackJournal
+    private val journal: PlaybackJournal,
+    /** A signed-out account's provider and favourites sync are dropped, a new one is read (5b); lazy: neither is needed to start. */
+    private val providers: dagger.Lazy<org.tegro.yamp.data.provider.ProviderRegistry>,
+    private val favouriteTriggers: dagger.Lazy<org.tegro.yamp.data.favourites.FavouriteTriggers>
 ) {
     /** The account context's API; calls name their own account from Phase 2a step 4 on. */
     private val api: YandexMusicApi get() = clients.current()
@@ -134,6 +137,8 @@ class AccountSessionManager @Inject constructor(
             playlistsRepository.loadCached()
             playlistsRepository.refresh()
         }
+        // A signed-in account whose favourites no mirror has read yet gets them read (cheap: nothing read twice)
+        favouriteTriggers.get().onAccountsChanged()
         playbackController.primeWave()
     }
 
@@ -330,6 +335,8 @@ class AccountSessionManager @Inject constructor(
                 }
                 // Only this account's rows: the shared ones hold the hidden queues' track details
                 cacheManager.clearUserCache(id.value)
+                // Its provider (and the favourites sync inside it, with the old hearts) goes; signing in again builds a new one
+                providers.get().forget(id)
                 clients.forget(id)
             }
         }

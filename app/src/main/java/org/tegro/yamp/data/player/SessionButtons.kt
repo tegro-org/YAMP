@@ -23,7 +23,7 @@ internal object SessionButtons {
     // Built on first use: the choice of buttons below stays plain Kotlin (and unit-testable)
     val LIKE: SessionCommand by lazy { SessionCommand(LIKE_ACTION, Bundle.EMPTY) }
     val LIKED: SessionCommand by lazy { SessionCommand(LIKED_ACTION, Bundle.EMPTY) }
-    val DISLIKE: SessionCommand by lazy { SessionCommand("org.tegro.yamp.DISLIKE", Bundle.EMPTY) }
+    val DISLIKE: SessionCommand by lazy { SessionCommand(DISLIKE_ACTION, Bundle.EMPTY) }
 
     enum class Kind { DISLIKE, LIKE, UNLIKE }
 
@@ -35,18 +35,51 @@ internal object SessionButtons {
 
     const val LIKE_ACTION = "org.tegro.yamp.LIKE"
     const val LIKED_ACTION = "org.tegro.yamp.LIKED"
+    const val DISLIKE_ACTION = "org.tegro.yamp.DISLIKE"
 
-    /** Which buttons to show, left to right. Pure; unit-tested. */
-    fun kindsFor(track: org.tegro.yamp.domain.media.Track?, liked: Boolean): List<Kind> = when {
+    /**
+     * Which buttons to show, left to right. Pure; unit-tested.
+     *
+     * The heart is offered when [canHeart]: the playing track's own account can favourite tracks (5b, docs/favourites.md §7 and
+     * decision 2: Jellyfin and This device tracks get the same custom action as Yandex ones). "Не нравится" belongs to Yandex
+     * tracks only. A station always has its favourite heart. The default of [canHeart] is the pre-5b rule (a Yandex track).
+     */
+    fun kindsFor(
+        track: org.tegro.yamp.domain.media.Track?,
+        liked: Boolean,
+        canHeart: Boolean = track?.ref?.service == org.tegro.yamp.domain.account.Provider.YANDEX
+    ): List<Kind> = when {
         track == null -> emptyList()
-        // A Jellyfin track has no likes yet (P5): no buttons that would go to a Yandex account
-        track.ref.service == org.tegro.yamp.domain.account.Provider.JELLYFIN || track.ref.service == org.tegro.yamp.domain.account.Provider.LOCAL -> emptyList()
-        track.isRadio -> listOf(if (liked) Kind.UNLIKE else Kind.LIKE)
-        else -> listOf(Kind.DISLIKE, if (liked) Kind.UNLIKE else Kind.LIKE)
+        track.isRadio -> listOf(heartKind(liked))
+        else -> buildList {
+            if (track.ref.service == org.tegro.yamp.domain.account.Provider.YANDEX) add(Kind.DISLIKE)
+            if (canHeart) add(heartKind(liked))
+        }
     }
 
-    fun buttonsFor(context: Context, track: org.tegro.yamp.domain.media.Track?, liked: Boolean): List<CommandButton> =
-        kindsFor(track, liked).map { kind ->
+    private fun heartKind(liked: Boolean) = if (liked) Kind.UNLIKE else Kind.LIKE
+
+    /** What a press of a custom action does to the playing track. */
+    enum class Tap { TOGGLE_LIKE, DISLIKE }
+
+    /**
+     * The press of [action] given the [kinds] offered for the playing track, or null when that track offers no such button (a
+     * stale one on a shade that still draws the previous track's, a command from an app that guessed): nothing then reaches an
+     * account. Pure; unit-tested.
+     */
+    fun tapOf(action: String, kinds: List<Kind>): Tap? = when {
+        isHeart(action) && (Kind.LIKE in kinds || Kind.UNLIKE in kinds) -> Tap.TOGGLE_LIKE
+        action == DISLIKE_ACTION && Kind.DISLIKE in kinds -> Tap.DISLIKE
+        else -> null
+    }
+
+    fun buttonsFor(
+        context: Context,
+        track: org.tegro.yamp.domain.media.Track?,
+        liked: Boolean,
+        canHeart: Boolean = track?.ref?.service == org.tegro.yamp.domain.account.Provider.YANDEX
+    ): List<CommandButton> =
+        kindsFor(track, liked, canHeart).map { kind ->
             val station = track?.isRadio == true
             when (kind) {
                 Kind.DISLIKE -> CommandButton.Builder(CommandButton.ICON_THUMB_DOWN_UNFILLED)
