@@ -1,5 +1,7 @@
 package org.tegro.yamp.presentation.catalog
 
+import org.tegro.yamp.data.favourites.ItemHearts
+import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.provider.FavKind
 import org.tegro.yamp.domain.provider.Page
 
@@ -82,6 +84,24 @@ internal fun groupBrowse(
     val rest = loaded.filter { it.key !in members }
     val all = if (total != null) (total - favourites.size).coerceAtLeast(rest.size) else rest.size
     return GroupedItems(favourites + rest, BrowseGroups(favourites.size, all, own = separate))
+}
+
+/**
+ * What a tap on the heart of [item] does, for an item standing in the «Favourites» group of [account]'s page (5b step 8, decision 7): the
+ * removal of the favourite (`ItemHearts.remove`: explicit, not the header heart's flip by the account's set, which an unread
+ * mirror would turn into an add), or null where there is no
+ * heart: the item's own account's provider cannot favourite its kind (or this very item), or it is no album, artist or playlist. Whether
+ * the item is in the group is the caller's, from the page's [BrowseGroups]; this answers only for those. Pure, memory only.
+ */
+internal fun favouriteHeartAction(item: BrowseItem, account: AccountId, hearts: ItemHearts): (() -> Unit)? {
+    val (kind, ref) = when (item) {
+        is BrowseItem.OfAlbum -> FavKind.ALBUM to item.album.ref
+        is BrowseItem.OfArtist -> FavKind.ARTIST to item.artist.ref
+        is BrowseItem.OfPlaylist -> FavKind.PLAYLIST to item.playlist.ref
+        is BrowseItem.OfGenre -> return null
+    }
+    if (!hearts.canHeart(account, kind, ref)) return null
+    return { hearts.remove(account, ref, kind) }
 }
 
 private val NAME_ORDER: Comparator<BrowseItem> = compareBy(String.CASE_INSENSITIVE_ORDER) { it.name() }

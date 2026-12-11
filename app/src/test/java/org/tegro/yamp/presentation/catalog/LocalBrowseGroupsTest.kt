@@ -8,6 +8,7 @@ import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -153,6 +154,46 @@ class LocalBrowseGroupsTest {
         favourite("Gamma", false)
         f.await("no groups") { vm.stack.value.last().browse!!.groups == null }
         assertEquals(listOf("Alpha", "Beta", "Delta", "Epsilon", "Gamma"), vm.titles())
+    }
+
+    /**
+     * 5b step 8: the heart on a row of the «Favourites» group is the app's own path (`ProviderItemHearts` -> `TrackReactions.toggleFavourite`
+     * -> This device's favourites): a tap removes the favourite, and the page moves the album to «All».
+     */
+    @Test
+    fun theHeartOfAFavouriteRowRemovesItThroughTheAppsPathAndTheAlbumMovesToAll() {
+        val reactions = org.tegro.yamp.data.player.TrackReactions(
+            f.library, org.tegro.yamp.data.repository.RadioRepository(context), MutableStateFlow(org.tegro.yamp.data.player.LinkState.NONE),
+            object : org.tegro.yamp.data.player.DislikeQueue {
+                override fun onTrackDisliked(trackId: String) = org.tegro.yamp.data.player.DislikeUndo(trackId)
+                override fun undoDislike(undo: org.tegro.yamp.data.player.DislikeUndo) = Unit
+            },
+            object : org.tegro.yamp.data.player.ReactionDownloads {
+                override suspend fun remove(trackId: String, by: AccountId?) = Unit
+                override suspend fun download(trackId: String, account: AccountId?) = Unit
+            },
+            { registry.provider(it)?.favorites },
+            { null }
+        )
+        val hearts = org.tegro.yamp.data.favourites.ProviderItemHearts(
+            { registry.provider(it)?.favorites }, { null }, { account, item, kind -> reactions.toggleFavourite(item, kind, account) },
+            { account, item, kind -> reactions.setFavourite(item, kind, account, on = false) }
+        )
+        val vm = catalog()
+        vm.open(CatalogPage.Browse(BrowseKind.ALBUMS, "Albums", AccountId.local()))
+        f.await("the page") { vm.titles() != null }
+        favourite("Gamma", true)
+        f.await("the group") { vm.stack.value.last().browse!!.groups?.favourites == 1 }
+        assertEquals(listOf("Gamma", "Alpha", "Beta", "Delta", "Epsilon"), vm.titles())
+
+        val gamma = vm.stack.value.last().browse!!.items.first()
+        val tap = favouriteHeartAction(gamma, AccountId.local(), hearts)
+        org.junit.Assert.assertNotNull("This device can favourite albums: the row has its heart", tap)
+        tap!!.invoke()
+
+        f.await("Gamma is back in All") { vm.stack.value.last().browse!!.groups == null }
+        assertEquals(listOf("Alpha", "Beta", "Delta", "Epsilon", "Gamma"), vm.titles())
+        assertEquals("the favourite is gone from the device's own set", emptySet<Any>(), runBlocking { provider.favorites.favouriteIds(FavKind.ALBUM).first() })
     }
 
     private companion object {

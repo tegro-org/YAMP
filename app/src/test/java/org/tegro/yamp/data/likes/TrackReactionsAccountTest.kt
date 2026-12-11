@@ -599,6 +599,55 @@ class TrackReactionsAccountTest {
     }
 
     @Test
+    fun theRowHeartOfAFavouritesGroupRemovesEvenWhenTheSetIsNotReadYet() {
+        val written = java.util.concurrent.CopyOnWriteArrayList<String>()
+        // An offline start: the account's set is empty at the tap, yet the page shows the album as a favourite
+        val favourites = SyncedItems(itemSync(setOf(FavKind.ALBUM), written) { null }, setOf(FavKind.ALBUM))
+        val reactions = reactionsOver(favourites)
+        assertEquals(emptySet<MediaRef>(), shownIn(favourites, FavKind.ALBUM))
+
+        reactions.setFavourite(album, FavKind.ALBUM, jellyfinAccount, on = false)
+
+        f.await("removed") { written.size == 1 }
+        assertEquals("an explicit removal, not a flip of the empty set into an add", listOf("ALBUM al7 false"), written.toList())
+        assertEquals(emptySet<MediaRef>(), shownIn(favourites, FavKind.ALBUM))
+    }
+
+    @Test
+    fun theRowHeartRemovalGoesThroughTheSameKindAndRefusalChecks() {
+        val written = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val favourites = SyncedItems(itemSync(setOf(FavKind.ALBUM), written) { null }, setOf(FavKind.ALBUM))
+        val reactions = reactionsOver(favourites)
+        val said = java.util.concurrent.CopyOnWriteArrayList<ProviderError>()
+        val scope = kotlinx.coroutines.CoroutineScope(Dispatchers.Unconfined)
+        scope.launch { reactions.refusals.collect { said += it } }
+
+        reactions.setFavourite(MediaRef("jellyfin@reactions-srv", "playlist", "p1"), FavKind.PLAYLIST, jellyfinAccount, on = false)
+        reactions.setFavourite(album, FavKind.TRACK, jellyfinAccount, on = false)
+
+        assertEquals(listOf<ProviderError>(ProviderError.Unsupported(FavKind.PLAYLIST)), said.toList())
+        assertTrue(written.isEmpty())
+        scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+    }
+
+    @Test
+    fun theHeaderHeartStillFlipsByTheAccountsSetEvenAfterAnExplicitRemoval() {
+        val written = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val favourites = SyncedItems(itemSync(setOf(FavKind.ALBUM), written) { null }, setOf(FavKind.ALBUM))
+        val reactions = reactionsOver(favourites)
+
+        reactions.toggleFavourite(album, FavKind.ALBUM, jellyfinAccount)
+        f.await("added") { written.size == 1 }
+        reactions.setFavourite(album, FavKind.ALBUM, jellyfinAccount, on = false)
+        f.await("removed") { written.size == 2 }
+        reactions.toggleFavourite(album, FavKind.ALBUM, jellyfinAccount)
+        f.await("added again") { written.size == 3 }
+
+        assertEquals(listOf("ALBUM al7 true", "ALBUM al7 false", "ALBUM al7 true"), written.toList())
+        assertEquals(setOf(album), shownIn(favourites, FavKind.ALBUM))
+    }
+
+    @Test
     fun aRefusedAlbumHeartGoesBackAndIsSaidOnce() {
         val favourites = SyncedItems(itemSync(setOf(FavKind.ALBUM), java.util.concurrent.CopyOnWriteArrayList()) { ProviderError.Forbidden }, setOf(FavKind.ALBUM))
         val reactions = reactionsOver(favourites)

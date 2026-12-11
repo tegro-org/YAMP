@@ -37,6 +37,9 @@ import org.tegro.yamp.presentation.catalog.CatalogPage
 import org.tegro.yamp.presentation.catalog.CatalogPageScreen
 import org.tegro.yamp.presentation.catalog.CatalogPageState
 import org.tegro.yamp.presentation.hifi.ArtworkTint
+import org.tegro.yamp.presentation.likes.FakeItemHearts
+import org.tegro.yamp.presentation.media.LocalItemHearts
+import org.tegro.yamp.domain.provider.FavKind
 import org.tegro.yamp.presentation.hifi.HiFiBackdrop
 import org.tegro.yamp.presentation.hifi.LocalArtworkTint
 import org.tegro.yamp.ui.theme.YandexMusicTheme
@@ -55,6 +58,7 @@ class BrowseGroupsScreenshotsTest {
     val compose = createComposeRule()
 
     private val tint = ArtworkTint(Color(0xFF5A3E8C), Color(0xFF2B1B4E))
+    private val hearts = FakeItemHearts(FavKind.entries.toSet())
 
     private val options = RoborazziOptions(
         recordOptions = RoborazziOptions.RecordOptions(resizeScale = 0.5),
@@ -65,7 +69,8 @@ class BrowseGroupsScreenshotsTest {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             YandexMusicTheme {
-                CompositionLocalProvider(LocalArtworkTint provides tint) {
+                // Every account can favourite: the hearts are decided by the group (5b step 8), the pages without a group show none
+                CompositionLocalProvider(LocalArtworkTint provides tint, LocalItemHearts provides hearts) {
                     Box(Modifier.fillMaxSize()) {
                         HiFiBackdrop(tint = tint)
                         content()

@@ -36,6 +36,12 @@ interface ItemHearts {
 
     /** Flips [item]'s favourite in [account] (see `TrackReactions.toggleFavourite`). Albums, artists and playlists; tracks have their own heart. */
     fun toggle(account: AccountId?, item: MediaRef, kind: FavKind)
+
+    /**
+     * Removes [item] from [account]'s favourites whatever the account's set says now (`TrackReactions.setFavourite` with `on = false`):
+     * the heart of a row in a «Favourites» group, which must not add it back when the set is not read yet.
+     */
+    fun remove(account: AccountId?, item: MediaRef, kind: FavKind)
 }
 
 /** [ItemHearts] over the signed-in accounts' providers. */
@@ -43,13 +49,15 @@ interface ItemHearts {
 class ProviderItemHearts internal constructor(
     private val favoritesOf: (AccountId) -> Favorites?,
     private val contextAccount: () -> AccountId?,
-    private val flip: (AccountId, MediaRef, FavKind) -> Unit
+    private val flip: (AccountId, MediaRef, FavKind) -> Unit,
+    private val unfavourite: (AccountId, MediaRef, FavKind) -> Unit
 ) : ItemHearts {
     @Inject
     constructor(registry: ProviderRegistry, accounts: AccountContext, reactions: TrackReactions) : this(
         { registry.provider(it)?.favorites },
         { accounts.current() },
-        { account, item, kind -> reactions.toggleFavourite(item, kind, account) }
+        { account, item, kind -> reactions.toggleFavourite(item, kind, account) },
+        { account, item, kind -> reactions.setFavourite(item, kind, account, on = false) }
     )
 
     private fun favoritesIn(account: AccountId?, kind: FavKind): Favorites? =
@@ -67,6 +75,11 @@ class ProviderItemHearts internal constructor(
         val owner = account ?: contextAccount() ?: return
         flip(owner, item, kind)
     }
+
+    override fun remove(account: AccountId?, item: MediaRef, kind: FavKind) {
+        val owner = account ?: contextAccount() ?: return
+        unfavourite(owner, item, kind)
+    }
 }
 
 /** What a screen shown without the app's providers (a preview, a screenshot test) answers: no heart anywhere. The running app never uses it. */
@@ -74,4 +87,5 @@ internal object NoItemHearts : ItemHearts {
     override fun canHeart(account: AccountId?, kind: FavKind) = false
     override fun favouriteIds(account: AccountId?, kind: FavKind): Flow<Set<MediaRef>> = emptyFlow()
     override fun toggle(account: AccountId?, item: MediaRef, kind: FavKind) = Unit
+    override fun remove(account: AccountId?, item: MediaRef, kind: FavKind) = Unit
 }

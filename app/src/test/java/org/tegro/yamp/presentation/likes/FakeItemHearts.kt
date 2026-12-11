@@ -10,7 +10,7 @@ import org.tegro.yamp.domain.queue.MediaRef
 
 /**
  * What the providers say about the hearts of albums, artists and playlists, for screens: [kinds] are the kinds every account can
- * favourite ([only]: just these accounts), [favourites] the set a heart shows, every flip noted in [toggled] (and applied to the set).
+ * favourite ([only]: just these accounts), [favourites] the set a heart shows, every flip noted in [toggled] and every removal in [removed] (both applied to the set).
  */
 class FakeItemHearts(
     private val kinds: Set<FavKind>,
@@ -19,6 +19,7 @@ class FakeItemHearts(
 ) : ItemHearts {
     val favourites = MutableStateFlow(favourites)
     val toggled = mutableListOf<Triple<AccountId?, MediaRef, FavKind>>()
+    val removed = mutableListOf<Triple<AccountId?, MediaRef, FavKind>>()
 
     override fun canHeart(account: AccountId?, kind: FavKind) = kind in kinds && (only == null || account in only)
 
@@ -28,5 +29,10 @@ class FakeItemHearts(
     override fun toggle(account: AccountId?, item: MediaRef, kind: FavKind) {
         toggled += Triple(account, item, kind)
         favourites.value = if (item in favourites.value) favourites.value - item else favourites.value + item
+    }
+
+    override fun remove(account: AccountId?, item: MediaRef, kind: FavKind) {
+        removed += Triple(account, item, kind)
+        favourites.value = favourites.value - item
     }
 }
