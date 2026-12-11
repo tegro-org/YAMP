@@ -13,6 +13,7 @@ import android.app.Application
 import androidx.work.Configuration
 import org.tegro.yamp.widget.NowPlayingWidgetUpdater
 import dagger.hilt.android.HiltAndroidApp
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @HiltAndroidApp
@@ -43,6 +44,10 @@ class YandexMusicApp : Application(), Configuration.Provider, SingletonImageLoad
 
     @Inject
     lateinit var jellyfinImageAuth: org.tegro.yamp.data.provider.jellyfin.JellyfinImageAuth
+
+    /** The offline mix queue gets its new name once (5a-6); built off the main thread. */
+    @Inject
+    lateinit var offlineMixMigration: dagger.Lazy<org.tegro.yamp.data.player.OfflineMixMigration>
 
     /** Local files: the scan at start, on a mount, on a media change hint and daily (docs/phase-4d-local-files.md §5). */
     @Inject
@@ -98,6 +103,9 @@ class YandexMusicApp : Application(), Configuration.Provider, SingletonImageLoad
         bluetoothAutoplay.start()
         jellyfinPlayReporting.start()
         localTriggers.start()
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO).launch {
+            runCatching { offlineMixMigration.get().run() }
+        }
     }
 }
 

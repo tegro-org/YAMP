@@ -147,6 +147,28 @@ class JellyfinLibraryTest {
         assertTrue("an answer clears the banner", library.reachable.value)
     }
 
+    /** A download's refresh (docs/downloads.md, all-or-nothing): the copy kept for an unreachable server is never "fresh". */
+    @Test
+    fun aFreshReadNeverComesFromTheCopyKeptForAnUnreachableServer() = runTest {
+        val library = JellyfinLibrary(api, "u", mappers, cache)
+        val playlistId = result("playlists.json").items.single().id
+        val albumId = result("items-albums.json").items.first { it.name == "YAMP Test FLAC" }.id
+        library.playlist(playlistId)
+        library.album(albumId)
+        library.folderTracks(albumId)
+
+        api.down = IOException("connection refused")
+        // The ordinary read serves the last visit, as before
+        assertTrue(library.playlist(playlistId) is Outcome.Ok)
+        // The refresh's does not: a stale list lacking a newer track must not read as the server's list
+        assertEquals(Outcome.Err(ProviderError.Network), library.playlist(playlistId, fresh = true))
+        assertEquals(Outcome.Err(ProviderError.Network), library.album(albumId, fresh = true))
+        assertEquals(Outcome.Err(ProviderError.Network), library.folderTracks(albumId, fresh = true))
+
+        api.down = null
+        assertTrue(library.playlist(playlistId, fresh = true) is Outcome.Ok)
+    }
+
     @Test
     fun anUnreachableServerWithNothingKeptIsANetworkError() = runTest {
         api.down = IOException("connection refused")

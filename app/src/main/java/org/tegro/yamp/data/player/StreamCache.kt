@@ -28,6 +28,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.tegro.yamp.data.cache.StoredTrackDao
 import org.tegro.yamp.domain.provider.ResolvedStream
+import org.tegro.yamp.domain.provider.StreamQuality
 import org.tegro.yamp.domain.repository.SettingsRepository
 import java.io.File
 import java.io.InputStream
@@ -401,6 +402,9 @@ class StreamCache internal constructor(
     /** The index is built: nothing is saved ahead before, it would not know what it holds. */
     val indexReady: Boolean get() = index.loaded
 
+    /** Ticks when the set of complete cached tracks changes (5a-6): a row greyed offline asks [hasPlayable] again. In memory only. */
+    val version: kotlinx.coroutines.flow.StateFlow<Int> get() = index.version
+
     /**
      * The free-space floor: a track is saved ahead only while [expectedBytes] more would leave [MIN_FREE_BYTES] free,
      * at every cache size. The track being played still fills its own entry. Not for the main thread (it asks the disk).
@@ -498,6 +502,26 @@ class StreamCache internal constructor(
 
     /** A whole stream fetched into [part] (the keeper's converted tracks) goes into the cache under its key: [importPart] with no reader. */
     internal fun importWhole(stream: ResolvedStream, part: File, length: Long): Boolean = importPart(stream, part, length) { }
+
+    /**
+     * A file that was a download goes into the cache (docs/downloads.md, GC: an implicit loss), as the bytes the network sent:
+     * [file] is plain, complete and was fetched as [quality] (`codec-bitrate` or `direct` …) of [trackId]; it is kept under
+     * [account]'s key, with what the track is. Never a Yandex FLAC (the caller's rule: that file's key is null). A copy, so
+     * the download file stays for the caller to delete. Not with the cache off or smaller than the file; false then, and
+     * when the write fails. The entry carries a stream with no decryption and no link of its own: it plays from the cache.
+     * Takes the cache's lock: on IO, never the main thread.
+     */
+    fun importExisting(account: String, trackId: String, quality: String, file: File, snapshot: TrackSnapshot?): Boolean {
+        val key = key(account, trackId, quality)
+        val parsed = quality.substringBefore(':').let { base ->
+            val dash = base.lastIndexOf('-')
+            val kbps = if (dash > 0) base.substring(dash + 1).toIntOrNull() else null
+            if (kbps != null) StreamQuality(base.substring(0, dash), kbps) else null
+        }
+        snapshot?.let { setSnapshot(account, trackId, it) }
+        val stream = ResolvedStream(uri = IMPORTED_URI + Uri.encode(trackId), quality = parsed, cacheKey = key)
+        return importPart(stream, file, file.length()) { }
+    }
 
     /**
      * A converted stream's complete [part] goes into the cache under its key (one writer, its length known), with the
@@ -849,6 +873,9 @@ class StreamCache internal constructor(
 
     companion object {
         private const val KB = 1024L
+
+        /** The link kept with an entry made from a file: the bytes are all in the cache, so it is never requested. */
+        private const val IMPORTED_URI = "https://imported.yamp.invalid/"
         private const val MB = 1024L * 1024L
 
         /** Saving ahead stops when it would leave less than this free, at every cache size (D-A as revised, 2026-12-01). */

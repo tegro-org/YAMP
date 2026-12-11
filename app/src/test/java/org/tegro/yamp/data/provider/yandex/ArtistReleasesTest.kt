@@ -14,6 +14,10 @@ import org.tegro.yamp.data.dto.PagerDto
 import org.tegro.yamp.data.provider.yandex.repository.ARTIST_MAX_PAGES
 import org.tegro.yamp.data.provider.yandex.repository.allArtistAlbums
 import org.tegro.yamp.data.provider.yandex.repository.withAllReleases
+import org.tegro.yamp.data.provider.yandex.repository.withAllReleasesStrict
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 
 /** `brief-info` lists only a few releases: the whole discography is read page by page. */
 class ArtistReleasesTest {
@@ -81,5 +85,45 @@ class ArtistReleasesTest {
         val page = json.decodeFromString<ArtistAlbumsDto>("""{"pager":{"page":0,"perPage":56,"total":56},"albums":[{"id":2806}]}""")
         assertEquals(56, page.pager?.total)
         assertEquals(listOf(2806), ids(page.albums))
+    }
+
+    // --- a refresh must not read a cut-short list as the whole discography (docs/downloads.md, all-or-nothing) ---
+
+    @Test
+    fun `a list the counts call short and the paging cannot fill is not whole, and the listing stays`() = runBlocking {
+        // The service counts 56 releases, brief-info lists 2, the pages come back empty: the old read kept the 2 as the answer
+        val (full, whole) = brief(own = 56, also = 1).withAllReleasesStrict(pages("d"), pages("a"))
+        assertEquals(listOf(1, 2), ids(full.albums))
+        assertFalse(whole)
+    }
+
+    @Test
+    fun `a list that stops short of its count is not whole even when the paging ended`() = runBlocking {
+        val (full, whole) = brief(own = 5, also = 1).withAllReleasesStrict(pages("d", answer(5, 3, 2, 1)), pages("a"))
+        assertEquals(listOf(3, 2, 1), ids(full.albums))
+        assertFalse(whole)
+    }
+
+    @Test
+    fun `a list read to its count is whole`() = runBlocking {
+        val (full, whole) = brief(own = 3, also = 1).withAllReleasesStrict(pages("d", answer(3, 3, 2, 1)), pages("a"))
+        assertEquals(listOf(3, 2, 1), ids(full.albums))
+        assertTrue(whole)
+    }
+
+    @Test
+    fun `a list that hits the page cap is not whole`() = runBlocking {
+        val (_, whole) = brief(own = null, also = 1).withAllReleasesStrict({ page -> answer(100_000, page) }, pages("a"))
+        assertFalse(whole)
+    }
+
+    @Test
+    fun `any page that fails fails the whole read`() = runBlocking {
+        try {
+            brief(own = 56, also = 1).withAllReleasesStrict({ page -> if (page == 1) throw java.io.IOException("cut") else answer(56, 5 + page) }, pages("a"))
+            fail("a failed page must not give a shorter list")
+        } catch (e: java.io.IOException) {
+            assertEquals("cut", e.message)
+        }
     }
 }

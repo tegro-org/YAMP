@@ -82,7 +82,15 @@ class SoundModeTest {
         val dir = File(context.filesDir, "tracks").apply { mkdirs() }
         File(dir, "$trackId.mp3").writeBytes(ByteArray(16))
         File(dir, "$trackId.quality").apply { if (quality != null) writeText(quality) else delete() }
-        return TrackDownloadManager(context, client) // indexes the folder as it starts
+        val index = org.tegro.yamp.data.download.inMemoryDownloadIndex(context)
+        val downloads = TrackDownloadManager(context, client, index = index)
+        // The backfill indexes what is in the folder, as the app does at its start
+        runBlocking {
+            org.tegro.yamp.data.download.backfillOf(
+                index, downloads, org.tegro.yamp.data.download.FakeLikes(), org.tegro.yamp.data.download.FakeDownloadAccounts()
+            ).run()
+        }
+        return downloads
     }
 
     @Test

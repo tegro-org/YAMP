@@ -134,7 +134,9 @@ class PlaybackController @Inject internal constructor(
     /** Which Yandex accounts have no Plus (D101): nothing of theirs starts, and what plays pauses. */
     private val plusGate: org.tegro.yamp.data.account.PlusGate = org.tegro.yamp.data.account.PlusGate.None,
     /** Where the keeper saves the queue ahead of the next track (docs/playback-cache.md, "Prefetch"). */
-    private val aheadCache: AheadCache = AheadCache.None
+    private val aheadCache: AheadCache = AheadCache.None,
+    /** What each account has downloaded: its offline mix holds its own cache and downloads (docs/downloads.md, "The offline mix"). */
+    private val offlineDownloads: org.tegro.yamp.data.download.OfflineDownloads = org.tegro.yamp.data.download.OfflineDownloads.None
 ) {
     /** The account context's API (the active queue's account, D56): My Wave and its tuning. */
     private val api: YandexMusicApi get() = clients.api(contextAccount)
@@ -396,9 +398,6 @@ class PlaybackController @Inject internal constructor(
     /** The queue and entry the music left; [wave] when it was My Wave that was asked for. */
     private class ReturnPoint(val queueId: Long?, val leftEntryId: Long?, val wave: Boolean)
 
-    /** The app-made queue the offline mix plays in, so the queue the music left stays as it was (D35). */
-    private var offlineMixQueueId: Long? = null
-
     /**
      * Fills the Playback cache with the queue ahead, for every provider, while the music plays: one track at a time, the
      * stream the player would open on this network (docs/playback-cache.md, "Prefetch"). It runs only while the playing
@@ -498,27 +497,28 @@ class PlaybackController @Inject internal constructor(
         get() = mixAccountOf(active?.cursorTrack) ?: jellyfinQueueAccount() ?: contextAccount
 
     /**
-     * The account [track] plays under: the queue's, except in the offline mix, which holds tracks of every signed-in
-     * account's cache (docs/playback-cache.md, "Offline mix") and plays each through its own.
+     * The account [track] plays under: the queue's, except an entry of an offline mix that the mix's own account cannot hold
+     * ([mixAccountOf]).
      */
     private fun accountOf(track: Track): AccountId? = mixAccountOf(track) ?: playbackAccount
 
     /**
-     * In the offline mix only: the account whose cache holds [track] — a Jellyfin track's server account, a Yandex
-     * track's context account unless only another Yandex account has it cached. Null elsewhere. Memory only.
+     * In the offline mix only: a mix holds its own account's tracks (D84), which play under it — also for a Jellyfin user whose
+     * server has other users: null there, the queue's account decides. What the queue's account cannot hold (an older mix queue that many accounts shared:
+     * another service's track) keeps the guess it always had: a Jellyfin track's server account, a Yandex track's context account
+     * unless only another Yandex account has it cached. Null elsewhere. Memory only.
      */
     private fun mixAccountOf(track: Track?): AccountId? {
-        if (track == null || active?.queue?.origin != OFFLINE_MIX_ORIGIN) return null
+        val queue = active?.queue
+        if (track == null || queue?.origin != OFFLINE_MIX_ORIGIN) return null
+        val owner = queue.account?.let(::AccountId)?.takeIf { !isYandex(it) && accountContext.signedInAnyProvider(it.value) }
+        if (owner != null && fits(track, owner.value)) return null
         accountContext.accountOf(track.ref)?.let { return it }
         val own = contextAccount
         val id = track.idString
         if (own != null && playbackCache.hasPlayable(own.value, id)) return own
         return yandexAccounts().firstOrNull { playbackCache.hasPlayable(it.value, id) } ?: own
     }
-
-    /** The signed-in accounts of every service, the context account first: whose caches the offline mix reads. */
-    private fun signedInAccounts(): List<AccountId> =
-        (listOfNotNull(contextAccount) + yandexAccounts() + accountContext.otherAccounts().map { it.first }).distinct()
 
     private fun yandexAccounts(): List<AccountId> = authRepository.getAllAccounts().map { it.accountId() }
 
@@ -2735,13 +2735,16 @@ class PlaybackController @Inject internal constructor(
         }
     }
 
-    /** What the offline mix plays: a complete cached track of any signed-in account that is named, or a download. */
-    private fun deviceHasMusic(): Boolean =
-        cachedMixTracks().isNotEmpty() || libraryTracks.any { preloadManager.hasPlayableCopy(it.idString) }
+    /** What [account]'s offline mix plays: a complete cached track of its own that is named, or a download of its own. Memory only. */
+    private fun deviceHasMusic(account: AccountId? = mixOwner()): Boolean = account != null &&
+        (cachedMixTracks(account).isNotEmpty() || offlineDownloads.idsOf(account).any { preloadManager.hasPlayableCopy(it) })
 
-    /** The complete tracks of every signed-in account's cache that can be shown (a snapshot names them). Memory only. */
-    private fun cachedMixTracks(): List<CachedTrack> =
-        signedInAccounts().flatMap { account -> playbackCache.completeTracks(account.value, soundCompatible(account)) }.filter { it.snapshot != null }
+    /** The complete tracks of [account]'s own cache that can be shown (a snapshot names them). Memory only. */
+    private fun cachedMixTracks(account: AccountId): List<CachedTrack> =
+        playbackCache.completeTracks(account.value, soundCompatible(account)).filter { it.snapshot != null }
+
+    /** The account whose mix plays for the queue that is playing: its own account (a Jellyfin or Yandex queue's), else the context. */
+    private fun mixOwner(): AccountId? = jellyfinQueueAccount() ?: contextAccount
 
     private fun upcomingTracks(): List<Track> = active?.let { it.tracks.drop(it.cursorIndex + 1) }.orEmpty()
 
@@ -2924,27 +2927,42 @@ class PlaybackController @Inject internal constructor(
         return playbackCache.hasPlayable(account?.value, track.idString, soundCompatible(account))
     }
 
-    /**
-     * No connection and the queue has nothing more on the device: the complete cached tracks of every signed-in
-     * account (what has not been heard first), then the downloads, shuffled, in a queue of their own so the one the
-     * music left stays as it was. With nothing at all the music waits for the connection.
-     */
-    /** The banner's «Слушать скачанное»: the same mix the automatic fallback uses, asked for explicitly. */
+    /** The banner's «Скачанные»: the same mix the automatic fallback uses, of the current account, asked for explicitly. */
     fun playOfflineMix() = queueOp {
-        playOfflineMixNow(ReturnPoint(active?.queue?.id, active?.cursorEntry?.entryId, wave = false))
+        playOfflineMixNow(ReturnPoint(active?.queue?.id, active?.cursorEntry?.entryId, wave = false), announce = false)
     }
 
+    /**
+     * A tap on [account]'s offline mix row in the queue list: its mix, filled with what is offline now, and nothing to return
+     * to — the music stays in it until the user leaves it.
+     */
+    fun playOfflineMixOf(account: AccountId) = queueOp {
+        playOfflineMixNow(null, owner = account, announce = false)
+    }
+
+    /**
+     * No connection and the queue has nothing more on the device: the offline mix of the account of the queue that was playing
+     * (docs/downloads.md, "The offline mix"): its own complete cached tracks (what has not been heard first), then its
+     * downloads, shuffled, in the mix queue that account owns, so the queue the music left stays as it was. With nothing of the
+     * account's own the music waits for the connection; no other account's music plays instead.
+     *
+     * [leaving] is the place to go back to once the connection is good (null: the mix was picked from the queue list and has
+     * none); [owner] the account whose mix it is (default: the playing queue's, the wave's account for the wave); [announce]
+     * says whose mix plays, for the automatic fallback.
+     */
     private suspend fun playOfflineMixNow(
-        leaving: ReturnPoint,
-        emptyMessage: Int = R.string.msg_offline_no_downloads,
-        playingMessage: Int? = null
+        leaving: ReturnPoint?,
+        emptyMessage: Int = R.string.msg_offline_mix_empty,
+        playingMessage: Int? = null,
+        owner: AccountId? = if (leaving?.wave == true) contextAccount else mixOwner(),
+        announce: Boolean = true
     ) {
-        val reserved = OfflineMix.playOrder(cachedMixTracks()) { it in recentPlayedTrackIds }
-            .mapNotNull { entry -> entry.snapshot?.let(OfflineMix::trackOf) }
-            .filterNot { preloadManager.hasPlayableCopy(it.idString) }
-        val downloaded = libraryTracks.filter { preloadManager.hasPlayableCopy(it.idString) }.shuffled()
-        val mix = (reserved + downloaded).distinctBy { it.idString }
-        if (mix.isEmpty()) {
+        val mix = if (owner == null) emptyList() else OfflineMix.mixOf(
+            OfflineMix.playOrder(cachedMixTracks(owner)) { it in recentPlayedTrackIds }.mapNotNull { entry -> entry.snapshot?.let(OfflineMix::trackOf) },
+            offlineDownloads.tracksOf(owner),
+            preloadManager::hasPlayableCopy
+        )
+        if (owner == null || mix.isEmpty()) {
             _isStarting.value = false
             waitingForConnection = true
             playerRepository.pause()
@@ -2952,12 +2970,11 @@ class PlaybackController @Inject internal constructor(
             return
         }
         playingMessage?.let { showMessage(context.getString(it)) }
-        // Coming from a mix already, the place to go back to stays what it was
-        val point = returnPoint ?: leaving
-        val mixId = offlineMixQueueId?.takeIf { id -> queueManager.queues.value.any { it.queue.id == id } }
-            ?: queueManager.queues.value.firstOrNull { it.queue.origin == OFFLINE_MIX_ORIGIN }?.queue?.id
-            ?: queueManager.create(context.getString(R.string.queue_offline_mix_name), account = accountForNew).id
-        offlineMixQueueId = mixId
+        // Coming from a mix already, the place to go back to stays what it was; a mix picked from the list has none
+        val point = leaving?.let { returnPoint ?: it }
+        val mixId = OfflineMix.queueOf(queueManager.queues.value, owner.value)?.queue?.id
+            ?: queueManager.create(context.getString(R.string.queue_offline_mix_name), account = owner.value).id
+        if (announce && active?.queue?.id != mixId) showMessage(context.getString(R.string.msg_offline_mix_playing, accountContext.nameOf(owner) ?: owner.id))
         if (active?.queue?.id != mixId) queueManager.switchTo(mixId, progress.value.takeIf { active != null && liveStation.value == null })
         playFromNow(mix, OFFLINE_MIX_ORIGIN, mix.first().idString, crossfade = true, startPositionMs = 0L)
         returnPoint = point
@@ -2975,7 +2992,8 @@ class PlaybackController @Inject internal constructor(
         playOfflineMixNow(
             ReturnPoint(null, null, wave = true),
             emptyMessage = R.string.msg_wave_stuck_nothing_new,
-            playingMessage = R.string.msg_wave_stuck_saved
+            playingMessage = R.string.msg_wave_stuck_saved,
+            announce = false
         )
     }
 

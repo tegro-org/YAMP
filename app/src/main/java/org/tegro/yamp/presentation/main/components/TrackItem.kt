@@ -52,6 +52,7 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import org.tegro.yamp.R
 import org.tegro.yamp.domain.media.Track
+import org.tegro.yamp.domain.queue.service
 import org.tegro.yamp.presentation.common.coverUri
 import org.tegro.yamp.presentation.hifi.HiFi
 import org.tegro.yamp.presentation.hifi.HiFiType
@@ -88,7 +89,11 @@ fun TrackItem(
     val context = LocalContext.current
     // A local file on a volume that is not connected (D96): dimmed, its volume named on the second line
     val absent = org.tegro.yamp.presentation.sources.LocalAbsentVolumes.current.let { track.absentVolumeOrNull(it) }
-    val dim = absent != null || !track.available
+    // 5a-6: the badge and the offline grey come from the in-memory sets, for any provider but This device
+    val mark = rememberTrackMark(track, account)
+    val downloaded = isDownloaded || mark.downloaded
+    val offlineGrey = mark.greyed
+    val dim = absent != null || !track.available || offlineGrey
 
     Row(
         modifier = Modifier
@@ -152,7 +157,7 @@ fun TrackItem(
             }
         }
 
-        if (isDownloaded) {
+        if (downloaded) {
             Icon(
                 imageVector = Icons.Rounded.DownloadDone,
                 tint = Color.White.copy(alpha = 0.62f),
@@ -168,6 +173,7 @@ fun TrackItem(
             Box(
                 modifier = Modifier
                     .size(44.dp)
+                    .alpha(if (offlineGrey) DIM_ALPHA else 1f)
                     .hifiPress(onToggleLike, pressedScale = 0.9f)
                     .semantics { contentDescription = likeDescription },
                 contentAlignment = Alignment.Center
@@ -202,6 +208,38 @@ fun TrackItem(
 }
 
 private const val DIM_ALPHA = 0.42f
+
+/**
+ * What a track row marks (5a-6): [downloaded] ids get the badge; while [offline] a row that is neither downloaded nor complete in the
+ * Playback cache ([inCache], from memory) is greyed. A new value is made when the downloaded set, the cache's set or the link changes.
+ */
+@androidx.compose.runtime.Immutable
+class TrackMarkState(
+    val downloaded: Set<String>,
+    val offline: Boolean,
+    val cacheTick: Int,
+    val inCache: (org.tegro.yamp.domain.queue.TrackRef, org.tegro.yamp.domain.account.AccountId?) -> Boolean
+)
+
+val LocalTrackMarks = androidx.compose.runtime.compositionLocalOf<TrackMarkState?> { null }
+
+/** What one row marks: the badge, and the grey of a row that cannot play offline. */
+class TrackMark(val downloaded: Boolean, val greyed: Boolean)
+
+/**
+ * The badge and the offline grey of [track] (docs/downloads.md, "Badge"): downloads only get the icon, never This device; offline, a row
+ * that is neither downloaded nor complete in the Playback cache is greyed. Reads memory only.
+ */
+@Composable
+fun rememberTrackMark(track: Track, account: org.tegro.yamp.domain.account.AccountId?): TrackMark {
+    val marks = LocalTrackMarks.current
+    if (marks == null || track.ref.service == org.tegro.yamp.domain.account.Provider.LOCAL) return NoMark
+    val downloaded = track.ref.id in marks.downloaded
+    val greyed = marks.offline && !downloaded && !marks.inCache(track.ref, account)
+    return if (downloaded || greyed) TrackMark(downloaded, greyed) else NoMark
+}
+
+private val NoMark = TrackMark(downloaded = false, greyed = false)
 
 private fun Track.absentVolumeOrNull(absent: Map<String, String>): String? = org.tegro.yamp.presentation.sources.absentVolumeOf(ref, absent)
 

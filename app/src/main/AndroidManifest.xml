@@ -156,6 +156,11 @@
             android:name=".widget.WidgetActionReceiver"
             android:exported="false" />
 
+        <!-- The download notification's Cancel: stops every download after the file in progress, keeps what is downloaded -->
+        <receiver
+            android:name=".data.download.DownloadStopReceiver"
+            android:exported="false" />
+
         <!-- Headset/Bluetooth Play after the process died: resumes the saved session -->
         <receiver
             android:name="androidx.media3.session.MediaButtonReceiver"

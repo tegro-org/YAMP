@@ -3,6 +3,7 @@ package org.tegro.yamp.data.account
 import org.tegro.yamp.data.queue.QueueManager
 import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.account.accountId
+import org.tegro.yamp.domain.account.toProviderAccount
 import org.tegro.yamp.domain.model.UserAccount
 import org.tegro.yamp.domain.repository.AuthRepository
 import kotlinx.coroutines.flow.Flow
@@ -71,6 +72,12 @@ class AccountContext @Inject constructor(
     fun otherAccounts(): List<Pair<AccountId, String>> =
         jellyfin?.accounts?.value.orEmpty().map { it.id to it.serverName.ifBlank { "Jellyfin" } } +
             listOfNotNull(local?.account()?.let { it.id to it.displayName })
+
+    /** What the pages and the queue list call [account]: a Yandex account's name, a Jellyfin account's "user · server"; null when it is not signed in. */
+    fun nameOf(account: AccountId): String? =
+        authRepository.getAllAccounts().firstOrNull { it.accountId() == account }?.toProviderAccount()?.displayName
+            ?: jellyfin?.accounts?.value?.firstOrNull { it.id == account }?.toProviderAccount()?.displayName
+            ?: local?.account()?.takeIf { it.id == account }?.displayName
 
     /** [account] when it is a signed-in account; a queue of a signed-out one gives no context (D62). */
     fun signedIn(account: String?): AccountId? =

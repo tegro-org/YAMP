@@ -23,7 +23,15 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.tegro.yamp.data.cache.DownloadOriginEntity
+import org.tegro.yamp.data.cache.Downloads
+import org.tegro.yamp.data.download.AccountDownloads
 import org.tegro.yamp.data.download.DownloadQueueState
+import org.tegro.yamp.data.download.DownloadedGroup
+import org.tegro.yamp.data.download.ItemPhase
+import org.tegro.yamp.data.download.ItemState
+import org.tegro.yamp.presentation.main.components.LocalTrackMarks
+import org.tegro.yamp.presentation.main.components.TrackMarkState
 import org.tegro.yamp.data.network.DownloadProgressInfo
 import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.media.ArtistBrief
@@ -183,9 +191,6 @@ class OnePageScreenshotsTest {
     fun likedFailed() { showPage(likedState().copy(tracks = null, liked = null, isLoading = false, failed = true)); snap("one_liked_failed") }
 
     @Test
-    fun downloaded() { showPage(downloadedState(tracks.filter { it.ref.id in saved }), ViewMode.GRID); snap("one_downloaded") }
-
-    @Test
     fun downloadedEmpty() { showPage(downloadedState(emptyList())); snap("one_downloaded_empty") }
 
     @Test
@@ -229,4 +234,107 @@ class OnePageScreenshotsTest {
         )
         snap("one_playlists")
     }
+
+    // region 5a-6, steps 7-8 (boards `p5-dld-*`, `p5-offline-*`): the Downloaded page by sections, an item and the Liked page offline
+
+    private fun album(id: String, title: String, artist: String, vararg n: Int) = DownloadedGroup(
+        DownloadOriginEntity(id.hashCode().toLong(), rock.value, Downloads.ALBUM, "yandex:album:$id", null, title, artist, null, 0L),
+        null, n.map { tracks[it] }
+    )
+
+    private fun running(group: DownloadedGroup, done: Int, total: Int) = DownloadedGroup(
+        group.origin,
+        ItemState(group.origin, total, done, total - done, 0, 0, ItemPhase.RUNNING, firstRunEnded = false), group.tracks
+    )
+
+    private fun sectionsState(account: AccountId = rock, likes: List<Track> = tracks.take(8)) = CatalogPageState(
+        page = page(BrowseKind.DOWNLOADED, "Downloaded", account), tracks = likes, liked = likes, isLoading = false, hearts = account == rock,
+        downloaded = AccountDownloads(
+            songs = listOf(tracks[10], tracks[11]),
+            groups = listOf(
+                album("a", "Night Drive", "Lumen Lane", 0, 1),
+                running(album("b", "Tidewater", "Harbor Lights", 3), 4, 9),
+                DownloadedGroup(
+                    DownloadOriginEntity(7, rock.value, Downloads.ARTIST, "yandex:artist:9", null, "Мельница", null, null, 0L), null, listOf(tracks[8], tracks[9])
+                ),
+                DownloadedGroup(
+                    DownloadOriginEntity(8, rock.value, Downloads.PLAYLIST, "yandex:playlist:7", null, "Road trip", null, null, 0L),
+                    ItemState(DownloadOriginEntity(8, rock.value, Downloads.PLAYLIST, "yandex:playlist:7", null, "Road trip", null, null, 0L), 42, 12, 30, 0, 0, ItemPhase.RUNNING, false),
+                    listOf(tracks[10])
+                )
+            )
+        )
+    )
+
+    @Test
+    fun downloadedSectionsYandex() {
+        showPage(sectionsState().copy(tracks = tracks.take(9), liked = tracks.take(9)))
+        snap("downloaded_yandex")
+    }
+
+    @Test
+    fun downloadedSectionsJellyfin() {
+        val folder = DownloadedGroup(
+            DownloadOriginEntity(5, home.value, Downloads.FOLDER, "jellyfin@srv1:folder:f1", null, "Pink Floyd", null, null, 0L), null, listOf(tracks[4], tracks[5])
+        )
+        val partial = DownloadedGroup(
+            DownloadOriginEntity(6, home.value, Downloads.ALBUM, "jellyfin@srv1:album:a1", null, "Paper Lanterns", "The Quiet Coast", null, 0L),
+            ItemState(DownloadOriginEntity(6, home.value, Downloads.ALBUM, "jellyfin@srv1:album:a1", null, "Paper Lanterns", "The Quiet Coast", null, 0L), 12, 11, 0, 1, 0, ItemPhase.IDLE, true),
+            listOf(tracks[2])
+        )
+        showPage(
+            CatalogPageState(
+                page = page(BrowseKind.DOWNLOADED, "Downloaded", home), tracks = tracks.take(6), liked = tracks.take(6), isLoading = false, serverName = "Home Media",
+                downloaded = AccountDownloads(emptyList(), listOf(folder, partial))
+            ),
+            ids = tracks.map { it.ref.id }.toSet()
+        )
+        snap("downloaded_jellyfin")
+    }
+
+    @Test
+    @Config(qualifiers = "w915dp-h412dp-land-xhdpi")
+    fun downloadedSectionsLandscape() { showPage(sectionsState(likes = tracks.take(8))); snap("downloaded_land") }
+
+    @Test
+    @Config(qualifiers = "w1760dp-h720dp-land-mdpi")
+    fun downloadedSectionsHeadUnit() { showPage(sectionsState(likes = tracks.take(8))); snap("downloaded_head") }
+
+    /** «Все» of the Likes section: the whole list of liked songs that have a file, as any track list. */
+    @Test
+    fun downloadedLikesAll() {
+        showPage(CatalogPageState(page = page(BrowseKind.DOWNLOADED_LIKES, "Likes", rock), tracks = tracks.take(9), liked = tracks, isLoading = false, hearts = true))
+        snap("downloaded_likes_all")
+    }
+
+    private fun showOffline(state: CatalogPageState, downloaded: Set<String>, inCache: Set<String>) = show {
+        CompositionLocalProvider(
+            LocalTrackMarks provides TrackMarkState(downloaded, offline = true, cacheTick = 0, inCache = { ref, _ -> ref.id in inCache })
+        ) {
+            CatalogPageScreen(state, "0", false, liked, 0.dp, actions, accountTags = tags)
+        }
+    }
+
+    /** Offline: badged = downloaded, plain = complete in the Playback cache, greyed = not on the device (board `p5-offline-liked`). */
+    @Test
+    fun offlineLiked() {
+        showOffline(likedState(list = tracks.take(8)), downloaded = setOf("0", "1", "4"), inCache = setOf("2"))
+        snap("downloaded_offline_liked")
+    }
+
+    /** Offline: the downloaded album opened from the Downloaded page: its full list, the failed song greyed (board `p5-dld-album-offline`). */
+    @Test
+    fun offlineAlbum() {
+        val list = tracks.take(8)
+        val album = org.tegro.yamp.domain.media.Album(
+            MediaRef(MediaRef.PROVIDER_YANDEX, "album", "a"), "Paper Lanterns", listOf(ArtistBrief(null, "The Quiet Coast")), null, 2019, list.size, list
+        )
+        showOffline(
+            CatalogPageState(page = CatalogPage.Album("a", "Paper Lanterns", rock), album = album, isLoading = false),
+            downloaded = setOf("0", "1", "2", "3", "4", "5", "7"), inCache = emptySet()
+        )
+        snap("downloaded_offline_album")
+    }
+
+    // endregion
 }

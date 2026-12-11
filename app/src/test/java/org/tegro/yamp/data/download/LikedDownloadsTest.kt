@@ -9,6 +9,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -117,6 +118,12 @@ class LikedDownloadsTest {
 
     private lateinit var downloads: TrackDownloadManager
     private lateinit var liked: LikedDownloads
+    private lateinit var items: ItemDownloads
+    private lateinit var index: DownloadIndex
+    private lateinit var cleanup: DownloadCleanup
+    private val accounts = FakeDownloadAccounts()
+    private val playbackCache = FakeCache()
+    private val savedLikes = LikesReader { account -> LikesRead.Ok(f.library.likedIdsFlow(account).first()) }
 
     @Before
     fun setUp(): Unit = runBlocking {
@@ -125,10 +132,17 @@ class LikedDownloadsTest {
         prefs.edit().clear().commit()
         f.clean()
         likes(a = listOf("1", "3"), b = listOf("2", "3"))
-        downloads = TrackDownloadManager(context, OkHttpClient.Builder().addInterceptor(files).build())
+        index = inMemoryDownloadIndex(context)
+        downloads = TrackDownloadManager(context, OkHttpClient.Builder().addInterceptor(files).build(), index = index)
+        accounts.yandex = listOf(f.idA, f.idB)
+        cleanup = cleanupOf(index, downloads, savedLikes, accounts, playbackCache, leaving = activity::isLeaving)
+        items = ItemDownloads(
+            index, downloads, cleanup, activity, accounts, plusGate, resolver, f.registry, f.jellyfinClients,
+            ItemExpansion { null }, settings, PlaybackGate.Open, { true }, { }
+        )
         liked = LikedDownloads(
-            f.library, f.auth, f.accountContext, downloads, resolver, soundMode, f.registry, f.jellyfinClients, settings,
-            plusGate, activity
+            f.library, f.auth, f.accountContext, downloads, resolver, soundMode, f.registry, settings,
+            plusGate, activity, index, cleanup, items
         )
     }
 
@@ -161,7 +175,8 @@ class LikedDownloadsTest {
         File(tracksDir, "$id.mp3").writeBytes(byteArrayOf(1, 2, 3))
         quality?.let { File(tracksDir, "$id.quality").writeText(it) }
         owner?.let { File(tracksDir, "$id.owner").writeText(it) }
-        downloads.refresh()
+        // What was there before this build: the backfill indexes it as the app does at its start
+        runBlocking { backfillOf(index, downloads, savedLikes, accounts).run() }
     }
 
     // Row 16
@@ -260,40 +275,33 @@ class LikedDownloadsTest {
         assertEquals("a refusal is no failure to retry", 0, done.failed)
     }
 
-    // Per account: progress and "Cancel"
+    // Per item: progress, phase and Stop
 
     @Test
-    fun progressIsPerAccountAndTheOtherOneWaitsForItsTurn() = runBlocking {
-        val seen = mutableListOf<RunProgress>()
-        onResolve = { _, _ -> seen += activity.run.value!! }
-        val request = manual()
-        liked.run(request)
+    fun progressAndPhaseAreReadPerItemAndTheOtherOneWaitsForItsTurn() = runBlocking {
+        val seen = mutableListOf<Map<String, ItemState>>()
+        onResolve = { _, _ -> seen += items.itemsNow().associateBy { it.origin.account } }
+        liked.run(manual())
 
-        val a = seen.map { it.accounts.getValue(f.idA.value) }
-        val b = seen.map { it.accounts.getValue(f.idB.value) }
-        // 1 (A), 3 (shared), 2 (B)
-        assertEquals(listOf(0 to true, 1 to true, 2 to false), a.map { it.done to it.active })
-        assertEquals(listOf(0 to false, 0 to true, 1 to true), b.map { it.done to it.active })
-        assertTrue(a.all { it.total == 2 } && b.all { it.total == 2 })
-        assertNull(activity.run.value)
+        // 1 (A), 3 (shared, A's origin is older), 2 (B)
+        assertEquals(listOf(ItemPhase.RUNNING, ItemPhase.RUNNING, ItemPhase.IDLE), seen.map { it.getValue(f.idA.value).phase })
+        assertEquals(listOf(ItemPhase.WAITING, ItemPhase.RUNNING, ItemPhase.RUNNING), seen.map { it.getValue(f.idB.value).phase })
+        assertTrue("the one behind another says it waits for its turn", seen[0].getValue(f.idB.value).behindOthers)
+        assertEquals(listOf(0, 1, 2), seen.map { it.getValue(f.idA.value).done })
+        assertTrue(items.itemsNow().all { it.phase == ItemPhase.IDLE && it.firstRunEnded && it.done == it.total })
         assertNull(downloads.downloadProgress.value)
-
-        assertEquals(DownloadQueueState.WAITING, accountStateOf(f.idB.value, emptyList(), seen[0], emptyMap()))
-        assertEquals(DownloadQueueState.RUNNING, accountStateOf(f.idB.value, emptyList(), seen[1], emptyMap()))
-        assertEquals(DownloadQueueState.IDLE, accountStateOf(f.idA.value, emptyList(), seen[2].copy(accounts = mapOf(f.idA.value to AccountDownload(2, 2, false))), emptyMap()))
     }
 
     @Test
-    fun cancellingOneAccountLeavesTheOthersAndTheSharedFile() = runBlocking {
+    fun stoppingOneAccountsLikesLeavesTheOthersAndTheSharedFile() = runBlocking {
         likes(a = listOf("1", "3"), b = listOf("2", "4", "3"))
-        onResolve = { id, _ -> if (id == "1") activity.cancel(f.idB) }
-        val request = manual()
-        liked.run(request)
+        onResolve = { id, _ -> if (id == "1") items.stopLikes(listOf(f.idB)) }
+        liked.run(manual())
 
-        assertEquals("B's own are dropped, the shared one is A's too", listOf("anna/1", "anna/3"), fetched.toList())
-        assertNull(accountProgressOf(f.idB.value, RunProgress(request.sequence, mapOf(f.idB.value to AccountDownload(0, 3, true))), activity.cancelled.value))
+        assertEquals("B's own are stopped, the shared one is A's too", listOf("anna/1", "anna/3"), fetched.toList())
+        assertTrue("its first run is over", items.itemsNow().first { it.origin.account == f.idB.value }.firstRunEnded)
 
-        // Asked again after the "Cancel": B downloads
+        // Asked again by the user: B's stopped songs are queued again
         onResolve = { _, _ -> }
         fetched.clear()
         liked.run(manual(f.idB))
@@ -301,12 +309,33 @@ class LikedDownloadsTest {
     }
 
     @Test
-    fun aCancelledAccountsQueuedRunDoesNothing() = runBlocking {
+    fun aStoppedItemIsNotQueuedAgainBySyncsButByAppStartAndPull() = runBlocking {
+        likes(a = listOf("1", "3"), b = listOf("2"))
+        onResolve = { id, _ -> if (id == "1") items.stopLikes() }
+        liked.run(manual())
+        assertEquals(listOf("anna/1"), fetched.toList())
+
+        onResolve = { _, _ -> }
+        switches(a = true, b = true)
+        liked.syncLikes(f.idA, LikesTrigger.CHANGED)
+        items.drain()
+        assertEquals("a likes sync queues nothing that was stopped", listOf("anna/1"), fetched.toList())
+
+        items.requeue()
+        items.drain()
+        assertEquals("anna/1 anna/3 boris/2".split(" "), fetched.toList().let { listOf(it[0]) + it.drop(1).sorted() })
+    }
+
+    @Test
+    fun anOlderBuildsCancelOfAnAccountStillLeavesItsQueuedRunDoingNothing() = runBlocking {
         val queued = manual(f.idB)
-        activity.cancel(f.idB)
-        assertEquals(DownloadOutcome(0, 0), liked.run(queued))
+        prefs.edit().putLong("cancelled|" + f.idB.value, queued.sequence + 1).commit()
+        val restarted = DownloadActivity { prefs }
+        assertTrue("the numbers outlive the process", restarted.isCancelled(f.idB, queued.sequence))
+        assertEquals(DownloadOutcome(0, 0), LikedDownloads(
+            f.library, f.auth, f.accountContext, downloads, resolver, soundMode, f.registry, settings, plusGate, restarted, index, cleanup, items
+        ).run(queued))
         assertTrue(asked.isEmpty())
-        assertTrue("the numbers outlive the process", DownloadActivity { prefs }.isCancelled(f.idB, queued.sequence))
     }
 
     @Test
@@ -386,6 +415,8 @@ class LikedDownloadsTest {
         onResolve = { id, _ ->
             if (id == "1") {
                 f.library.changeLike(dto("1"), false, f.idA) {}
+                // What a heart does (TrackReactions): the account's likes download lets the track go
+                cleanup.unliked(f.idA, "1")
             }
         }
         liked.run(manual())
@@ -395,7 +426,13 @@ class LikedDownloadsTest {
     @Test
     fun anAccountSigningOutGetsNothingMoreAndKeepsNoFile() = runBlocking {
         likes(a = listOf("1"), b = listOf("2", "4"))
-        onResolve = { id, _ -> if (id == "2") activity.leaving(listOf(f.idB)) }
+        onResolve = { id, _ ->
+            // The sign-out's own steps: nothing more is fetched for the account and its reasons go
+            if (id == "2") {
+                activity.leaving(listOf(f.idB))
+                cleanup.removeAccount(f.idB)
+            }
+        }
         liked.run(manual())
 
         assertEquals("the file in flight for it is not kept, the next is not asked", listOf("1"), saved())
@@ -406,10 +443,9 @@ class LikedDownloadsTest {
     @Test
     fun theSignOutOfOneAccountKeepsWhatTheOtherLikes() = runBlocking {
         liked.run(manual())
-        // The sign-out's own rule over the saved likes (D62), now that both accounts' files are here
-        val staying = f.cache.loadLikedTracks(f.idA.value).map { it.idString }.toSet()
-        SignOutPlan.downloadsToRemove(f.cache.loadLikedTracks(f.idB.value).map { it.idString }, staying)
-            .forEach { downloads.removeTrack(it) }
+        // The sign-out's own rule (D62), now that both accounts' files are here: B's reasons go, what A likes stays
+        accounts.yandex = listOf(f.idA)
+        cleanup.removeAccount(f.idB)
         assertEquals(listOf("1", "3"), saved())
     }
 
@@ -422,7 +458,7 @@ class LikedDownloadsTest {
         file("3", quality = "mp3:320")
         val done = liked.run(DownloadRequest(upgrade = true, sequence = activity.nextSequence()))
 
-        assertEquals("one question per file, the context's first", listOf("anna/1", "anna/3", "boris/2"), asked.toList())
+        assertEquals("one question per file", listOf("anna/1", "boris/2", "anna/3"), asked.toList())
         assertEquals("the best one stays", listOf("anna/1", "boris/2"), fetched.toList())
         assertEquals("mp3:320", File(tracksDir, "1.quality").readText())
         assertArrayEquals(byteArrayOf(1, 2, 3), File(tracksDir, "3.mp3").readBytes())
@@ -445,6 +481,7 @@ class LikedDownloadsTest {
 
     @Test
     fun whatIsAlreadyOnTheDeviceIsNeitherFetchedAgainNorDeleted() = runBlocking {
+        accounts.jellyfin = listOf(AccountId("jellyfin:srv:alex"))
         file("1", quality = "flac:1411")
         file("3")
         // Unliked on another device long ago, and a Jellyfin download with its owner
@@ -467,5 +504,84 @@ class LikedDownloadsTest {
         val mix = f.library.likedTracks.value.map { it.idString }.filter { downloads.isKnownDownloaded(it) }
         assertEquals(listOf("1", "3"), mix)
         assertFalse("2" in f.library.likedIds.value)
+    }
+
+    // 5a-6 steps 2 and 3: the downloads are in the index, and an unlike goes through the keep rule
+
+    private fun members(account: AccountId): List<String> =
+        runBlocking { index.locked { origin(account.value, org.tegro.yamp.data.cache.Downloads.LIKES, "")?.let { memberIds(it.id) }.orEmpty() } }
+
+    @Test
+    fun aRunMakesEveryLikerAMemberOfItsLikesDownloadAndRecordsWhatMayMoveIntoTheCache() = runBlocking {
+        switches(a = true, b = true)
+        liked.run(auto())
+
+        assertEquals(listOf("1", "3"), members(f.idA))
+        assertEquals(listOf("2", "3"), members(f.idB).sorted())
+        val rows = index.rowsOf(listOf("1", "3")).associateBy { it.trackId }
+        assertEquals("yandex:301|1|mp3-320", rows.getValue("1").cacheKey)
+        assertEquals("Liked 1", rows.getValue("1").title)
+        assertEquals("fetched through the account that had a stream", f.idA.value, rows.getValue("3").fetchAccount)
+        assertEquals(setOf("1", "2", "3"), downloads.downloadedTrackIds.value)
+    }
+
+    @Test
+    fun aLikedFileAlreadyOnTheDeviceBecomesAMemberWithoutAFetch() = runBlocking {
+        likes(a = listOf("5"), b = listOf("6"))
+        file("1", quality = "mp3:192")
+        assertEquals("nobody held it when it was indexed", emptyList<String>(), members(f.idA))
+        likes(a = listOf("1"), b = listOf("6"))
+        switches(a = true, b = false)
+
+        liked.run(manual(f.idA))
+
+        assertEquals(emptyList<String>(), fetched.toList())
+        assertEquals(listOf("1"), members(f.idA))
+        assertEquals("the file and its quality are as they were", "mp3:192", File(tracksDir, "1.quality").readText())
+    }
+
+    @Test
+    fun anUnlikeMovesTheFileIntoTheCacheUnlessAnotherAccountLikesIt() = runBlocking {
+        switches(a = true, b = true)
+        liked.run(auto())
+        likes(a = listOf("3"), b = listOf("2", "3"))
+
+        liked.removeUnlessLiked("1", f.idA)
+        liked.removeUnlessLiked("3", f.idB)
+
+        assertEquals(listOf("2", "3"), saved())
+        assertEquals("moved, not deleted", listOf("1"), playbackCache.imported.map { it.trackId })
+        assertEquals(f.idA.value, playbackCache.imported.single().account)
+        assertEquals(listOf("3"), members(f.idA))
+        assertEquals("3 is still in anna's likes download and B likes it", listOf("2"), members(f.idB))
+    }
+
+    @Test
+    fun aFileUnlikedWhileItWasBeingFetchedIsNotKept() = runBlocking {
+        switches(a = true, b = false)
+        onResolve = { id, _ ->
+            if (id == "1") {
+                likes(a = listOf("3"), b = listOf("2", "3"))
+                liked.reconcileLikes(f.idA)
+            }
+        }
+
+        liked.run(auto())
+
+        assertEquals(listOf("3"), saved())
+        assertTrue("a file still being fetched is discarded, not moved into the cache", playbackCache.imported.isEmpty())
+    }
+
+    @Test
+    fun aFreshLikesListTakesWhatLeftItOutOfTheLikesDownload() = runBlocking {
+        switches(a = true, b = true)
+        liked.run(auto())
+        likes(a = listOf("3"), b = listOf("2", "3"))
+
+        liked.reconcileLikes(f.idA)
+
+        assertEquals(listOf("3"), members(f.idA))
+        assertEquals(listOf("2", "3"), saved())
+        assertEquals(listOf("1"), playbackCache.imported.map { it.trackId })
     }
 }

@@ -238,7 +238,9 @@ fun LibraryScreen(
                     else section.counts + mapOf(
                         org.tegro.yamp.presentation.catalog.LibraryRow.LIKED to tracks.size,
                         org.tegro.yamp.presentation.catalog.LibraryRow.PLAYLISTS to playlists.size,
-                        org.tegro.yamp.presentation.catalog.LibraryRow.DOWNLOADED to downloaded.size
+                        // The account's downloads as its Downloaded page counts them (likes and items): its section's count, else the likes alone
+                        org.tegro.yamp.presentation.catalog.LibraryRow.DOWNLOADED to
+                            (section.counts[org.tegro.yamp.presentation.catalog.LibraryRow.DOWNLOADED] ?: downloaded.size)
                     )
                 }
                 if (isLandscape && sections.size > 1) {

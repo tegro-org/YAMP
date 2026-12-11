@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
+import org.tegro.yamp.presentation.main.components.DownloadDetails
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
@@ -303,6 +304,33 @@ class ScreenshotTest {
         snap("playlist")
     }
 
+    /** 5a-6, boards `p5-dl-menu-track`, `p5-dl-track-song`, `p5-dl-track-held`, `p5-dl-track-held-likes`: the track menu's download rows. */
+    private fun trackMenuWith(download: org.tegro.yamp.presentation.main.components.TrackDownloadMenu, liked: Boolean = false) = show {
+        TrackContextMenu(
+            track = shown[0], inPlaylist = null, playlists = playlists, isLiked = liked,
+            startWithPlaylists = false, onDismiss = {}, onPlayNext = {}, onToggleLike = {}, onAddTo = {},
+            onCreatePlaylist = {}, onRemoveFromPlaylist = {}, onOpenArtist = {}, onOpenAlbum = {}, download = download
+        )
+    }
+
+    @Test
+    fun trackMenuDownload() {
+        trackMenuWith(org.tegro.yamp.presentation.main.components.TrackDownloadMenu.Start)
+        snapScreen("track_menu_download")
+    }
+
+    @Test
+    fun trackMenuRemoveDownload() {
+        trackMenuWith(org.tegro.yamp.presentation.main.components.TrackDownloadMenu.Remove)
+        snapScreen("track_menu_download_song")
+    }
+
+    @Test
+    fun trackMenuHeldByAnAlbum() {
+        trackMenuWith(org.tegro.yamp.presentation.main.components.TrackDownloadMenu.Held("Downloaded with Album ‘Night Drive’ and Likes"), liked = true)
+        snapScreen("track_menu_download_held")
+    }
+
     @Test
     fun trackMenu() {
         show {
@@ -464,6 +492,66 @@ class ScreenshotTest {
         "head_settings_storage", org.tegro.yamp.presentation.main.components.SettingsPage.STORAGE,
         settingsState.copy(streamCacheMb = 5120, streamCacheUsedBytes = 2_254_857_830L)
     )
+
+    // region 5a-6, step 6 (boards `p5-st-*`): Settings → Storage → Downloads
+
+    private fun dlItem(id: Long, account: String, type: String, ref: String, title: String, total: Int, done: Int, bytes: Long, subtitle: String? = null, pending: Int = 0, failed: Int = 0) =
+        org.tegro.yamp.data.download.ItemState(
+            origin = org.tegro.yamp.data.cache.DownloadOriginEntity(id, account, type, ref, null, title, subtitle, null, 0L),
+            total = total, done = done, pending = pending, failed = failed, bytes = bytes,
+            phase = if (pending > 0) org.tegro.yamp.data.download.ItemPhase.RUNNING else org.tegro.yamp.data.download.ItemPhase.IDLE,
+            firstRunEnded = pending == 0
+        )
+
+    private val downloadsUi = org.tegro.yamp.presentation.main.components.DownloadsUi(
+        rows = listOf(
+            org.tegro.yamp.presentation.main.components.DownloadRow(dlItem(1, "yandex:301", "LIKES", "", "", 168, 168, 1_200_000_000L), "Anna"),
+            org.tegro.yamp.presentation.main.components.DownloadRow(dlItem(2, "jellyfin@srv1:u1", "FAVOURITES", "", "", 64, 64, 600_000_000L), "Home Media"),
+            org.tegro.yamp.presentation.main.components.DownloadRow(dlItem(3, "yandex:301", "ALBUM", "yandex:album:1", "Night Drive", 6, 6, 58_000_000L, "Lumen Lane"), "Anna"),
+            org.tegro.yamp.presentation.main.components.DownloadRow(dlItem(4, "jellyfin@srv1:u1", "ALBUM", "jellyfin@srv1:album:2", "Paper Lanterns", 12, 11, 132_000_000L, failed = 1), "Home Media"),
+            org.tegro.yamp.presentation.main.components.DownloadRow(dlItem(5, "yandex:301", "PLAYLIST", "yandex:playlist:7", "Road trip", 42, 12, 140_000_000L, pending = 30), "Anna"),
+            org.tegro.yamp.presentation.main.components.DownloadRow(dlItem(6, "jellyfin@srv1:u1", "FOLDER", "jellyfin@srv1:folder:f", "Pink Floyd", 182, 182, 2_100_000_000L), "Home Media"),
+            org.tegro.yamp.presentation.main.components.DownloadRow(dlItem(7, "yandex:301", "ARTIST", "yandex:artist:9", "Мельница", 147, 147, 1_400_000_000L), "Anna"),
+            org.tegro.yamp.presentation.main.components.DownloadRow(dlItem(8, "yandex:301", "SONG", "yandex:track:5", "Glasshouse", 1, 1, 11_000_000L, "Static Bloom"), "Anna")
+        ),
+        totalBytes = 5_400_000_000L, autoOffNames = listOf("Anna", "Home Media")
+    )
+
+    /** The Downloads section on the Storage page: today's rows, the total with «Remove all», one row per item (the whole page, taller than the screen). */
+    @Test
+    @Config(qualifiers = "w411dp-h1900dp")
+    fun settingsStorageDownloads() = settings(
+        "settings_storage_downloads", org.tegro.yamp.presentation.main.components.SettingsPage.STORAGE,
+        settingsState.copy(streamCacheMb = 5120, streamCacheUsedBytes = 2_254_857_830L, downloads = downloadsUi)
+    )
+
+    /** An opened row: what it is, its songs with their sizes (read-only), the failed one with Retry, «Remove download» for the row. */
+    @Test
+    @Config(qualifiers = "w411dp-h1100dp")
+    fun settingsDownloadDetails() {
+        val songs = listOf("Paper Lanterns", "Harbour Wall", "Low Tide", "Lantern Row", "Driftwood", "Salt Air", "Grey Water", "Small Hours").mapIndexed { i, title ->
+            org.tegro.yamp.presentation.main.components.DownloadTrackRow("$i", title, "The Quiet Coast", null, 12_000_000L + i * 1_000_000L, failed = title == "Driftwood", waiting = false)
+        }
+        show {
+            androidx.compose.foundation.layout.Column(Modifier.padding(horizontal = 16.dp, vertical = 24.dp)) {
+                DownloadDetails(
+                    downloadsUi.rows[3],
+                    org.tegro.yamp.presentation.main.components.SettingsActions(downloadTracks = { songs }),
+                    onBack = null
+                ) {}
+            }
+        }
+        snapScreen("settings_download_details")
+    }
+
+    /** «Remove all»: the total freed and the accounts whose auto-download goes off. */
+    @Test
+    fun settingsDownloadsRemoveAll() {
+        show { org.tegro.yamp.presentation.main.components.RemoveAllDialog(downloadsUi, {}, {}) }
+        snapScreen("settings_downloads_remove_all")
+    }
+
+    // endregion
 
     /** Settings → Player (canvas `pl-settings`): the layout, the next tracks, likes by gestures. */
     @Test
@@ -1199,13 +1287,17 @@ class ScreenshotTest {
     @Test
     fun playlistRowMenuLocal() = playlistRowMenu("playlist_row_menu_local", plLocal)
 
-    private fun openedPlaylistMenu(name: String, ops: Set<org.tegro.yamp.domain.provider.PlaylistOp>) {
+    private fun openedPlaylistMenu(
+        name: String,
+        ops: Set<org.tegro.yamp.domain.provider.PlaylistOp>,
+        download: org.tegro.yamp.presentation.media.ItemDownloadMenu = org.tegro.yamp.presentation.media.ItemDownloadMenu.Hidden
+    ) {
         show {
             PlaylistScreen(
                 opened = OpenedPlaylist(playlists[0], shown, isLoading = false),
                 currentTrackId = null, isPlaying = false, likedTrackIds = setOf("1"), downloadedTrackIds = emptySet(),
                 contentBottom = 0.dp, onBack = {}, onPlay = {}, onTrackClick = {}, onToggleLike = {}, onRetry = {},
-                onRename = {}, onDelete = {}, ops = ops
+                onRename = {}, onDelete = {}, ops = ops, download = download
             )
         }
         compose.onNodeWithContentDescription("Действия с плейлистом").performClick()
@@ -1218,6 +1310,27 @@ class ScreenshotTest {
 
     @Test
     fun openedPlaylistMenuFull() = openedPlaylistMenu("playlist_menu_full", plAll)
+
+    /** 5a-6 (boards `p5-dl-menu-playlist`, `p5-dl-progress`, `p5-dl-sync`): the opened playlist's own ⋮ carries the download rows. */
+    private fun playlistItem(pending: Int, ended: Boolean, done: Int) = org.tegro.yamp.data.download.ItemState(
+        origin = org.tegro.yamp.data.cache.DownloadOriginEntity(1, "yandex:301", "PLAYLIST", "yandex:playlist:1", null, "Road trip", null, null, 0L),
+        total = 42, done = done, pending = pending, failed = 0, bytes = 0, phase = org.tegro.yamp.data.download.ItemPhase.RUNNING, firstRunEnded = ended
+    )
+
+    @Test
+    fun openedPlaylistMenuDownload() = openedPlaylistMenu(
+        "playlist_menu_download", plAll, org.tegro.yamp.presentation.media.ItemDownloadMenu(start = true)
+    )
+
+    @Test
+    fun openedPlaylistMenuDownloading() = openedPlaylistMenu(
+        "playlist_menu_downloading", plAll, org.tegro.yamp.presentation.media.ItemDownloadMenu(active = playlistItem(30, false, 12))
+    )
+
+    @Test
+    fun openedPlaylistMenuRemoveDownload() = openedPlaylistMenu(
+        "playlist_menu_download_remove", plAll, org.tegro.yamp.presentation.media.ItemDownloadMenu(remove = true)
+    )
 
     @Test
     fun openedPlaylistMenuLocal() = openedPlaylistMenu("playlist_menu_local", plLocal)

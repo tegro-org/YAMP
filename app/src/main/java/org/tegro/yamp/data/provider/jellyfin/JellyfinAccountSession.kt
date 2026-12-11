@@ -30,7 +30,7 @@ class JellyfinAccountSession @Inject constructor(
     private val playbackController: PlaybackController,
     private val registry: ProviderRegistry,
     private val databases: JellyfinDatabases,
-    private val downloads: org.tegro.yamp.data.network.TrackDownloadManager,
+    private val downloads: org.tegro.yamp.data.download.DownloadCleanup,
     private val streamCache: org.tegro.yamp.data.player.StreamCache
 ) {
     /** Removing a signed-out account's downloads touches the disk: off the caller's thread. */
@@ -69,7 +69,7 @@ class JellyfinAccountSession @Inject constructor(
         clients.forget(id)
         databases.delete(id)
         io.launch {
-            downloads.releaseOwner(id)
+            downloads.removeAccount(id)
             streamCache.removeAccount(id.value)
         }
     }

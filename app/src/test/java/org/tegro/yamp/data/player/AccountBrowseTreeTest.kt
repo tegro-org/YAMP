@@ -11,6 +11,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.tegro.yamp.data.cache.DownloadOriginEntity
+import org.tegro.yamp.data.cache.Downloads
+import org.tegro.yamp.data.download.AccountDownloads
+import org.tegro.yamp.data.download.DownloadedGroup
 import org.tegro.yamp.data.folders.PinnedFolder
 import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.account.Provider
@@ -134,7 +138,10 @@ class AccountBrowseTreeTest {
         pins = { if (it == jellyfin) pins else emptyList() },
         isDownloaded = { it.id == "fav2" || it.id == "y1" },
         artwork = BrowseArtwork::uriFor,
-        labels = BrowseLabels("Wave", "sub", null, "Liked", "Favourites", "Playlists", "Albums", "Folders", "Downloaded", "Play all"),
+        labels = BrowseLabels(
+            "Wave", "sub", null, "Liked", "Favourites", "Playlists", "Albums", "Folders", "Downloaded", "Play all",
+            downloadedSongs = "Songs", itemTitle = { type, name -> "$type $name" }
+        ),
         player = object : BrowsePlayer {
             override fun play(account: AccountId, tracks: List<Track>, startId: String?) {
                 played += Played(account, tracks.map { it.ref.id }, startId)
@@ -143,7 +150,14 @@ class AccountBrowseTreeTest {
             override fun playWave(account: AccountId) {
                 played += Played(account, listOf("wave"), null)
             }
-        }
+        },
+        downloads = { account -> if (account == yandex) downloaded else AccountDownloads.Empty }
+    )
+
+    private var downloaded = AccountDownloads.Empty
+
+    private fun group(id: Long, type: String, title: String, vararg ids: String) = DownloadedGroup(
+        DownloadOriginEntity(id, yandex.value, type, "yandex:$type:$id", null, title, null, null, 0L), null, ids.map { track("yandex", it) }
     )
 
     private fun node(kind: String, account: AccountId, arg: String = "") = AccountBrowseTree.node(kind, account, arg)
@@ -311,5 +325,62 @@ class AccountBrowseTreeTest {
         assertNull(BrowseArtwork.uriFor(null))
         val uri = BrowseArtwork.uriFor("https://avatars.example/a/400x400")!!
         assertTrue(BrowseArtwork.KEY.matches(uri.lastPathSegment!!))
+    }
+
+    // --- the Downloaded node, grouped (5a-6, step 7) ---
+
+    @Test
+    fun theDownloadedNodeIsOneFlatListHeadedByGroupsLikedSongsThenItemsByTypeAndName() = runTest {
+        downloaded = AccountDownloads(
+            songs = listOf(track("yandex", "y1"), track("yandex", "s1")),
+            groups = listOf(
+                group(1, Downloads.FOLDER, "F", "f1"),
+                group(2, Downloads.ALBUM, "Zeta", "a1", "y1"),
+                group(3, Downloads.PLAYLIST, "Road", "p1"),
+                group(4, Downloads.ALBUM, "Alpha", "a2"),
+                group(5, Downloads.ARTIST, "Art", "r1"),
+                group(6, Downloads.ALBUM, "Empty")
+            )
+        )
+
+        val items = tree.children(node("dl", yandex))!!
+
+        // y1 is liked and downloaded: under Liked, not under Songs; an album keeps all its songs, y1 included
+        assertEquals(listOf("y1", "s1", "a2", "a1", "y1", "r1", "p1", "f1"), items.map { it.mediaId.substringAfterLast("|").substringAfterLast(":") })
+        val titles = items.map { it.mediaMetadata.extras?.getString("android.media.browse.CONTENT_STYLE_GROUP_TITLE_HINT") }
+        assertEquals(listOf("Liked", "Songs", "ALBUM Alpha", "ALBUM Zeta", "ALBUM Zeta", "ARTIST Art", "PLAYLIST Road", "FOLDER F"), titles)
+        assertEquals("a track in two groups has two ids", 2, items.map { it.mediaId }.filter { it.endsWith("y1") }.toSet().size)
+    }
+
+    @Test
+    fun aTapPlaysThatGroupFromTheTappedTrackAlsoForATrackThatIsInTwoGroups() = runTest {
+        downloaded = AccountDownloads(
+            songs = listOf(track("yandex", "s1"), track("yandex", "s2")),
+            groups = listOf(group(2, Downloads.ALBUM, "Zeta", "a1", "y1", "a3"), group(4, Downloads.ALBUM, "Alpha", "y1", "a2"))
+        )
+        val ids = tree.children(node("dl", yandex))!!.map { it.mediaId }
+
+        tree.startAction(ids.first { it.contains("|o2|") && it.endsWith("y1") })!!()
+        tree.startAction(ids.first { it.contains("|o4|") && it.endsWith("y1") })!!()
+        tree.startAction(ids.first { it.contains("|songs|") && it.endsWith("s2") })!!()
+        tree.startAction(ids.first { it.endsWith("||" + track("yandex", "y1").ref.value) })!!()
+
+        assertEquals(
+            listOf(
+                Played(yandex, listOf("a1", "y1", "a3"), "y1"),
+                Played(yandex, listOf("y1", "a2"), "y1"),
+                Played(yandex, listOf("s1", "s2"), "s2"),
+                Played(yandex, listOf("y1"), "y1")
+            ),
+            played
+        )
+    }
+
+    @Test
+    fun anAccountWithNothingDownloadedHasAnEmptyNodeAndAnOldLikedIdStillPlays() = runTest {
+        assertEquals(listOf("y1"), tree.children(node("dl", yandex))!!.map { it.mediaId.substringAfterLast(":") })
+        // The id an older build handed out (an empty arg) is the Liked group
+        tree.startAction(node("dl", yandex) + "|" + track("yandex", "y1").ref.value)!!()
+        assertEquals(listOf(Played(yandex, listOf("y1"), "y1")), played)
     }
 }

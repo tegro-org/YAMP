@@ -9,6 +9,7 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import org.tegro.yamp.data.player.FixedOutputRate
+import kotlinx.coroutines.flow.first
 import org.tegro.yamp.data.player.StreamCache
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -120,7 +121,7 @@ object PlayerModule {
         settings: org.tegro.yamp.domain.repository.SettingsRepository,
         journal: org.tegro.yamp.data.player.PlaybackJournal,
         quality: org.tegro.yamp.data.player.AccountQualityStore,
-        downloads: javax.inject.Provider<org.tegro.yamp.data.network.TrackDownloadManager>
+        downloads: javax.inject.Provider<org.tegro.yamp.data.download.DownloadStartup>
     ): StreamCache {
         // Before the cache opens (it must never be open on both paths): one rename, the rest is on IO below
         val move = org.tegro.yamp.data.player.PlaybackCacheMigration.moveStreamCache(context)
@@ -150,14 +151,15 @@ object PlayerModule {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             // Older builds' playing-track copies and partial entries of streams with no length can never complete
             cache.dropStaleEntries()
+            // The downloads' index first: files it does not know are indexed (the b431 layout, a card put in), rows with no file go
+            val startup = runCatching { downloads.get() }.getOrNull()
+            startup?.prepare()
             // The track index is built here, once (D-J): a track that is already a download leaves the cache; a Jellyfin
-            // download is one of its server's tracks, a Yandex one of any account
-            cache.start { account, trackId ->
-                val manager = downloads.get()
-                val owners = manager.ownersOf(trackId)
-                (owners.isEmpty() || org.tegro.yamp.data.provider.jellyfin.JellyfinOnDevice.sameServer(owners, org.tegro.yamp.domain.account.AccountId(account))) &&
-                    manager.isTrackDownloaded(trackId)
-            }
+            // download is one of its server's tracks, a Yandex one of any account. The answer comes from the downloads' index
+            cache.start(startup?.let { downloaded -> { account: String, trackId: String -> downloaded.isDownloadedFor(account, trackId) } })
+            // The cache has its size before a file that no account holds is moved into it (or deleted, with the cache off)
+            cache.maxBytes = StreamCache.bytesOf(settings.streamCacheMb.first())
+            startup?.settle()
             settings.streamCacheMb.collect { cache.maxBytes = StreamCache.bytesOf(it) }
         }
         return cache

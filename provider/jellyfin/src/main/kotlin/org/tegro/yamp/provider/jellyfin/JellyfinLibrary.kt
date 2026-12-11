@@ -92,7 +92,7 @@ class JellyfinLibrary(
     }.map { it.mapItems { item -> mappers.album(item) } }
 
     /** The album with its tracks in disc and track order. */
-    suspend fun album(itemId: String): Outcome<Album> = fetch("album:$itemId", ItemWithItemsDto.serializer()) {
+    suspend fun album(itemId: String, fresh: Boolean = false): Outcome<Album> = fetch("album:$itemId", ItemWithItemsDto.serializer(), fresh) {
         ItemWithItemsDto(
             head = api.item(userId, itemId),
             items = api.items(userId, includeItemTypes = AUDIO, parentId = itemId, recursive = true, sortBy = BY_DISC_AND_TRACK).items
@@ -100,7 +100,7 @@ class JellyfinLibrary(
     }.map { mappers.album(it.head, it.items) }
 
     /** The artist, their most played tracks and their albums, newest first. */
-    suspend fun artist(itemId: String): Outcome<ArtistPage> = fetch("artist:$itemId", ArtistDto.serializer()) {
+    suspend fun artist(itemId: String, fresh: Boolean = false): Outcome<ArtistPage> = fetch("artist:$itemId", ArtistDto.serializer(), fresh) {
         ArtistDto(
             head = api.item(userId, itemId),
             popular = api.items(
@@ -118,7 +118,7 @@ class JellyfinLibrary(
     }
 
     /** The playlist with its tracks in playlist order. */
-    suspend fun playlist(itemId: String): Outcome<Playlist> = fetch("playlist:$itemId", ItemWithItemsDto.serializer()) {
+    suspend fun playlist(itemId: String, fresh: Boolean = false): Outcome<Playlist> = fetch("playlist:$itemId", ItemWithItemsDto.serializer(), fresh) {
         ItemWithItemsDto(head = api.item(userId, itemId), items = api.playlistItems(itemId, userId).items)
     }.map { mappers.playlist(it.head, it.items) }
 
@@ -146,8 +146,8 @@ class JellyfinLibrary(
      * Every track under the folder (Play / Add on a folder): one recursive query, ordered by the file tree the way
      * the level pages show it — subfolders first in natural order, then the loose tracks, each album by disc / track.
      */
-    suspend fun folderTracks(folderId: String): Outcome<List<Track>> =
-        fetch("folder-tracks:$folderId", ListSerializer(BaseItemDto.serializer())) {
+    suspend fun folderTracks(folderId: String, fresh: Boolean = false): Outcome<List<Track>> =
+        fetch("folder-tracks:$folderId", ListSerializer(BaseItemDto.serializer()), fresh) {
             collect(TRACKS_PAGE) { start, limit ->
                 api.items(userId, includeItemTypes = AUDIO, parentId = folderId, recursive = true, startIndex = start, limit = limit, fields = PATH)
             }
@@ -334,8 +334,11 @@ class JellyfinLibrary(
         }
     }
 
-    /** One call: kept in the cache when it answers, served from it while the server is away. */
-    private suspend fun <T> fetch(key: String, serializer: KSerializer<T>, call: suspend () -> T): Outcome<T> {
+    /**
+     * One call: kept in the cache when it answers, served from it while the server is away. With [fresh] never from the cache
+     * (a download's refresh, docs/downloads.md "all-or-nothing"): an answer is the server's of this call, or an error.
+     */
+    private suspend fun <T> fetch(key: String, serializer: KSerializer<T>, fresh: Boolean = false, call: suspend () -> T): Outcome<T> {
         val error = try {
             val value = call()
             reachableState.value = true
@@ -350,19 +353,22 @@ class JellyfinLibrary(
         }
         if (error == ProviderError.Network || error == ProviderError.Timeout) {
             reachableState.value = false
-            val kept = cache.get(key)?.let { json ->
-                try {
-                    JellyfinApiFactory.json.decodeFromString(serializer, json)
-                } catch (_: SerializationException) {
-                    null
-                }
-            }
+            val kept = if (fresh) null else saved(key, serializer)
             if (kept != null) return Outcome.Ok(kept)
         } else {
             // A refusal is still an answer: the server is there
             reachableState.value = true
         }
         return Outcome.Err(error)
+    }
+
+    /** The answer kept under [key], if there is one that still reads. */
+    private suspend fun <T> saved(key: String, serializer: KSerializer<T>): T? = cache.get(key)?.let { json ->
+        try {
+            JellyfinApiFactory.json.decodeFromString(serializer, json)
+        } catch (_: SerializationException) {
+            null
+        }
     }
 
     private class ItemsPage(val items: List<BaseItemDto>, val next: Page.Cursor?) {

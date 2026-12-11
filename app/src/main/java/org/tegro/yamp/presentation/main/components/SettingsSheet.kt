@@ -51,12 +51,12 @@ import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.Animation
 import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.PlaylistRemove
 import androidx.compose.material.icons.rounded.Timeline
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.DirectionsCar
@@ -72,12 +72,10 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.SdCard
 import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.SwipeLeft
-import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.Dashboard
@@ -88,6 +86,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -166,16 +165,24 @@ fun SettingsSheet(
     val dragOffset = remember { Animatable(0f) }
     var confirmLogout by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
+    // Settings → Storage → Downloads: the opened row, and what is being removed (a row, or all)
+    var detailId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var removingId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var removingAll by rememberSaveable { mutableStateOf(false) }
     var pageName by rememberSaveable { mutableStateOf(initialPage?.name) }
     // "Hide section" while its page is open: back to the list (a side: the first section)
     val page = pageName?.let { SettingsPage.valueOf(it) }?.takeIf { it != SettingsPage.DEVELOPER || state.developerSection }
     // On a side there is always an open section; in portrait Back first returns to the root list
 
-    val pageActions = actions.copyWith(onLogout = { confirmLogout = true }, onClearDownloads = { confirmClear = true }, close = close)
+    val detail = detailId?.let { id -> state.downloads.rows.firstOrNull { it.id == id } }
+    // A row that is gone (removed elsewhere) closes its details
+    if (detailId != null && detail == null) LaunchedEffect(detailId) { detailId = null }
+    val pageActions = actions.copyWith(onLogout = { confirmLogout = true }, onClearLibraryLists = { confirmClear = true }, close = close)
+    val downloadsUi = DownloadsView(detail, { detailId = it }, { removingId = it }, { removingAll = true })
 
     AppDialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         // Inside the dialog's window: Back there first steps out of a page to the root list, then closes
-        BackHandler(enabled = !isLandscape && page != null) { pageName = null }
+        BackHandler(enabled = !isLandscape && page != null) { if (detailId != null) detailId = null else pageName = null }
         Box(Modifier.fillMaxSize()) {
             AnimatedVisibility(visibleState = visible, enter = fadeIn(HiFiMotion.standard()), exit = fadeOut(HiFiMotion.standard())) {
                 Box(
@@ -232,13 +239,14 @@ fun SettingsSheet(
                         ) {
                             val sub = page.takeIf { !isLandscape }
                             if (sub != null) {
-                                GlassCircleButton(onClick = { pageName = null }, contentDescription = stringResource(R.string.cd_nazad)) {
+                                GlassCircleButton(onClick = { if (detailId != null) detailId = null else pageName = null }, contentDescription = stringResource(R.string.cd_nazad)) {
                                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
                                 }
                                 Spacer(Modifier.width(12.dp))
                             }
                             Text(
-                                text = sub?.let { stringResource(it.titleRes) } ?: stringResource(R.string.settings_title),
+                                text = detail?.takeIf { sub == SettingsPage.STORAGE }?.item?.origin?.title?.takeIf { it.isNotEmpty() }
+                                    ?: sub?.let { stringResource(it.titleRes) } ?: stringResource(R.string.settings_title),
                                 style = HiFiType.LargeTitle.copy(fontSize = if (sub != null) 24.sp else 28.sp, lineHeight = 34.sp),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -284,7 +292,7 @@ fun SettingsSheet(
                                         .verticalScroll(rememberScrollState())
                                         .navigationBarsPadding()
                                         .padding(bottom = 20.dp)
-                                ) { SettingsPageContent(shown, state, pageActions) }
+                                ) { SettingsPageContent(shown, state, pageActions, downloadsUi) }
                             }
                         }
                     } else {
@@ -307,7 +315,7 @@ fun SettingsSheet(
                                     .padding(start = 16.dp, end = 16.dp, bottom = 28.dp)
                             ) {
                                 if (shown == null) RootPage(state) { pageName = it.name }
-                                else SettingsPageContent(shown, state, pageActions)
+                                else SettingsPageContent(shown, state, pageActions, downloadsUi)
                             }
                         }
                     }
@@ -331,17 +339,51 @@ fun SettingsSheet(
     }
     if (confirmClear) {
         ConfirmDialog(
-            title = stringResource(R.string.settings_clear_confirm_title),
-            text = stringResource(R.string.settings_clear_confirm_text),
+            title = stringResource(R.string.settings_lists_confirm_title),
+            text = stringResource(R.string.settings_lists_confirm_text),
             confirm = stringResource(R.string.settings_clear),
             onConfirm = {
                 confirmClear = false
-                actions.onClearDownloads()
+                actions.onClearLibraryLists()
             },
             onDismiss = { confirmClear = false }
         )
     }
+    removingId?.let { id ->
+        val row = state.downloads.rows.firstOrNull { it.id == id }
+        val freed by produceState<Long?>(null, id) { value = actions.downloadFreed(id) }
+        if (row == null) removingId = null
+        else if (freed != null) org.tegro.yamp.presentation.download.RemoveDialog(
+            ask = org.tegro.yamp.presentation.download.DownloadAsk.Remove(row.item, row.item.origin.title, freed ?: 0L),
+            accountName = { row.accountName },
+            onConfirm = {
+                removingId = null
+                detailId = null
+                actions.onRemoveDownload(id)
+            },
+            onDismiss = { removingId = null }
+        )
+    }
+    if (removingAll) {
+        RemoveAllDialog(
+            state = state.downloads,
+            onConfirm = {
+                removingAll = false
+                detailId = null
+                actions.onRemoveAllDownloads()
+            },
+            onDismiss = { removingAll = false }
+        )
+    }
 }
+
+/** What the Storage page needs of the sheet for its Downloads rows: the opened one and the ways to open, remove and remove all. */
+internal class DownloadsView(
+    val detail: DownloadRow?,
+    val open: (Long?) -> Unit,
+    val remove: (Long) -> Unit,
+    val removeAll: () -> Unit
+)
 
 private val SettingsPage.titleRes: Int
     get() = when (this) {
@@ -366,10 +408,10 @@ private val SettingsPage.icon: ImageVector
     }
 
 /** The actions a page uses, with the ones that need the sheet (confirmations, closing) wired to it. */
-private fun SettingsActions.copyWith(onLogout: () -> Unit, onClearDownloads: () -> Unit, close: () -> Unit) = copy(
+private fun SettingsActions.copyWith(onLogout: () -> Unit, onClearLibraryLists: () -> Unit, close: () -> Unit) = copy(
     onAddAccount = { onAddAccount(); close() },
     onLogout = onLogout,
-    onClearDownloads = onClearDownloads
+    onClearLibraryLists = onClearLibraryLists
 )
 
 // region Summaries: one line under each section
@@ -499,11 +541,11 @@ private fun SectionNavItem(page: SettingsPage, title: String, summary: String, s
 }
 
 @Composable
-private fun ColumnScope.SettingsPageContent(page: SettingsPage, state: SettingsUiState, actions: SettingsActions) {
+private fun ColumnScope.SettingsPageContent(page: SettingsPage, state: SettingsUiState, actions: SettingsActions, downloads: DownloadsView) {
     when (page) {
         SettingsPage.ACCOUNT -> AccountPage(state, actions)
         SettingsPage.PLAYBACK -> PlaybackPage(state, actions)
-        SettingsPage.STORAGE -> StoragePage(state, actions)
+        SettingsPage.STORAGE -> StoragePage(state, actions, downloads)
         SettingsPage.PLAYER -> PlayerPage(state, actions)
         SettingsPage.INTERFACE -> InterfacePage(state, actions)
         SettingsPage.ABOUT -> AboutPage(state, actions)
@@ -606,54 +648,21 @@ private fun ColumnScope.PlaybackPage(state: SettingsUiState, actions: SettingsAc
         SwitchRow(Icons.Rounded.History, stringResource(R.string.settings_history), stringResource(R.string.settings_history_hint), state.listeningHistory, actions.onListeningHistoryChange)
     }
     SettingsNote(stringResource(R.string.settings_wave_tuning_note))
-    SettingsGroup(stringResource(R.string.settings_group_downloads)) {
-        SettingsRow(icon = Icons.Rounded.CloudDownload, title = stringResource(R.string.settings_download_all), onClick = actions.onDownloadAll)
-        SettingsRow(
-            icon = Icons.Rounded.UploadFile,
-            title = stringResource(R.string.settings_upgrade_downloads),
-            subtitle = stringResource(R.string.settings_upgrade_downloads_hint),
-            onClick = actions.onUpgradeDownloads
-        )
-        if (state.storage.cardAvailable || state.storage.onCard) {
-            SegmentedRow(Icons.Rounded.SdCard, stringResource(R.string.settings_storage_place)) {
-                HiFiSegmented(
-                    options = listOf(stringResource(R.string.settings_storage_internal), stringResource(R.string.settings_storage_card)),
-                    selectedIndex = if (state.storage.onCard) 1 else 0,
-                    onSelect = { if (state.storage.moving == null) actions.onDownloadsOnCardChange(it == 1) },
-                    fontSize = 13.sp
-                )
-                Spacer(Modifier.heightIn(min = 10.dp))
-                val moving = state.storage.moving
-                SettingsHint(
-                    when {
-                        moving != null -> stringResource(R.string.settings_storage_moving, moving.first, moving.second)
-                        !state.storage.cardAvailable -> stringResource(R.string.settings_storage_card_missing)
-                        else -> stringResource(R.string.settings_storage_card_note, formatSize(state.storage.cardFreeBytes))
-                    }
-                )
-            }
-        }
-        SettingsRow(
-            icon = Icons.Rounded.Storage,
-            title = stringResource(R.string.settings_storage),
-            subtitle = stringResource(R.string.settings_storage_value, formatSize(state.cacheSizeBytes)),
-            chevron = false,
-            onClick = null,
-            trailing = {
-                TextButton(onClick = actions.onClearDownloads) {
-                    Text(stringResource(R.string.settings_clear), color = HiFi.Danger, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                }
-            }
-        )
-    }
 }
 
 /** Settings → Storage (canvas board 15): the one Playback cache for every provider; the Downloads section joins it in 5a-6. */
 @Composable
-private fun ColumnScope.StoragePage(state: SettingsUiState, actions: SettingsActions) {
+private fun ColumnScope.StoragePage(state: SettingsUiState, actions: SettingsActions, downloads: DownloadsView) {
+    val detail = downloads.detail
+    if (detail != null) {
+        val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+        DownloadDetails(detail, actions, onBack = if (landscape) ({ downloads.open(null) }) else null) { downloads.remove(detail.id) }
+        return
+    }
     SettingsGroup(stringResource(R.string.settings_playback_cache_group)) {
         PlaybackCacheRows(state.streamCacheMb, actions.onStreamCacheChange, state.streamCacheUsedBytes, actions.onClearStreamCache)
     }
+    DownloadsGroups(state, actions, onOpen = { downloads.open(it) }, onRemoveAll = downloads.removeAll)
 }
 
 /** Settings → Player (canvas `pl-settings`): the layout, how many next tracks, likes by gestures. */
@@ -823,6 +832,20 @@ private fun ColumnScope.DeveloperPage(state: SettingsUiState, actions: SettingsA
         SwitchRow(
             Icons.Rounded.WorkspacePremium, stringResource(R.string.developer_allow_no_plus), stringResource(R.string.developer_allow_no_plus_hint),
             state.allowYandexWithoutPlus, actions.onAllowYandexWithoutPlusChange
+        )
+    }
+    SettingsGroup(stringResource(R.string.settings_section_storage)) {
+        SettingsRow(
+            icon = Icons.Rounded.PlaylistRemove,
+            title = stringResource(R.string.settings_lists_title),
+            subtitle = stringResource(R.string.settings_lists_hint),
+            chevron = false,
+            onClick = null,
+            trailing = {
+                TextButton(onClick = actions.onClearLibraryLists) {
+                    Text(stringResource(R.string.settings_clear), color = HiFi.Danger, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
         )
     }
     SettingsGroup(stringResource(R.string.developer_group_section)) {

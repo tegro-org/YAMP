@@ -21,7 +21,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.tegro.yamp.domain.account.accountId
 import org.tegro.yamp.presentation.main.components.MainTab
+import org.tegro.yamp.data.cache.Downloads
 import org.tegro.yamp.domain.media.Album
+import org.tegro.yamp.domain.media.Artist
 import org.tegro.yamp.domain.media.Track
 import org.tegro.yamp.presentation.common.id
 import org.tegro.yamp.data.player.PlaybackController
@@ -109,7 +111,18 @@ data class FolderPage(
     }
 }
 
-enum class BrowseKind { ALBUMS, ARTISTS, PLAYLISTS, GENRES, GENRE_ALBUMS, FAVOURITES, DOWNLOADED }
+enum class BrowseKind {
+    ALBUMS, ARTISTS, PLAYLISTS, GENRES, GENRE_ALBUMS, FAVOURITES,
+
+    /** The Downloaded page: sections (5a-6). */
+    DOWNLOADED,
+
+    /** «Все» of the Downloaded page's Likes section: the account's liked songs that have a file, as one list. */
+    DOWNLOADED_LIKES
+}
+
+/** The Downloaded page or its «Все» list: both read the liked songs that have a file. */
+internal val BrowseKind.isDownloaded: Boolean get() = this == BrowseKind.DOWNLOADED || this == BrowseKind.DOWNLOADED_LIKES
 
 /** One row or tile of a [CatalogPage.Browse] list. */
 sealed interface BrowseItem {
@@ -146,6 +159,8 @@ data class CatalogPageState(
     val tracks: List<Track>? = null,
     /** Every liked track of a Favourites / Downloaded page's account (5a-5): a tap on Downloaded queues them all. */
     val liked: List<Track>? = null,
+    /** The Downloaded page's other sections (5a-6): the account's single songs and its items; null until the index answers. */
+    val downloaded: org.tegro.yamp.data.download.AccountDownloads? = null,
     /** The page's account can write likes (its provider has `Favorites`): its rows have hearts. */
     val hearts: Boolean = false,
     /** A Liked page of a Yandex account without Plus: a hint and no download button. */
@@ -171,7 +186,7 @@ data class CatalogPageState(
 )
 
 /** The library lists the Music tab keeps while another tab is shown (5a-5). */
-private val KEPT_KINDS = setOf(BrowseKind.FAVOURITES, BrowseKind.DOWNLOADED, BrowseKind.PLAYLISTS)
+private val KEPT_KINDS = setOf(BrowseKind.FAVOURITES, BrowseKind.DOWNLOADED, BrowseKind.PLAYLISTS)  // «Все» is a level above the kept Downloaded page
 
 /**
  * What of the Music tab's [stack] outlives a tab switch (5a-5, row 5): its Liked / Downloaded / Playlists page and the
@@ -233,7 +248,8 @@ class CatalogViewModel internal constructor(
         jellyfinAccounts: JellyfinAccountStore,
         folderPins: org.tegro.yamp.data.folders.FolderPins,
         downloadManager: org.tegro.yamp.data.network.TrackDownloadManager,
-        downloadScheduler: org.tegro.yamp.data.download.DownloadScheduler,
+        itemDownloads: org.tegro.yamp.data.download.ItemDownloads,
+        downloadedLibrary: org.tegro.yamp.data.download.DownloadedLibrary,
         accountContext: org.tegro.yamp.data.account.AccountContext,
         networkMonitor: org.tegro.yamp.data.network.NetworkMonitor,
         authRepository: org.tegro.yamp.domain.repository.AuthRepository,
@@ -247,7 +263,7 @@ class CatalogViewModel internal constructor(
                 playbackController.playTrack(trackId, tracks, source)
             override fun playAllLiked(shuffle: Boolean) = playbackController.playAllLikedTracks(shuffle)
         },
-        playRequests, registry, jellyfinAccounts, folderPins, AppCatalogDownloads(downloadManager, downloadScheduler),
+        playRequests, registry, jellyfinAccounts, folderPins, AppCatalogDownloads(downloadManager, itemDownloads, downloadedLibrary),
         accountContext, networkMonitor.isConnectedFlow,
         authRepository.allAccounts.map { list -> list.filter { it.plusMissing }.map { it.accountId().value }.toSet() },
         savedState
@@ -419,13 +435,6 @@ class CatalogViewModel internal constructor(
         return listOf(newState(CatalogPage.Browse(kind, saved.get<String>(KEY_TITLE).orEmpty(), account)))
     }
 
-    /** The header button of a Liked / Favourites page: this account's alone. */
-    fun downloadLikes(account: AccountId) {
-        viewModelScope.launch { downloads.download(account) }
-    }
-
-    fun cancelDownload(account: AccountId) = downloads.cancel(account)
-
     /**
      * What a page on the stack follows, one watcher per page. A Playlists page follows its account's `changes` (5a-4):
      * an edit made anywhere — this page's «+», a row menu, the opened playlist, Save as playlist, a refresh that found
@@ -448,7 +457,7 @@ class CatalogViewModel internal constructor(
     }
 
     private fun isLikes(page: CatalogPage): Boolean =
-        page is CatalogPage.Browse && (page.kind == BrowseKind.FAVOURITES || page.kind == BrowseKind.DOWNLOADED)
+        page is CatalogPage.Browse && (page.kind == BrowseKind.FAVOURITES || page.kind.isDownloaded)
 
     /**
      * A Liked / Downloaded page is live (5a-5): a sync, a like or an unlike anywhere and a file saved or removed show
@@ -459,15 +468,18 @@ class CatalogViewModel internal constructor(
         val account = page.account
         watchers[page] = viewModelScope.launch {
             if (favorites != null) launch {
-                val saved = if (page.kind == BrowseKind.DOWNLOADED) downloads.savedIds else flowOf(emptySet())
+                val saved = if (page.kind.isDownloaded) downloads.savedIds else flowOf(emptySet())
                 combine(favorites.likedTracks, saved) { liked, ids -> liked to likesShown(page, liked, ids) }
                     .flowOn(Dispatchers.Default)
                     // A list not read yet is empty too: that is not "nothing here"
                     .collect { (liked, shown) -> replace(page) { if (it.tracks == null && liked.isEmpty()) it else it.withLikes(liked, shown) } }
-            } else if (page.kind == BrowseKind.DOWNLOADED) launch {
+            } else if (page.kind.isDownloaded) launch {
                 downloads.savedIds.collect { ids ->
                     replace(page) { state -> state.liked?.let { state.copy(tracks = likesShown(page, it, ids)) } ?: state }
                 }
+            }
+            if (page.kind == BrowseKind.DOWNLOADED) {
+                launch { downloads.downloaded(account).collect { all -> replace(page) { it.copy(downloaded = all) } } }
             }
             if (page.kind == BrowseKind.FAVOURITES && account.provider != Provider.LOCAL) {
                 launch { plusMissing.collect { missing -> replace(page) { it.copy(noPlus = account.value in missing) } } }
@@ -524,13 +536,26 @@ class CatalogViewModel internal constructor(
     }
 
     /**
+     * Plays exactly [tracks] (5a-6, the Downloaded page): its Songs section from a tapped song, and Play / Shuffle over every download of
+     * the account, in the account of the page. Never swaps the list for the account's likes, as a tap on the Likes section does.
+     */
+    fun playSection(tracks: List<Track>, trackId: String? = null, shuffle: Boolean = false) {
+        val account = _stack.value.lastOrNull()?.page?.account ?: return
+        val queue = if (shuffle) tracks.shuffled() else tracks
+        val start = trackId ?: queue.firstOrNull()?.id ?: return
+        playRequests.userStarted()
+        if (account.provider == Provider.YANDEX && account == accountContext.current()) player.playTrack(start, queue, PlaylistSource.LIBRARY)
+        else player.playInAccount(account, queue, start, PlaylistSource.LIBRARY)
+    }
+
+    /**
      * Liked, Downloaded or a playlist of any Yandex account is "My music" (5a-5, row 4): the account in context is
      * played as its own pages always did — Play / Shuffle on Liked is "play all liked" — any other in its own queue.
      * A tap on Downloaded queues all the likes from that track; Play / Shuffle there play what the page shows.
      */
     private fun playLibraryList(top: CatalogPageState, account: AccountId, tracks: List<Track>, trackId: String?, shuffle: Boolean) {
         val kind = (top.page as? CatalogPage.Browse)?.kind
-        val list = if (kind == BrowseKind.DOWNLOADED && trackId != null) top.liked ?: tracks else tracks
+        val list = if (kind?.isDownloaded == true && trackId != null) top.liked ?: tracks else tracks
         val queue = if (shuffle) list.shuffled() else list
         val start = trackId ?: queue.firstOrNull()?.id ?: return
         playRequests.userStarted()
@@ -590,7 +615,9 @@ class CatalogViewModel internal constructor(
         } catch (e: Exception) {
             Log.e("CatalogViewModel", "Loading $page failed", e)
             val refused = providerErrorOf(e) is ProviderError.Unavailable
-            replace(page) { it.copy(isLoading = false, failed = true, refused = refused) }
+            val stored = storedPage(page)
+            if (stored != null) replace(page) { stored(it).copy(isLoading = false, failed = false) }
+            else replace(page) { it.copy(isLoading = false, failed = true, refused = refused) }
         }
     }
 
@@ -625,7 +652,7 @@ class CatalogViewModel internal constructor(
                 found.mapState { p -> { s -> s.copy(playlist = p) } }
             }
             is CatalogPage.Browse -> when (page.kind) {
-                BrowseKind.FAVOURITES, BrowseKind.DOWNLOADED -> library?.likedTracks().orMissing().mapState { liked ->
+                BrowseKind.FAVOURITES, BrowseKind.DOWNLOADED, BrowseKind.DOWNLOADED_LIKES -> library?.likedTracks().orMissing().mapState { liked ->
                     val shown = likesShown(page, liked, downloads.savedIds.value)
                     val change: (CatalogPageState) -> CatalogPageState = { s -> s.copy(liked = liked, tracks = shown) }
                     change
@@ -644,15 +671,46 @@ class CatalogViewModel internal constructor(
         }
         if (loaded is Outcome.Ok && page is CatalogPage.Browse) watchPlaylists(page)
         val offline = isOffline(page)
+        // 5a-6: an item the account downloaded opens offline from its stored members
+        val stored = if (loaded is Outcome.Err) storedPage(page) else null
         replace(page) { state ->
-            when (loaded) {
-                is Outcome.Ok -> loaded.value(state).copy(isLoading = false, failed = false, offline = offline)
-                is Outcome.Err -> state.copy(
+            when {
+                stored != null -> stored(state).copy(isLoading = false, failed = false, offline = offline)
+                loaded is Outcome.Ok -> loaded.value(state).copy(isLoading = false, failed = false, offline = offline)
+                loaded is Outcome.Err -> state.copy(
                     isLoading = false, failed = true, offline = offline, refused = loaded.error is ProviderError.Unavailable
                 )
+                else -> state
             }
         }
         if (offline) retryLater(page)
+    }
+
+    /**
+     * The page of an item the account downloaded, built from its stored members when the service cannot be reached (docs/downloads.md,
+     * "Downloaded page": offline the item's page shows its full track list, the songs that are not here greyed). A folder is one flat
+     * list. Null when the page is no downloaded item of that account.
+     */
+    private suspend fun storedPage(page: CatalogPage): ((CatalogPageState) -> CatalogPageState)? {
+        val account = page.account ?: return null
+        val kind = when (page) {
+            is CatalogPage.Album -> Downloads.ALBUM to "album"
+            is CatalogPage.Artist -> Downloads.ARTIST to "artist"
+            is CatalogPage.Playlist -> Downloads.PLAYLIST to "playlist"
+            is FolderPage -> if (page.folderId == null) return null else Downloads.FOLDER to "folder"
+            is CatalogPage.Browse -> return null
+        }
+        val ref = MediaRef(refProvider(page), kind.second, page.id)
+        val item = downloads.stored(account, kind.first, ref.value) ?: return null
+        val tracks = item.tracks
+        val cover = tracks.firstNotNullOfOrNull { it.cover }
+        return when (page) {
+            is CatalogPage.Album -> { s -> s.copy(album = Album(ref, item.origin.title, emptyList(), cover, null, tracks.size, tracks)) }
+            is CatalogPage.Artist -> { s -> s.copy(artist = ArtistPage(Artist(ref, item.origin.title, cover), tracks, emptyList())) }
+            is CatalogPage.Playlist -> { s -> s.copy(playlist = Playlist(ref, item.origin.title, tracks.size, cover, false, tracks)) }
+            is FolderPage -> { s -> s.copy(folder = org.tegro.yamp.domain.media.FolderLevel(emptyList(), tracks)) }
+            is CatalogPage.Browse -> null
+        }
     }
 
     private suspend fun listedPlaylist(library: Library?, ref: MediaRef): Outcome<Playlist> {
@@ -664,7 +722,7 @@ class CatalogViewModel internal constructor(
     }
 
     private fun likesShown(page: CatalogPage.Browse, liked: List<Track>, savedIds: Set<String>): List<Track> =
-        if (page.kind == BrowseKind.DOWNLOADED) liked.filter { it.ref.id in savedIds } else liked
+        if (page.kind.isDownloaded) liked.filter { it.ref.id in savedIds } else liked
 
     /**
      * An account's Liked / Downloaded list with favourites of its own (5a-5): the held copy at once, then the service
@@ -707,7 +765,7 @@ class CatalogViewModel internal constructor(
             BrowseKind.GENRES -> browse.genres(cursor).pageOf(BrowseItem::OfGenre)
             BrowseKind.GENRE_ALBUMS -> browse.genreAlbums(MediaRef(refProvider(page), JellyfinRefs.KIND_GENRE, page.genreId.orEmpty()), cursor)
                 .pageOf(BrowseItem::OfAlbum)
-            BrowseKind.FAVOURITES, BrowseKind.DOWNLOADED -> Outcome.Ok(Page(emptyList()))
+            BrowseKind.FAVOURITES, BrowseKind.DOWNLOADED, BrowseKind.DOWNLOADED_LIKES -> Outcome.Ok(Page(emptyList()))
         }
     }
 

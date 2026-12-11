@@ -129,6 +129,10 @@ fun QueueSwitcherHost(viewModel: QueueSwitcherViewModel, snackbar: SnackbarHostS
         onNewAccount = { newAccount = it },
         onRemoved = { row -> dialog = QueueDialog.Removed(row) },
         onRemovedMenu = { row -> dialog = QueueDialog.Menu(row, removed = true) },
+        onOfflineMix = { row ->
+            viewModel.playOfflineMix(row.account)
+            viewModel.close()
+        },
         onSelect = { row ->
             if (radio != null) {
                 viewModel.startRadioIn(row.id, keep)

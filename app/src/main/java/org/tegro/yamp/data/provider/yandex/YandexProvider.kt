@@ -62,6 +62,11 @@ class YandexProvider(
                 ?: return Outcome.Err(ProviderError.NotFound)
             playlistsRepository.tracks(dto, account).map { it.toTrack() }
         }
+
+        override suspend fun playlistTracksFresh(playlist: MediaRef): Outcome<List<Track>> = outcome {
+            // The kind is in the ref ("owner:kind"): the saved list is not asked, so a list not loaded yet is not a missing playlist
+            playlistsRepository.tracksFresh(playlist.id.substringAfterLast(':'), account)?.map { it.toTrack() } ?: return Outcome.Err(ProviderError.NotFound)
+        }
     }
 
     /** Likes of this account, whichever account the screens show (5a-5). A 451 (no Plus) is [ProviderError.Unavailable]. */
@@ -130,15 +135,25 @@ class YandexProvider(
             catalogRepository.album(album.id, account).toAlbum() ?: return Outcome.Err(ProviderError.NotFound)
         }
 
-        override suspend fun artist(artist: MediaRef): Outcome<ArtistPage> = outcome {
-            val brief = catalogRepository.artist(artist.id, account)
+        override suspend fun albumFresh(album: MediaRef): Outcome<Album> = outcome {
+            catalogRepository.album(album.id, account, fresh = true).toAlbum() ?: return Outcome.Err(ProviderError.NotFound)
+        }
+
+        override suspend fun artist(artist: MediaRef): Outcome<ArtistPage> = artistPage(artist, fresh = false)
+
+        override suspend fun artistFresh(artist: MediaRef): Outcome<ArtistPage> = artistPage(artist, fresh = true)
+
+        private suspend fun artistPage(artist: MediaRef, fresh: Boolean): Outcome<ArtistPage> = outcome {
+            val (brief, whole) = if (fresh) catalogRepository.artistFresh(artist.id, account) else catalogRepository.artist(artist.id, account) to true
             val who = brief.artist?.toArtist() ?: return Outcome.Err(ProviderError.NotFound)
             ArtistPage(
                 who,
                 brief.popularTracks.map { it.toTrack() },
                 brief.albums.mapNotNull { it.toAlbum() },
                 // Other artists' releases the artist appears on: "add the artist" takes only their tracks of these
-                brief.alsoAlbums.mapNotNull { it.toAlbum() }
+                brief.alsoAlbums.mapNotNull { it.toAlbum() },
+                // A release that did not map (no id) is a release that is missing from the page
+                releasesComplete = whole && brief.albums.all { it.toAlbum() != null } && brief.alsoAlbums.all { it.toAlbum() != null }
             )
         }
 

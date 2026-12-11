@@ -13,8 +13,8 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.tegro.yamp.data.provider.yandex.cache.PlaylistCacheManager
-import org.tegro.yamp.data.download.DownloadScheduler
-import org.tegro.yamp.data.network.TrackDownloadManager
+import org.tegro.yamp.data.download.DownloadTriggers
+import org.tegro.yamp.data.download.DownloadCleanup
 import org.tegro.yamp.data.network.YandexClients
 import org.tegro.yamp.data.provider.yandex.network.YandexMusicApi
 import org.tegro.yamp.data.player.PlaybackController
@@ -45,8 +45,8 @@ class AccountSessionManager @Inject constructor(
     private val libraryRepository: LibraryRepository,
     private val playlistsRepository: UserPlaylistsRepository,
     private val cacheManager: PlaylistCacheManager,
-    private val downloadManager: TrackDownloadManager,
-    private val downloadScheduler: DownloadScheduler,
+    private val downloadCleanup: DownloadCleanup,
+    private val downloadTriggers: DownloadTriggers,
     private val likedDownloadActivity: org.tegro.yamp.data.download.DownloadActivity,
     private val httpClient: dagger.Lazy<okhttp3.OkHttpClient>,
     private val accountKeys: AccountKeyMigration,
@@ -86,9 +86,10 @@ class AccountSessionManager @Inject constructor(
     private val wavesEnsured = mutableSetOf<AccountId>()
 
     init {
-        // Any account's likes changed by a sync (start, pull, an account entered, its page opened): the files of the
-        // accounts with auto-download on follow (5a-5)
-        libraryRepository.likesChanged.onEach { downloadScheduler.downloadAllLiked(auto = true) }.launchIn(scope)
+        // An account's likes changed by a sync (start, pull, an account entered, its page opened): that account's likes download
+        // follows (5a-6): its fresh list takes back what it lost (the keep rule decides the files), and what is new joins it when
+        // its switch is on. No other account is touched, and nothing stopped is queued again
+        libraryRepository.likesChanged.onEach { account -> downloadTriggers.likesChanged(account) }.launchIn(scope)
         // The user moved into another account by making a queue of it active (D56): show that account's lists
         playbackController.accountEntered.onEach {
             loadCached()
@@ -312,21 +313,19 @@ class AccountSessionManager @Inject constructor(
     }
 
     private suspend fun leave(leaving: List<UserAccount>, leavingIds: Set<AccountId>, keepCredentials: Boolean) {
-        val staying = authRepository.getAllAccounts().filter { it.accountId() !in leavingIds }
         // The last Yandex account leaving while Jellyfin stays: its default queue takes over
         val fallback = playbackController.fallbackAccount(leavingIds)
         leavingIds.forEach { playbackController.leaveAccount(it, fallback) }
         // A sync still running for a leaving account would write its likes back after the cache is cleared
         leavingIds.forEach { libraryRepository.stopSync(it) }
         withContext(Dispatchers.IO) {
-            // The clearMusicCache rule: a track another account likes stays downloaded
-            val kept = staying.flatMapTo(mutableSetOf()) { other -> cacheManager.loadLikedTracks(other.accountId().value).map { it.idString } }
             leaving.forEach { account ->
                 val id = account.accountId()
                 authRepository.rememberRemovedAccount(id.value, account.displayName.ifBlank { account.login })
                 if (!keepCredentials) {
-                    SignOutPlan.downloadsToRemove(cacheManager.loadLikedTracks(id.value).map { it.idString }, kept).forEach { downloadManager.removeTrack(it) }
-                    // Its streams on disk and the links kept with them go too
+                    // Its reasons go; a file that another account has a reason for or that a staying account likes stays, the
+                    // rest is deleted (the keep rule). Its streams on disk and the links kept with them go too
+                    downloadCleanup.removeAccount(id)
                     streamCache.removeAccount(id.value)
                 }
                 // Only this account's rows: the shared ones hold the hidden queues' track details
@@ -344,18 +343,12 @@ class AccountSessionManager @Inject constructor(
         if (authRepository.getActiveAccount() != null) launch { loadCached() }
     }
 
-    /** Drops the active user's cached lists and downloaded tracks no other saved account has liked, then reloads. */
+    /**
+     * Drops the active user's cached lists (Settings → Developer, «Clear cached library lists») and reloads. Downloads are not
+     * touched: «Remove all» in Settings → Storage → Downloads is their own removal (docs/downloads.md, 5a-6).
+     */
     suspend fun clearMusicCache() {
-        withContext(Dispatchers.IO) {
-            val activeUid = authRepository.getActiveAccount()?.uid
-            cacheManager.clearUserCache(activeFolder)
-            val protectedTrackIds = authRepository.getAllAccounts()
-                .filter { it.uid != activeUid }
-                .flatMapTo(mutableSetOf()) { other -> cacheManager.loadLikedTracks(other.accountId().value).map { it.idString } }
-            libraryRepository.likedTracks.value.map { it.idString }
-                .filterNot { it in protectedTrackIds }
-                .forEach { downloadManager.removeTrack(it) }
-        }
+        withContext(Dispatchers.IO) { cacheManager.clearUserCache(activeFolder) }
         reloadAfterCacheClear()
     }
 

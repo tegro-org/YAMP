@@ -55,6 +55,8 @@ class PerAccountLibraryTest {
         val owner = listOf(first, second).firstOrNull { path.startsWith("/users/${it.uid}/") }
         when {
             owner != null && owner.token != token -> respond(chain, 401, """{"error":{"name":"wrong-token"}}""")
+            path == "/users/101/likes/tracks" && emptyAnswer ->
+                respond(chain, 200, """{"result":{"library":{"uid":0,"revision":1,"tracks":[]}}}""")
             path == "/users/101/likes/tracks" -> respond(chain, 200, likes("1", "First liked"))
             path == "/users/202/likes/tracks" -> respond(chain, 200, likes("2", "Second liked"))
             path.endsWith("/likes/tracks/add-multiple") -> respond(chain, 200, """{"result":{"revision":2}}""")
@@ -66,6 +68,9 @@ class PerAccountLibraryTest {
             else -> respond(chain, 404, """{"error":{"name":"not-found"}}""")
         }
     }
+
+    /** The service answers "no likes" (and the fallback "Liked" playlist is not found): a failure that looks like an empty list. */
+    private var emptyAnswer = false
 
     private fun likes(id: String, title: String) =
         """{"result":{"library":{"uid":0,"revision":1,"tracks":[{"id":"$id","track":{"id":"$id","title":"$title"}}]}}}"""
@@ -210,5 +215,28 @@ class PerAccountLibraryTest {
         override fun removeAccount(uid: String): UserAccount? = null
         override fun clearAllAccounts() = Unit
         override fun setDefaultAccountUid(uid: String?) = Unit
+    }
+
+    /** The downloads' keep rule reads these likes: a failure must never be stored as "no likes" (docs/downloads.md, step 1). */
+    @Test
+    fun anEmptyLikesAnswerWhoseFallbackFailsIsAFailedSyncAndTheSavedLikesStay() = runBlocking {
+        showAccount(first)
+        val id = first.accountId()
+        assertTrue(library.syncLikes(id))
+        assertEquals(setOf("1"), library.likedIdsOrNull(id))
+
+        emptyAnswer = true
+        val failure = runCatching { library.refreshLikes(id, 0L) }.exceptionOrNull()
+
+        org.junit.Assert.assertNotNull("the sync failed", failure)
+        assertEquals(listOf("1"), library.likedTracksOf(id).map { it.idString })
+        assertEquals("nothing was stored over them", listOf("1"), cache.loadLikedIdsOrNull(id.value))
+        assertEquals(setOf("1"), library.likedIdsOrNull(id))
+    }
+
+    @Test
+    fun likesNeverSavedAreAnEmptyListNotAFailure() = runBlocking {
+        assertEquals(emptySet<String>(), library.likedIdsOrNull(second.accountId()))
+        assertEquals(emptyList<String>(), cache.loadLikedIdsOrNull(second.accountId().value))
     }
 }

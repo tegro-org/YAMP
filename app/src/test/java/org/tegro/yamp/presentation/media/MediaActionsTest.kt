@@ -152,4 +152,50 @@ class MediaActionsTest {
         assertTrue(MediaMenuRow.ADD_TO_PLAYLIST in mediaMenuRows(local, fitsActiveQueue = true, canAddToPlaylist = true))
         assertFalse(MediaMenuRow.ADD_TO_PLAYLIST in mediaMenuRows(yandexAlbum, fitsActiveQueue = true, canAddToPlaylist = false))
     }
+
+    // --- downloads (5a-6, docs/downloads.md, the Cancel table) ---
+
+    private val anna = AccountId.yandex("301")
+
+    private fun state(type: String, ref: String, pending: Int, ended: Boolean, phase: org.tegro.yamp.data.download.ItemPhase = org.tegro.yamp.data.download.ItemPhase.RUNNING, account: AccountId = anna) =
+        org.tegro.yamp.data.download.ItemState(
+            origin = org.tegro.yamp.data.cache.DownloadOriginEntity(id = 1, account = account.value, type = type, itemRef = ref, title = "T", createdAt = 0),
+            total = 42, done = 12, pending = pending, failed = 0, bytes = 0, phase = phase, firstRunEnded = ended
+        )
+
+    @Test
+    fun `the item's download rows follow its state per account`() {
+        val ref = yandexAlbum.ref.value
+        val none = itemDownloadMenu(yandexAlbum, anna, emptyList())
+        assertEquals(listOf(MediaMenuRow.PLAY_NOW, MediaMenuRow.PLAY_NEXT, MediaMenuRow.ADD_TO_END, MediaMenuRow.ADD_TO_QUEUE, MediaMenuRow.ADD_TO_PLAYLIST, MediaMenuRow.START_RADIO, MediaMenuRow.DOWNLOAD),
+            mediaMenuRows(yandexAlbum, true, download = none))
+
+        // First run: progress and Cancel only (Cancel asks); after it: progress and «Remove download»; nothing pending: Remove only
+        val first = itemDownloadMenu(yandexAlbum, anna, listOf(state("ALBUM", ref, pending = 30, ended = false)))
+        assertEquals(listOf(MediaMenuRow.DOWNLOAD_ACTIVE), mediaMenuRows(yandexAlbum, true, download = first).takeLast(1))
+        assertFalse(MediaMenuRow.REMOVE_DOWNLOAD in mediaMenuRows(yandexAlbum, true, download = first))
+        val later = itemDownloadMenu(yandexAlbum, anna, listOf(state("ALBUM", ref, pending = 2, ended = true)))
+        assertEquals(listOf(MediaMenuRow.DOWNLOAD_ACTIVE, MediaMenuRow.REMOVE_DOWNLOAD), mediaMenuRows(yandexAlbum, true, download = later).takeLast(2))
+        val idle = itemDownloadMenu(yandexAlbum, anna, listOf(state("ALBUM", ref, pending = 0, ended = true)))
+        assertEquals(listOf(MediaMenuRow.REMOVE_DOWNLOAD), mediaMenuRows(yandexAlbum, true, download = idle).takeLast(1))
+
+        // Another account's download of the same album is not this account's
+        val other = itemDownloadMenu(yandexAlbum, anna, listOf(state("ALBUM", ref, 0, true, account = AccountId.yandex("302"))))
+        assertTrue(other.start)
+    }
+
+    @Test
+    fun `This device has no download row, and a playlist has its rows before Rename and Delete`() {
+        val local = MediaTarget(MediaRef("local", "album", "1"), "Local", "Album", null, isArtist = false)
+        assertEquals(ItemDownloadMenu.Hidden, itemDownloadMenu(local, AccountId.local(), emptyList()))
+        assertEquals(ItemDownloadMenu.Hidden, itemDownloadMenu(yandexAlbum, AccountId.local(), emptyList()))
+        assertEquals(ItemDownloadMenu.Hidden, itemDownloadMenu(yandexAlbum, null, emptyList()))
+
+        val playlist = MediaTarget.of(
+            org.tegro.yamp.domain.media.Playlist(MediaRef(MediaRef.PROVIDER_YANDEX, "playlist", "k"), "Road", 3, null, false), "Playlist", anna,
+            setOf(org.tegro.yamp.domain.provider.PlaylistOp.RENAME, org.tegro.yamp.domain.provider.PlaylistOp.DELETE)
+        )
+        val rows = mediaMenuRows(playlist, true, download = itemDownloadMenu(playlist, anna, emptyList()))
+        assertEquals(listOf(MediaMenuRow.DOWNLOAD, MediaMenuRow.RENAME, MediaMenuRow.DELETE), rows.takeLast(3))
+    }
 }

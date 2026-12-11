@@ -110,6 +110,14 @@ data class AccountLibrary(
 }
 
 /**
+ * What an account has downloaded, as its Downloaded page counts it: its liked songs that have a file ([saved] are the files on the
+ * device) and the songs its items hold ([itemTracks]: songs, albums, artists, playlists, folders), each once
+ * (docs/downloads.md, "An account's downloads").
+ */
+internal fun downloadedCountOf(likedIds: Collection<String>, saved: Set<String>, itemTracks: Set<String>): Int =
+    (likedIds.filter { it in saved } + itemTracks).toSet().size
+
+/**
  * The Library tab's sections, one per signed-in account (gap (e)), in the accounts' order (D90; the Yandex one in
  * context marked). Counts come from the providers (Jellyfin: the server, or its database while it
  * is away); the Yandex likes, playlists and downloads are the main view model's and are filled in by the tab.
@@ -167,8 +175,9 @@ class JellyfinLibraryViewModel internal constructor(
 
     init {
         viewModelScope.launch {
-            downloads.downloadedTrackIds.collect { saved ->
-                countedLikes.forEach { (account, ids) -> put(account, mapOf(LibraryRow.DOWNLOADED to ids.count { it in saved })) }
+            // The files or the items changed: every account's "Downloaded" is counted again, as the Downloaded page counts it
+            combine(downloads.downloadedTrackIds, downloads.itemsChanged) { saved, _ -> saved }.collect { saved ->
+                countedLikes.forEach { (account, ids) -> put(account, mapOf(LibraryRow.DOWNLOADED to downloadedCount(account, ids, saved))) }
             }
         }
         viewModelScope.launch {
@@ -265,8 +274,11 @@ class JellyfinLibraryViewModel internal constructor(
     private suspend fun loadLiked(account: AccountId, provider: org.tegro.yamp.domain.provider.MusicProvider) {
         val liked = provider.library?.likedTracks()?.getOrNull() ?: return
         countedLikes[account] = liked.map { it.ref.id }
-        put(account, mapOf(LibraryRow.LIKED to liked.size, LibraryRow.DOWNLOADED to liked.count { downloads.isKnownDownloaded(it.ref.id) }))
+        put(account, mapOf(LibraryRow.LIKED to liked.size, LibraryRow.DOWNLOADED to downloadedCount(account, countedLikes.getValue(account), downloads.downloadedTrackIds.value)))
     }
+
+    private fun downloadedCount(account: AccountId, likedIds: List<String>, saved: Set<String>): Int =
+        downloadedCountOf(likedIds, saved, downloads.itemTracksOf(account.value))
 
     private fun put(account: AccountId, counts: Map<LibraryRow, Int>) =
         _sections.update { list -> list.map { if (it.account == account) it.copy(counts = it.counts + counts) else it } }

@@ -64,10 +64,10 @@ class DownloadOncePerTrackTest {
     }
 
     @Test
-    fun differentTracksStillDownloadSideBySide() = runBlocking {
+    fun differentTracksDownloadOneAtATimeOnTheOneBackgroundThread() = runBlocking {
         val downloads = TrackDownloadManager(context, OkHttpClient.Builder().addInterceptor(server).build())
         (1..3).map { id -> async(Dispatchers.IO) { downloads.downloadTrack("$id", "https://example.com/$id") } }.awaitAll()
         assertEquals(3, requests.get())
-        assertTrue("tracks do not wait for each other", mostAtOnce.get() > 1)
+        assertEquals("one file is written at a time (5a-6)", 1, mostAtOnce.get())
     }
 }

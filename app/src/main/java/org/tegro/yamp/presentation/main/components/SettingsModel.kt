@@ -11,6 +11,36 @@ import org.tegro.yamp.data.player.PlaybackJournal
 /** The pages of the settings: a short root list and one page per section. */
 enum class SettingsPage { ACCOUNT, PLAYBACK, STORAGE, PLAYER, INTERFACE, ABOUT, DEVELOPER }
 
+/** One song of an opened Settings → Downloads row: its size, and whether it failed (then «Retry») or is still waiting. */
+@Immutable
+data class DownloadTrackRow(
+    val trackId: String,
+    val title: String,
+    val artist: String,
+    val coverUrl: String?,
+    val bytes: Long,
+    val failed: Boolean,
+    val waiting: Boolean
+)
+
+/** One row of Settings → Storage → Downloads: an item the user chose or an account's likes, with how far it is. */
+@Immutable
+data class DownloadRow(val item: org.tegro.yamp.data.download.ItemState, val accountName: String) {
+    val id: Long get() = item.id
+}
+
+/** The Downloads section of Settings → Storage: the total, the rows (the hidden «Song» rows left out), what Remove all touches. */
+@Immutable
+data class DownloadsUi(
+    val rows: List<DownloadRow> = emptyList(),
+    /** Σ bytes of every downloaded file, those held by a like alone included. */
+    val totalBytes: Long = 0L,
+    /** Files on the SD card while it is not inserted: they do not play, and stay. */
+    val cardOut: Int = 0,
+    /** The accounts whose auto-download «Remove all» switches off: those with a likes / favourites row. */
+    val autoOffNames: List<String> = emptyList()
+)
+
 /** Everything the settings show, in one value: the sheet draws it and calls [SettingsActions]. */
 @Immutable
 data class SettingsUiState(
@@ -76,6 +106,8 @@ data class SettingsUiState(
     val streamCacheUsedBytes: Long = 0L,
     val cacheSizeBytes: Long = 0L,
     val storage: StorageStatus = StorageStatus(),
+    /** Settings → Storage → Downloads (5a-6); empty for a person with no downloads. */
+    val downloads: DownloadsUi = DownloadsUi(),
     val startPage: StartPage = StartPage.WAVE,
     val expandPlayerOnPlay: Boolean = false,
     val swipeToCloseMiniPlayer: Boolean = true,
@@ -125,7 +157,15 @@ data class SettingsActions(
     val onDownloadAll: () -> Unit = {},
     val onUpgradeDownloads: () -> Unit = {},
     val onDownloadsOnCardChange: (Boolean) -> Unit = {},
-    val onClearDownloads: () -> Unit = {},
+    /** Settings → Developer: «Clear cached library lists». */
+    val onClearLibraryLists: () -> Unit = {},
+    /** The songs of an opened row, in its order. */
+    val downloadTracks: suspend (Long) -> List<DownloadTrackRow> = { emptyList() },
+    /** About how many bytes removing the row frees. */
+    val downloadFreed: suspend (Long) -> Long = { 0L },
+    val onRemoveDownload: (Long) -> Unit = {},
+    val onRemoveAllDownloads: () -> Unit = {},
+    val onRetryDownload: (String) -> Unit = {},
     val onStartPageChange: (StartPage) -> Unit = {},
     val onExpandPlayerChange: (Boolean) -> Unit = {},
     val onSwipeToCloseChange: (Boolean) -> Unit = {},
