@@ -157,22 +157,47 @@ class UserPlaylistsRepository @Inject constructor(
      * [kind]'s tracks as the server has them now, for a download's refresh (docs/downloads.md, all-or-nothing): the list and the
      * playlist are asked of the server, never read from the copy saved last, and a track whose details did not load is a failure,
      * not a shorter playlist. Null when the server answered and the playlist is not there. Throws on any failed request.
+     * [owner]: another user's playlist the account liked (5b step 6b), asked by `owner:kind` and not looked up in the account's list.
      */
-    suspend fun tracksFresh(kind: String, account: AccountId): List<TrackDetailsDto>? {
+    suspend fun tracksFresh(kind: String, account: AccountId, owner: String? = null): List<TrackDetailsDto>? {
         val folder = account.value
-        val known = fetchLists(folder).firstOrNull { it.kindString == kind } ?: return null
-        val full = apiOf(folder).getUserPlaylist(known.ownerUid ?: libraryRepository.resolveUid(folder), kind).result
-            ?: error("Empty playlist $kind")
+        val whose = owner ?: run {
+            val known = fetchLists(folder).firstOrNull { it.kindString == kind } ?: return null
+            known.ownerUid ?: libraryRepository.resolveUid(folder)
+        }
+        val full = apiOf(folder).getUserPlaylist(whose, kind).result ?: error("Empty playlist $kind")
         check(full.tracks.all { it.trackId != null }) { "Playlist $kind: an entry names no track" }
         val ids = full.tracks.mapNotNull { it.trackId }.distinct()
-        val tracks = resolveTracks(folder, full)
+        val tracks = resolveTracks(folder, full, if (owner != null) foreignKey(owner, kind) else kind)
         check(tracks.size == ids.size) { "Playlist $kind: ${ids.size - tracks.size} tracks did not load" }
         return tracks
     }
 
+    /**
+     * The tracks of another user's playlist that [account] liked (5b step 6b), in playlist order. Asked by `owner:kind`
+     * (`users/{owner}/playlists/{kind}`; no list of the account's own is consulted) and cached under [foreignKey], so a playlist of
+     * the account's own with the same number never meets it. The playlist is read from the server each time (its revision is not
+     * known from the ref); when that fails the copy saved last is shown, and only a playlist never saved throws.
+     */
+    suspend fun foreignTracks(account: AccountId, owner: String, kind: String): List<TrackDetailsDto> {
+        val folder = account.value
+        val key = foreignKey(owner, kind)
+        return try {
+            val full = apiOf(folder).getUserPlaylist(owner, kind).result ?: return emptyList()
+            resolveTracks(folder, full, key).also { if (it.isNotEmpty()) cacheManager.savePlaylistTracks(folder, key, full.revision, it) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val last = cacheManager.loadLastPlaylistTracks(folder, key)
+            if (last.isEmpty()) throw e
+            Log.w(TAG, "Playlist $owner:$kind failed, showing the copy saved last", e)
+            last
+        }
+    }
+
     /** Track metadata of a playlist fetched with its track list: cached for that revision, else embedded + fetched. */
-    private suspend fun resolveTracks(folder: String, full: UserPlaylistDto): List<TrackDetailsDto> {
-        cacheManager.loadPlaylistTracks(folder, full.kindString, full.revision).takeIf { it.isNotEmpty() }?.let { return it }
+    private suspend fun resolveTracks(folder: String, full: UserPlaylistDto, key: String = full.kindString): List<TrackDetailsDto> {
+        cacheManager.loadPlaylistTracks(folder, key, full.revision).takeIf { it.isNotEmpty() }?.let { return it }
         val ids = full.tracks.mapNotNull { it.trackId }.distinct()
         val embedded = full.tracks.mapNotNull { it.track }.associateBy { it.idString }
         val fetched = libraryRepository.fetchMetadata(ids.filter { it !in embedded }, apiOf(folder)).associateBy { it.idString }
@@ -435,6 +460,12 @@ class UserPlaylistsRepository @Inject constructor(
 
     private companion object {
         const val TAG = "UserPlaylists"
+        /**
+         * The cache key of another user's playlist's tracks (5b step 6b). The account's own playlists are cached under their bare
+         * kind, as always; a number alone would collide with an own playlist of the same number, so another owner's is `owner:kind`.
+         */
+        fun foreignKey(owner: String, kind: String) = "$owner:$kind"
+
         /** "Liked" is shown separately as the library itself. */
         const val LIKED_KIND = "3"
         /** The cache key when nobody is signed in (as before Phase 2a). */

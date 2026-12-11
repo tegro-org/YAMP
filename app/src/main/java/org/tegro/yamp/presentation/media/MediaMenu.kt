@@ -27,6 +27,8 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.HourglassEmpty
 import androidx.compose.material.icons.rounded.Downloading
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -98,6 +100,9 @@ fun MediaMenuHost(
     val downloadStates by downloadsVm.states.collectAsStateWithLifecycle()
     val account = vm.accountOf(target)
     val downloadMenu = itemDownloadMenu(target, account, downloadStates)
+    // 5b: the favourite row follows the item's own account's capability for its kind (hidden where it has none)
+    val favKind = target.favKind()
+    val favourite = favKind?.let { rememberItemFavourite(account, it, target.ref) }
     val dialog by vm.artistDialog.collectAsStateWithLifecycle()
     val switcher = LocalQueueSwitcher.current
     val resources = androidx.compose.ui.platform.LocalResources.current
@@ -183,7 +188,7 @@ fun MediaMenuHost(
     if (menuOpen) {
         MediaMenuSheet(
             target = target,
-            rows = mediaMenuRows(target, fits, playlistsVm.canAddToPlaylist(target.ref, target.account), downloadMenu),
+            rows = mediaMenuRows(target, fits, playlistsVm.canAddToPlaylist(target.ref, target.account), downloadMenu, favourite?.on),
             download = downloadMenu,
             onDismiss = { menuOpen = false; if (dialog == null) onDismiss() },
             onRow = { row ->
@@ -215,6 +220,10 @@ fun MediaMenuHost(
                     MediaMenuRow.REMOVE_DOWNLOAD -> {
                         val origin = downloadStates.firstOrNull { it.origin.account == account?.value && it.origin.type == target.downloadType() && it.origin.itemRef == target.ref.value }?.origin
                         origin?.let(downloadsVm::askRemove)
+                        onDismiss()
+                    }
+                    MediaMenuRow.FAVOURITE, MediaMenuRow.UNFAVOURITE -> {
+                        favourite?.toggle?.invoke()
                         onDismiss()
                     }
                     MediaMenuRow.RENAME -> renaming = true
@@ -278,14 +287,16 @@ fun MediaMenuHost(
 @Composable
 fun rememberPlaylistHold(
     account: org.tegro.yamp.domain.account.AccountId?,
-    ops: Set<org.tegro.yamp.domain.provider.PlaylistOp>
+    ops: Set<org.tegro.yamp.domain.provider.PlaylistOp>,
+    /** False for a playlist the account cannot edit (another user's, which it liked): its menu keeps the rows that are not edits. */
+    editable: (org.tegro.yamp.domain.media.Playlist) -> Boolean = { true }
 ): (org.tegro.yamp.domain.media.Playlist) -> (() -> Unit)? {
     val menu = LocalMediaMenu.current ?: return { null }
     val resources = androidx.compose.ui.platform.LocalResources.current
     return { playlist ->
         {
             val subtitle = resources.getString(R.string.media_playlist_word) + " · " + resources.getQuantityTextOrPlural(playlist.trackCount)
-            menu.open(MediaTarget.of(playlist, subtitle, account, ops))
+            menu.open(MediaTarget.of(playlist, subtitle, account, if (editable(playlist)) ops else emptySet()))
         }
     }
 }
@@ -305,7 +316,7 @@ internal fun MediaMenuRow.action(): MediaAction? = when (this) {
     MediaMenuRow.ADD_TO_QUEUE, MediaMenuRow.START_RADIO, MediaMenuRow.PIN, MediaMenuRow.UNPIN -> MediaAction.ADD_TO_QUEUE
     MediaMenuRow.ADD_TO_PLAYLIST -> MediaAction.ADD_TO_PLAYLIST
     MediaMenuRow.DOWNLOAD -> MediaAction.DOWNLOAD
-    MediaMenuRow.OPEN_ARTIST, MediaMenuRow.RENAME, MediaMenuRow.DELETE, MediaMenuRow.DOWNLOAD_ACTIVE, MediaMenuRow.REMOVE_DOWNLOAD -> null
+    MediaMenuRow.OPEN_ARTIST, MediaMenuRow.FAVOURITE, MediaMenuRow.UNFAVOURITE, MediaMenuRow.RENAME, MediaMenuRow.DELETE, MediaMenuRow.DOWNLOAD_ACTIVE, MediaMenuRow.REMOVE_DOWNLOAD -> null
 }
 
 /** The item as a download: what its origin is called and keyed by. */
@@ -395,6 +406,8 @@ internal fun MediaMenuContent(
                         progress = if (waiting || state.total == 0) null else state.done.toFloat() / state.total
                     ) { onRow(row) }
                 }
+                MediaMenuRow.FAVOURITE -> MenuRow(Icons.Rounded.FavoriteBorder, stringResource(R.string.fav_add)) { onRow(row) }
+                MediaMenuRow.UNFAVOURITE -> MenuRow(Icons.Rounded.Favorite, stringResource(R.string.fav_remove), iconTint = HiFi.Love) { onRow(row) }
                 MediaMenuRow.REMOVE_DOWNLOAD -> MenuRow(Icons.Rounded.Delete, stringResource(R.string.download_row_remove)) { onRow(row) }
                 MediaMenuRow.RENAME -> MenuRow(Icons.Rounded.Edit, stringResource(R.string.playlist_rename)) { onRow(row) }
                 MediaMenuRow.DELETE -> MenuRow(Icons.Rounded.Delete, stringResource(R.string.playlist_delete_row), danger = true) { onRow(row) }
@@ -416,6 +429,8 @@ private fun MenuRow(
     text: String,
     note: String? = null,
     danger: Boolean = false,
+    /** The icon's own colour (the filled favourite heart); the plain row icon colour when null. */
+    iconTint: Color? = null,
     /** A quiet action word at the row's end (the download row's Cancel). */
     trailing: String? = null,
     /** A thin bar under the text (0..1). */
@@ -429,7 +444,7 @@ private fun MenuRow(
             .padding(horizontal = 24.dp, vertical = if (note != null) 10.dp else 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, contentDescription = null, tint = if (danger) HiFi.Danger else Color.White.copy(alpha = 0.75f))
+        Icon(icon, contentDescription = null, tint = iconTint ?: if (danger) HiFi.Danger else Color.White.copy(alpha = 0.75f))
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
             Text(text, fontSize = 16.sp, color = if (danger) HiFi.Danger else Color.White)

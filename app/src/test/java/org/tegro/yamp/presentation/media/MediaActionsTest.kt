@@ -69,6 +69,73 @@ class MediaActionsTest {
         assertFalse(mediaMenuRows(target.copy(isArtist = true), fitsActiveQueue = true).contains(MediaMenuRow.OPEN_ARTIST))
     }
 
+    // 5b: the favourite row, by the item's own account's capability (boards p5-album-menu-heart, p5-artist-menu-heart, p5-playlists-menu-heart)
+
+    @Test
+    fun `no favourite capability, no favourite row`() {
+        assertFalse(mediaMenuRows(jellyfinAlbum, fitsActiveQueue = true, favourite = null).any { it == MediaMenuRow.FAVOURITE || it == MediaMenuRow.UNFAVOURITE })
+    }
+
+    @Test
+    fun `an album that is not a favourite offers Add, one that is offers Remove, after Add to playlist and before Download`() {
+        val download = ItemDownloadMenu(start = true)
+        assertEquals(
+            listOf(
+                MediaMenuRow.PLAY_NOW, MediaMenuRow.PLAY_NEXT, MediaMenuRow.ADD_TO_END, MediaMenuRow.ADD_TO_QUEUE, MediaMenuRow.ADD_TO_PLAYLIST,
+                MediaMenuRow.FAVOURITE, MediaMenuRow.DOWNLOAD
+            ),
+            mediaMenuRows(jellyfinAlbum, fitsActiveQueue = true, download = download, favourite = false)
+        )
+        assertEquals(
+            listOf(
+                MediaMenuRow.PLAY_NOW, MediaMenuRow.PLAY_NEXT, MediaMenuRow.ADD_TO_END, MediaMenuRow.ADD_TO_QUEUE, MediaMenuRow.ADD_TO_PLAYLIST,
+                MediaMenuRow.UNFAVOURITE, MediaMenuRow.DOWNLOAD
+            ),
+            mediaMenuRows(jellyfinAlbum, fitsActiveQueue = true, download = download, favourite = true)
+        )
+    }
+
+    @Test
+    fun `a Yandex item with the capability has the row after Start radio`() {
+        assertEquals(
+            listOf(
+                MediaMenuRow.PLAY_NOW, MediaMenuRow.PLAY_NEXT, MediaMenuRow.ADD_TO_END, MediaMenuRow.ADD_TO_QUEUE, MediaMenuRow.ADD_TO_PLAYLIST,
+                MediaMenuRow.START_RADIO, MediaMenuRow.FAVOURITE
+            ),
+            mediaMenuRows(yandexAlbum, fitsActiveQueue = true, favourite = false)
+        )
+    }
+
+    @Test
+    fun `an artist and a playlist carry the row too, a playlist after the queue rows and before Rename`() {
+        val artist = jellyfinAlbum.copy(isArtist = true)
+        assertTrue(MediaMenuRow.FAVOURITE in mediaMenuRows(artist, fitsActiveQueue = true, favourite = false))
+        val playlist = MediaTarget.of(
+            org.tegro.yamp.domain.media.Playlist(MediaRef("jellyfin@srv", "playlist", "p1"), "Road trip", 3, null, false),
+            "Playlist", AccountId.jellyfin("srv", "alex"), setOf(org.tegro.yamp.domain.provider.PlaylistOp.RENAME, org.tegro.yamp.domain.provider.PlaylistOp.DELETE)
+        )
+        assertEquals(
+            listOf(
+                MediaMenuRow.PLAY_NOW, MediaMenuRow.PLAY_NEXT, MediaMenuRow.ADD_TO_END, MediaMenuRow.ADD_TO_QUEUE,
+                MediaMenuRow.UNFAVOURITE, MediaMenuRow.DOWNLOAD, MediaMenuRow.RENAME, MediaMenuRow.DELETE
+            ),
+            mediaMenuRows(playlist, fitsActiveQueue = true, download = ItemDownloadMenu(start = true), favourite = true)
+        )
+    }
+
+    @Test
+    fun `a folder never has a favourite row`() {
+        val folder = jellyfinAlbum.copy(ref = MediaRef("jellyfin@srv", MediaTarget.KIND_FOLDER, "f1"))
+        assertFalse(mediaMenuRows(folder, fitsActiveQueue = true, favourite = false).any { it == MediaMenuRow.FAVOURITE })
+    }
+
+    @Test
+    fun `the row's kind is the target's`() {
+        assertEquals(org.tegro.yamp.domain.provider.FavKind.ALBUM, jellyfinAlbum.favKind())
+        assertEquals(org.tegro.yamp.domain.provider.FavKind.ARTIST, jellyfinAlbum.copy(isArtist = true).favKind())
+        assertEquals(null, jellyfinAlbum.copy(ref = MediaRef("jellyfin@srv", MediaTarget.KIND_FOLDER, "f1")).favKind())
+    }
+
     @Test
     fun `all albums are proper albums oldest first, a release without a year last`() {
         assertEquals(listOf("1", "2", "3", "x"), artistReleases(page, withExtras = false).map { it.ref.id })

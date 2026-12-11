@@ -151,7 +151,9 @@ fun FolderPageScreen(
     isPlaying: Boolean = false,
     landscape: Boolean = false,
     /** S4: the Music library's List / Grid look. */
-    viewMode: org.tegro.yamp.domain.model.ViewMode = org.tegro.yamp.domain.model.ViewMode.LIST
+    viewMode: org.tegro.yamp.domain.model.ViewMode = org.tegro.yamp.domain.model.ViewMode.LIST,
+    /** The liked ids of the page's account, for the hearts of the level's tracks (5b). */
+    likedTrackIds: Set<String> = emptySet()
 ) {
     val page = state.page as FolderPage
     val back = rememberPredictiveBack(enabled = true, onBack = actions.onBack)
@@ -215,7 +217,7 @@ fun FolderPageScreen(
         FolderPageLandscape(
             page, state, view, accountTag, filter, { filter = it }, contentBottom, actions, folderActions, row, currentTrackId, isPlaying,
             more = headTarget?.takeIf { menu != null }?.let { t -> { menu?.open(t) } },
-            listColumns = listColumns, cardFactory = cardFactory, viewMode = viewMode
+            listColumns = listColumns, cardFactory = cardFactory, viewMode = viewMode, likedTrackIds = likedTrackIds
         )
         return
     }
@@ -243,7 +245,8 @@ fun FolderPageScreen(
         if (state.offline) item(key = "offline") { OfflineBanner(state.serverName, actions.onRetry) }
         levelItems(
             state, view, root, filter, row, folderActions, currentTrackId, isPlaying, actions.onRetry,
-            columns = listColumns, cardColumns = cardColumns, card = card, trackColumns = listColumns
+            columns = listColumns, cardColumns = cardColumns, card = card, trackColumns = listColumns,
+            likedTrackIds = likedTrackIds, onToggleLike = { actions.onToggleLike(it, page.account) }
         )
     }
 }
@@ -271,7 +274,10 @@ private fun LazyListScope.levelItems(
     cardColumns: Int = 0,
     card: (@Composable (org.tegro.yamp.domain.media.Folder, Boolean) -> Unit)? = null,
     /** 5a-2: the loose tracks follow the list rule whatever the folders look like (cards in Grid), so they have their own count. */
-    trackColumns: Int = 1
+    trackColumns: Int = 1,
+    /** The page's account's liked ids and its heart (5b): the loose tracks have hearts when its provider can favourite tracks. */
+    likedTrackIds: Set<String> = emptySet(),
+    onToggleLike: (Track) -> Unit = {}
 ) {
     val grid = cardColumns > 0 && card != null
     // One counter for the whole level, so the pinned block and the rest keep the same rhythm
@@ -338,10 +344,10 @@ private fun LazyListScope.levelItems(
                                 TrackItem(
                                     track = track,
                                     isPlaying = isPlaying && track.ref.id == currentTrackId,
-                                    isLiked = false,
-                                    onToggleLike = {},
+                                    isLiked = track.ref.id in likedTrackIds,
+                                    onToggleLike = { onToggleLike(track) },
                                     onClick = { state.page.account?.let { a -> folderActions.onPlayTracks(a, view.tracks, track.ref.id) } },
-                                    showLike = false
+                                    showLike = org.tegro.yamp.presentation.main.components.LocalTrackHearts.current.canHeart(track, state.page.account)
                                 )
                             }
                         }
@@ -598,7 +604,8 @@ private fun FolderPageLandscape(
     /** S4: the list's columns; the folders as cards when the view mode is Grid. */
     listColumns: Int = 1,
     cardFactory: ((widthDp: Int) -> FolderCardLayout)? = null,
-    viewMode: org.tegro.yamp.domain.model.ViewMode = org.tegro.yamp.domain.model.ViewMode.LIST
+    viewMode: org.tegro.yamp.domain.model.ViewMode = org.tegro.yamp.domain.model.ViewMode.LIST,
+    likedTrackIds: Set<String> = emptySet()
 ) {
     // The level's list asks with the width left of its 320 dp head and the divider with its two gaps (S4): at 1280 dp that is one column, not two
     val paneWidth = org.tegro.yamp.utils.currentWindowSizeDp().widthDp
@@ -630,7 +637,10 @@ private fun FolderPageLandscape(
                 }
                 LazyColumn(Modifier.weight(1f).fillMaxHeight(), contentPadding = listPadding) {
                     if (view == null || state.isLoading || view.isEmpty) {
-                        levelItems(state, view, root = false, filter, row, folderActions, currentTrackId, isPlaying, actions.onRetry)
+                        levelItems(
+                            state, view, root = false, filter, row, folderActions, currentTrackId, isPlaying, actions.onRetry,
+                            likedTrackIds = likedTrackIds, onToggleLike = { actions.onToggleLike(it, page.account) }
+                        )
                     } else {
                         item(key = "all_title") {
                             HiFiSectionHeader(stringResource(R.string.folders_all_n, view.pinned.size + view.others.size))
@@ -662,7 +672,8 @@ private fun FolderPageLandscape(
                     levelItems(
                         state, view, root = false, filter, row, folderActions, currentTrackId, isPlaying, actions.onRetry,
                         columns = levelColumns, cardColumns = levelCards?.columns ?: 0, card = levelCards?.card,
-                        trackColumns = levelRowColumns
+                        trackColumns = levelRowColumns,
+                        likedTrackIds = likedTrackIds, onToggleLike = { actions.onToggleLike(it, page.account) }
                     )
                 }
             }

@@ -241,11 +241,26 @@ data class AlbumDto(
         get() = volumes.flatten()
 }
 
-/** One entry of `users/{uid}/likes/albums?rich=true`: the liked album and when. */
+/**
+ * One entry of `users/{uid}/likes/albums`: the liked album and when. With `rich=false` only the id and the time come (the cheap read the
+ * favourites mirror makes); with `rich=true` the album too.
+ */
 @Serializable
 data class LikedAlbumDto(
+    @SerialName("id") val id: JsonElement? = null,
     @SerialName("timestamp") val timestamp: String? = null,
     @SerialName("album") val album: AlbumDto? = null
+) {
+    /** The album's id: the album's own when it came with the entry, else the entry's (the short form); null when the service sent neither. */
+    val idString: String?
+        get() = (album?.idString ?: (id as? kotlinx.serialization.json.JsonPrimitive)?.content)?.takeIf { it.isNotBlank() && it != "0" }
+}
+
+/** One entry of `users/{uid}/likes/playlists`: another user's playlist the account liked (without its tracks) and when. */
+@Serializable
+data class LikedPlaylistDto(
+    @SerialName("timestamp") val timestamp: String? = null,
+    @SerialName("playlist") val playlist: UserPlaylistDto? = null
 )
 
 /** How many releases the service has for an artist: more than `brief-info` lists. */

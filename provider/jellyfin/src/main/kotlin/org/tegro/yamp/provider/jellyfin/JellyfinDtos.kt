@@ -76,7 +76,18 @@ data class BaseItemDto(
     @SerialName("ImageTags") val imageTags: Map<String, String> = emptyMap(),
     @SerialName("NormalizationGain") val normalizationGain: Double? = null,
     /** A playlist entry's own id (`GET /Playlists/{id}/Items` only): what remove and move address, not the track's id. */
-    @SerialName("PlaylistItemId") val playlistItemId: String? = null
+    @SerialName("PlaylistItemId") val playlistItemId: String? = null,
+    /**
+     * The user's own data of the item (asked for with `EnableUserData=true`, answered when the request names the user).
+     * Null when the answer carries none — an older cached copy, or a server that left it out: that is "unknown", never "not a favourite".
+     */
+    @SerialName("UserData") val userData: UserItemDataDto? = null
+)
+
+/** The part of `UserData` the provider reads: whether the user marked the item as a favourite. Absent = not read, not "no". */
+@Serializable
+data class UserItemDataDto(
+    @SerialName("IsFavorite") val isFavorite: Boolean? = null
 )
 
 /** A page of items: `GET /Items` and friends. */

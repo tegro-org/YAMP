@@ -31,7 +31,9 @@ class JellyfinAccountSession @Inject constructor(
     private val registry: ProviderRegistry,
     private val databases: JellyfinDatabases,
     private val downloads: org.tegro.yamp.data.download.DownloadCleanup,
-    private val streamCache: org.tegro.yamp.data.player.StreamCache
+    private val streamCache: org.tegro.yamp.data.player.StreamCache,
+    /** What the account's favourites left in the cache database (5b): its mirror and its offline queue. */
+    private val favourites: org.tegro.yamp.data.favourites.FavouriteStore
 ) {
     /** Removing a signed-out account's downloads touches the disk: off the caller's thread. */
     private val io = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
@@ -69,6 +71,7 @@ class JellyfinAccountSession @Inject constructor(
         clients.forget(id)
         databases.delete(id)
         io.launch {
+            runCatching { favourites.forget(id.value) }
             downloads.removeAccount(id)
             streamCache.removeAccount(id.value)
         }

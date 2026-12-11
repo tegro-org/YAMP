@@ -103,6 +103,8 @@ class CatalogActions(
     val onLoadMore: () -> Unit = {},
     /** What [account]'s playlists support (its `PlaylistEdit.supports`): the Playlists page's «+», row menu and hint. */
     val playlistOps: (AccountId) -> Set<org.tegro.yamp.domain.provider.PlaylistOp> = { org.tegro.yamp.domain.provider.PlaylistOp.entries.toSet() },
+    /** Whether [playlist] of [account] is the account's to edit (false: another user's playlist it only liked): its row menu offers no rename / delete. */
+    val playlistEditable: (AccountId, org.tegro.yamp.domain.queue.MediaRef) -> Boolean = { _, _ -> true },
     /** Why [account]'s playlist editing is off (the capability's `unavailableReason`): picks the page's hint. */
     val playlistReason: (AccountId) -> org.tegro.yamp.domain.provider.PlaylistUnavailableReason? = { null },
     /** The Playlists page's «+»: a new playlist on that page's account. */
@@ -180,13 +182,15 @@ private fun CatalogPageContent(
             currentTrackId = currentTrackId,
             isPlaying = isPlaying,
             landscape = landscape,
-            viewMode = viewMode
+            viewMode = viewMode,
+            likedTrackIds = likedTrackIds
         )
         return
     }
     val back = rememberPredictiveBack(enabled = true, onBack = actions.onBack)
     val isArtist = state.page is CatalogPage.Artist
     val jellyfin = state.page.isOtherService
+    val hearts = org.tegro.yamp.presentation.main.components.LocalTrackHearts.current
     val tracks = state.artist?.popularTracks ?: state.album?.tracks ?: state.playlist?.tracks.orEmpty()
     // A Jellyfin page opens its artists and albums on the same server; a Yandex page as before
     val openArtist: (String, String) -> Unit = { id, name ->
@@ -218,6 +222,16 @@ private fun CatalogPageContent(
     val pageAccount = state.page.account
     val pageTarget = state.album?.let { org.tegro.yamp.presentation.media.MediaTarget.of(it, albumWord, pageAccount) }
         ?: state.artist?.artist?.let { org.tegro.yamp.presentation.media.MediaTarget.of(it, artistWord, pageAccount) }
+    // 5b: the heart left of the ⋮ — the page's own account's favourite of this album / artist / playlist, only where that account can
+    val favourite = org.tegro.yamp.presentation.media.rememberItemFavourite(
+        pageAccount,
+        when {
+            isArtist -> org.tegro.yamp.domain.provider.FavKind.ARTIST
+            state.playlist != null -> org.tegro.yamp.domain.provider.FavKind.PLAYLIST
+            else -> org.tegro.yamp.domain.provider.FavKind.ALBUM
+        },
+        state.artist?.artist?.ref ?: state.album?.ref ?: state.playlist?.ref
+    )
     val holdAlbum: (Album) -> (() -> Unit)? = { album -> mediaMenu?.let { m -> { m.open(org.tegro.yamp.presentation.media.MediaTarget.of(album, albumWord, pageAccount)) } } }
     val isLandscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
         android.content.res.Configuration.ORIENTATION_LANDSCAPE
@@ -248,8 +262,10 @@ private fun CatalogPageContent(
                         onBack = actions.onBack,
                         horizontalPadding = 0.dp,
                         trailing = {
-                            if (pageTarget != null && mediaMenu != null) MediaMenuButton { mediaMenu.open(pageTarget) }
-                            else if (tracks.isNotEmpty() && !jellyfin) ListMenuButton(tracks, state.page.title, actions.onAddToEnd, radioSeedOf(state.page))
+                            HeaderButtons(favourite) {
+                                if (pageTarget != null && mediaMenu != null) MediaMenuButton { mediaMenu.open(pageTarget) }
+                                else if (tracks.isNotEmpty() && !jellyfin) ListMenuButton(tracks, state.page.title, actions.onAddToEnd, radioSeedOf(state.page))
+                            }
                         }
                     )
                     Spacer(Modifier.height(6.dp))
@@ -297,8 +313,10 @@ private fun CatalogPageContent(
                     backLabel = stringResource(R.string.cd_nazad),
                     onBack = actions.onBack,
                     trailing = {
-                        if (pageTarget != null && mediaMenu != null) MediaMenuButton { mediaMenu.open(pageTarget) }
-                        else if (tracks.isNotEmpty() && !jellyfin) ListMenuButton(tracks, state.page.title, actions.onAddToEnd, radioSeedOf(state.page))
+                        HeaderButtons(favourite) {
+                            if (pageTarget != null && mediaMenu != null) MediaMenuButton { mediaMenu.open(pageTarget) }
+                            else if (tracks.isNotEmpty() && !jellyfin) ListMenuButton(tracks, state.page.title, actions.onAddToEnd, radioSeedOf(state.page))
+                        }
                     }
                 )
                 Spacer(Modifier.height(10.dp))
@@ -356,14 +374,14 @@ private fun CatalogPageContent(
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                         row.forEach { track ->
                             Box(Modifier.weight(1f).padding(horizontal = 8.dp).appearOnce(appearance, track.id, index)) {
-                                // A Jellyfin track has no likes yet (P5): no heart; its ⋮ menu has the queue actions (step 25)
+                                // The heart follows the track's own account's favourites (5b); a provider without them: none
                                 TrackItem(
                                     track = track,
                                     isPlaying = isPlaying && track.id == currentTrackId,
                                     isLiked = track.id in likedTrackIds,
                                     onToggleLike = { actions.onToggleLike(track, state.page.account) },
                                     onClick = { actions.onPlay(tracks, track.id, false) },
-                                    showLike = !jellyfin
+                                    showLike = hearts.canHeart(track, state.page.account)
                                 )
                             }
                         }
@@ -483,6 +501,15 @@ internal fun Cover(uri: String?, placeholder: ImageVector, shape: Shape, size: D
 private fun PlayButton(icon: ImageVector, label: String, primary: Boolean, modifier: Modifier, onClick: () -> Unit) {
     if (primary) MetalPillButton(label, onClick, modifier, icon = icon, height = 48.dp)
     else GlassPillButton(label, onClick, modifier, icon = icon, height = 48.dp)
+}
+
+/** The header's buttons: the favourite heart (when there is one) left of the page's ⋮ (canvas `p5-album-heart`). */
+@Composable
+internal fun HeaderButtons(favourite: org.tegro.yamp.presentation.media.ItemFavourite?, menu: @Composable () -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        favourite?.let { org.tegro.yamp.presentation.media.FavouriteHeartButton(it) }
+        menu()
+    }
 }
 
 /** "⋮" in the header: the whole list to the end of the queue, or to a chosen queue. */

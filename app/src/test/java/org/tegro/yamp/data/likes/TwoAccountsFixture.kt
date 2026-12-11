@@ -61,12 +61,21 @@ class TwoAccountsFixture(prefix: String) {
     @Volatile
     var offline = false
 
+    /** The network is lost after this many writes (POSTs) went through; null: never. */
+    @Volatile
+    var offlineAfterWrites: Int? = null
+    private val writesSeen = java.util.concurrent.atomic.AtomicInteger()
+
     private val service = Interceptor { chain ->
         val request = chain.request()
         val path = request.url.encodedPath
         // A Yandex token; a Jellyfin request names its user in the path (its client signs it after this fake)
         val token = request.header("Authorization")?.removePrefix("OAuth ")
         if (offline) throw java.io.IOException("offline")
+        if (request.method == "POST") {
+            val limit = offlineAfterWrites
+            if (limit != null && writesSeen.incrementAndGet() > limit) throw java.io.IOException("offline after $limit writes")
+        }
         requests += "${request.method} $path · $token"
         val uid = Regex("^/users/(\\d+)/").find(path)?.groupValues?.get(1)
         val owner = listOf(a, b).firstOrNull { it.uid == uid }

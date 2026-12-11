@@ -6,12 +6,7 @@ import org.tegro.yamp.domain.queue.service
 import org.tegro.yamp.domain.model.WaveTuning
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.Flow
 import org.tegro.yamp.presentation.main.components.MainTab
 import org.tegro.yamp.domain.model.StartPage
@@ -66,7 +61,13 @@ class MainViewModel @Inject constructor(
     private val reactions: org.tegro.yamp.data.player.TrackReactions,
     private val playRequests: PlayRequests,
     private val plusGate: org.tegro.yamp.data.account.PlusGate,
-    registry: org.tegro.yamp.data.provider.ProviderRegistry
+    registry: org.tegro.yamp.data.provider.ProviderRegistry,
+    /** Which rows have hearts: the track's own account's provider says so (5b); MainScreen hands it to every list. */
+    val trackHearts: org.tegro.yamp.data.favourites.ProviderTrackHearts,
+    /** Which albums, artists and playlists have a heart: the item's own account's provider says so (5b); MainScreen hands it to every page and menu. */
+    val itemHearts: org.tegro.yamp.data.favourites.ProviderItemHearts,
+    /** Reads the accounts' favourites at start and on a pull (5b). */
+    private val favouriteTriggers: org.tegro.yamp.data.favourites.FavouriteTriggers
 ) : ViewModel() {
 
     /** The Yandex accounts whose music is refused for want of Plus (D101): keys, `AccountId.value`. */
@@ -199,6 +200,7 @@ class MainViewModel @Inject constructor(
         // Once per start: favourites set on a Jellyfin server (YAMP cannot set them) and likes from other devices
         // arrive for the accounts with auto-download on; nothing runs for the others
         downloadTriggers.onStart()
+        favouriteTriggers.onStart()
 
         // Cached library instantly, then exactly one network sync per authorization
         viewModelScope.launch {
@@ -213,16 +215,20 @@ class MainViewModel @Inject constructor(
 
     /** Pull-to-refresh and the Library tab: sync likes (joins a sync already running). */
     /** Pull-to-refresh also reads the downloads again: failed songs are queued, items refreshed (docs/downloads.md). */
-    fun pullDownloads() = downloadTriggers.onPull()
+    fun pullDownloads() {
+        downloadTriggers.onPull()
+        favouriteTriggers.onPull()
+    }
 
     fun loadLikedTracks() {
         viewModelScope.launch { session.syncLikes() }
     }
 
-    /** The heart: a track's like, or a station's favourite (shared with the player in the notification). */
-    /** A Jellyfin or local track has no likes yet (P5): nothing goes to the Yandex account for it. */
+    /**
+     * The heart: a track's like, or a station's favourite (shared with the player in the notification). It writes to the
+     * track's own account (5b); a provider without favourites for tracks has nothing to write and ignores it.
+     */
     fun toggleLike(track: Track, account: org.tegro.yamp.domain.account.AccountId? = null) {
-        if (track.ref.service != org.tegro.yamp.domain.account.Provider.YANDEX && !track.isRadio) return
         reactions.toggleLike(track, account)
     }
 
@@ -484,28 +490,18 @@ internal fun ownAccountToPlay(
 }
 
 /** The liked ids of every account of [accounts] that has favourites, by account key. */
-@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 internal fun likedIdsByAccount(
     accounts: Flow<List<org.tegro.yamp.domain.account.ProviderAccount>>,
     favoritesOf: (org.tegro.yamp.domain.account.AccountId) -> org.tegro.yamp.domain.provider.Favorites?
-): Flow<Map<String, Set<String>>> = accounts
-    .map { list -> list.map { it.id } }
-    .distinctUntilChanged()
-    .flatMapLatest { ids ->
-        val liked = ids.mapNotNull { id ->
-            favoritesOf(id)?.likedIds?.map { refs -> id.value to refs.mapTo(HashSet()) { it.id } as Set<String> }
-        }
-        if (liked.isEmpty()) flowOf(emptyMap()) else combine(liked) { it.toMap() }
-    }
-    .flowOn(Dispatchers.Default)
+): Flow<Map<String, Set<String>>> = org.tegro.yamp.data.favourites.likedIdsOfAccounts(accounts, favoritesOf)
 
 /**
- * The hearts of [account]'s rows: its own liked ids — none until they are read, never another account's. Without a
- * Yandex account (null, another service) the [context]'s. Pure; unit-tested.
+ * The hearts of [account]'s rows: its own liked ids — none until they are read, never another account's, whatever its
+ * provider (5b). Without an account (null) the [context]'s. Pure; unit-tested.
  */
 internal fun likedIdsIn(
     account: org.tegro.yamp.domain.account.AccountId?,
     byAccount: Map<String, Set<String>>,
     context: Set<String>
 ): Set<String> =
-    if (account?.provider == org.tegro.yamp.domain.account.Provider.YANDEX) byAccount[account.value].orEmpty() else context
+    if (account != null) byAccount[account.value].orEmpty() else context

@@ -54,7 +54,9 @@ import org.tegro.yamp.presentation.common.coverUri
 import org.tegro.yamp.presentation.common.plusDim
 import org.tegro.yamp.presentation.common.id
 import org.tegro.yamp.presentation.common.isRadio
-import org.tegro.yamp.presentation.common.supportsLikes
+import org.tegro.yamp.presentation.common.supportsDislikes
+import org.tegro.yamp.data.favourites.canHeartPlaying
+import org.tegro.yamp.presentation.main.components.LocalTrackHearts
 import org.tegro.yamp.presentation.hifi.HiFi
 import org.tegro.yamp.presentation.hifi.HiFiBackdrop
 import org.tegro.yamp.presentation.hifi.HiFiLiveLine
@@ -289,18 +291,23 @@ fun FullScreenPlayer(
     val nextTrack = if (track.isRadio) null else shownUpcoming.firstOrNull()
     val pickUpcoming: (Track) -> Unit = onUpcomingClick ?: { onTrackSelect(it.id) }
     // Likes by gestures: a double tap on the cover likes (a heart burst), a hold dislikes; the buttons go
-    val gestures = likeGestures && track.supportsLikes && !track.isRadio
+    // The heart is the track's own account's (5b, docs/favourites.md §7): a Jellyfin or This device track has one when its provider
+    // can favourite tracks; "Не нравится" stays the Yandex track's (its slot is left empty on the others, canvas `p5-player-heart`)
+    val canLike = !track.isRadio && LocalTrackHearts.current.canHeartPlaying(track)
+    val canDislike = track.supportsDislikes
+    val gestures = likeGestures && canLike
     var burst by remember { mutableIntStateOf(0) }
     val liked by rememberUpdatedState(isLiked)
     val like by rememberUpdatedState(onToggleLike)
     val dislikeGesture by rememberUpdatedState(onDislikeGesture)
+    val dislikeAllowed by rememberUpdatedState(canDislike)
     val coverGestures = if (!gestures) Modifier else Modifier.pointerInput(track.id) {
         detectTapGestures(
             onDoubleTap = {
                 if (LikeGesture.doubleTapLikes(liked)) like()
                 burst++
             },
-            onLongPress = { dislikeGesture() }
+            onLongPress = { if (dislikeAllowed) dislikeGesture() }
         )
     }
     // The next track(s): a swipe up from there (or from the bottom edge) opens the queue
@@ -420,6 +427,8 @@ fun FullScreenPlayer(
                 nextThree = nextThree,
                 controlsOnLeft = controlsOnLeft,
                 likeButtons = !likeGestures,
+                canLike = canLike,
+                canDislike = canDislike,
                 queueName = queueName,
                 queueAccount = queueAccount,
                 onQueues = onQueues,
@@ -459,7 +468,8 @@ fun FullScreenPlayer(
             // next track(s) — one plate, or three cards of the landscape kind. Swipe down closes, swipe up — the queue.
             var tuneOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(initialTuneOpen) }
             if (tuneOpen) androidx.activity.compose.BackHandler { tuneOpen = false }
-            val likes = !likeGestures && track.supportsLikes && !track.isRadio
+            val hearts = !likeGestures && canLike
+            val dislikes = !likeGestures && canDislike
             Column(
                 modifier = Modifier
                     .fillMaxHeight()
@@ -471,9 +481,9 @@ fun FullScreenPlayer(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PlayerMoreButton(
                         items = playerMenuItems(
-                            likeGestures = likeGestures, supportsLikes = track.supportsLikes, isRadio = track.isRadio,
-                            waveActive = waveActive, canStartRadio = onTrackWave != null && track.supportsLikes, trackWave = trackWaveSeed != null,
-                            canAddToPlaylist = canAddToPlaylist,
+                            likeGestures = likeGestures, supportsLikes = canLike, isRadio = track.isRadio,
+                            waveActive = waveActive, canStartRadio = onTrackWave != null && track.supportsDislikes, trackWave = trackWaveSeed != null,
+                            canAddToPlaylist = canAddToPlaylist, canDislike = canDislike,
                             canOpenAlbum = track.album?.ref != null,
                             canOpenArtist = track.artists.any { it.ref != null && it.name.isNotBlank() }
                         ),
@@ -505,7 +515,7 @@ fun FullScreenPlayer(
                 if (plusBlock == null || !shortScreen) Column(Modifier.plusDim(plusBlock)) {
                 Spacer(Modifier.height(18.dp))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    if (likes) {
+                    if (dislikes) {
                         GlassRound(44.dp, androidx.compose.ui.res.stringResource(R.string.cd_ne_nravitsya), onDislikeClick) {
                             androidx.compose.material3.Icon(
                                 Icons.Rounded.HeartBroken, contentDescription = null,
@@ -514,7 +524,7 @@ fun FullScreenPlayer(
                         }
                     } else Spacer(Modifier.size(44.dp))
                     WideLabels(track, caption, 1f, WideSpec.Phone, Modifier.weight(1f).padding(horizontal = 12.dp))
-                    if (likes) {
+                    if (hearts) {
                         GlassRound(44.dp, androidx.compose.ui.res.stringResource(R.string.cd_nravitsya), onToggleLike) {
                             androidx.compose.material3.Icon(
                                 if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,

@@ -501,6 +501,14 @@
     <string name="playlist_readonly_hint">Эта версия сервера не поддерживает правку плейлистов</string>
     <string name="playlist_readonly_no_plus">Правка плейлистов требует подписки Яндекс Плюс</string>
     <string name="playlist_msg_unavailable">Яндекс не разрешает это действие для этого аккаунта. Проверьте подписку Плюс</string>
+    <string name="fav_msg_forbidden">Этот аккаунт не может менять избранное на сервере. Сердечко вернулось как было</string>
+    <string name="fav_msg_unsupported">Сервер не поддерживает избранное. Сердечко вернулось как было</string>
+    <string name="fav_msg_failed">Не удалось изменить избранное. Проверьте подключение</string>
+    <string name="fav_add">Добавить в избранное</string>
+    <string name="fav_remove">Убрать из избранного</string>
+    <string name="browse_group_favourites">Избранное · %1$d</string>
+    <string name="browse_group_all">Все · %1$d</string>
+    <string name="browse_group_own">Мои плейлисты · %1$d</string>
     <string name="playlists_empty">Плейлистов пока нет. Нажмите «+», чтобы создать.</string>
     <string name="playlist_save_as">Сохранить как плейлист</string>
     <plurals name="playlist_msg_saved_partial">

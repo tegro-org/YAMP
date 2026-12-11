@@ -93,6 +93,7 @@ internal fun TrackMenuHost(
         onToggleLike = { viewModel.toggleLike(track, request.account) },
         onAddTo = { playlistsVm.addTracks(it, listOf(track), account) },
         onCreatePlaylist = { playlistsVm.createWith(it, listOf(track), account) },
+        canLike = org.tegro.yamp.presentation.main.components.LocalTrackHearts.current.canHeart(track, request.account),
         canAddToPlaylist = playlistsVm.canAddToPlaylist(track, account),
         canCreatePlaylist = playlistsVm.canCreatePlaylist(org.tegro.yamp.domain.queue.MediaRef.parse(track.ref.value), account),
         canRemoveFromPlaylist = request.playlist?.let { org.tegro.yamp.domain.provider.PlaylistOp.REMOVE in playlistsVm.supportsFor(it) } ?: false,

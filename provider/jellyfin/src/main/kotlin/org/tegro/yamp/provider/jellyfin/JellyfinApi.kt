@@ -50,7 +50,9 @@ interface JellyfinApi {
         @Query("GenreIds") genreIds: String? = null,
         @Query("SortOrder") sortOrder: String? = null,
         @Query("Filters") filters: String? = null,
-        @Query("SearchTerm") searchTerm: String? = null
+        @Query("SearchTerm") searchTerm: String? = null,
+        /** Ask for each item's `UserData` (its `IsFavorite`); the servers' default is on, this makes it explicit. */
+        @Query("EnableUserData") enableUserData: Boolean? = null
     ): ItemsResultDto
 
     /** The user's libraries (views): music libraries, playlists… — the folder tree starts at a music library (Phase 4b). */
@@ -69,7 +71,10 @@ interface JellyfinApi {
         @Query("SortBy") sortBy: String? = null,
         @Query("StartIndex") startIndex: Int? = null,
         @Query("Limit") limit: Int? = null,
-        @Query("Fields") fields: String? = null
+        @Query("Fields") fields: String? = null,
+        /** Only the artists the user marked as favourites (verified on 10.8.13 to 12.4: a parameter of this endpoint on every version). */
+        @Query("IsFavorite") isFavorite: Boolean? = null,
+        @Query("EnableUserData") enableUserData: Boolean? = null
     ): ItemsResultDto
 
     @GET("MusicGenres")
@@ -124,6 +129,23 @@ interface JellyfinApi {
     /** Deletes any item the user may delete — here a playlist. */
     @DELETE("Items/{itemId}")
     suspend fun deleteItem(@Path("itemId") itemId: String)
+
+    /**
+     * Marks an item as the user's favourite (10.9 and later; `userId` is the signed-in user's own, another is a 403 unless admin).
+     * Answers the item's `UserData`, which is not read.
+     */
+    @POST("UserFavoriteItems/{itemId}")
+    suspend fun markFavourite(@Path("itemId") itemId: String, @Query("userId") userId: String)
+
+    @DELETE("UserFavoriteItems/{itemId}")
+    suspend fun unmarkFavourite(@Path("itemId") itemId: String, @Query("userId") userId: String)
+
+    /** [markFavourite] of the only form 10.8 has (kept, deprecated, by every later server too). */
+    @POST("Users/{userId}/FavoriteItems/{itemId}")
+    suspend fun markFavouriteLegacy(@Path("userId") userId: String, @Path("itemId") itemId: String)
+
+    @DELETE("Users/{userId}/FavoriteItems/{itemId}")
+    suspend fun unmarkFavouriteLegacy(@Path("userId") userId: String, @Path("itemId") itemId: String)
 
     /** Play reporting (step 26): the server's "now playing", play count and resume position. */
     @POST("Sessions/Playing")

@@ -49,6 +49,19 @@ object AlbumGrouping {
         return "dir$SEP${path.volumeId}/$dir$SEP$album"
     }
 
+    /** Whether [key] is a folder-grouped key (`dir|…`): one that changes when the album's folder moves; `tag|…` keys do not. */
+    fun isDirKey(key: String): Boolean = key.startsWith("dir$SEP")
+
+    /** The volume an album [key] belongs to (albums are per volume); null for a key of no known shape. */
+    fun volumeOfKey(key: String): String? {
+        val parts = key.split(SEP)
+        return when (parts[0]) {
+            "tag" -> parts.getOrNull(1)
+            "dir" -> parts.getOrNull(1)?.substringBefore('/')
+            else -> null
+        }?.takeIf { it.isNotEmpty() }
+    }
+
     /** Case-, space- and `ё`-insensitive form of a name, for keys and artist refs. */
     fun normalize(text: String): String =
         WHITESPACE.replace(text.trim(), " ").lowercase(Locale.ROOT).replace('ё', 'е')

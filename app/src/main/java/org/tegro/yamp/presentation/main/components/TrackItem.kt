@@ -77,7 +77,7 @@ fun TrackItem(
     onClick: () -> Unit,
     onToggleLike: () -> Unit = {},
     onLongClick: () -> Unit = {},
-    /** False where the track's service has no likes yet (Jellyfin until P5): no heart at all, rather than a dead one. */
+    /** False where the track's account cannot favourite tracks (its provider's `Favorites`, 5b): no heart at all, rather than a dead one. */
     showLike: Boolean = true,
     /** The provider badge leading the second line, in a list that mixes providers (D21, D75); null = none. */
     badge: org.tegro.yamp.domain.account.Provider? = null

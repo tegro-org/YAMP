@@ -19,12 +19,14 @@ import org.tegro.yamp.domain.media.Playlist
 import org.tegro.yamp.domain.media.Track
 import org.tegro.yamp.domain.provider.ArtistPage
 import org.tegro.yamp.domain.provider.BrowseCounts
+import org.tegro.yamp.domain.provider.FavKind
 import org.tegro.yamp.domain.provider.Outcome
 import org.tegro.yamp.domain.provider.Page
 import org.tegro.yamp.domain.provider.PlaylistOp
 import org.tegro.yamp.domain.provider.PlaylistSlot
 import org.tegro.yamp.domain.provider.ProviderError
 import org.tegro.yamp.domain.provider.map
+import org.tegro.yamp.domain.queue.MediaRef
 import retrofit2.HttpException
 import java.io.IOException
 import java.net.SocketTimeoutException
@@ -56,8 +58,13 @@ class JellyfinLibrary(
 
     private val changesState = MutableStateFlow(0)
 
-    /** Ticks after every playlist write that reached the server (`MusicProvider.changes`). */
+    /** Ticks after every playlist or favourite write that reached the server (`MusicProvider.changes`). */
     val changes: StateFlow<Int> = changesState.asStateFlow()
+
+    /** A favourite write or a flush of the offline queue went through (the app's sync says so): open pages reload. */
+    fun favouritesChanged() {
+        changesState.update { it + 1 }
+    }
 
     suspend fun counts(): Outcome<BrowseCounts> = fetch("counts", CountsDto.serializer()) {
         CountsDto(
@@ -69,11 +76,11 @@ class JellyfinLibrary(
     }.map { BrowseCounts(it.albums, it.artists, it.genres, it.playlists) }
 
     suspend fun albums(cursor: Page.Cursor?): Outcome<Page<Album>> = page("albums", cursor) { start ->
-        api.items(userId, includeItemTypes = ALBUM, recursive = true, sortBy = BY_NAME, startIndex = start, limit = pageSize, fields = FIELDS)
+        api.items(userId, includeItemTypes = ALBUM, recursive = true, sortBy = BY_NAME, startIndex = start, limit = pageSize, fields = FIELDS, enableUserData = true)
     }.map { it.mapItems { item -> mappers.album(item) } }
 
     suspend fun artists(cursor: Page.Cursor?): Outcome<Page<Artist>> = page("artists", cursor) { start ->
-        api.albumArtists(userId, sortBy = BY_NAME, startIndex = start, limit = pageSize, fields = FIELDS)
+        api.albumArtists(userId, sortBy = BY_NAME, startIndex = start, limit = pageSize, fields = FIELDS, enableUserData = true)
     }.map { it.mapItems(mappers::artist) }
 
     suspend fun genres(cursor: Page.Cursor?): Outcome<Page<Genre>> = page("genres", cursor) { start ->
@@ -81,13 +88,13 @@ class JellyfinLibrary(
     }.map { it.mapItems(mappers::genre) }
 
     suspend fun playlists(cursor: Page.Cursor?): Outcome<Page<Playlist>> = page("playlists", cursor) { start ->
-        api.items(userId, includeItemTypes = PLAYLIST, recursive = true, sortBy = BY_NAME, startIndex = start, limit = pageSize, fields = FIELDS)
+        api.items(userId, includeItemTypes = PLAYLIST, recursive = true, sortBy = BY_NAME, startIndex = start, limit = pageSize, fields = FIELDS, enableUserData = true)
     }.map { it.mapItems { item -> mappers.playlist(item) } }
 
     suspend fun genreAlbums(genreId: String, cursor: Page.Cursor?): Outcome<Page<Album>> = page("genre:$genreId", cursor) { start ->
         api.items(
             userId, includeItemTypes = ALBUM, recursive = true, sortBy = BY_NAME, startIndex = start, limit = pageSize,
-            fields = FIELDS, genreIds = genreId
+            fields = FIELDS, genreIds = genreId, enableUserData = true
         )
     }.map { it.mapItems { item -> mappers.album(item) } }
 
@@ -191,10 +198,89 @@ class JellyfinLibrary(
         return FolderAlbum(title.trim(), tracks.firstNotNullOfOrNull { it.productionYear })
     }
 
-    /** The user's favourite tracks, newest first (Jellyfin's "Liked" — the page comes in P5). */
-    suspend fun likedTracks(): Outcome<List<Track>> = fetch("liked", ListSerializer(BaseItemDto.serializer())) {
-        api.items(userId, includeItemTypes = AUDIO, recursive = true, filters = FAVORITES, sortBy = BY_ADDED, sortOrder = DESCENDING).items
-    }.map { items -> items.map(mappers::track) }
+    /**
+     * The user's favourite tracks, newest first (Jellyfin's "Liked"). With [fresh] only what the server says in this call, never the
+     * copy kept for an unreachable server: what a mirror that decides whether a file is let go may be built from.
+     */
+    suspend fun likedTracks(fresh: Boolean = false): Outcome<List<Track>> =
+        fetch("liked", ListSerializer(BaseItemDto.serializer()), fresh) {
+            api.items(
+                userId, includeItemTypes = AUDIO, recursive = true, filters = FAVORITES, sortBy = BY_ADDED, sortOrder = DESCENDING,
+                enableUserData = true
+            ).items
+        }.map { items -> items.map(mappers::track) }
+
+    /**
+     * The user's favourites of [kind] as references, whole (a user's favourites are a short list; paged from the server up to
+     * [MAX_ITEMS]): tracks newest first, the others by name. Always the server's answer of this call, never the kept copy, so that
+     * an unreachable server is an error and not "no favourites". Reading works on every server version the provider supports.
+     */
+    suspend fun favouriteRefs(kind: FavKind): Outcome<List<MediaRef>> = when (kind) {
+        FavKind.TRACK -> likedTracks(fresh = true).map { tracks -> tracks.map { it.ref.ref } }
+        FavKind.ALBUM -> favouriteAlbumItems(fresh = true).map { items -> items.map { mappers.album(it).ref } }
+        FavKind.PLAYLIST -> favouritePlaylistItems(fresh = true).map { items -> items.map { mappers.playlist(it).ref } }
+        FavKind.ARTIST -> favouriteArtistItems(fresh = true).map { items -> items.map { mappers.artist(it).ref } }
+    }
+
+    /**
+     * The favourite albums as cards, by name (5b: the Albums page's «Favourites» group). Not [favouriteRefs]: a page shows what the
+     * server said, and while the server is away the copy kept by the last read — this page is allowed to be a visit old, a mirror
+     * that releases files is not.
+     */
+    suspend fun favouriteAlbums(): Outcome<List<Album>> = favouriteAlbumItems(fresh = false).map { items -> items.map { mappers.album(it) } }
+
+    /** The favourite album artists as cards, by name (the Artists page's «Favourites» group); the kept copy while the server is away. */
+    suspend fun favouriteArtists(): Outcome<List<Artist>> = favouriteArtistItems(fresh = false).map { items -> items.map(mappers::artist) }
+
+    /** The favourite playlists as cards, by name (the Playlists page's «Favourites» group); the kept copy while the server is away. */
+    suspend fun favouritePlaylists(): Outcome<List<Playlist>> = favouritePlaylistItems(fresh = false).map { items -> items.map { mappers.playlist(it) } }
+
+    private suspend fun favouriteAlbumItems(fresh: Boolean) = favouriteItems("fav:album", fresh) { start, limit ->
+        api.items(
+            userId, includeItemTypes = ALBUM, recursive = true, filters = FAVORITES, sortBy = BY_NAME, startIndex = start, limit = limit,
+            fields = FIELDS, enableUserData = true
+        )
+    }
+
+    private suspend fun favouritePlaylistItems(fresh: Boolean) = favouriteItems("fav:playlist", fresh) { start, limit ->
+        api.items(
+            userId, includeItemTypes = PLAYLIST, recursive = true, filters = FAVORITES, sortBy = BY_NAME, startIndex = start,
+            limit = limit, fields = FIELDS, enableUserData = true
+        )
+    }
+
+    private suspend fun favouriteArtistItems(fresh: Boolean) = favouriteItems("fav:artist", fresh) { start, limit ->
+        api.albumArtists(
+            userId, sortBy = BY_NAME, startIndex = start, limit = limit, fields = FIELDS, isFavorite = true, enableUserData = true
+        )
+    }
+
+    private suspend fun favouriteItems(key: String, fresh: Boolean, call: suspend (start: Int, limit: Int) -> ItemsResultDto): Outcome<List<BaseItemDto>> =
+        fetch(key, ListSerializer(BaseItemDto.serializer()), fresh = fresh) { collect(pageSize, call) }
+
+    /**
+     * Marks [itemId] as a favourite or takes the mark off, as the signed-in user. [legacyForm]: the only route a 10.8 server has
+     * (`Users/{userId}/FavoriteItems/{itemId}`); every later one gets `UserFavoriteItems/{itemId}?userId=`. A failure is in the
+     * terms of the favourites' queue ([favouriteErrorOf]): a lost connection is [ProviderError.Network] / [ProviderError.Timeout].
+     * Does not tick [changes]: the caller's sync does after the write is settled ([favouritesChanged]).
+     */
+    suspend fun setFavourite(itemId: String, kind: FavKind, on: Boolean, legacyForm: Boolean): Outcome<Unit> = try {
+        when {
+            legacyForm && on -> api.markFavouriteLegacy(userId, itemId)
+            legacyForm -> api.unmarkFavouriteLegacy(userId, itemId)
+            on -> api.markFavourite(itemId, userId)
+            else -> api.unmarkFavourite(itemId, userId)
+        }
+        reachableState.value = true
+        Outcome.Ok(Unit)
+    } catch (e: IOException) {
+        Outcome.Err(errorOf(e))
+    } catch (e: HttpException) {
+        reachableState.value = true
+        Outcome.Err(favouriteErrorOf(e, kind))
+    } catch (e: SerializationException) {
+        Outcome.Err(errorOf(e))
+    }
 
     /**
      * Tracks, albums and album artists whose names match [text] (step 24, merged Search). Not cached: a search is
@@ -330,7 +416,11 @@ class JellyfinLibrary(
         val start = cursor?.value?.toIntOrNull() ?: 0
         return fetch("$list@$start", ItemsResultDto.serializer()) { call(start) }.map { result ->
             val end = start + result.items.size
-            ItemsPage(result.items, next = if (result.items.isNotEmpty() && end < result.totalRecordCount) Page.Cursor(end.toString()) else null)
+            ItemsPage(
+                result.items,
+                next = if (result.items.isNotEmpty() && end < result.totalRecordCount) Page.Cursor(end.toString()) else null,
+                total = result.totalRecordCount
+            )
         }
     }
 
@@ -342,7 +432,7 @@ class JellyfinLibrary(
         val error = try {
             val value = call()
             reachableState.value = true
-            cache.put(key, JellyfinApiFactory.json.encodeToString(serializer, value))
+            cache.put(CACHE_VERSION + key, JellyfinApiFactory.json.encodeToString(serializer, value))
             return Outcome.Ok(value)
         } catch (e: IOException) {
             errorOf(e)
@@ -363,7 +453,7 @@ class JellyfinLibrary(
     }
 
     /** The answer kept under [key], if there is one that still reads. */
-    private suspend fun <T> saved(key: String, serializer: KSerializer<T>): T? = cache.get(key)?.let { json ->
+    private suspend fun <T> saved(key: String, serializer: KSerializer<T>): T? = cache.get(CACHE_VERSION + key)?.let { json ->
         try {
             JellyfinApiFactory.json.decodeFromString(serializer, json)
         } catch (_: SerializationException) {
@@ -371,12 +461,18 @@ class JellyfinLibrary(
         }
     }
 
-    private class ItemsPage(val items: List<BaseItemDto>, val next: Page.Cursor?) {
-        fun <T> mapItems(map: (BaseItemDto) -> T) = Page(items.map(map), next)
+    private class ItemsPage(val items: List<BaseItemDto>, val next: Page.Cursor?, val total: Int) {
+        fun <T> mapItems(map: (BaseItemDto) -> T) = Page(items.map(map), next, total)
     }
 
     companion object {
         const val PAGE_SIZE = 100
+
+        /**
+         * The prefix of every key in the list cache. Raised (1 -> 2) when lists began to carry each item's `UserData`: an entry kept by
+         * an older build has none, so it is not read any more rather than served as "no favourites".
+         */
+        const val CACHE_VERSION = "v2:"
         private const val PLAYLIST_CHECK_LIMIT = 5000
         private const val ENTRIES_PAGE = 500
         private const val POPULAR_TRACKS = 10
@@ -439,6 +535,17 @@ class JellyfinLibrary(
             FORBIDDEN -> ProviderError.Forbidden
             METHOD_NOT_ALLOWED -> ProviderError.Unsupported(op)
             NOT_FOUND -> if (op in ENDPOINT_OPS) ProviderError.Unsupported(op) else ProviderError.NotFound
+            else -> errorOf(e)
+        }
+
+        /**
+         * A failed favourite write in the terms of the queue: 403 is the user's own refusal (Forbidden), 404 / 405 the answer of a server
+         * that has no such route although its version said so (Unsupported; on 10.9+ a 404 may also be an item the user cannot see, the
+         * same refusal); everything else as [errorOf].
+         */
+        fun favouriteErrorOf(e: HttpException, kind: FavKind): ProviderError = when (e.code()) {
+            FORBIDDEN -> ProviderError.Forbidden
+            NOT_FOUND, METHOD_NOT_ALLOWED -> ProviderError.Unsupported(kind)
             else -> errorOf(e)
         }
 

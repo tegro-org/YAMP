@@ -1,5 +1,6 @@
 package org.tegro.yamp.data.provider.local
 
+import android.util.Log
 import androidx.room.InvalidationTracker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -9,6 +10,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.tegro.yamp.data.provider.local.db.DirEntity
+import org.tegro.yamp.data.provider.local.db.FavouriteAlbumEntity
+import org.tegro.yamp.data.provider.local.db.FavouriteArtistEntity
+import org.tegro.yamp.data.provider.local.db.FavouriteEntity
 import org.tegro.yamp.data.provider.local.db.LibraryTrackRow
 import org.tegro.yamp.data.provider.local.db.LocalDatabase
 import org.tegro.yamp.data.provider.local.db.SourceEntity
@@ -53,7 +57,6 @@ class IndexSnapshot(
     dirs: List<DirEntity>,
     val sources: List<SourceEntity>,
     val volumeLabels: Map<String, String>,
-    val favourites: List<String>,
     private val moves: Map<String, String>,
     val skipped: List<org.tegro.yamp.data.provider.local.db.FileEntity> = emptyList()
 ) {
@@ -79,6 +82,7 @@ class IndexSnapshot(
     val albums: List<IndexAlbum> = tracks.groupBy { it.albumKey }.map { (key, members) -> album(key, members) }
         .sortedWith(compareBy(NaturalOrder) { it.title })
     val albumsByRef: Map<String, IndexAlbum> = albums.associateBy { it.ref.value }
+    val albumsByKey: Map<String, IndexAlbum> = albums.associateBy { it.key }
 
     /** Library artists by name (tags), untagged files under "" — always last. */
     val artists: List<IndexArtist> = artistsOf(tracks, albums)
@@ -117,6 +121,37 @@ class IndexSnapshot(
     /** [ref] after the same-volume move aliases (D95): where the file is now. */
     fun follow(ref: String): String = moves[ref] ?: ref
 
+    /**
+     * Favourites (docs/favourites.md §6): the rows are user data read when asked (a heart does not rebuild the index), this
+     * snapshot says what they name now. A row whose item is gone is never in the answers: hidden, not deleted.
+     * The favourite tracks present in the index, in the rows' order (newest first), a moved file after its alias.
+     */
+    fun likedTracks(rows: List<FavouriteEntity>): List<LibraryTrackRow> = rows.mapNotNull { byRef[follow(it.ref)] }.distinctBy { it.ref }
+
+    /**
+     * The key of the album [favourite] names now; null when it is gone or cannot be told from others. A `tag|…` key stays what
+     * it was or the album is gone. A `dir|…` key goes with the folder: the same title and album artist on the same volume is
+     * the same album, when exactly one album is.
+     */
+    fun followAlbum(favourite: FavouriteAlbumEntity): String? {
+        albumsByKey[favourite.albumKey]?.let { return it.key }
+        if (!AlbumGrouping.isDirKey(favourite.albumKey)) return null
+        val volume = AlbumGrouping.volumeOfKey(favourite.albumKey) ?: return null
+        val title = AlbumGrouping.normalize(favourite.title)
+        val artist = AlbumGrouping.normalize(favourite.albumArtist)
+        return albums.filter {
+            it.volumeId == volume && AlbumGrouping.normalize(it.title) == title && AlbumGrouping.normalize(artistsText(it)) == artist
+        }.singleOrNull()?.key
+    }
+
+    /** The albums [rows] name now (see [followAlbum]), in the rows' order; a row whose album is gone or ambiguous is skipped. */
+    fun likedAlbums(rows: List<FavouriteAlbumEntity>): List<IndexAlbum> =
+        rows.mapNotNull { row -> followAlbum(row)?.let(albumsByKey::get) }.distinctBy { it.key }
+
+    /** The artists [rows] name, in the rows' order: by the normalised name, so a rescan or a move changes nothing. */
+    fun likedArtists(rows: List<FavouriteArtistEntity>): List<IndexArtist> =
+        rows.mapNotNull { artistsByRef[LocalRefs.artist(it.nameKey).value] }.distinctBy { it.ref }
+
     private fun album(key: String, members: List<LibraryTrackRow>): IndexAlbum {
         val ordered = members.sortedWith(PLAY_ORDER)
         val albumArtist = ordered.firstNotNullOfOrNull { it.albumArtist?.trim()?.ifEmpty { null } }
@@ -136,6 +171,9 @@ class IndexSnapshot(
 
     companion object {
         private fun pathKey(volumeId: String, relPath: String) = volumeId + '\u0000' + relPath
+
+        /** An album's artists as a favourite stores them (and as duplicates are told apart): the names joined by `;`. */
+        fun artistsText(album: IndexAlbum): String = album.artists.joinToString(";")
 
         /**
          * Folder order, as the folder pages list a level: at every level its subfolders first (natural order), then
@@ -183,8 +221,8 @@ class IndexSnapshot(
 /**
  * Keeps the [IndexSnapshot] of `local.db`: built on first use (off the main thread), dropped whenever the index or the
  * sources change (Room's invalidation tracker), so a scan's result shows on the next page load. [version] ticks on
- * every drop, for screens that reload then. It ticks on a change of the device's [playlists] too, without dropping the
- * snapshot (the playlists are not in it: they are read when asked, so an edit does not re-read the whole index).
+ * every drop, for screens that reload then. It ticks on a change of the device's [playlists] and [favourites] too, without
+ * dropping the snapshot (they are not in it: they are read when asked, so an edit or a heart does not re-read the whole index).
  */
 class LocalLibrary(private val db: LocalDatabase) {
     @Volatile private var current: IndexSnapshot? = null
@@ -195,14 +233,18 @@ class LocalLibrary(private val db: LocalDatabase) {
     /** The playlists made on the device (user data in `local.db`). */
     val playlists = LocalPlaylists(db)
 
+    /** The favourite tracks, albums and artists of the device (user data in `local.db`; a playlist's heart is a flag of its row). */
+    val favourites = LocalFavouriteTables(db)
+
     init {
-        db.invalidationTracker.addObserver(object : InvalidationTracker.Observer(arrayOf("tracks", "files", "dirs", "sources", "volumes", "favourites", "moves")) {
+        db.invalidationTracker.addObserver(object : InvalidationTracker.Observer(arrayOf("tracks", "files", "dirs", "sources", "volumes", "moves")) {
             override fun onInvalidated(tables: Set<String>) {
                 current = null
                 _version.value++
             }
         })
-        db.invalidationTracker.addObserver(object : InvalidationTracker.Observer(arrayOf("playlists", "playlist_entries")) {
+        // User data that is not in the snapshot: a heart or a playlist edit ticks the version, the index is not read again
+        db.invalidationTracker.addObserver(object : InvalidationTracker.Observer(arrayOf("playlists", "playlist_entries", "favourites", "favourite_albums", "favourite_artists")) {
             override fun onInvalidated(tables: Set<String>) {
                 _version.value++
             }
@@ -218,14 +260,25 @@ class LocalLibrary(private val db: LocalDatabase) {
 
     private fun read(): IndexSnapshot {
         val library = db.library()
-        return IndexSnapshot(
+        val snapshot = IndexSnapshot(
             tracks = library.tracks(),
             dirs = library.dirs(),
             sources = db.sources().all(),
             volumeLabels = library.volumes().associate { it.volumeId to it.label },
-            favourites = library.favourites().map { it.ref },
             moves = library.moves().associate { it.oldRef to it.newRef },
             skipped = library.skippedFiles()
         )
+        // A favourite album whose folder moved gets its new key (the re-match is the snapshot's); a failure here costs nothing:
+        // the favourite is still found by the same rule on every read
+        try {
+            favourites.rewriteMovedAlbums(snapshot)
+        } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+            Log.w(TAG, "Favourite albums not re-keyed", e)
+        }
+        return snapshot
+    }
+
+    private companion object {
+        const val TAG = "LocalLibrary"
     }
 }

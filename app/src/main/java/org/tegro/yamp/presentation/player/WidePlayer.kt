@@ -117,6 +117,7 @@ import org.tegro.yamp.presentation.common.LocalPlusBlock
 import org.tegro.yamp.presentation.common.PlusPanel
 import org.tegro.yamp.presentation.common.isRadio
 import org.tegro.yamp.presentation.common.plusDim
+import org.tegro.yamp.presentation.common.supportsDislikes
 import org.tegro.yamp.presentation.common.supportsLikes
 import org.tegro.yamp.presentation.hifi.HiFi
 import org.tegro.yamp.presentation.hifi.HiFiKnob
@@ -348,6 +349,10 @@ internal fun WidePlayer(
     onQuality: () -> Unit = {},
     /** The ⋮ menu's Dislike (likes by gestures): with Undo, as the cover's hold. */
     onDislikeWithUndo: () -> Unit = onDislike,
+    /** The heart: the track's own account can favourite it (5b). The default is the pre-5b rule, a Yandex track. */
+    canLike: Boolean = track.supportsLikes,
+    /** "Не нравится": a Yandex track only; its slot stays empty on the others. */
+    canDislike: Boolean = track.supportsDislikes,
     /** Opens with the ⋮ menu down (screenshots). */
     initialMoreOpen: Boolean = false,
     /** ⋮ → «Музыка» (the car layout, gap (f)). */
@@ -446,9 +451,9 @@ internal fun WidePlayer(
                 val more: @Composable () -> Unit = {
                     PlayerMoreButton(
                         items = playerMenuItems(
-                            likeGestures = !likeButtons, supportsLikes = track.supportsLikes, isRadio = isRadio,
-                            waveActive = waveActive, canStartRadio = onTrackWave != null && track.supportsLikes, trackWave = trackWaveSeed != null,
-                            canAddToPlaylist = canAddToPlaylist,
+                            likeGestures = !likeButtons, supportsLikes = canLike, isRadio = isRadio,
+                            waveActive = waveActive, canStartRadio = onTrackWave != null && track.supportsDislikes, trackWave = trackWaveSeed != null,
+                            canAddToPlaylist = canAddToPlaylist, canDislike = canDislike,
                             canOpenAlbum = track.album?.ref != null,
                             canOpenArtist = track.artists.any { it.ref != null && it.name.isNotBlank() }
                         ),
@@ -493,16 +498,17 @@ internal fun WidePlayer(
                 Column(Modifier.plusDim(plusBlock)) {
                 // The labels centred between dislike and like (the buttons keep their place when hidden)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    val likes = likeButtons && track.supportsLikes
+                    val hearts = likeButtons && canLike
+                    val dislikes = likeButtons && canDislike
                     // Never below a 48 dp touch target (large controls on a phone in landscape scale them down)
                     val likeSize = maxOf(u(spec.like), MIN_TOP_ROW)
-                    if (likes) {
+                    if (dislikes) {
                         GlassRound(likeSize, stringResource(R.string.cd_ne_nravitsya), onDislike) {
                             Icon(Icons.Rounded.HeartBroken, contentDescription = null, tint = Color.White.copy(alpha = 0.88f), modifier = Modifier.size(u(spec.likeIcon)))
                         }
                     } else Spacer(Modifier.size(likeSize))
                     WideLabels(track, caption, s, spec, Modifier.weight(1f).padding(horizontal = u(16f)))
-                    if (likes) {
+                    if (hearts) {
                         GlassRound(likeSize, stringResource(R.string.cd_nravitsya), onLike) {
                             Icon(
                                 if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
@@ -920,7 +926,9 @@ internal fun playerMenuItems(
     /** The playing track resolves to an album page in its provider. */
     canOpenAlbum: Boolean = false,
     /** The playing track names an artist with a page in its provider. */
-    canOpenArtist: Boolean = false
+    canOpenArtist: Boolean = false,
+    /** "Не нравится" in the fallback menu: a Yandex track only (the default follows [supportsLikes], the pre-5b rule). */
+    canDislike: Boolean = supportsLikes
 ): List<PlayerMenuItem> = buildList {
     when {
         waveActive -> {
@@ -936,10 +944,8 @@ internal fun playerMenuItems(
         if (canOpenAlbum) add(PlayerMenuItem.OPEN_ALBUM)
         if (canOpenArtist) add(PlayerMenuItem.OPEN_ARTIST)
         add(PlayerMenuItem.QUALITY)
-        if (likeGestures && supportsLikes) {
-            add(PlayerMenuItem.LIKE)
-            add(PlayerMenuItem.DISLIKE)
-        }
+        if (likeGestures && supportsLikes) add(PlayerMenuItem.LIKE)
+        if (likeGestures && canDislike) add(PlayerMenuItem.DISLIKE)
     }
 }
 

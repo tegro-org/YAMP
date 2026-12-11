@@ -181,7 +181,7 @@ interface LocalLibraryDao {
     @Query("SELECT * FROM volumes")
     fun volumes(): List<VolumeEntity>
 
-    @Query("SELECT * FROM favourites ORDER BY addedAt DESC")
+    @Query("SELECT * FROM favourites ORDER BY addedAt DESC, ref")
     fun favourites(): List<FavouriteEntity>
 
     @Query("SELECT * FROM moves")
@@ -196,6 +196,41 @@ interface LocalLibraryDao {
     /** Present files the scanner counted as not playable (a Stage 2 format, or unreadable), by path. */
     @Query("SELECT * FROM files WHERE missingSince IS NULL AND supported = 0 ORDER BY volumeId, relPath")
     fun skippedFiles(): List<FileEntity>
+}
+
+/**
+ * The favourites of the device (user data, never wiped by a rescan): tracks, albums and artists (a playlist's heart is a
+ * flag of its row, [LocalPlaylistDao.setFavourite]). Blocking: [LocalFavouriteTables] runs it off the main thread.
+ */
+@Dao
+interface LocalFavouriteDao {
+    @Query("SELECT * FROM favourites ORDER BY addedAt DESC, ref")
+    fun tracks(): List<FavouriteEntity>
+
+    /** Idempotent: a track already there keeps its time. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    fun insert(favourite: FavouriteEntity)
+
+    @Query("DELETE FROM favourites WHERE ref IN (:refs)")
+    fun delete(refs: List<String>)
+
+    @Query("SELECT * FROM favourite_albums ORDER BY addedAt DESC, albumKey")
+    fun albums(): List<FavouriteAlbumEntity>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    fun insertAlbum(album: FavouriteAlbumEntity)
+
+    @Query("DELETE FROM favourite_albums WHERE albumKey IN (:keys)")
+    fun deleteAlbums(keys: List<String>)
+
+    @Query("SELECT * FROM favourite_artists ORDER BY addedAt DESC, nameKey")
+    fun artists(): List<FavouriteArtistEntity>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    fun insertArtist(artist: FavouriteArtistEntity)
+
+    @Query("DELETE FROM favourite_artists WHERE nameKey IN (:keys)")
+    fun deleteArtists(keys: List<String>)
 }
 
 /** The device's playlists (user data). Blocking: [org.tegro.yamp.data.provider.local.LocalPlaylists] runs it off the main thread. */
@@ -234,4 +269,12 @@ interface LocalPlaylistDao {
 
     @Query("DELETE FROM playlists WHERE id = :id")
     fun delete(id: Long)
+
+    /** The heart: neither the title nor [PlaylistEntity.updatedAt] change (a favourite is not an edit). */
+    @Query("UPDATE playlists SET favourite = :on, favouritedAt = :at WHERE id = :id")
+    fun setFavourite(id: Long, on: Boolean, at: Long?)
+
+    /** The favourite playlists' ids, the newest favourite first. */
+    @Query("SELECT id FROM playlists WHERE favourite = 1 ORDER BY favouritedAt DESC, id DESC")
+    fun favouriteIds(): List<Long>
 }

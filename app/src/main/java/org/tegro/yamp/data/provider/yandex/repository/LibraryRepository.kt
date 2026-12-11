@@ -37,6 +37,9 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import org.tegro.yamp.data.repository.PendingReaction
 import org.tegro.yamp.data.repository.PendingReactions
+import org.tegro.yamp.domain.provider.FavKind
+import org.tegro.yamp.domain.provider.Outcome
+import org.tegro.yamp.domain.queue.MediaRef
 
 /**
  * The user's library (liked tracks) and the catalog charts, shared by all screens.
@@ -105,7 +108,6 @@ class LibraryRepository @Inject constructor(
     private class SyncResult(val changed: Boolean, val failure: Throwable? = null)
 
     private val likesMutex = Mutex()
-    private val pendingMutex = Mutex()
     /** One sync per account at a time; another account's sync runs beside it. */
     private val likesSyncs = java.util.concurrent.ConcurrentHashMap<String, Deferred<SyncResult>>()
     private var chartsLoad: Deferred<Unit>? = null
@@ -500,11 +502,12 @@ class LibraryRepository @Inject constructor(
         return wasLiked
     }
 
+    /** Keeps [reaction] for later in the shared favourites queue (Phase 5b): the track's earlier word is replaced, this one goes last. */
     private suspend fun addPendingReaction(folder: String, reaction: PendingReaction) {
-        pendingMutex.withLock {
-            val queue = cacheManager.loadPendingReactions(folder).mapNotNull(PendingReactions::parse)
-            cacheManager.savePendingReactions(folder, PendingReactions.add(queue, reaction).map { it.saved })
-        }
+        val account = cacheManager.accountKey(folder)
+        if (reaction.trackId.isEmpty()) return
+        val item = MediaRef(MediaRef.PROVIDER_YANDEX, MediaRef.KIND_TRACK, reaction.trackId)
+        cacheManager.withFavourites { queue(account, FavKind.TRACK, item, PendingReactions.wantedOf(reaction)) }
     }
 
     /** [flushPendingReactions] for the account in context and then every other signed-in account (5a-5). */
@@ -526,12 +529,12 @@ class LibraryRepository @Inject constructor(
     suspend fun flushPendingReactions(account: AccountId? = null) {
         val folder = folderOf(account)
         val api = apiOf(folder)
-        pendingMutex.withLock {
-            val queue = cacheManager.loadPendingReactions(folder).mapNotNull(PendingReactions::parse)
-            if (queue.isEmpty()) return
-            val uid = resolveUid(folder)
-            var left = queue
-            for (reaction in queue) {
+        val owner = cacheManager.accountKey(folder)
+        if (cacheManager.loadPendingReactions(folder).isEmpty()) return
+        val uid = resolveUid(folder)
+        cacheManager.withFavourites {
+            flush(owner, setOf(FavKind.TRACK)) { change ->
+                val reaction = PendingReactions.of(change) ?: return@flush Outcome.Err(ProviderError.Unknown("not a Yandex track"))
                 try {
                     when (reaction.kind) {
                         PendingReaction.Kind.LIKE -> api.likeTrack(uid, reaction.trackId)
@@ -541,18 +544,18 @@ class LibraryRepository @Inject constructor(
                             api.dislikeTrack(uid, reaction.trackId)
                         }
                     }
+                    Outcome.Ok(Unit)
                 } catch (e: java.io.IOException) {
                     Log.w(TAG, "Still no connection for the saved reactions", e)
-                    break
+                    Outcome.Err(ProviderError.Network)
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     // The server refused this one: sending it again will not help
                     Log.e(TAG, "Saved reaction refused for ${reaction.trackId}", e)
+                    Outcome.Err(providerErrorOf(e))
                 }
-                left = left - reaction
             }
-            cacheManager.savePendingReactions(folder, left.map { it.saved })
         }
     }
 

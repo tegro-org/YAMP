@@ -268,6 +268,100 @@ class DownloadCleanupTest {
         assertEquals(emptySet<String>(), downloads.ownersOf("jf1"))
     }
 
+    // --- a Jellyfin favourite holds its file (5b, D110 decision 3) ---
+
+    /**
+     * A Jellyfin file no download item holds: fetched for [home], whose likes member row (the favourites download) is taken off, so
+     * that only its favourite, read from the mirror, can keep it.
+     */
+    private suspend fun jellyfinFile(id: String) {
+        assertTrue(
+            downloads.downloadTrack(
+                id, "https://jf.example/$id", account = null, owner = home,
+                snapshot = TrackSnapshot("jellyfin@srv1:track:$id", "Jelly $id", "Band"), storedKey = "${home.value}|$id|direct"
+            )
+        )
+        index.removeLike(home, id)
+        assertTrue("held by nothing but a favourite", index.rowsWithoutMembers().any { it.trackId == id })
+    }
+
+    @Test
+    fun aFavouritedJellyfinTrackKeepsItsFile() = runBlocking {
+        jellyfinFile("jf1")
+        likes.lists[home] = listOf("jf1")
+
+        val result = cleanup.settleTrack("jf1")
+
+        assertEquals(CleanupResult(kept = 1), result)
+        assertTrue(present("jf1"))
+        assertTrue(cache.imported.isEmpty())
+
+        // Control: the same file with no favourite is let go
+        likes.lists[home] = emptyList()
+        assertEquals(1, cleanup.settleTrack("jf1").moved)
+    }
+
+    @Test
+    fun anUnfavouriteReleasesItAsAnUnlikeDoes() = runBlocking {
+        jellyfinFile("jf1")
+        likes.lists[home] = listOf("jf1")
+        assertEquals(CleanupResult(kept = 1), cleanup.settleTrack("jf1"))
+
+        // The heart tap: the mirror no longer has it, and the same path as Yandex's unlike runs
+        likes.lists[home] = emptyList()
+        val result = cleanup.unliked(home, "jf1")
+
+        assertEquals(1, result.moved)
+        assertFalse(present("jf1"))
+        assertEquals(home.value, cache.imported.single().account)
+    }
+
+    @Test
+    fun theFavouriteOfAnotherJellyfinAccountStillHoldsTheFile() = runBlocking {
+        val partner = AccountId.jellyfin("srv1", "u2")
+        accounts.jellyfin = listOf(home, partner)
+        jellyfinFile("jf1")
+        likes.lists[home] = emptyList()
+        likes.lists[partner] = listOf("jf1")
+
+        assertEquals(CleanupResult(kept = 1), cleanup.unliked(home, "jf1"))
+        assertTrue(present("jf1"))
+
+        likes.lists[partner] = emptyList()
+        assertEquals(1, cleanup.settleTrack("jf1").moved)
+    }
+
+    @Test
+    fun aFileAlsoHeldByADownloadMemberStaysWhenTheFavouriteGoes() = runBlocking {
+        jellyfinFile("jf1")
+        index.ensureOrigin(DownloadHold(home.value, Downloads.SONG, "jellyfin@srv1:track:jf1", "T", null), null, null)
+            .let { index.addMembers(it, listOf(DownloadTrack("jf1", "jellyfin@srv1:track:jf1", "T", "A")), queue = false, requeue = false) }
+        likes.lists[home] = emptyList()
+
+        val result = cleanup.unliked(home, "jf1")
+
+        assertEquals(CleanupResult(kept = 1), result)
+        assertTrue(present("jf1"))
+    }
+
+    @Test
+    fun anUnreadableFavouriteMirrorReleasesNothingNotEvenAYandexFile() = runBlocking {
+        jellyfinFile("jf1")
+        yandex("1")
+        likes.lists[home] = null
+
+        assertEquals("the mirror was never read: it may hold it", CleanupResult(kept = 1), cleanup.settleTrack("jf1"))
+        assertEquals(CleanupResult(kept = 1), cleanup.unliked(anna, "1"))
+
+        assertTrue(present("jf1") && present("1"))
+        assertTrue(cache.imported.isEmpty())
+
+        // Once it can be read, the rule applies again
+        likes.lists[home] = emptyList()
+        val result = cleanup.settleTrack("jf1")
+        assertEquals(result.toString(), 1, result.moved)
+    }
+
     // --- explicit removal, sign-out, «Remove all», «Очистить» ---
 
     @Test

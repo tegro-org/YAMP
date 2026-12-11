@@ -512,16 +512,9 @@ class MusicService : MediaLibraryService() {
             ): ListenableFuture<SessionResult> {
                 val track = playbackController.currentTrack.value
                     ?: return Futures.immediateFuture(SessionResult(SessionError.ERROR_INVALID_STATE))
-                // A Jellyfin track has no likes yet (P5): a stale button never reaches the Yandex account
-                if (track.ref.service == org.tegro.yamp.domain.account.Provider.JELLYFIN || track.ref.service == org.tegro.yamp.domain.account.Provider.LOCAL) {
+                // The playing track decides what a press does (5b): the heart goes to its own account, "Не нравится" to a Yandex track only
+                if (!reactions.onSessionAction(track, customCommand.customAction)) {
                     return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
-                }
-                val action = customCommand.customAction
-                when {
-                    // The heart, liked or not: the same as the app's heart
-                    SessionButtons.isHeart(action) -> reactions.toggleLike(track)
-                    action == SessionButtons.DISLIKE.customAction -> reactions.dislike(track)
-                    else -> return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
                 }
                 return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
             }
@@ -562,11 +555,15 @@ class MusicService : MediaLibraryService() {
         }
     }
 
-    /** The heart and "Не нравится" follow the playing track and its like (from here or from the app). */
+    /** The heart and "Не нравится" follow the playing track and its like (from here or from the app), for the track's own account. */
     private fun showReactionButtons(session: MediaSession) {
         serviceScope.launch {
-            combine(playbackController.currentTrack, reactions.likedTrackIds, reactions.favoriteStationIds) { track, _, _ ->
-                SessionButtons.buttonsFor(this@MusicService, track, track != null && reactions.isLiked(track))
+            // The heart is the playing track's own account's (5b): the other providers' favourites are part of what it follows, and a
+            // track from another provider brings its own buttons at once (nothing is kept from the previous track)
+            combine(playbackController.currentTrack, reactions.likedTrackIds, reactions.favoriteStationIds, reactions.likedByOthers) { track, _, _, _ ->
+                SessionButtons.buttonsFor(
+                    this@MusicService, track, track != null && reactions.isLiked(track), track != null && reactions.canHeart(track)
+                )
             }
                 .distinctUntilChanged()
                 .collect { session.setMediaButtonPreferences(it) }

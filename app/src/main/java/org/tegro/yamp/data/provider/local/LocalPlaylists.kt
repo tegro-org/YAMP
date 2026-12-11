@@ -86,6 +86,20 @@ class LocalPlaylists(private val db: LocalDatabase, private val now: () -> Long 
         Outcome.Ok(Unit)
     }
 
+    /**
+     * The heart of the playlist (docs/favourites.md §6): a flag on the row, so a rescan, a rename and every edit keep it. Nothing
+     * is written when the playlist already is as asked (the time of the favourite stays); a favourite is not an edit, so
+     * `updatedAt` stays too.
+     */
+    fun setFavourite(id: Long, on: Boolean): Outcome<Unit> = db.runInTransaction<Outcome<Unit>> {
+        val playlist = dao.playlist(id) ?: return@runInTransaction Outcome.Err(ProviderError.NotFound)
+        if (playlist.favourite != on) dao.setFavourite(id, on, if (on) now() else null)
+        Outcome.Ok(Unit)
+    }
+
+    /** The favourite playlists' ids, the newest favourite first. */
+    fun favouriteIds(): List<Long> = dao.favouriteIds()
+
     /** Deletes the playlist and, by the foreign key, its entries. */
     fun delete(id: Long): Outcome<Unit> = db.runInTransaction<Outcome<Unit>> {
         if (dao.playlist(id) == null) return@runInTransaction Outcome.Err(ProviderError.NotFound)

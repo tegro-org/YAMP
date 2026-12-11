@@ -131,9 +131,20 @@ class PlaylistsViewModel internal constructor(
     /** The account context (the Yandex one the library page shows). */
     fun contextAccount(): AccountId = accounts.context()
 
+    /**
+     * What the account can do with [playlist]: [supports], or nothing for a playlist the account cannot edit (another user's, which it
+     * only liked: no rename, delete, reorder, add or remove).
+     */
+    fun supportsOf(account: AccountId?, playlist: MediaRef?): Set<PlaylistOp> =
+        if (playlist != null && !canEdit(account, playlist)) emptySet() else supports(account)
+
+    /** Whether [playlist] is [account]'s to edit ([PlaylistEdit.canEdit]); true when the account is unknown. */
+    fun canEdit(account: AccountId?, playlist: MediaRef): Boolean =
+        account?.let(accounts::provider)?.playlistEdit?.canEdit(playlist) ?: true
+
     /** What the account of [playlist] (the opened one's own account when it is open, else the context's) supports. */
     fun supportsFor(playlist: Playlist?): Set<PlaylistOp> =
-        supports(playlist?.let { accountOf(it, null) ?: accountFor(it.ref) } ?: accounts.context())
+        supportsOf(playlist?.let { accountOf(it, null) ?: accountFor(it.ref) } ?: accounts.context(), playlist?.ref)
 
     /** True when [track]'s account can take it into a playlist. */
     fun canAddToPlaylist(track: Track, preferred: AccountId? = null): Boolean =
@@ -242,7 +253,10 @@ class PlaylistsViewModel internal constructor(
         val ref = playlist.ref
         val shown = _opened.value?.takeIf { it.playlist.ref == ref } ?: return
         val loaded = when (val result = provider.library?.playlistTracks(ref)) {
-            is Outcome.Ok -> OpenedPlaylist(metaOf(provider, ref) ?: shown.playlist, result.value, isLoading = false)
+            // A playlist the provider cannot describe (another user's, liked on Yandex) keeps its card, with the count of what was read
+            is Outcome.Ok -> OpenedPlaylist(
+                metaOf(provider, ref) ?: shown.playlist.copy(trackCount = result.value.size), result.value, isLoading = false
+            )
             is Outcome.Err -> when {
                 result.error == ProviderError.NotFound -> { close(); return } // deleted meanwhile
                 shown.tracks.isNotEmpty() -> shown.copy(isLoading = false) // a failed re-read keeps what is shown

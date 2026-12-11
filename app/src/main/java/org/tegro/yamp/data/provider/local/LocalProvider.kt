@@ -22,6 +22,7 @@ import org.tegro.yamp.domain.provider.ArtistPage
 import org.tegro.yamp.domain.provider.Browse
 import org.tegro.yamp.domain.provider.BrowseCounts
 import org.tegro.yamp.domain.provider.Catalog
+import org.tegro.yamp.domain.provider.Favorites
 import org.tegro.yamp.domain.provider.Folders
 import org.tegro.yamp.domain.provider.Library
 import org.tegro.yamp.domain.provider.MusicProvider
@@ -51,7 +52,7 @@ data class LocalCover(override val key: String) : Cover {
 
 /**
  * "This device" as a [MusicProvider] (docs/phase-4d-local-files.md §8, D92): the index of the chosen folders in
- * `local.db`. Library (favourites; the device's own playlists, edited through [playlistEdit]), search over the normalised text (Cyrillic folded,
+ * `local.db`. Library (favourites, hearted through [favorites]; the device's own playlists, edited through [playlistEdit]), search over the normalised text (Cyrillic folded,
  * `ё` = `е`), album and artist pages, browse lists (albums per volume, artists from tags, genres, recently added) and
  * the folder tree (root = the volumes when there are several sources, a source's folder directly when there is one).
  * Every call reads the in-memory [IndexSnapshot]; nothing here touches the volumes. What sits on an absent volume
@@ -68,8 +69,10 @@ class LocalProvider(
     override val account: AccountId = AccountId.local()
 
     override val library: Library = object : Library {
-        override suspend fun likedTracks(): Outcome<List<Track>> = ok { s ->
-            s.favourites.mapNotNull { s.byRef[s.follow(it)] }.distinctBy { it.ref }.map { track(s, it) }
+        override suspend fun likedTracks(): Outcome<List<Track>> {
+            val s = index.snapshot()
+            // The favourite rows are read now (a heart does not rebuild the snapshot); a gone file is not shown
+            return Outcome.Ok(withContext(Dispatchers.IO) { s.likedTracks(index.favourites.tracks()).map { track(s, it) } })
         }
 
         override suspend fun playlists(): Outcome<List<Playlist>> = Outcome.Ok(listPlaylists())
@@ -79,6 +82,9 @@ class LocalProvider(
     }
 
     override val playlistEdit: PlaylistEdit = LocalPlaylistEditor(index.playlists, index, ::playlistOf)
+
+    /** Hearts on tracks, albums, artists and playlists of the device, straight into `local.db` (docs/favourites.md §6). */
+    override val favorites: Favorites = LocalFavorites(index) { s, rows -> rows.map { track(s, it) } }
 
     /** Ticks on every change of the device's index, favourites and playlists (the library's version). */
     override val changes: StateFlow<Int> get() = index.version

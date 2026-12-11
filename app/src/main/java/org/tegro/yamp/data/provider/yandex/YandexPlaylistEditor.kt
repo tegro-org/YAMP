@@ -34,6 +34,9 @@ class YandexPlaylistEditor(
     override val unavailableReason: PlaylistUnavailableReason? get() =
         if (blockedByPlus()) PlaylistUnavailableReason.NO_SUBSCRIPTION else null
 
+    /** A playlist of another user that the account only liked is read-only; the editing calls would find nothing of it in the list anyway. */
+    override fun canEdit(playlist: MediaRef): Boolean = !account.isForeignPlaylist(playlist)
+
     override suspend fun create(title: String, tracks: List<Track>): Outcome<Playlist> = gated(PlaylistOp.CREATE) {
         edited {
             val created = repository.create(account, title)

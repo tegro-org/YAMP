@@ -66,7 +66,7 @@ class JellyfinPlaylistEditor(
             return major to minor
         }
 
-        private fun atLeast(version: String?, major: Int, minor: Int): Boolean {
+        internal fun atLeast(version: String?, major: Int, minor: Int): Boolean {
             val (m, n) = parse(version) ?: return false
             return m > major || (m == major && n >= minor)
         }
