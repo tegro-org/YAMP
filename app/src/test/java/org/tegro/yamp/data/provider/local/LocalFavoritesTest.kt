@@ -401,7 +401,7 @@ class LocalFavoritesTest {
         assertTrue(trackHearts.canHeartIn(device))
 
         val flips = mutableListOf<Triple<AccountId, MediaRef, FavKind>>()
-        val itemHearts = ProviderItemHearts({ if (it == device) provider.favorites else null }, { null }, { account, item, kind -> flips += Triple(account, item, kind) })
+        val itemHearts = ProviderItemHearts({ if (it == device) provider.favorites else null }, { null }, { account, item, kind -> flips += Triple(account, item, kind) }, { _, _, _ -> })
         FavKind.entries.forEach { assertTrue("a heart for $it", itemHearts.canHeart(device, it)) }
         val sky = albumOf("Copper Sky")
         favs.set(sky.ref, FavKind.ALBUM, true)

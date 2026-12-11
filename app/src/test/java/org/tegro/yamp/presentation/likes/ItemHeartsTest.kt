@@ -39,13 +39,14 @@ class ItemHeartsTest {
 
     private val album = MediaRef("jellyfin@srv", "album", "a1")
     private val flips = mutableListOf<Triple<AccountId, MediaRef, FavKind>>()
+    private val removes = mutableListOf<Triple<AccountId, MediaRef, FavKind>>()
     private val providers = mapOf<AccountId, Favorites>(
         jellyfin to Provider(FavKind.entries.toSet()),
         yandex to Provider(setOf(FavKind.TRACK)),
         local to Provider(setOf(FavKind.TRACK, FavKind.ALBUM))
     )
     private fun hearts(context: AccountId? = yandex) =
-        ProviderItemHearts({ providers[it] }, { context }, { account, item, kind -> flips += Triple(account, item, kind) })
+        ProviderItemHearts({ providers[it] }, { context }, { account, item, kind -> flips += Triple(account, item, kind) }, { account, item, kind -> removes += Triple(account, item, kind) })
 
     @Test
     fun theCapabilityOfTheItemsOwnAccountDecidesPerKind() {
@@ -92,5 +93,16 @@ class ItemHeartsTest {
         assertEquals(listOf(Triple(jellyfin, album, FavKind.ALBUM), Triple(yandex, MediaRef("yandex", "album", "9"), FavKind.ALBUM)), flips)
         hearts(context = null).toggle(null, album, FavKind.ALBUM)
         assertEquals("no account at all: nothing is sent", 2, flips.size)
+    }
+
+    @Test
+    fun aRemovalGoesToTheNamedAccountOrTheContextAndIsNotAFlip() {
+        val h = hearts(context = yandex)
+        h.remove(jellyfin, album, FavKind.ALBUM)
+        h.remove(null, MediaRef("yandex", "album", "9"), FavKind.ALBUM)
+        assertEquals(listOf(Triple(jellyfin, album, FavKind.ALBUM), Triple(yandex, MediaRef("yandex", "album", "9"), FavKind.ALBUM)), removes)
+        hearts(context = null).remove(null, album, FavKind.ALBUM)
+        assertEquals("no account at all: nothing is sent", 2, removes.size)
+        assertTrue("a removal is not a flip", flips.isEmpty())
     }
 }

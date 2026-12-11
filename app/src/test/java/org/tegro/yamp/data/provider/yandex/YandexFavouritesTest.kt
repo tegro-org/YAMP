@@ -442,7 +442,7 @@ class YandexFavouritesTest {
 
     @Test
     fun theHeartIsHiddenNotDisabledForAnOwnPlaylistByTheCapabilityHelper() {
-        val hearts = ProviderItemHearts({ if (it == one) favorites else null }, { one }, { _, _, _ -> })
+        val hearts = ProviderItemHearts({ if (it == one) favorites else null }, { one }, { _, _, _ -> }, { _, _, _ -> })
         assertTrue(hearts.canHeart(one, FavKind.PLAYLIST, playlist("999", "1003")))
         assertFalse(hearts.canHeart(one, FavKind.PLAYLIST, playlist("301", "1003")))
         assertFalse(hearts.canHeart(null, FavKind.PLAYLIST, playlist("301", "1003")))

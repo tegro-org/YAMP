@@ -233,7 +233,16 @@ class TrackReactions internal constructor(
      * without one, from here. A kind the account cannot favourite (the heart is hidden then, so only a stale tap gets here) says
      * so; a track goes through [toggleLike].
      */
-    fun toggleFavourite(item: MediaRef, kind: FavKind, account: AccountId) {
+    fun toggleFavourite(item: MediaRef, kind: FavKind, account: AccountId) = changeFavourite(item, kind, account, on = null)
+
+    /**
+     * [toggleFavourite] with the direction given by the caller, not read from the account's set: the heart of a row in a «Favourites»
+     * group means "remove" (`on = false`) even when the account's mirror is not read yet (an offline start) and the set is empty. The
+     * same checks, refusal rule and offline queue (the sync's last change wins).
+     */
+    fun setFavourite(item: MediaRef, kind: FavKind, account: AccountId, on: Boolean) = changeFavourite(item, kind, account, on)
+
+    private fun changeFavourite(item: MediaRef, kind: FavKind, account: AccountId, on: Boolean?) {
         if (kind == FavKind.TRACK) return
         val favorites = favoritesOf(account) ?: return
         if (!favorites.can(kind)) {
@@ -241,8 +250,7 @@ class TrackReactions internal constructor(
             return
         }
         scope.launch {
-            val on = item !in favorites.favouriteIds(kind).first()
-            val result = favorites.set(item, kind, on)
+            val result = favorites.set(item, kind, on ?: (item !in favorites.favouriteIds(kind).first()))
             // An account whose sync holds this kind (Jellyfin, Yandex) has already said why through the syncs' refusals, once
             if (result is Outcome.Err && !syncSays(account, kind)) _refusals.tryEmit(result.error)
         }

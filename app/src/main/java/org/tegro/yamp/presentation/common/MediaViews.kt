@@ -67,6 +67,8 @@ fun MediaCard(
     dimmed: Boolean = false,
     /** Drawn art instead of a cover image (the folder browser's plates). */
     art: (@Composable () -> Unit)? = null,
+    /** Drawn over the cover (its corner): the heart of a «Favourites» card. */
+    overlay: (@Composable BoxScope.() -> Unit)? = null,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null
 ) {
@@ -79,6 +81,7 @@ fun MediaCard(
         Box {
             if (art != null) art() else Cover(cover, placeholder, if (circle) CircleShape else RoundedCornerShape(16.dp), width)
             if (playing) PlayingMark()
+            overlay?.invoke(this)
         }
         Spacer(Modifier.height(6.dp))
         Text(

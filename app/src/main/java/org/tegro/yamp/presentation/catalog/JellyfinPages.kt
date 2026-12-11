@@ -74,6 +74,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import org.tegro.yamp.presentation.common.adaptiveGridLayout
 import org.tegro.yamp.domain.model.ViewMode
 import org.tegro.yamp.presentation.hifi.GlassCircleButton
+import org.tegro.yamp.presentation.media.FavouriteCardHeart
 import org.tegro.yamp.presentation.hifi.HiFi
 import org.tegro.yamp.presentation.hifi.HiFiActivityIndicator
 import org.tegro.yamp.presentation.hifi.HiFiEmptyState
@@ -182,6 +183,7 @@ fun BrowsePageScreen(
         val perRow = if (grid) cards.columns else rowColumns
         // «Favourites · N» / «All · N» (5b step 6a): headers between row groups; a page without favourites has none
         val groups = state.browse?.groups
+        val itemHearts = org.tegro.yamp.presentation.media.LocalItemHearts.current
         val favouritesText = groups?.let { stringResource(R.string.browse_group_favourites, it.favourites) }
         val allText = groups?.let { stringResource(if (it.own) R.string.browse_group_own else R.string.browse_group_all, it.all) }
         val rows = remember(items, groups, perRow, grid, favouritesText, allText) {
@@ -319,10 +321,15 @@ fun BrowsePageScreen(
                         Row(Modifier.fillMaxWidth().padding(top = entry.gap), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             row.forEach { item ->
                                 val visual = browseVisual(item, page, actions, holdPlaylist)
+                                // The «Favourites» group's cards carry the heart on the cover (5b step 8)
+                                val unfavourite = if (entry.favourites) favouriteHeartAction(item, page.account, itemHearts) else null
                                 MediaCard(
                                     title = visual.title, subtitle = visual.subtitle, cover = visual.cover,
                                     placeholder = visual.placeholder, width = cards.cardWidth, circle = visual.circle,
-                                    dimmed = visual.dimmed, onClick = visual.open, onLongClick = visual.hold
+                                    dimmed = visual.dimmed, onClick = visual.open, onLongClick = visual.hold,
+                                    overlay = unfavourite?.let { remove ->
+                                        { FavouriteCardHeart(remove, cards.cardWidth, visual.circle) }
+                                    }
                                 )
                             }
                         }
@@ -331,10 +338,13 @@ fun BrowsePageScreen(
                             row.forEach { item ->
                                 Box(Modifier.weight(1f)) {
                                     val visual = browseVisual(item, page, actions, holdPlaylist)
+                                    // The «Favourites» group's rows carry the heart before the chevron (5b step 8)
+                                    val unfavourite = if (entry.favourites) favouriteHeartAction(item, page.account, itemHearts) else null
                                     MediaRow(
                                         title = visual.title, subtitle = visual.subtitle, cover = visual.cover,
                                         placeholder = visual.placeholder, circle = visual.circle, dimmed = visual.dimmed,
-                                        chevron = true, onClick = visual.open, onLongClick = visual.hold
+                                        chevron = true, onClick = visual.open, onLongClick = visual.hold,
+                                        trailing = unfavourite?.let { remove -> { org.tegro.yamp.presentation.media.FavouriteRowHeart(remove) } }
                                     )
                                 }
                             }
@@ -366,7 +376,8 @@ private sealed interface BrowseEntry {
         override val type get() = "group_header"
     }
 
-    class Cells(val items: List<BrowseItem>, override val gap: Dp) : BrowseEntry {
+    /** [favourites]: the cells are in the «Favourites» group, so each shows its heart (5b step 8). */
+    class Cells(val items: List<BrowseItem>, override val gap: Dp, val favourites: Boolean = false) : BrowseEntry {
         override val key get() = items.joinToString("|") { it.key }
         override val type get() = "row"
     }
@@ -388,17 +399,17 @@ private fun browseEntries(
     if (groups == null) {
         return items.chunked(perRow).mapIndexed { i, row -> BrowseEntry.Cells(row, if (grid) (if (i == 0) 12.dp else 24.dp) else 0.dp) }
     }
-    fun group(cells: List<BrowseItem>) = cells.chunked(perRow).mapIndexed { i, row ->
-        BrowseEntry.Cells(row, if (grid) (if (i == 0) 4.dp else 24.dp) else 0.dp)
+    fun group(cells: List<BrowseItem>, hearted: Boolean) = cells.chunked(perRow).mapIndexed { i, row ->
+        BrowseEntry.Cells(row, if (grid) (if (i == 0) 4.dp else 24.dp) else 0.dp, hearted)
     }
     val favourites = items.take(groups.favourites)
     val all = items.drop(groups.favourites)
     return buildList {
         add(BrowseEntry.Header("group:favourites", favouritesText, 0.dp))
-        addAll(group(favourites))
+        addAll(group(favourites, hearted = true))
         if (all.isNotEmpty()) {
             add(BrowseEntry.Header("group:all", allText, if (grid) 12.dp else 4.dp))
-            addAll(group(all))
+            addAll(group(all, hearted = false))
         }
     }
 }

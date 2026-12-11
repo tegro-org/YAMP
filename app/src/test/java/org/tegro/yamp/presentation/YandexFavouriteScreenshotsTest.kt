@@ -181,6 +181,9 @@ class YandexFavouriteScreenshotsTest {
         override fun toggle(account: AccountId?, item: MediaRef, kind: FavKind) {
             flipped += item
         }
+        override fun remove(account: AccountId?, item: MediaRef, kind: FavKind) {
+            flipped += item
+        }
     }
 
     private fun playlistWith(hearts: ItemHearts, ref: MediaRef) = show {
