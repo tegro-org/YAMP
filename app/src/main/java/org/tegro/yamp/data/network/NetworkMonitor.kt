@@ -83,18 +83,19 @@ class NetworkMonitor @Inject constructor(
             }
         }
 
-        try {
+        val registered = try {
             connectivityManager.registerDefaultNetworkCallback(callback)
-            // The state now; a false taken while the default network is being chosen is corrected by the re-check
-            // below within seconds (2026-12-04: one false at start-up and no callback ever came, for hours).
-            emit(isCurrentlyConnected())
-            awaitClose {
-                runCatching { connectivityManager.unregisterNetworkCallback(callback) }
-            }
+            true
         } catch (e: Exception) {
             android.util.Log.e("NetworkMonitor", "Unexpected error", e)
-            emit(true) // Fallback to true if we can't check
-            awaitClose { }
+            false
+        }
+        // The state now; a false taken while the default network is being chosen is corrected by the re-check
+        // below within seconds (2026-12-04: one false at start-up and no callback ever came, for hours).
+        emit(if (registered) isCurrentlyConnected() else true)
+        // Outside any catch: a cancelled collector must cancel the flow, never run awaitClose a second time
+        awaitClose {
+            if (registered) runCatching { connectivityManager.unregisterNetworkCallback(callback) }
         }
     }.distinctUntilChanged()
 
