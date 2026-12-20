@@ -128,7 +128,9 @@ class ItemDownloads internal constructor(
     private val gate: PlaybackGate,
     private val online: () -> Boolean,
     /** Starts the worker (the scheduler's unique `download_items`): after every change that queues a row. */
-    private val enqueue: suspend (userAsked: Boolean) -> Unit
+    private val enqueue: suspend (userAsked: Boolean) -> Unit,
+    /** Asks for a cover run (5c-2) after an item or a track is recorded: an enqueue only. */
+    private val coverSync: () -> Unit = {}
 ) {
     @Inject
     constructor(
@@ -145,10 +147,11 @@ class ItemDownloads internal constructor(
         settings: SettingsRepository,
         gate: PlaybackGate,
         scheduler: DownloadScheduler,
+        covers: CoverSyncScheduler,
         @ApplicationContext context: Context
     ) : this(
         index, downloads, cleanup, activity, accounts, plusGate, preloadResolver(preload), registry, jellyfinClients, expansion,
-        settings, gate, { isOnline(context) }, { userAsked -> scheduler.enqueueItems(userAsked) }
+        settings, gate, { isOnline(context) }, { userAsked -> scheduler.enqueueItems(userAsked) }, { covers.request(CoverSyncWhy.AFTER_DOWNLOAD) }
     )
 
     private class Current(val trackId: String, val origins: Set<Long>, val title: String, val artist: String)
@@ -209,6 +212,7 @@ class ItemDownloads internal constructor(
         change?.released?.takeIf { it.isNotEmpty() }?.let { cleanup.released(it) }
         endFirstRuns()
         enqueue(userAsked)
+        coverSync()
         return originId
     }
 

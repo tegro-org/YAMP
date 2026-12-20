@@ -24,7 +24,7 @@ import androidx.room.Upsert
 @Entity(
     tableName = "stored_tracks",
     primaryKeys = ["account", "trackId"],
-    indices = [Index(value = ["kind", "state"])]
+    indices = [Index(value = ["kind", "state"]), Index(value = ["coverHash"])]
 )
 data class StoredTrackEntity(
     /** CACHE: the copy's account; DOWNLOAD: `''`. */
@@ -55,13 +55,18 @@ data class StoredTrackEntity(
     val cacheKey: String? = null,
     /** CACHE: the last start of the track, null while it was never played. */
     val lastPlayedAt: Long? = null,
-    val updatedAt: Long
+    val updatedAt: Long,
+    /**
+     * DOWNLOAD: the SHA-256 of the track's local cover image (`download-covers/<hash>.img`, [org.tegro.yamp.data.download.CoverStore]),
+     * null until [org.tegro.yamp.data.download.CoverSync] has stored it. Never set on a CACHE row (5c-2).
+     */
+    val coverHash: String? = null
 )
 
 /** Why a track is a download: the likes or favourites of an account, or one item the user chose. */
 @Entity(
     tableName = "download_origins",
-    indices = [Index(value = ["account", "type", "itemRef"], unique = true, name = "index_download_origins_key")]
+    indices = [Index(value = ["account", "type", "itemRef"], unique = true, name = "index_download_origins_key"), Index(value = ["coverHash"])]
 )
 data class DownloadOriginEntity(
     @androidx.room.PrimaryKey(autoGenerate = true) val id: Long = 0L,
@@ -76,7 +81,9 @@ data class DownloadOriginEntity(
     val title: String,
     val subtitle: String? = null,
     val coverUrl: String? = null,
-    val createdAt: Long
+    val createdAt: Long,
+    /** The SHA-256 of the item's own local cover; reset to null when [coverUrl] changes, so the next cover run stores the new image (5c-2). */
+    val coverHash: String? = null
 )
 
 /** The tracks an origin holds, in the item's order; `trackId` is the `DOWNLOAD` row's (account `''`). */
@@ -200,6 +207,15 @@ data class MembersChange(
 /** How many members of one origin are in each state (a member with no row counts as pending-less, not done). */
 data class OriginCount(val originId: Long, val total: Int, val done: Int, val pending: Int, val failed: Int, val bytes: Long)
 
+/** The local image [hash] of the cover at [url] for one download row: written only while the row still has that URL and no hash. */
+data class TrackCoverWrite(val trackId: String, val url: String, val hash: String)
+
+/** The same for an origin ([DownloadOriginEntity.id]). */
+data class OriginCoverWrite(val originId: Long, val url: String, val hash: String)
+
+/** A cover key a download row or origin holds, and the local image ([coverHash]) it is stored as (5c-3: what the resolution index is built from). */
+data class CoverRef(val coverUrl: String, val coverHash: String)
+
 private const val STOP_CHUNK = 500
 
 /** A file now at [location] with [bytes] on disk. */
@@ -280,7 +296,11 @@ interface DownloadDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     fun insertOrigin(origin: DownloadOriginEntity): Long
 
-    @Query("UPDATE download_origins SET expand = :expand, title = :title, subtitle = :subtitle, coverUrl = :coverUrl WHERE id = :id")
+    /** A new [coverUrl] resets the origin's [DownloadOriginEntity.coverHash] (the old image no longer is its cover); the same URL keeps it. */
+    @Query(
+        "UPDATE download_origins SET expand = :expand, title = :title, subtitle = :subtitle, " +
+            "coverHash = CASE WHEN coverUrl IS :coverUrl THEN coverHash ELSE NULL END, coverUrl = :coverUrl WHERE id = :id"
+    )
     fun updateOrigin(id: Long, expand: String?, title: String, subtitle: String?, coverUrl: String?)
 
     @Query("DELETE FROM download_origins WHERE id = :id")
@@ -420,6 +440,73 @@ interface DownloadDao {
     )
     fun pendingHeld(): List<StoredTrackEntity>
 
+    // --- covers (5c-2): what `CoverSync` reads and writes; DOWNLOAD rows and origins only, a CACHE row never has a hash ---
+
+    /** Download rows that have a cover URL and no local image yet. */
+    @Query("SELECT * FROM stored_tracks WHERE kind = 'DOWNLOAD' AND coverHash IS NULL AND coverUrl IS NOT NULL AND coverUrl != ''")
+    fun tracksWithoutCover(): List<StoredTrackEntity>
+
+    /** Origins that have a cover URL and no local image yet. */
+    @Query("SELECT * FROM download_origins WHERE coverHash IS NULL AND coverUrl IS NOT NULL AND coverUrl != ''")
+    fun originsWithoutCover(): List<DownloadOriginEntity>
+
+    /** How many download rows and origins have no local image yet, whether or not they have a cover URL: what the journal's run line says. */
+    @Query(
+        "SELECT (SELECT COUNT(*) FROM stored_tracks WHERE kind = 'DOWNLOAD' AND coverHash IS NULL) + " +
+            "(SELECT COUNT(*) FROM download_origins WHERE coverHash IS NULL)"
+    )
+    fun rowsWithoutCoverHash(): Int
+
+    /** Every cover key that has a local image, of download rows and origins: what resolution maps to files (5c-3). */
+    @Query(
+        "SELECT coverUrl, coverHash FROM stored_tracks WHERE kind = 'DOWNLOAD' AND coverHash IS NOT NULL AND coverUrl IS NOT NULL " +
+            "UNION SELECT coverUrl, coverHash FROM download_origins WHERE coverHash IS NOT NULL AND coverUrl IS NOT NULL"
+    )
+    fun coverRefs(): List<CoverRef>
+
+    /** Every hash a row or an origin holds, of any kind of row: what the release path compares between two reads of the rows (5c-4). */
+    @Query("SELECT coverHash FROM stored_tracks WHERE coverHash IS NOT NULL UNION SELECT coverHash FROM download_origins WHERE coverHash IS NOT NULL")
+    fun coverHashes(): List<String>
+
+    /** Of [hashes], those some row or origin still references (docs/phase-5c-download-covers-and-badges.md §6): their file stays. */
+    @Query("SELECT coverHash FROM stored_tracks WHERE coverHash IN (:hashes) UNION SELECT coverHash FROM download_origins WHERE coverHash IN (:hashes)")
+    fun referencedCovers(hashes: List<String>): List<String>
+
+    @Query("UPDATE stored_tracks SET coverHash = NULL WHERE coverHash IN (:hashes)")
+    fun clearTrackCovers(hashes: List<String>): Int
+
+    @Query("UPDATE download_origins SET coverHash = NULL WHERE coverHash IN (:hashes)")
+    fun clearOriginCovers(hashes: List<String>): Int
+
+    /** Rows and origins holding any of [hashes] go back to no local image (their file is gone), in one transaction: `CoverSync` stores them again. How many rows. */
+    @Transaction
+    fun clearCovers(hashes: List<String>): Int =
+        hashes.chunked(STOP_CHUNK).sumOf { clearOriginCovers(it) + clearTrackCovers(it) }
+
+    @Query("UPDATE stored_tracks SET coverHash = :hash WHERE kind = 'DOWNLOAD' AND trackId = :trackId AND coverHash IS NULL AND coverUrl = :url")
+    fun setTrackCoverHash(trackId: String, url: String, hash: String): Int
+
+    @Query("UPDATE download_origins SET coverHash = :hash WHERE id = :originId AND coverHash IS NULL AND coverUrl = :url")
+    fun setOriginCoverHash(originId: Long, url: String, hash: String): Int
+
+    /** One batch of hashes in one transaction; a row whose URL changed or that went meanwhile is left as it is. How many rows were written. */
+    @Transaction
+    fun writeCovers(tracks: List<TrackCoverWrite>, origins: List<OriginCoverWrite>): Int =
+        origins.sumOf { setOriginCoverHash(it.originId, it.url, it.hash) } + tracks.sumOf { setTrackCoverHash(it.trackId, it.url, it.hash) }
+
+    /**
+     * A download row with no cover of its own takes the hash of the first origin (by id) that holds it and has one: the item's
+     * image is its image. A row-to-row copy, nothing is fetched. How many rows took one.
+     */
+    @Query(
+        "UPDATE stored_tracks SET coverHash = (SELECT o.coverHash FROM download_origins o JOIN download_members m ON m.originId = o.id " +
+            "WHERE m.trackId = stored_tracks.trackId AND o.coverHash IS NOT NULL ORDER BY o.id LIMIT 1) " +
+            "WHERE kind = 'DOWNLOAD' AND coverHash IS NULL AND (coverUrl IS NULL OR coverUrl = '') AND EXISTS (" +
+            "SELECT 1 FROM download_origins o JOIN download_members m ON m.originId = o.id " +
+            "WHERE m.trackId = stored_tracks.trackId AND o.coverHash IS NOT NULL)"
+    )
+    fun inheritOriginCovers(): Int
+
     // --- rules ---
 
     /**
@@ -535,14 +622,17 @@ interface DownloadDao {
         val existing = row(row.trackId)
         val merged = if (existing == null) row else {
             val keepSnapshot = existing.title.isNotEmpty() && existing.title != existing.trackId && (row.title.isEmpty() || row.title == row.trackId)
+            val coverUrl = if (keepSnapshot) existing.coverUrl else row.coverUrl
             row.copy(
                 fetchAccount = row.fetchAccount ?: existing.fetchAccount,
                 ref = if (keepSnapshot || row.ref.isEmpty()) existing.ref else row.ref,
                 title = if (keepSnapshot) existing.title else row.title,
                 artist = if (keepSnapshot) existing.artist else row.artist,
                 album = if (keepSnapshot) existing.album else row.album,
-                coverUrl = if (keepSnapshot) existing.coverUrl else row.coverUrl,
-                durationMs = if (keepSnapshot) existing.durationMs else row.durationMs
+                coverUrl = coverUrl,
+                durationMs = if (keepSnapshot) existing.durationMs else row.durationMs,
+                // The local cover stays with the snapshot it was fetched from (5c-2)
+                coverHash = if (coverUrl == existing.coverUrl) existing.coverHash else null
             )
         }
         upsertRow(merged.copy(account = "", kind = Downloads.KIND, state = Downloads.DONE, updatedAt = now))
@@ -617,8 +707,12 @@ private fun refreshed(row: StoredTrackEntity, track: DownloadTrack): StoredTrack
     val known = row.title.isNotEmpty() && row.title != row.trackId
     val offered = track.title.isNotEmpty() && track.title != track.trackId
     return if (known || !offered) row
-    else row.copy(ref = track.ref.ifEmpty { row.ref }, title = track.title, artist = track.artist, album = track.album ?: row.album,
-        coverUrl = track.coverUrl ?: row.coverUrl, durationMs = track.durationMs ?: row.durationMs)
+    else (track.coverUrl ?: row.coverUrl).let { coverUrl ->
+        row.copy(ref = track.ref.ifEmpty { row.ref }, title = track.title, artist = track.artist, album = track.album ?: row.album,
+            coverUrl = coverUrl, durationMs = track.durationMs ?: row.durationMs,
+            // The hash describes the URL it was fetched from: another URL starts again (a track's snapshot is first-wins once its title is known)
+            coverHash = row.coverHash.takeIf { coverUrl == row.coverUrl })
+    }
 }
 
 

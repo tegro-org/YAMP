@@ -49,7 +49,9 @@ class TrackDownloadManager @Inject constructor(
     /** What is downloaded, why and where (5a-6): the sets below read it. Built in memory where there is no Hilt (tests). */
     private val index: DownloadIndex = inMemoryDownloadIndex(context),
     /** The tracks the player has open or is about to open: a move never takes their file from under it. */
-    private val playing: PlayingTracks = PlayingTracks.None
+    private val playing: PlayingTracks = PlayingTracks.None,
+    /** Asked for a cover run (5c-2) once a file is recorded: an enqueue only. Null in tests. */
+    private val coverSync: org.tegro.yamp.data.download.CoverSyncScheduler? = null
 ) {
     private val tracksDir = File(context.filesDir, "tracks").apply {
         if (!exists()) mkdirs()
@@ -234,7 +236,10 @@ class TrackDownloadManager @Inject constructor(
         return trackLocks.getOrPut(trackId) { Mutex() }.withLock {
             val fetch = Fetch(url, quality, account, headers, http, cacheKey)
             downloadNow(trackId, fetch, replace, stillWanted).also { ok ->
-                if (ok) record(trackId, fetch, snapshot, owner, likedBy, account, storedKey)
+                if (ok) {
+                    record(trackId, fetch, snapshot, owner, likedBy, account, storedKey)
+                    coverSync?.request(org.tegro.yamp.data.download.CoverSyncWhy.AFTER_DOWNLOAD)
+                }
                 // A track is never both downloaded and cached (D-J): the copy it was fetched from is read, then its keys go
                 if (ok) runCatching { cachedStreams?.dropTrack(trackId) }
             }

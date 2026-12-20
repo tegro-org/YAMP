@@ -184,7 +184,7 @@ interface CacheDao {
         StoredTrackEntity::class, DownloadOriginEntity::class, DownloadMemberEntity::class,
         FavouriteItemEntity::class, PendingFavouriteEntity::class
     ],
-    version = 7
+    version = 8
 )
 abstract class CacheDatabase : RoomDatabase() {
     abstract fun dao(): CacheDao
@@ -204,7 +204,7 @@ abstract class CacheDatabase : RoomDatabase() {
         /** One database per process, also for tests that build their own cache manager. */
         fun get(context: Context): CacheDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, CacheDatabase::class.java, "music_cache.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                 .build()
                 .also { instance = it }
         }
@@ -311,6 +311,20 @@ abstract class CacheDatabase : RoomDatabase() {
                         "`wanted` TEXT NOT NULL, `queuedAt` INTEGER NOT NULL, PRIMARY KEY(`account`, `kind`, `itemRef`))"
                 )
                 importPendingReactions(db)
+            }
+        }
+
+        /**
+         * v7 → v8: the local covers of downloads (docs/phase-5c-download-covers-and-badges.md §1): a nullable `coverHash` on
+         * `stored_tracks` and `download_origins`, each indexed. Additive; existing rows get NULL and `CoverSync` fills them
+         * once online. The SQL is Room's own export (`schemas/…/8.json`).
+         */
+        val MIGRATION_7_8 = object : androidx.room.migration.Migration(7, 8) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `stored_tracks` ADD COLUMN `coverHash` TEXT")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_stored_tracks_coverHash` ON `stored_tracks` (`coverHash`)")
+                db.execSQL("ALTER TABLE `download_origins` ADD COLUMN `coverHash` TEXT")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_download_origins_coverHash` ON `download_origins` (`coverHash`)")
             }
         }
 

@@ -3464,7 +3464,7 @@ class PlaybackController @Inject internal constructor(
     }
 
     private fun coverUrlFor(track: Track): String? = track.coverUri?.let { uri ->
-        if (uri.startsWith("android.resource")) uri else uri.toCoverUrl(org.tegro.yamp.utils.CoverSize.Medium)
+        if (uri.startsWith("android.resource")) uri else uri.toCoverUrl(org.tegro.yamp.utils.CoverSize.Medium)?.let { BrowseArtwork.storedUri(it) ?: it }
     }
 
     /** User-facing playback errors; the visible UI shows them as a Snackbar. */

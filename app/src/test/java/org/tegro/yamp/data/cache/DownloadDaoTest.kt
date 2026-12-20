@@ -323,4 +323,155 @@ class DownloadDaoTest {
 
         assertEquals(listOf("1"), db.storedTracks().downloadedIds())
     }
+    // --- the local cover's hash (5c-2) ---
+
+    private val image = "https://srv/Items/1/Images/Primary?fillWidth={px}&fillHeight={px}&tag=a"
+    private val hashA = "a".repeat(64)
+    private val hashB = "b".repeat(64)
+
+    private fun coverRow(id: String, url: String?, title: String = "Track $id", hash: String? = null, kind: String = Downloads.KIND) =
+        StoredTrackEntity(if (kind == Downloads.KIND) "" else anna, id, "yandex:track:$id", kind, Downloads.INTERNAL, Downloads.DONE, 10L, anna, title, "Band", coverUrl = url, updatedAt = 1L, coverHash = hash)
+
+    @Test
+    fun recordingTheFileAgainKeepsTheHashWhileTheCoverIsTheSame() {
+        dao.recordDone(coverRow("7", image, hash = hashA), emptyList(), 5L)
+        // A later record of the same file: the new row carries no hash, the old one must not be lost
+        dao.recordDone(coverRow("7", image), emptyList(), 6L)
+
+        assertEquals(hashA, dao.row("7")!!.coverHash)
+    }
+
+    @Test
+    fun aSnapshotThatKeepsTheFirstCoverKeepsItsHashToo() {
+        dao.recordDone(coverRow("7", image, hash = hashA), emptyList(), 5L)
+        // The new row knows only the id as a title: the snapshot with the cover stays (first wins), the other URL is not taken
+        dao.recordDone(coverRow("7", "https://srv/other", title = "7"), emptyList(), 6L)
+
+        val row = dao.row("7")!!
+        assertEquals(image, row.coverUrl)
+        assertEquals(hashA, row.coverHash)
+    }
+
+    @Test
+    fun aRowThatTakesAnotherCoverUrlStartsWithoutAHash() {
+        dao.recordDone(coverRow("7", image, title = "7", hash = hashA), emptyList(), 5L)
+        dao.recordDone(coverRow("7", "https://srv/other", title = "Seven"), emptyList(), 6L)
+
+        val row = dao.row("7")!!
+        assertEquals("https://srv/other", row.coverUrl)
+        assertNull("the old image is not this cover", row.coverHash)
+    }
+
+    @Test
+    fun aRefreshedSnapshotAndTheStateChangesKeepTheHash() {
+        val a = origin(anna, Downloads.ALBUM, "yandex:album:5")
+        dao.upsertRow(coverRow("1", image, hash = hashA).copy(state = Downloads.PENDING))
+        dao.setMembers(a, listOf(DownloadTrack("1", "yandex:track:1", "Track 1", "Band", coverUrl = image)), ++now, queue = true)
+        dao.setState("1", Downloads.DONE, ++now)
+        dao.moved(listOf(MovedFile("1", Downloads.CARD, 12L)))
+        // A refresh offering the same row again (requeue of a failed one) goes through the same copy
+        dao.setState("1", Downloads.FAILED, ++now)
+        dao.setMembers(a, listOf(DownloadTrack("1", "yandex:track:1", "Track 1", "Band", coverUrl = image)), ++now, queue = true, requeue = true)
+
+        assertEquals(hashA, dao.row("1")!!.coverHash)
+    }
+
+    @Test
+    fun aPlaceholderRowThatLearnsItsCoverFromARefreshHasNoStaleHash() {
+        // The row was made when only the id was known; its url differs from what the refresh brings
+        dao.upsertRow(coverRow("1", "https://srv/old", title = "1", hash = hashA).copy(state = Downloads.PENDING))
+        val a = origin(anna, Downloads.ALBUM, "yandex:album:5")
+        dao.setMembers(a, listOf(DownloadTrack("1", "yandex:track:1", "Track 1", "Band", coverUrl = image)), ++now, queue = true)
+
+        val row = dao.row("1")!!
+        assertEquals(image, row.coverUrl)
+        assertNull(row.coverHash)
+    }
+
+    @Test
+    fun anOriginKeepsItsHashWhenItsRefreshBringsTheSameCoverOrNone() {
+        val id = dao.ensureOrigin(DownloadHold(anna, Downloads.ALBUM, "yandex:album:5", "Album"), "Band", image, now)
+        assertEquals(1, dao.writeCovers(emptyList(), listOf(OriginCoverWrite(id, image, hashA))))
+
+        dao.ensureOrigin(DownloadHold(anna, Downloads.ALBUM, "yandex:album:5", "Album 2"), "Band", image, ++now)
+        assertEquals("same url", hashA, dao.originById(id)!!.coverHash)
+        dao.ensureOrigin(DownloadHold(anna, Downloads.ALBUM, "yandex:album:5", "Album 3"), null, null, ++now)
+        assertEquals("no url offered keeps the old one", hashA, dao.originById(id)!!.coverHash)
+        assertEquals(image, dao.originById(id)!!.coverUrl)
+    }
+
+    @Test
+    fun anOriginsHashIsResetWhenItsCoverUrlChanges() {
+        val id = dao.ensureOrigin(DownloadHold(anna, Downloads.ALBUM, "yandex:album:5", "Album"), null, image, now)
+        dao.writeCovers(emptyList(), listOf(OriginCoverWrite(id, image, hashA)))
+
+        dao.ensureOrigin(DownloadHold(anna, Downloads.ALBUM, "yandex:album:5", "Album"), null, "https://srv/new", ++now)
+
+        val origin = dao.originById(id)!!
+        assertEquals("https://srv/new", origin.coverUrl)
+        assertNull(origin.coverHash)
+        assertEquals("and is found by the next run", listOf(id), dao.originsWithoutCover().map { it.id })
+    }
+
+    @Test
+    fun theBackfillAdoptsNothingOverAnExistingRowsHashOrAnOriginsHash() {
+        val id = dao.ensureOrigin(DownloadHold(anna, Downloads.LIKES), null, image, now)
+        dao.writeCovers(listOf(), listOf(OriginCoverWrite(id, image, hashB)))
+        dao.upsertRow(coverRow("1", image, hash = hashA))
+
+        dao.adopt(listOf(coverRow("1", image)), mapOf("1" to listOf(DownloadHold(anna, Downloads.LIKES))), 5L)
+
+        assertEquals(hashA, dao.row("1")!!.coverHash)
+        assertEquals(hashB, dao.originById(id)!!.coverHash)
+    }
+
+    @Test
+    fun aHashIsWrittenOnlyWhileTheRowStillHasTheUrlItWasFetchedFor() {
+        dao.upsertRow(coverRow("1", image))
+        dao.upsertRow(coverRow("2", image))
+
+        val written = dao.writeCovers(listOf(TrackCoverWrite("1", image, hashA), TrackCoverWrite("2", "https://srv/other", hashA)), emptyList())
+
+        assertEquals(1, written)
+        assertEquals(hashA, dao.row("1")!!.coverHash)
+        assertNull(dao.row("2")!!.coverHash)
+        assertEquals("a hash already there is not replaced", 0, dao.writeCovers(listOf(TrackCoverWrite("1", image, hashB)), emptyList()))
+        assertEquals(hashA, dao.row("1")!!.coverHash)
+    }
+
+    @Test
+    fun theCoverCandidatesAreDownloadRowsAndOriginsWithAUrlAndNoHashNeverCacheRows() {
+        dao.upsertRow(coverRow("1", image))
+        dao.upsertRow(coverRow("2", image, hash = hashA))
+        dao.upsertRow(coverRow("3", null))
+        dao.upsertRow(coverRow("4", ""))
+        db.storedTracks().upsert(coverRow("5", image, kind = "CACHE"))
+        dao.ensureOrigin(DownloadHold(anna, Downloads.ALBUM, "yandex:album:5", "Album"), null, image, now)
+        dao.ensureOrigin(DownloadHold(anna, Downloads.ALBUM, "yandex:album:6", "No cover"), null, null, now)
+
+        assertEquals(listOf("1"), dao.tracksWithoutCover().map { it.trackId })
+        assertEquals(listOf("yandex:album:5"), dao.originsWithoutCover().map { it.itemRef })
+    }
+
+    @Test
+    fun aRowWithNoCoverTakesTheFirstOriginHashThatHoldsItAndNoCacheRowDoes() {
+        val first = origin(anna, Downloads.ALBUM, "yandex:album:5")
+        val second = origin(anna, Downloads.PLAYLIST, "yandex:playlist:9")
+        val bare = origin(anna, Downloads.ALBUM, "yandex:album:7")
+        dao.upsertRow(coverRow("1", null))
+        dao.upsertRow(coverRow("2", null))
+        dao.upsertRow(coverRow("3", image))
+        db.storedTracks().upsert(coverRow("1", null, kind = "CACHE"))
+        dao.putMembers(listOf(DownloadMemberEntity(first, "1", 0), DownloadMemberEntity(second, "1", 0), DownloadMemberEntity(bare, "2", 0), DownloadMemberEntity(first, "3", 1)))
+        dao.updateOrigin(second, null, "Playlist", null, "https://srv/p")
+        dao.updateOrigin(first, null, "Album", null, image)
+        dao.writeCovers(emptyList(), listOf(OriginCoverWrite(first, image, hashA), OriginCoverWrite(second, "https://srv/p", hashB)))
+
+        assertEquals(1, dao.inheritOriginCovers())
+
+        assertEquals(hashA, dao.row("1")!!.coverHash)
+        assertNull("its origin has no image", dao.row("2")!!.coverHash)
+        assertNull("it has a cover of its own: fetched, not copied", dao.row("3")!!.coverHash)
+        assertNull("a cache row never has one", db.storedTracks().cacheRows().single().coverHash)
+    }
 }

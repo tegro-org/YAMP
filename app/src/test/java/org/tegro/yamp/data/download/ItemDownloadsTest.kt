@@ -194,6 +194,29 @@ class ItemDownloadsTest {
     }
 
     @Test
+    fun removingAnItemReleasesItsCoverFileOnlyWhenNoOtherItemUsesIt() = runBlocking {
+        // 5c-4: two items of two accounts with the one image; the file stays while one of them is there
+        val dir = File(context.cacheDir, "items-covers").apply { deleteRecursively() }
+        val image = Interceptor { chain ->
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("")
+                .body(ByteArray(90) { 3 }.toResponseBody("image/jpeg".toMediaType())).build()
+        }
+        val store = CoverStore(dir, OkHttpClient.Builder().addInterceptor(image).build())
+        CoverCleanup(index, store, {}, {})
+        val cover = "https://srv.example/Items/1/Images/Primary?fillWidth={px}&fillHeight={px}"
+        val a = items.start(ItemSpec(f.idA, Downloads.ALBUM, "yandex:album:1", "A", coverUrl = cover), tracks("1"), replace = true, requeue = true, userAsked = true)!!
+        val b = items.start(ItemSpec(f.idB, Downloads.ALBUM, "yandex:album:2", "B", coverUrl = cover), tracks("2"), replace = true, requeue = true, userAsked = true)!!
+        CoverSync(index, store).run()
+        assertEquals(1, dir.list()!!.size)
+
+        items.remove(a)
+        assertEquals("the other item still shows it", 1, dir.list()!!.size)
+
+        items.remove(b)
+        assertEquals("the last one took it", 0, dir.list()!!.size)
+    }
+
+    @Test
     fun aBlockedAccountsQueuedRowsWaitWithoutFailingAndDoNotHoldTheQueue() = runBlocking {
         val a = album(f.idA, "yandex:album:1", "1", "2")
         album(f.idB, "yandex:album:2", "3")
@@ -528,5 +551,46 @@ class ItemDownloadsTest {
         items.drain()
         assertEquals(listOf("1", "2"), saved())
         assertEquals(0, items.itemsNow().single().pending)
+    }
+
+    private fun triggersWith(coverSync: (CoverSyncWhy) -> Unit, online: () -> kotlinx.coroutines.flow.Flow<Boolean>, settleMs: Long) = DownloadTriggers(
+        LikedDownloads(f.library, f.auth, f.accountContext, downloads, resolver, org.tegro.yamp.data.player.SoundMode(kotlinx.coroutines.flow.flowOf(false), {}, { true }, object : org.tegro.yamp.data.player.AccountQualitySource {
+            override fun chosen(account: String, metered: Boolean): Boolean? = null
+            override fun isMetered() = false
+        }), f.registry, FakeSettingsRepository(), plusGate, activity, index, cleanup, items),
+        items, index, { kotlinx.coroutines.flow.emptyFlow() }, kotlinx.coroutines.CoroutineScope(Dispatchers.Unconfined), coverSync, online, settleMs
+    )
+
+    @Test
+    fun theConnectionComingBackAsksForOneCoverRunOnceItHasSettledAndNotBefore() = runBlocking {
+        val network = MutableSharedFlow<Boolean>(extraBufferCapacity = 16)
+        val asked = java.util.concurrent.CopyOnWriteArrayList<CoverSyncWhy>()
+        val triggers = triggersWith({ asked += it }, { network }, settleMs = 150)
+        triggers.followNetwork()
+        triggers.followNetwork() // once per process, however often it is called
+
+        network.emit(true)
+        Thread.sleep(300)
+        assertEquals("online at the start is no return", emptyList<CoverSyncWhy>(), asked.toList())
+
+        // a flapping connection: down and up again, quickly, several times
+        repeat(3) {
+            network.emit(false)
+            Thread.sleep(20)
+            network.emit(true)
+            Thread.sleep(20)
+        }
+        assertEquals("not before it has held", emptyList<CoverSyncWhy>(), asked.toList())
+        f.await("the cover run is asked for") { asked.isNotEmpty() }
+        Thread.sleep(300)
+        assertEquals("one request for the whole burst", listOf(CoverSyncWhy.NETWORK_BACK), asked.toList())
+
+        // staying offline asks for nothing; the next return asks again
+        network.emit(false)
+        Thread.sleep(300)
+        assertEquals(1, asked.size)
+        network.emit(true)
+        f.await("the second return") { asked.size == 2 }
+        assertEquals(listOf(CoverSyncWhy.NETWORK_BACK, CoverSyncWhy.NETWORK_BACK), asked.toList())
     }
 }

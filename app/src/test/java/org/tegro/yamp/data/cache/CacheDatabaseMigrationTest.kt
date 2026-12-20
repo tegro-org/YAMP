@@ -16,7 +16,7 @@ import java.io.File
 
 /**
  * Every schema change ships a migration and a test (ARCHITECTURE F1). v1 → v2: the queues of Phase 1; v2 → v3:
- * the listening history (Phase 1b); v3 → v4: a radio's Keep flag (Phase 2); v4 → v5: accounts (Phase 2a); v5 → v6: the shared track index (Phase 5a-1); v6 → v7: the favourites mirror and the shared offline queue, with the Yandex queue imported (Phase 5b). An old database is built from the exported `schemas/…/N.json` exactly as
+ * the listening history (Phase 1b); v3 → v4: a radio's Keep flag (Phase 2); v4 → v5: accounts (Phase 2a); v5 → v6: the shared track index (Phase 5a-1); v6 → v7: the favourites mirror and the shared offline queue, with the Yandex queue imported (Phase 5b); v7 → v8: the local cover hash of downloads (Phase 5c-2). An old database is built from the exported `schemas/…/N.json` exactly as
  * Room created it; Room then opens it with the migrations and validates the result against the entities — a
  * wrong CREATE in a migration fails here, not on a user's device. (Robolectric does not see test assets,
  * hence no MigrationTestHelper.)
@@ -38,7 +38,7 @@ class CacheDatabaseMigrationTest {
             assertEquals(listOf("42"), db.dao().loadIds("u", "liked"))
             assertEquals(0, db.queueDao().count())
             assertEquals(0, db.historyDao().count())
-            assertEquals(7, db.openHelper.readableDatabase.version)
+            assertEquals(8, db.openHelper.readableDatabase.version)
         } finally {
             db.close()
         }
@@ -67,7 +67,7 @@ class CacheDatabaseMigrationTest {
             // The orphan rule now reads the history table too
             db.dao().deleteOrphanTracks()
             assertEquals(listOf("42"), db.dao().tracksById(listOf("42")).map { it.id })
-            assertEquals(7, db.openHelper.readableDatabase.version)
+            assertEquals(8, db.openHelper.readableDatabase.version)
         } finally {
             db.close()
         }
@@ -94,7 +94,7 @@ class CacheDatabaseMigrationTest {
             assertEquals("track:42", wave.seed)
             assertEquals("an old queue has Keep off", false, wave.keepHistory)
             assertEquals(1, db.historyDao().count())
-            assertEquals(7, db.openHelper.readableDatabase.version)
+            assertEquals(8, db.openHelper.readableDatabase.version)
         } finally {
             db.close()
         }
@@ -122,7 +122,7 @@ class CacheDatabaseMigrationTest {
                 generateSequence { if (c.moveToNext()) c.getString(c.getColumnIndexOrThrow("name")) else null }.toList()
             }
             assertEquals(listOf("index_queues_account"), indices)
-            assertEquals(7, db.openHelper.readableDatabase.version)
+            assertEquals(8, db.openHelper.readableDatabase.version)
         } finally {
             db.close()
         }
@@ -147,7 +147,7 @@ class CacheDatabaseMigrationTest {
             assertEquals(listOf("42"), db.dao().tracksById(listOf("42")).map { it.id })
             assertEquals("yandex:1", db.queueDao().queues().single().account)
             assertEquals(1, db.historyDao().count())
-            assertEquals(7, db.openHelper.readableDatabase.version)
+            assertEquals(8, db.openHelper.readableDatabase.version)
 
             // The three tables exist, empty, with the keys and the cascade of docs/downloads.md
             val sql = db.openHelper.writableDatabase
@@ -211,7 +211,7 @@ class CacheDatabaseMigrationTest {
 
         val db = open(file)
         try {
-            assertEquals(7, db.openHelper.readableDatabase.version)
+            assertEquals(8, db.openHelper.readableDatabase.version)
             val a = db.favourites().pending("yandex:301")
             assertEquals(
                 listOf("DISLIKE yandex:track:3", "UNLIKE yandex:track:9", "LIKE yandex:track:5:77"),
@@ -242,7 +242,7 @@ class CacheDatabaseMigrationTest {
 
         val db = open(file)
         try {
-            assertEquals(7, db.openHelper.readableDatabase.version)
+            assertEquals(8, db.openHelper.readableDatabase.version)
             assertEquals(listOf("42"), db.dao().loadIds("u", "liked"))
             val sql = db.openHelper.writableDatabase
             fun count(table: String) = sql.query("SELECT COUNT(*) FROM `$table`").use { it.moveToFirst(); it.getInt(0) }
@@ -265,8 +265,78 @@ class CacheDatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun aV7DatabaseKeepsItsDownloadsAndGainsTheNullableCoverHashes() = runBlocking {
+        val file = File(context.filesDir, "migration-test-7.db").apply { delete() }
+        createFromSchema(file, version = 7) { db ->
+            db.execSQL(
+                "INSERT INTO stored_tracks (account, trackId, ref, kind, location, state, bytes, title, artist, coverUrl, updatedAt) " +
+                    "VALUES ('', '42', 'yandex:track:42', 'DOWNLOAD', 'INTERNAL', 'DONE', 4096, 'Track', 'Band', 'https://img/1', 7)"
+            )
+            db.execSQL(
+                "INSERT INTO stored_tracks (account, trackId, ref, kind, location, state, title, artist, updatedAt) " +
+                    "VALUES ('yandex:1', '43', 'yandex:track:43', 'CACHE', 'STREAM_CACHE', 'DONE', 'Cached', 'Band', 8)"
+            )
+            db.execSQL("INSERT INTO download_origins (id, account, type, itemRef, title, coverUrl, createdAt) VALUES (1, 'yandex:1', 'ALBUM', 'yandex:album:5', 'Album', 'https://img/2', 1)")
+            db.execSQL("INSERT INTO download_members (originId, trackId, position) VALUES (1, '42', 0)")
+            db.execSQL("INSERT INTO pending_favourites (account, kind, itemRef, wanted, queuedAt) VALUES ('yandex:1', 'ALBUM', 'yandex:album:5', 'LIKE', 3)")
+        }
+
+        val db = open(file)
+        try {
+            assertEquals(8, db.openHelper.readableDatabase.version)
+            // Nothing was lost and every existing row has no hash yet
+            val row = db.downloads().row("42")!!
+            assertEquals(listOf("Track", 4096L, "https://img/1", null), listOf(row.title, row.bytes, row.coverUrl, row.coverHash))
+            assertEquals(listOf("42"), db.downloads().memberIds(1L))
+            val origin = db.downloads().originById(1L)!!
+            assertEquals(listOf("Album", "https://img/2", null), listOf(origin.title, origin.coverUrl, origin.coverHash))
+            assertEquals(listOf("Cached"), db.storedTracks().cacheRows().map { it.title })
+            assertEquals(null, db.storedTracks().cacheRows().single().coverHash)
+            assertEquals("5b's tables are untouched", listOf("yandex:album:5"), db.favourites().pending("yandex:1").map { it.itemRef })
+
+            // The columns take a hash and the indexes are there
+            val hash = "c".repeat(64)
+            assertEquals(2, db.downloads().writeCovers(listOf(TrackCoverWrite("42", "https://img/1", hash)), listOf(OriginCoverWrite(1L, "https://img/2", hash))))
+            assertEquals(hash, db.downloads().row("42")!!.coverHash)
+            assertEquals(hash, db.downloads().originById(1L)!!.coverHash)
+            fun indices(table: String) = db.openHelper.readableDatabase.query("PRAGMA index_list(`$table`)").use { c ->
+                generateSequence { if (c.moveToNext()) c.getString(c.getColumnIndexOrThrow("name")) else null }.toSet()
+            }
+            assertTrue("index_stored_tracks_coverHash" in indices("stored_tracks"))
+            assertTrue("index_download_origins_coverHash" in indices("download_origins"))
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun aV6DatabaseGoesToV8WithTheFavouritesImportAndTheCoverColumnsTogether() = runBlocking {
+        val file = File(context.filesDir, "migration-test-6-to-8.db").apply { delete() }
+        createFromSchema(file, version = 6) { db ->
+            db.execSQL("INSERT INTO list_items (owner, list, position, trackId) VALUES ('yandex:301', 'pending_reactions', 0, 'LIKE:9')")
+            db.execSQL(
+                "INSERT INTO stored_tracks (account, trackId, ref, kind, location, state, title, artist, coverUrl, updatedAt) " +
+                    "VALUES ('', '42', 'yandex:track:42', 'DOWNLOAD', 'INTERNAL', 'DONE', 'Track', 'Band', 'https://img/1', 7)"
+            )
+            db.execSQL("INSERT INTO download_origins (id, account, type, itemRef, title, createdAt) VALUES (1, 'yandex:301', 'LIKES', '', 'Likes', 1)")
+        }
+
+        val db = open(file)
+        try {
+            assertEquals(8, db.openHelper.readableDatabase.version)
+            assertEquals(listOf("LIKE yandex:track:9"), db.favourites().pending("yandex:301").map { "${it.wanted} ${it.itemRef}" })
+            val row = db.downloads().row("42")!!
+            assertEquals(listOf("Track", "https://img/1", null), listOf(row.title, row.coverUrl, row.coverHash))
+            assertEquals(null, db.downloads().originById(1L)!!.coverHash)
+            assertEquals(listOf("42"), db.downloads().tracksWithoutCover().map { it.trackId })
+        } finally {
+            db.close()
+        }
+    }
+
     private fun open(file: File): CacheDatabase = Room.databaseBuilder(context, CacheDatabase::class.java, file.absolutePath)
-        .addMigrations(CacheDatabase.MIGRATION_1_2, CacheDatabase.MIGRATION_2_3, CacheDatabase.MIGRATION_3_4, CacheDatabase.MIGRATION_4_5, CacheDatabase.MIGRATION_5_6, CacheDatabase.MIGRATION_6_7)
+        .addMigrations(CacheDatabase.MIGRATION_1_2, CacheDatabase.MIGRATION_2_3, CacheDatabase.MIGRATION_3_4, CacheDatabase.MIGRATION_4_5, CacheDatabase.MIGRATION_5_6, CacheDatabase.MIGRATION_6_7, CacheDatabase.MIGRATION_7_8)
         .allowMainThreadQueries()
         .build()
 

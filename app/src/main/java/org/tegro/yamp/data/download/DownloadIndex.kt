@@ -15,13 +15,16 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.tegro.yamp.data.cache.CacheDatabase
+import org.tegro.yamp.data.cache.CoverRef
 import org.tegro.yamp.data.cache.DownloadDao
 import org.tegro.yamp.data.cache.DownloadHold
 import org.tegro.yamp.data.cache.DownloadOriginEntity
 import org.tegro.yamp.data.cache.DownloadTrack
 import org.tegro.yamp.data.cache.Downloads
 import org.tegro.yamp.data.cache.MembersChange
+import org.tegro.yamp.data.cache.OriginCoverWrite
 import org.tegro.yamp.data.cache.StoredTrackEntity
+import org.tegro.yamp.data.cache.TrackCoverWrite
 import org.tegro.yamp.domain.account.AccountId
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -89,6 +92,24 @@ class DownloadIndex internal constructor(
     /** Every item with its counts, refreshed with the rows (after each write): progress and the items' menus. */
     val origins: StateFlow<List<OriginState>> = _origins.asStateFlow()
 
+    private val _coverRefs = MutableStateFlow<List<CoverRef>>(emptyList())
+
+    /** Every cover key with a local image (download rows and origins), refreshed with the rows: what [StoredCovers] indexes (5c-3). */
+    val coverRefs: StateFlow<List<CoverRef>> = _coverRefs.asStateFlow()
+
+    /**
+     * The one release path of the local covers (5c-4, docs/phase-5c-download-covers-and-badges.md §6), set by [CoverCleanup]: every row or
+     * origin that goes, and every origin whose cover changes, shows here as a hash that [reload] saw before and no longer sees; a write
+     * hands those hashes to it once the rows are published ([drainDroppedCovers]), and it deletes a file only if no row references the
+     * hash any more. A hash lost while no hook is set is for the startup sweep.
+     */
+    @Volatile
+    var onCoversDropped: (suspend (Set<String>) -> Unit)? = null
+
+    /** The hashes some row or origin referenced at the last [reload] (guarded by it), and those that lost every reference since the last drain. */
+    private var knownCovers: Set<String> = emptySet()
+    private val droppedCovers: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
     @Volatile
     private var owners: Map<String, Set<String>> = emptyMap()
 
@@ -138,6 +159,10 @@ class DownloadIndex internal constructor(
             _sizeBytes.value = present.sumOf { it.bytes }
             _cardOut.value = rows.size - present.size
             _downloadedIds.value = present.mapTo(HashSet()) { it.trackId }
+            _coverRefs.value = dao.coverRefs()
+            val referenced = dao.coverHashes().toHashSet()
+            if (onCoversDropped != null) droppedCovers += knownCovers - referenced
+            knownCovers = referenced
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -192,6 +217,7 @@ class DownloadIndex internal constructor(
         scope.launch {
             locked { deleteRow(trackId) }
             reload()
+            drainDroppedCovers()
         }
     }
 
@@ -201,11 +227,37 @@ class DownloadIndex internal constructor(
     suspend fun <T> locked(block: suspend DownloadDao.() -> T): T = withContext(Dispatchers.IO) { mutex.withLock { dao.block() } }
 
     private suspend fun <T> write(block: DownloadDao.() -> T): T = withContext(Dispatchers.IO) {
-        mutex.withLock { dao.block() }.also { reload() }
+        mutex.withLock { dao.block() }.also {
+            reload()
+            drainDroppedCovers()
+        }
     }
 
-    /** Tells the sets that rows changed under [locked]. */
-    suspend fun changed() = withContext(Dispatchers.IO) { reload() }
+    /** Tells the sets that rows changed under [locked]; the covers that lost their last reference are released. */
+    suspend fun changed() = withContext(Dispatchers.IO) {
+        reload()
+        drainDroppedCovers()
+    }
+
+    /**
+     * Hands the hashes that lost their last reference to [onCoversDropped]; never with the rows held. A failure puts them back for the next
+     * drain (the startup sweep is the net behind that), and a cancelled caller does not leave them half done.
+     */
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun drainDroppedCovers() {
+        val release = onCoversDropped ?: return
+        val hashes = droppedCovers.toSet()
+        if (hashes.isEmpty()) return
+        droppedCovers.removeAll(hashes)
+        withContext(kotlinx.coroutines.NonCancellable) {
+            try {
+                release(hashes)
+            } catch (e: Exception) {
+                droppedCovers += hashes
+                Log.w(TAG, "Cover files were not released: ${e.javaClass.simpleName}")
+            }
+        }
+    }
 
     /** A complete file: its row and the [holds] it now has, in one transaction (absorption included). */
     suspend fun recordFile(row: StoredTrackEntity, holds: List<DownloadHold>) {
@@ -299,6 +351,26 @@ class DownloadIndex internal constructor(
     suspend fun ensureOrigin(hold: DownloadHold, subtitle: String?, coverUrl: String?): Long =
         write { ensureOrigin(hold, subtitle, coverUrl, clock()) }
 
+    // --- covers (5c-2): `CoverSync`'s reads and writes ---
+
+    /** The download rows and the origins that have a cover URL and no local image yet. */
+    suspend fun coverCandidates(): CoverCandidates = withContext(Dispatchers.IO) {
+        CoverCandidates(dao.originsWithoutCover(), dao.tracksWithoutCover())
+    }
+
+    /** How many download rows and items have no local image yet (with or without a cover URL). */
+    suspend fun rowsWithoutCoverHash(): Int = withContext(Dispatchers.IO) { dao.rowsWithoutCoverHash() }
+
+    /** A batch of image hashes, in one transaction; a row whose URL changed meanwhile is left alone. How many rows were written. */
+    suspend fun writeCovers(tracks: List<TrackCoverWrite>, origins: List<OriginCoverWrite>): Int =
+        if (tracks.isEmpty() && origins.isEmpty()) 0 else write { writeCovers(tracks, origins) }
+
+    /** Rows with no cover of their own take their origin's hash. How many. */
+    suspend fun inheritOriginCovers(): Int = write { inheritOriginCovers() }
+
+    /** Rows and origins that hold any of [hashes] forget them (their file is gone): the next cover run stores the images again. How many rows. */
+    suspend fun clearCovers(hashes: Collection<String>): Int = if (hashes.isEmpty()) 0 else write { clearCovers(hashes.toList()) }
+
     /** The origin of an item; null when it is not downloaded by [account]. */
     suspend fun originOf(account: AccountId, type: String, itemRef: String): DownloadOriginEntity? =
         withContext(Dispatchers.IO) { dao.origin(account.value, type, itemRef) }
@@ -353,6 +425,9 @@ class DownloadIndex internal constructor(
         const val CHUNK = 500
     }
 }
+
+/** What [DownloadIndex.coverCandidates] found: origins first, so the rows that have no cover of their own can take theirs. */
+data class CoverCandidates(val origins: List<DownloadOriginEntity>, val tracks: List<StoredTrackEntity>)
 
 /** An index over an in-memory database that never leaves the process: for what is built without Hilt (tests). */
 internal fun inMemoryDownloadIndex(context: Context, cardMounted: () -> Boolean = { false }): DownloadIndex {

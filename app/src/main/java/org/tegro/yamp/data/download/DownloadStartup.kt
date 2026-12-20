@@ -21,7 +21,9 @@ class DownloadStartup internal constructor(
     private val index: DownloadIndex,
     private val downloads: TrackDownloadManager,
     private val cleanup: DownloadCleanup,
-    private val backfill: DownloadIndexBackfill
+    private val backfill: DownloadIndexBackfill,
+    /** The orphan sweep of the local covers runs after [settle] (5c-4); null for what is built without it. */
+    private val covers: CoverCleanup? = null
 ) {
     @Inject
     constructor(
@@ -30,7 +32,8 @@ class DownloadStartup internal constructor(
         cleanup: DownloadCleanup,
         likes: LikesReader,
         accounts: DownloadAccounts,
-        cache: PlaylistCacheManager
+        cache: PlaylistCacheManager,
+        covers: CoverCleanup
     ) : this(
         index, downloads, cleanup,
         DownloadIndexBackfill(
@@ -43,7 +46,8 @@ class DownloadStartup internal constructor(
             accounts = accounts,
             snapshots = { ids -> cache.cachedTracks(ids).mapValues { OfflineMix.snapshotOf(it.value) } },
             deleteTemps = downloads::deleteLeftoverTemps
-        )
+        ),
+        covers
     )
 
     /** Indexes unknown files and drops rows with no file. Must finish before the cache's index is built. */
@@ -68,16 +72,35 @@ class DownloadStartup internal constructor(
         return (owners.isEmpty() || JellyfinOnDevice.sameServer(owners, AccountId(account))) && downloads.isKnownDownloaded(trackId)
     }
 
-    /** After the cache has its index and its size: the files no account holds move into the cache or go (the keep rule). */
+    /**
+     * After the cache has its index and its size: the files no account holds move into the cache or go (the keep rule), then the local
+     * covers that nothing references go too (the rows that lost their last file have just released theirs).
+     */
     // A failure leaves the rows for the next start to settle: it is logged, never thrown into the startup
     @Suppress("TooGenericExceptionCaught")
-    suspend fun settle(): CleanupResult = try {
-        cleanup.settleLeftovers().also { Log.i(TAG, "Leftovers: ${it.moved} moved to the cache, ${it.deleted} deleted, ${it.kept} kept") }
-    } catch (e: kotlinx.coroutines.CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        Log.w(TAG, "Leftover downloads were not settled", e)
-        CleanupResult()
+    suspend fun settle(): CleanupResult {
+        val result = try {
+            cleanup.settleLeftovers().also { Log.i(TAG, "Leftovers: ${it.moved} moved to the cache, ${it.deleted} deleted, ${it.kept} kept") }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Leftover downloads were not settled", e)
+            CleanupResult()
+        }
+        sweepCovers()
+        return result
+    }
+
+    // The covers are not worth stopping the startup for: logged, the next start sweeps again
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun sweepCovers() {
+        try {
+            covers?.sweep()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "The cover sweep failed", e)
+        }
     }
 
     private companion object {

@@ -45,6 +45,14 @@ class YandexMusicApp : Application(), Configuration.Provider, SingletonImageLoad
     @Inject
     lateinit var jellyfinImageAuth: org.tegro.yamp.data.provider.jellyfin.JellyfinImageAuth
 
+    /** Which cover keys a download has a local image for (5c-3): the image loader's interceptor and the notification's artwork ask it. */
+    @Inject
+    lateinit var storedCovers: dagger.Lazy<org.tegro.yamp.data.download.StoredCovers>
+
+    /** The connection coming back asks for a cover run (5c); started with the process, so it works with no screen open. Built off the main thread. */
+    @Inject
+    lateinit var downloadTriggers: dagger.Lazy<org.tegro.yamp.data.download.DownloadTriggers>
+
     /** The offline mix queue gets its new name once (5a-6); built off the main thread. */
     @Inject
     lateinit var offlineMixMigration: dagger.Lazy<org.tegro.yamp.data.player.OfflineMixMigration>
@@ -69,6 +77,8 @@ class YandexMusicApp : Application(), Configuration.Provider, SingletonImageLoad
             }
             .crossfade(COVER_CROSSFADE_MS)
             .components {
+                // A downloaded item's cover loads from its file, not from the network (5c-3)
+                add(org.tegro.yamp.utils.StoredCoverInterceptor { storedCovers.get() })
                 add(
                     coil3.network.okhttp.OkHttpNetworkFetcherFactory(
                         callFactory = { okhttp3.OkHttpClient.Builder().addInterceptor { chain -> jellyfinImageAuth.intercept(chain) }.build() }
@@ -104,7 +114,10 @@ class YandexMusicApp : Application(), Configuration.Provider, SingletonImageLoad
         jellyfinPlayReporting.start()
         localTriggers.start()
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO).launch {
+            // Built first and here, off the main thread, so the first cover and the first notification find its index loading
+            runCatching { storedCovers.get() }
             runCatching { offlineMixMigration.get().run() }
+            runCatching { downloadTriggers.get().followNetwork() }
         }
     }
 }

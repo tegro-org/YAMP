@@ -24,7 +24,8 @@ import java.util.concurrent.TimeUnit
  * can't send the Jellyfin header, so a remote cover becomes `content://<app>.artwork/<SHA-256 of its URL>`, served by
  * [ArtworkProvider]. The URI says nothing about the server or the account: the key is a hash, the URL behind it is
  * kept in memory only (and never carries a token — the header is added when fetching), and only covers the tree
- * named can be fetched (no open proxy).
+ * named can be fetched (no open proxy). A cover a download has stored is `content://<app>.artwork/stored/<its hash>` instead, served
+ * from the cover store's file (no network, no URL in memory).
  */
 object BrowseArtwork {
     val AUTHORITY: String = BuildConfig.APPLICATION_ID + ".artwork"
@@ -34,10 +35,28 @@ object BrowseArtwork {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > MAX_KNOWN
     }
 
-    /** A URI the car can load for [url]: bundled images as they are, a remote one through [ArtworkProvider]. */
+    /** The first path segment of a stored cover's URI: `content://<app>.artwork/stored/<hash>` (5c-3). */
+    const val STORED_PATH = "stored"
+
+    /**
+     * The hash of the local image of a cover key or URL, or null when no download has one: set by `StoredCovers` (the process has one),
+     * a map lookup that is safe on the main thread. Nothing is known before the download rows are read: the remote URL then.
+     */
+    @Volatile
+    internal var storedHash: (String) -> String? = { null }
+
+    /**
+     * The stored cover's URI for [url] while a download has its image, else null (the caller uses the remote URL as before). From
+     * memory only: the file is not looked at here, [ArtworkProvider] opens it. Also survives a restart of the process, which the
+     * hashed remote URIs below do not.
+     */
+    fun storedUri(url: String): String? = storedHash(url)?.let { "content://$AUTHORITY/$STORED_PATH/$it" }
+
+    /** A URI the car can load for [url]: bundled images as they are, a downloaded cover from its file, a remote one through [ArtworkProvider]. */
     fun uriFor(url: String?): Uri? {
         if (url.isNullOrBlank()) return null
         if (url.startsWith("android.resource://") || url.startsWith("content://")) return url.toUri()
+        storedUri(url)?.let { return it.toUri() }
         if (!url.startsWith("http://") && !url.startsWith("https://")) return null
         val key = keyOf(url)
         synchronized(known) { known[key] = url }
@@ -51,6 +70,14 @@ object BrowseArtwork {
         MessageDigest.getInstance("SHA-256").digest(url.toByteArray()).joinToString("") { "%02x".format(it) }
 
     internal val KEY = Regex("^[0-9a-f]{64}$")
+
+    /** The stored cover [hash] opened read-only; the hash is checked before it names a path. [FileNotFoundException] for a bad hash or a missing file. */
+    internal fun openStored(hash: String, store: org.tegro.yamp.data.download.CoverStore): ParcelFileDescriptor {
+        if (!KEY.matches(hash)) throw FileNotFoundException("unknown")
+        val file = store.file(hash)
+        if (!file.isFile) throw FileNotFoundException("not stored")
+        return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+    }
 }
 
 /**
@@ -66,6 +93,7 @@ class ArtworkProvider : ContentProvider() {
     interface Deps {
         fun imageAuth(): JellyfinImageAuth
         fun localArt(): org.tegro.yamp.data.provider.local.LocalArt
+        fun coverStore(): org.tegro.yamp.data.download.CoverStore
     }
 
     private val client: OkHttpClient by lazy {
@@ -88,6 +116,11 @@ class ArtworkProvider : ContentProvider() {
             val px = segments[2].toIntOrNull() ?: throw FileNotFoundException("unknown")
             val deps = EntryPointAccessors.fromApplication(requireNotNull(context).applicationContext, Deps::class.java)
             return deps.localArt().open(segments[1], px)
+        }
+        // A downloaded cover (5c-3): `stored/<sha256>`, the file the cover store keeps
+        if (segments.size == 2 && segments[0] == BrowseArtwork.STORED_PATH) {
+            val deps = EntryPointAccessors.fromApplication(requireNotNull(context).applicationContext, Deps::class.java)
+            return BrowseArtwork.openStored(segments[1], deps.coverStore())
         }
         val key = uri.lastPathSegment?.takeIf { BrowseArtwork.KEY.matches(it) } ?: throw FileNotFoundException("unknown")
         val dir = File(requireNotNull(context).cacheDir, DIR).apply { mkdirs() }
