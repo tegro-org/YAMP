@@ -87,4 +87,9 @@ class FakeSettingsRepository : SettingsRepository {
     override suspend fun setAccountAutoDownload(account: String, enabled: Boolean) {
         accountAutoDownloads.value = accountAutoDownloads.value + (SettingsRepository.accountAutoDownloadKey(account) to enabled)
     }
+    override val foldedGroups = MutableStateFlow<Set<String>>(emptySet())
+    override suspend fun setGroupFolded(account: String, kind: String, group: String, folded: Boolean) {
+        val key = SettingsRepository.groupFoldKey(account, kind, group)
+        foldedGroups.value = if (folded) foldedGroups.value + key else foldedGroups.value - key
+    }
 }

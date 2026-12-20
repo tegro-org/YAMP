@@ -134,6 +134,19 @@
     <string name="browse_group_favourites">Favourites · %1$d</string>
     <string name="browse_group_all">All · %1$d</string>
     <string name="browse_group_own">My playlists · %1$d</string>
+    <string name="browse_group_collapse">Collapse</string>
+    <string name="browse_group_expand">Expand</string>
+    <string name="download_banner_downloading">Downloading %1$d of %2$d · %3$s</string>
+    <string name="download_banner_downloading_plain">Downloading %1$d of %2$d</string>
+    <string name="download_banner_wait_network">Waiting for network</string>
+    <string name="download_banner_wait_playback">Waiting for playback</string>
+    <string name="download_banner_failed_one" tools:ignore="PluralsCandidate">%d track failed</string>
+    <string name="download_banner_failed_few" tools:ignore="PluralsCandidate">%d tracks failed</string>
+    <string name="download_banner_failed_many" tools:ignore="PluralsCandidate">%d tracks failed</string>
+    <string name="download_banner_cancel">Cancel</string>
+    <string name="download_banner_details">Details</string>
+    <string name="download_banner_dismiss">Dismiss</string>
+    <string name="download_dot_cd">Downloading</string>
     <string name="playlists_empty">No playlists yet. Tap + to create one.</string>
     <string name="playlist_save_as">Save as playlist</string>
     <plurals name="playlist_msg_saved_partial">

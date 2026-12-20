@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import org.tegro.yamp.data.cache.DownloadOriginEntity
 import org.tegro.yamp.data.download.AccountDownloads
@@ -35,12 +36,33 @@ internal interface CatalogDownloads {
 
     fun of(account: AccountId): Flow<PageDownload>
 
+    /**
+     * The items the user downloaded that are complete, as [completeItemKey]s: the download badge of the folder, album, artist and
+     * playlist rows (5c-1). Nothing by default (previews, tests).
+     */
+    val completeItems: Flow<Set<String>> get() = flowOf(emptySet())
+
     /** What the account downloaded apart from its likes: its songs and one group per item (the Downloaded page). */
     fun downloaded(account: AccountId): Flow<AccountDownloads> = emptyFlow()
 
     /** An item the account downloaded, with all its stored members: the page of that item offline. Null when it is none of its items. */
     suspend fun stored(account: AccountId, type: String, itemRef: String): StoredItem? = null
 }
+
+/** The key of an item in [CatalogDownloads.completeItems]: its account, the origin type ([Downloads]) and the item's ref. */
+fun completeItemKey(account: String, type: String, itemRef: String): String = "$account|$type|$itemRef"
+
+/** The item types that show the download badge: songs and the likes / favourites item are page-level downloads, not list items. */
+private val BADGED = setOf(Downloads.ALBUM, Downloads.ARTIST, Downloads.PLAYLIST, Downloads.FOLDER)
+
+/**
+ * The keys of the items that are whole on the device (5c-1, docs/phase-5c-download-covers-and-badges.md "Item badge"): a folder, album,
+ * artist or playlist whose origin has songs and every one of them is down, none queued or failed. A partial, waiting or failed item has
+ * none; This device never has an origin. Pure.
+ */
+fun completeItemKeys(items: List<org.tegro.yamp.data.download.ItemState>): Set<String> =
+    items.filter { it.origin.type in BADGED && it.total > 0 && it.done == it.total && it.pending == 0 && it.failed == 0 }
+        .mapTo(HashSet()) { completeItemKey(it.origin.account, it.origin.type, it.origin.itemRef) }
 
 /** A downloaded item as stored (docs/downloads.md, "Downloaded page"): its snapshot and every member in the item's order. */
 class StoredItem(val origin: DownloadOriginEntity, val tracks: List<Track>)
@@ -51,6 +73,8 @@ internal class AppCatalogDownloads(
     private val library: DownloadedLibrary
 ) : CatalogDownloads {
     override val savedIds: StateFlow<Set<String>> = manager.downloadedTrackIds
+
+    override val completeItems: Flow<Set<String>> = items.items.map(::completeItemKeys).distinctUntilChanged()
 
     override fun downloaded(account: AccountId): Flow<AccountDownloads> = library.of(account)
 

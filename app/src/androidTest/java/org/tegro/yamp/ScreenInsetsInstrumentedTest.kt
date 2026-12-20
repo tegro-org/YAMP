@@ -105,7 +105,7 @@ class ScreenInsetsInstrumentedTest {
         show {
             LibraryScreen(
                 tracks = tracks.map { it.toTrack() }, isLoading = false, downloadedTrackIds = emptySet(),
-                downloadProgress = null, onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
+                onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
                 onDownloadAllClick = {}, onCancelDownload = {}
             )
         }

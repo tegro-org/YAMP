@@ -22,7 +22,6 @@ import org.tegro.yamp.presentation.hifi.hifiSoftShadow
 import org.tegro.yamp.presentation.hifi.hifiPress
 import org.tegro.yamp.presentation.hifi.predictiveBack
 import org.tegro.yamp.presentation.hifi.rememberPredictiveBack
-import org.tegro.yamp.presentation.hifi.HiFiActivityIndicator
 import org.tegro.yamp.presentation.hifi.HiFiEmptyState
 import org.tegro.yamp.presentation.hifi.HiFiErrorState
 import org.tegro.yamp.presentation.hifi.HiFiSkeletonRows
@@ -94,6 +93,9 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import org.tegro.yamp.R
 import org.tegro.yamp.data.download.DownloadQueueState
+import org.tegro.yamp.data.download.DownloadStatus
+import org.tegro.yamp.presentation.main.components.DownloadBanner
+import org.tegro.yamp.presentation.main.components.SettingsPage
 import org.tegro.yamp.domain.media.Track
 import org.tegro.yamp.presentation.common.coverUri
 import org.tegro.yamp.presentation.common.id
@@ -133,15 +135,18 @@ fun LibraryScreen(
     controlsOnLeft: Boolean = false,
     isLoading: Boolean,
     loadFailed: Boolean = false,
-    downloadState: DownloadQueueState = DownloadQueueState.IDLE,
+    /** The audio downloads of every item and every account's likes (5c-1): the banner under the title; nothing when idle. */
+    downloadStatus: DownloadStatus = DownloadStatus.Idle,
     /** The files on the device: the context account's "Downloaded" count. */
     downloadedTrackIds: Set<String>,
-    downloadProgress: DownloadProgressInfo?,
     onTrackClick: (String) -> Unit,
     onPlayAllClick: () -> Unit,
     onShuffleClick: () -> Unit,
     onDownloadAllClick: () -> Unit,
+    /** The banner's Cancel, the notification's: every download stops after its file in progress. */
     onCancelDownload: () -> Unit,
+    /** A failed run's banner is closed until the next run. */
+    onDismissDownloadFailure: () -> Unit = {},
     settings: SettingsUiState = SettingsUiState(),
     settingsActions: SettingsActions = SettingsActions(),
     onRefresh: () -> Unit = {},
@@ -176,6 +181,8 @@ fun LibraryScreen(
         else emptyList()
     }
     var showSettings by remember { mutableStateOf(false) }
+    // The page Settings opens on: Storage when a failed run's banner was tapped («Retry» lives there)
+    var settingsPage by remember { mutableStateOf<SettingsPage?>(null) }
     var showProgressModal by remember { mutableStateOf(false) }
     var sectionName by rememberSaveable { mutableStateOf<String?>(null) }
     val section = librarySectionOf(sectionName)
@@ -221,6 +228,23 @@ fun LibraryScreen(
                     }
                 }
                 val hasMusic = yandex || firstJellyfin != null
+                // The download banner is the list's first item, under the title and before Play / Shuffle (5c-1); nothing while idle
+                if (downloadStatus !is DownloadStatus.Idle) {
+                    item(key = "download_banner") {
+                        DownloadBanner(
+                            status = downloadStatus,
+                            controlsOnLeft = controlsOnLeft,
+                            landscape = isLandscape,
+                            onOpen = {
+                                if (downloadStatus is DownloadStatus.Failed) { settingsPage = SettingsPage.STORAGE; showSettings = true }
+                                else showProgressModal = true
+                            },
+                            onCancel = onCancelDownload,
+                            onDismiss = onDismissDownloadFailure,
+                            modifier = Modifier.padding(bottom = if (hasMusic && !isLandscape) 14.dp else 10.dp)
+                        )
+                    }
+                }
                 if (hasMusic && !isLandscape) {
                     item(key = "buttons") {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -314,19 +338,11 @@ fun LibraryScreen(
                 val title: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
                     HiFiCollapsingTitle(stringResource(R.string.library_title), collapse = { collapse }, modifier = Modifier.weight(1f), alignEnd = controlsOnLeft)
                 }
-                val downloads: @Composable () -> Unit = {
-                    if (downloadState == DownloadQueueState.RUNNING) {
-                        HiFiWellButton(onClick = { showProgressModal = true }, contentDescription = stringResource(R.string.download_progress_modal_zagruzka_kollektsii)) {
-                            HiFiActivityIndicator(size = 18.dp)
-                        }
-                    }
-                }
                 val gear: @Composable () -> Unit = {
                     HiFiWellButton(onClick = { showSettings = true }, contentDescription = stringResource(R.string.library_settings)) {
                         Icon(Icons.Rounded.Settings, contentDescription = null, tint = Color.White.copy(alpha = 0.86f), modifier = Modifier.size(20.dp))
                     }
                 }
-                val running = downloadState == DownloadQueueState.RUNNING
                 // Landscape (canvas `hj-lib-land`): Play / Shuffle sit in the title row
                 val landButtons: @Composable () -> Unit = {
                     val firstJellyfin = sections.firstOrNull { it.account.provider != org.tegro.yamp.domain.account.Provider.YANDEX }
@@ -354,13 +370,11 @@ fun LibraryScreen(
                     gear()
                     Spacer(Modifier.width(10.dp))
                     landButtons()
-                    if (running) { Spacer(Modifier.width(10.dp)); downloads() }
                     Spacer(Modifier.width(12.dp))
                     title()
                 } else {
                     title()
                     landButtons()
-                    if (running) { downloads(); Spacer(Modifier.width(10.dp)) }
                     gear()
                 }
             }
@@ -391,14 +405,18 @@ fun LibraryScreen(
                 onDownloadAllClick()
                 showProgressModal = true
             }),
-            onDismiss = { showSettings = false }
+            onDismiss = { showSettings = false; settingsPage = null },
+            initialPage = settingsPage
         )
     }
 
-    if (showProgressModal && downloadState != DownloadQueueState.IDLE) {
+    // The progress dialog of the banner (and of Settings' «Download all collection»): the same one the Library header's spinner opened
+    val fetching = downloadStatus is DownloadStatus.Downloading || downloadStatus is DownloadStatus.Waiting
+    if (showProgressModal && fetching) {
         DownloadProgressModal(
-            state = downloadState,
-            progressInfo = downloadProgress,
+            state = if (downloadStatus is DownloadStatus.Downloading) DownloadQueueState.RUNNING else DownloadQueueState.WAITING,
+            progressInfo = (downloadStatus as? DownloadStatus.Downloading)?.takeIf { it.total > 0 }
+                ?.let { DownloadProgressInfo(it.done, it.total, it.title, "") },
             onDismiss = { showProgressModal = false },
             onCancel = {
                 onCancelDownload()

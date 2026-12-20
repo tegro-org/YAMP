@@ -195,7 +195,7 @@ class ScreenshotTest {
         show {
             LibraryScreen(
                 tracks = shown, isLoading = false, downloadedTrackIds = setOf("2"),
-                downloadProgress = null, onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
+                onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
                 onDownloadAllClick = {}, onCancelDownload = {},
                 playlists = playlists, historyCount = 23
             )
@@ -208,7 +208,7 @@ class ScreenshotTest {
     private fun LibraryLeftHand() {
         LibraryScreen(
             tracks = shown, isLoading = false, downloadedTrackIds = setOf("2"),
-            downloadProgress = null, onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
+            onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
             onDownloadAllClick = {}, onCancelDownload = {},
             playlists = playlists, historyCount = 23, controlsOnLeft = true
         )
@@ -234,7 +234,7 @@ class ScreenshotTest {
         show {
             LibraryScreen(
                 tracks = shown, isLoading = false, downloadedTrackIds = setOf("2"),
-                downloadProgress = null, onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
+                onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
                 onDownloadAllClick = {}, onCancelDownload = {},
                 playlists = playlists, historyCount = 23
             )
@@ -735,7 +735,7 @@ class ScreenshotTest {
         show {
             LibraryScreen(
                 tracks = shown, isLoading = false, downloadedTrackIds = setOf("2"),
-                downloadProgress = null, onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
+                onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
                 onDownloadAllClick = {}, onCancelDownload = {},
                 playlists = playlists
             )
@@ -895,7 +895,7 @@ class ScreenshotTest {
             Docked("library") {
                 LibraryScreen(
                     tracks = longList.map { it.toTrack() }, isLoading = false, downloadedTrackIds = emptySet(),
-                    downloadProgress = null, onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
+                    onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
                     onDownloadAllClick = {}, onCancelDownload = {}
                 )
             }
@@ -1375,7 +1375,7 @@ class ScreenshotTest {
         show {
             LibraryScreen(
                 tracks = emptyList(), isLoading = false,
-                downloadedTrackIds = emptySet(), downloadProgress = null, onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
+                downloadedTrackIds = emptySet(), onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
                 onDownloadAllClick = {}, onCancelDownload = {},
                 yandex = false,
                 sections = listOf(

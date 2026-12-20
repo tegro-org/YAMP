@@ -104,7 +104,7 @@ class LandscapeDockTest {
     private fun libraryPage() = docked {
         LibraryScreen(
             tracks = shownTracks, isLoading = false, downloadedTrackIds = emptySet(),
-            downloadProgress = null, onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
+            onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
             onDownloadAllClick = {}, onCancelDownload = {}
         )
     }

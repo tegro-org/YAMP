@@ -109,7 +109,7 @@ class JellyfinLibraryScreenshotsTest {
         show {
             LibraryScreen(
                 tracks = emptyList(), isLoading = false,
-                downloadedTrackIds = emptySet(), downloadProgress = null, onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
+                downloadedTrackIds = emptySet(), onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
                 onDownloadAllClick = {}, onCancelDownload = {},
                 yandex = false,
                 sections = listOf(
@@ -129,7 +129,7 @@ class JellyfinLibraryScreenshotsTest {
         show {
             LibraryScreen(
                 tracks = emptyList(), isLoading = false,
-                downloadedTrackIds = emptySet(), downloadProgress = null, onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
+                downloadedTrackIds = emptySet(), onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
                 onDownloadAllClick = {}, onCancelDownload = {},
                 yandex = false,
                 sections = listOf(
@@ -151,7 +151,7 @@ class JellyfinLibraryScreenshotsTest {
         show {
             LibraryScreen(
                 tracks = emptyList(), isLoading = false,
-                downloadedTrackIds = emptySet(), downloadProgress = null, onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
+                downloadedTrackIds = emptySet(), onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
                 onDownloadAllClick = {}, onCancelDownload = {},
                 yandex = false,
                 sections = listOf(

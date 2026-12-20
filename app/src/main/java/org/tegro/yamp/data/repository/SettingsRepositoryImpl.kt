@@ -18,6 +18,9 @@ import javax.inject.Inject
 
 val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
 
+/** The per-account keys of the folded favourites groups: `fold|<account>|<kind>|<group>` (5c-1). */
+private const val FOLD_PREFIX = "fold|"
+
 class SettingsRepositoryImpl @Inject constructor(
     private val context: Context
 ) : SettingsRepository {
@@ -154,6 +157,17 @@ class SettingsRepositoryImpl @Inject constructor(
     override suspend fun setAccountAutoDownload(account: String, enabled: Boolean) {
         val key = booleanPreferencesKey(SettingsRepository.accountAutoDownloadKey(account))
         context.dataStore.edit { prefs -> prefs[key] = enabled }
+    }
+
+    override val foldedGroups: Flow<Set<String>> = context.dataStore.data.map { prefs ->
+        prefs.asMap().entries
+            .filter { (key, value) -> key.name.startsWith(FOLD_PREFIX) && value == true }
+            .mapTo(HashSet()) { (key, _) -> key.name.removePrefix(FOLD_PREFIX) }
+    }
+
+    override suspend fun setGroupFolded(account: String, kind: String, group: String, folded: Boolean) {
+        val key = booleanPreferencesKey(FOLD_PREFIX + SettingsRepository.groupFoldKey(account, kind, group))
+        context.dataStore.edit { prefs -> if (folded) prefs[key] = true else prefs.remove(key) }
     }
 
     override val streamCacheMb: Flow<Int> = context.dataStore.data.map { prefs ->

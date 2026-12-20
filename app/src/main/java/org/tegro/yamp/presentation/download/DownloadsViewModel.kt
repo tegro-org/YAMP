@@ -204,9 +204,6 @@ class DownloadsViewModel @Inject constructor(
     /** The header button's dialog: [account]'s likes item. */
     fun cancelLikes(account: AccountId) = cancel(items.likesOf(listOf(account)).map { it.id })
 
-    /** The library's «Download all collection» dialog: every likes item. */
-    fun cancelAllLikes() = cancel(items.likesOf().map { it.id })
-
     /** «Stop and keep what's downloaded». */
     fun stopKeep() {
         val prompt = _ask.value as? DownloadAsk.CancelRun ?: return

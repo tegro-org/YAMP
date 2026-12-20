@@ -48,7 +48,7 @@ class StepBackNavigationInstrumentedTest {
                 var accounts by remember { mutableStateOf(false) }
                 LibraryScreen(
                     tracks = listOf(track.toTrack()), isLoading = false, downloadedTrackIds = emptySet(),
-                    downloadProgress = null, onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
+                    onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
                     onDownloadAllClick = {}, onCancelDownload = {},
                     settings = SettingsUiState(accountName = "Тестовый Аккаунт"),
                     settingsActions = SettingsActions(onAccountManagement = { accounts = true })

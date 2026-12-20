@@ -113,7 +113,9 @@ class CatalogActions(
     val onDownloadLikes: (AccountId) -> Unit = {},
     val onCancelDownload: (AccountId) -> Unit = {},
     /** The Downloaded page's Songs section and its Play / Shuffle: exactly these tracks, in the page's account (5a-6). */
-    val onPlaySection: (tracks: List<Track>, trackId: String?, shuffle: Boolean) -> Unit = { _, _, _ -> }
+    val onPlaySection: (tracks: List<Track>, trackId: String?, shuffle: Boolean) -> Unit = { _, _, _ -> },
+    /** A group header of an Albums / Artists / Playlists page was tapped (5c-1): [account]'s [kind] page's [group] is folded or opened. */
+    val onSetGroupFolded: (account: AccountId, kind: String, group: String, folded: Boolean) -> Unit = { _, _, _, _ -> }
 )
 
 /** The page on top of the catalog stack: an artist or an album. Back returns to the previous page. */
@@ -133,11 +135,13 @@ fun CatalogPageScreen(
     /** The Music library's List / Grid look (S4). */
     viewMode: org.tegro.yamp.domain.model.ViewMode = org.tegro.yamp.domain.model.ViewMode.LIST,
     /** The files on the device, for the downloaded badge of the library lists. */
-    downloadedTrackIds: Set<String> = emptySet()
+    downloadedTrackIds: Set<String> = emptySet(),
+    /** The folded favourites groups of the Albums / Artists / Playlists pages (5c-1). */
+    foldedGroups: Set<String> = emptySet()
 ) {
     // Whatever is held or tapped on this page acts on the page's account (5a-5)
     CompositionLocalProvider(LocalTrackAccount provides state.page.account) {
-        CatalogPageContent(state, currentTrackId, isPlaying, likedTrackIds, contentBottom, actions, folderPins, accountTags, folderActions, viewMode, downloadedTrackIds)
+        CatalogPageContent(state, currentTrackId, isPlaying, likedTrackIds, contentBottom, actions, folderPins, accountTags, folderActions, viewMode, downloadedTrackIds, foldedGroups)
     }
 }
 
@@ -153,7 +157,8 @@ private fun CatalogPageContent(
     accountTags: List<org.tegro.yamp.presentation.account.AccountTag>,
     folderActions: org.tegro.yamp.presentation.folders.FolderActions?,
     viewMode: org.tegro.yamp.domain.model.ViewMode,
-    downloadedTrackIds: Set<String>
+    downloadedTrackIds: Set<String>,
+    foldedGroups: Set<String>
 ) {
     if (state.page is CatalogPage.Browse) {
         val tag = accountTags.firstOrNull { it.key == state.page.account?.value }
@@ -166,7 +171,8 @@ private fun CatalogPageContent(
             // Markers only with more than one account (D58)
             accountTag = tag?.takeIf { accountTags.size > 1 },
             likedTrackIds = likedTrackIds,
-            downloadedTrackIds = downloadedTrackIds
+            downloadedTrackIds = downloadedTrackIds,
+            foldedGroups = foldedGroups
         )
         return
     }

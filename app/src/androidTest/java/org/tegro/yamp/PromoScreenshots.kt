@@ -150,7 +150,7 @@ class PromoScreenshots {
         ).mapNotNull { it.toPlaylist() }
         LibraryScreen(
             tracks = tracks.drop(1).map { it.toTrack() }, isLoading = false, downloadedTrackIds = setOf("2", "3", "4", "7"),
-            downloadProgress = null, onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
+            onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
             onDownloadAllClick = {}, onCancelDownload = {},
             hasActiveTrack = true, playlists = playlists
         )

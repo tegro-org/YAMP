@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
@@ -74,7 +75,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import org.tegro.yamp.presentation.common.adaptiveGridLayout
 import org.tegro.yamp.domain.model.ViewMode
 import org.tegro.yamp.presentation.hifi.GlassCircleButton
-import org.tegro.yamp.presentation.media.FavouriteCardHeart
+import org.tegro.yamp.presentation.media.itemCardOverlay
+import org.tegro.yamp.presentation.media.itemDownloaded
+import org.tegro.yamp.presentation.media.itemRowTrailing
+import org.tegro.yamp.domain.repository.SettingsRepository
 import org.tegro.yamp.presentation.hifi.HiFi
 import org.tegro.yamp.presentation.hifi.HiFiActivityIndicator
 import org.tegro.yamp.presentation.hifi.HiFiEmptyState
@@ -110,7 +114,9 @@ fun BrowsePageScreen(
     accountTag: org.tegro.yamp.presentation.account.AccountTag? = null,
     /** The liked ids of the page's account. */
     likedTrackIds: Set<String> = emptySet(),
-    downloadedTrackIds: Set<String> = emptySet()
+    downloadedTrackIds: Set<String> = emptySet(),
+    /** The folded favourites groups, `<account>|<kind>|<group>` (5c-1): a group not in it is expanded. */
+    foldedGroups: Set<String> = emptySet()
 ) {
     val page = state.page as CatalogPage.Browse
     val back = rememberPredictiveBack(enabled = true, onBack = actions.onBack)
@@ -186,13 +192,17 @@ fun BrowsePageScreen(
         val itemHearts = org.tegro.yamp.presentation.media.LocalItemHearts.current
         val favouritesText = groups?.let { stringResource(R.string.browse_group_favourites, it.favourites) }
         val allText = groups?.let { stringResource(if (it.own) R.string.browse_group_own else R.string.browse_group_all, it.all) }
-        val rows = remember(items, groups, perRow, grid, favouritesText, allText) {
-            browseEntries(items, groups, perRow, grid, favouritesText.orEmpty(), allText.orEmpty())
+        // A folded group shows its header and none of its rows (5c-1); a page without groups has nothing to fold
+        val foldedFavourites = groups != null && SettingsRepository.groupFoldKey(page.account.value, page.kind.name, GROUP_FAVOURITES) in foldedGroups
+        val foldedAll = groups != null && SettingsRepository.groupFoldKey(page.account.value, page.kind.name, GROUP_ALL) in foldedGroups
+        val rows = remember(items, groups, perRow, grid, favouritesText, allText, foldedFavourites, foldedAll) {
+            browseEntries(items, groups, perRow, grid, favouritesText.orEmpty(), allText.orEmpty(), foldedFavourites, foldedAll)
         }
         val nearEnd by remember(rows) {
             derivedStateOf { (list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= list.layoutInfo.totalItemsCount - 3 }
         }
-        LaunchedEffect(nearEnd, state.browse?.next) { if (nearEnd && state.browse?.next != null) actions.onLoadMore() }
+        // «All» folded: its rows are not on screen, so the end of the list is not near; the page does not read the rest of a hidden group
+        LaunchedEffect(nearEnd, state.browse?.next, foldedAll) { if (nearEnd && !foldedAll && state.browse?.next != null) actions.onLoadMore() }
 
         LazyColumn(
             state = list,
@@ -313,7 +323,9 @@ fun BrowsePageScreen(
                 else -> {
                 itemsIndexed(rows, key = { _, entry -> entry.key }, contentType = { _, entry -> entry.type }) { _, entry ->
                     if (entry is BrowseEntry.Header) {
-                        BrowseGroupHeader(entry.text, entry.gap)
+                        BrowseGroupHeader(entry.text, entry.gap, entry.folded) {
+                            actions.onSetGroupFolded(page.account, page.kind.name, entry.group, !entry.folded)
+                        }
                         return@itemsIndexed
                     }
                     val row = (entry as BrowseEntry.Cells).items
@@ -323,13 +335,13 @@ fun BrowsePageScreen(
                                 val visual = browseVisual(item, page, actions, holdPlaylist)
                                 // The «Favourites» group's cards carry the heart on the cover (5b step 8)
                                 val unfavourite = if (entry.favourites) favouriteHeartAction(item, page.account, itemHearts) else null
+                                // A complete download is marked at the cover's top-left, the heart's side stays the right (5c-1)
+                                val downloaded = item.downloadOrigin()?.let { (type, ref) -> itemDownloaded(page.account, type, ref) } == true
                                 MediaCard(
                                     title = visual.title, subtitle = visual.subtitle, cover = visual.cover,
                                     placeholder = visual.placeholder, width = cards.cardWidth, circle = visual.circle,
                                     dimmed = visual.dimmed, onClick = visual.open, onLongClick = visual.hold,
-                                    overlay = unfavourite?.let { remove ->
-                                        { FavouriteCardHeart(remove, cards.cardWidth, visual.circle) }
-                                    }
+                                    overlay = itemCardOverlay(downloaded, unfavourite, cards.cardWidth, visual.circle)
                                 )
                             }
                         }
@@ -340,11 +352,13 @@ fun BrowsePageScreen(
                                     val visual = browseVisual(item, page, actions, holdPlaylist)
                                     // The «Favourites» group's rows carry the heart before the chevron (5b step 8)
                                     val unfavourite = if (entry.favourites) favouriteHeartAction(item, page.account, itemHearts) else null
+                                    // The badge of a complete download stands left of the heart; an «All» row has it alone (5c-1)
+                                    val downloaded = item.downloadOrigin()?.let { (type, ref) -> itemDownloaded(page.account, type, ref) } == true
                                     MediaRow(
                                         title = visual.title, subtitle = visual.subtitle, cover = visual.cover,
                                         placeholder = visual.placeholder, circle = visual.circle, dimmed = visual.dimmed,
                                         chevron = true, onClick = visual.open, onLongClick = visual.hold,
-                                        trailing = unfavourite?.let { remove -> { org.tegro.yamp.presentation.media.FavouriteRowHeart(remove) } }
+                                        trailing = itemRowTrailing(downloaded, unfavourite)
                                     )
                                 }
                             }
@@ -372,7 +386,8 @@ private sealed interface BrowseEntry {
     val type: String
     val gap: Dp
 
-    class Header(override val key: String, val text: String, override val gap: Dp) : BrowseEntry {
+    /** [group] is the group's name in the fold state ([GROUP_FAVOURITES] / [GROUP_ALL]); [folded] its rows are not listed (5c-1). */
+    class Header(override val key: String, val text: String, override val gap: Dp, val group: String, val folded: Boolean) : BrowseEntry {
         override val type get() = "group_header"
     }
 
@@ -394,7 +409,9 @@ private fun browseEntries(
     perRow: Int,
     grid: Boolean,
     favouritesText: String,
-    allText: String
+    allText: String,
+    foldedFavourites: Boolean = false,
+    foldedAll: Boolean = false
 ): List<BrowseEntry> {
     if (groups == null) {
         return items.chunked(perRow).mapIndexed { i, row -> BrowseEntry.Cells(row, if (grid) (if (i == 0) 12.dp else 24.dp) else 0.dp) }
@@ -405,19 +422,44 @@ private fun browseEntries(
     val favourites = items.take(groups.favourites)
     val all = items.drop(groups.favourites)
     return buildList {
-        add(BrowseEntry.Header("group:favourites", favouritesText, 0.dp))
-        addAll(group(favourites, hearted = true))
+        add(BrowseEntry.Header("group:favourites", favouritesText, 0.dp, GROUP_FAVOURITES, foldedFavourites))
+        if (!foldedFavourites) addAll(group(favourites, hearted = true))
         if (all.isNotEmpty()) {
-            add(BrowseEntry.Header("group:all", allText, if (grid) 12.dp else 4.dp))
-            addAll(group(all, hearted = false))
+            add(BrowseEntry.Header("group:all", allText, if (grid) 12.dp else 4.dp, GROUP_ALL, foldedAll))
+            if (!foldedAll) addAll(group(all, hearted = false))
         }
     }
 }
 
-/** «Favourites · 2» / «All · 484»: the built section header (the folder level's «Tracks · 2»), plain, not sticky, one line of the page. */
+/** The group names in a fold key (`SettingsRepository.groupFoldKey`): «Favourites · N» and the second group («All · N» / «My playlists · N»). */
+internal const val GROUP_FAVOURITES = "favourites"
+internal const val GROUP_ALL = "all"
+
+/**
+ * «Favourites · 2» / «All · 484»: the built section header (the folder level's «Tracks · 2»), not sticky, one line of the page. Since 5c-1 it
+ * is a button (canvas `p5c-badges`): the chevron at the right end says what a tap does, ▾ when the group is open and ▸ when it is folded; the
+ * count stays in the header either way.
+ */
 @Composable
-private fun BrowseGroupHeader(text: String, gap: Dp) {
-    HiFiSectionHeader(text, Modifier.padding(top = gap).height(40.dp).semantics { heading() })
+private fun BrowseGroupHeader(text: String, gap: Dp, folded: Boolean, onToggle: () -> Unit) {
+    val label = stringResource(if (folded) R.string.browse_group_expand else R.string.browse_group_collapse)
+    HiFiSectionHeader(
+        text,
+        Modifier.padding(top = gap).height(40.dp).semantics { heading() }.hifiPress(onToggle, onClickLabel = label)
+    ) {
+        Icon(
+            if (folded) Icons.Rounded.ChevronRight else Icons.Rounded.ExpandMore,
+            contentDescription = null, tint = HiFi.TextSecondary, modifier = Modifier.size(24.dp)
+        )
+    }
+}
+
+/** What an item of a browse list is as a download origin ([Downloads] type and ref); null for a genre, which cannot be downloaded. */
+private fun BrowseItem.downloadOrigin(): Pair<String, org.tegro.yamp.domain.queue.MediaRef>? = when (this) {
+    is BrowseItem.OfAlbum -> org.tegro.yamp.data.cache.Downloads.ALBUM to album.ref
+    is BrowseItem.OfArtist -> org.tegro.yamp.data.cache.Downloads.ARTIST to artist.ref
+    is BrowseItem.OfPlaylist -> org.tegro.yamp.data.cache.Downloads.PLAYLIST to playlist.ref
+    is BrowseItem.OfGenre -> null
 }
 
 /** An empty Liked / Favourites list says so; an empty Downloaded one says what fills it. */

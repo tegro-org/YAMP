@@ -17,10 +17,8 @@ import org.tegro.yamp.data.player.HomeKnob
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import org.tegro.yamp.data.account.AccountSessionManager
-import org.tegro.yamp.data.download.DownloadQueueState
 import org.tegro.yamp.data.download.DownloadTriggers
 import org.tegro.yamp.data.download.ItemDownloads
-import org.tegro.yamp.data.download.ItemPhase
 import org.tegro.yamp.data.provider.yandex.toTrack
 import org.tegro.yamp.domain.media.Track
 import org.tegro.yamp.presentation.common.id
@@ -122,29 +120,35 @@ class MainViewModel @Inject constructor(
             .launchIn(viewModelScope)
     }
 
-    /** The likes / favourites downloads of every account (the library's «Download all collection»), as one activity. */
-    private val likesItems = itemDownloads.items.map { list -> list.filter { it.isLikes } }
+    /**
+     * What the Library's download banner and the Music tab's dot show (5c-1): every item's audio download and every account's likes, as
+     * one state, sampled off the main thread. Cover work never counts.
+     */
+    private val downloadStatusModel = org.tegro.yamp.data.download.DownloadStatusModel(
+        viewModelScope, itemDownloads.items, networkMonitor.isConnectedFlow, playbackController.isPlaying
+    )
+    val downloadStatus: StateFlow<org.tegro.yamp.data.download.DownloadStatus> get() = downloadStatusModel.status
 
-    val isDownloadingAll: StateFlow<Boolean> = likesItems.map { list -> list.any { it.active } }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
-    val downloadAllState: StateFlow<DownloadQueueState> = likesItems.map { list ->
-        when {
-            list.any { it.phase == ItemPhase.RUNNING } -> DownloadQueueState.RUNNING
-            list.any { it.active } -> DownloadQueueState.WAITING
-            else -> DownloadQueueState.IDLE
-        }
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, DownloadQueueState.IDLE)
+    /** The Music tab shows its dot: files are being fetched, or wait. */
+    val downloadDot: StateFlow<Boolean> get() = downloadStatusModel.lightsTab
+
+    /** The banner's Cancel is the notification's: every item stops after the file in progress, nothing is removed, nothing asks. */
+    fun stopDownloads() {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { itemDownloads.stopAll() }
+    }
+
+    /** A failed run's banner is closed until the next run. */
+    fun dismissDownloadFailure() = downloadStatusModel.dismissFailed()
+
+    /** The folded favourites groups (5c-1), `<account>|<kind>|<group>`: the Albums / Artists / Playlists pages' headers. */
+    val foldedGroups: StateFlow<Set<String>> = settingsRepository.foldedGroups
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    fun setGroupFolded(account: String, kind: String, group: String, folded: Boolean) {
+        viewModelScope.launch { settingsRepository.setGroupFolded(account, kind, group, folded) }
+    }
+
     val downloadedTrackIds: StateFlow<Set<String>> = downloadManager.downloadedTrackIds
-    /** How far the likes downloads are together: files through, files in all, the one being fetched. */
-    val downloadProgress: StateFlow<org.tegro.yamp.data.network.DownloadProgressInfo?> = likesItems.map { list ->
-        val active = list.filter { it.active }
-        if (active.isEmpty()) null else {
-            val running = active.firstOrNull { it.phase == ItemPhase.RUNNING }
-            org.tegro.yamp.data.network.DownloadProgressInfo(
-                active.sumOf { it.done }, active.sumOf { it.total }, running?.currentTitle.orEmpty(), running?.currentArtist.orEmpty()
-            )
-        }
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val steeringWheelOnLeft: StateFlow<Boolean> = settingsRepository.steeringWheelOnLeft
         .stateIn(viewModelScope, SharingStarted.Eagerly, SettingsRepository.DEFAULT_STEERING_WHEEL_ON_LEFT)

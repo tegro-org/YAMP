@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.tegro.yamp.domain.account.accountId
@@ -297,6 +298,10 @@ class CatalogViewModel internal constructor(
 
     /** The files on the device, for the downloaded badges. */
     val downloadedIds: StateFlow<Set<String>> get() = downloads.savedIds
+
+    /** The complete downloaded items (folders, albums, artists, playlists) of every account: the badge of their rows and cards (5c-1). */
+    val downloadedItems: StateFlow<Set<String>> = downloads.completeItems
+        .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000), emptySet())
 
     /** Pinned folders per account key (Phase 4b): the folder pages put them on top and mark them. */
     val pins: StateFlow<Map<String, List<org.tegro.yamp.data.folders.PinnedFolder>>> = folderPins.pins

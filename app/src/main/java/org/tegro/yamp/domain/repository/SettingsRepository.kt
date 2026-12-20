@@ -83,6 +83,13 @@ interface SettingsRepository {
     suspend fun autoDownloadFor(account: String): Boolean =
         accountAutoDownloads.first()[accountAutoDownloadKey(account)] ?: autoDownloadLikedTracks.first()
 
+    /**
+     * The favourites groups of the Albums / Artists / Playlists pages that are folded (5c-1), by [groupFoldKey] without the prefix
+     * (`<account>|<kind>|<group>`); a group not in the set is expanded, which is the default. Kept across restarts.
+     */
+    val foldedGroups: Flow<Set<String>> get() = kotlinx.coroutines.flow.flowOf(emptySet())
+    suspend fun setGroupFolded(account: String, kind: String, group: String, folded: Boolean) {}
+
     /** What plays by itself when the app starts. */
     val startMusic: Flow<StartMusic>
     suspend fun setStartMusic(value: StartMusic)
@@ -204,6 +211,9 @@ interface SettingsRepository {
 
         /** The key of one per-account "economy" flag, beside [accountQualityKey] (absent: not economy). */
         fun accountEconomyKey(account: String, metered: Boolean) = accountQualityKey(account, metered) + "|economy"
+
+        /** The key of one folded group: the account, the page kind (`BrowseKind` name) and the group (`favourites` / `all`). */
+        fun groupFoldKey(account: String, kind: String, group: String) = "$account|$kind|$group"
 
         /** The key of one account's auto-download choice. */
         fun accountAutoDownloadKey(account: String) = "autodl|$account"

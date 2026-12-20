@@ -57,7 +57,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.tegro.yamp.R
+import org.tegro.yamp.data.cache.Downloads
 import org.tegro.yamp.data.folders.PinnedFolder
+import org.tegro.yamp.presentation.media.itemCardOverlay
+import org.tegro.yamp.presentation.media.itemDownloaded
+import org.tegro.yamp.presentation.media.itemRowTrailing
 import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.media.Folder
 import org.tegro.yamp.domain.media.FolderLevel
@@ -188,6 +192,8 @@ fun FolderPageScreen(
                 placeholder = Icons.Rounded.Folder,
                 width = layout.cardWidth,
                 art = { FolderArt(f.title, f.cover?.key, layout.cardWidth, radius = 16.dp) },
+                // A folder downloaded whole carries the badge at its plate's top-left corner (5c-1)
+                overlay = itemCardOverlay(itemDownloaded(page.account, Downloads.FOLDER, f.ref), null, layout.cardWidth, round = false),
                 onClick = { folderActions.onOpen(page.child(f.ref.id, f.title, f.cover?.key)) },
                 onLongClick = hold(f)
             )
@@ -207,6 +213,8 @@ fun FolderPageScreen(
             // A local volume at the root has its plate (canvas `LoVolRow`); a folder of an absent volume is dimmed (D96)
             art = { if (volumeId != null) VolumeArt(volumeId, f.title, 48.dp) else FolderArt(f.title, f.cover?.key, 48.dp) },
             subtitleContent = { FolderSubtitle(f, pinned, absent) },
+            // A folder downloaded whole shows the badge before its play button (5c-1)
+            trailing = itemRowTrailing(itemDownloaded(page.account, Downloads.FOLDER, f.ref), null),
             onPlay = { if (!absent) folderActions.onPlay(page.account, f.ref.id, false) }, playLabel = playFolderCd,
             onClick = { folderActions.onOpen(page.child(f.ref.id, f.title, f.cover?.key)) },
             onLongClick = hold(f)

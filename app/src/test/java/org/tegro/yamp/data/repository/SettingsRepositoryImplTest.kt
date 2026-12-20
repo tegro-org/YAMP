@@ -110,4 +110,33 @@ class SettingsRepositoryImplTest {
         assertFalse("road_reserve_mb" in repository.allSettings.first())
         assertTrue(context.dataStore.data.first()[booleanPreferencesKey("playback_cache_migrated")] == true)
     }
+
+    @Test
+    fun aFoldedFavouritesGroupIsKeptPerAccountPageKindAndGroupAcrossARestart() = runBlocking {
+        assertEquals(emptySet<String>(), repository.foldedGroups.first())
+
+        repository.setGroupFolded("jellyfin:srv1:u1", "ALBUMS", "all", true)
+        repository.setGroupFolded("jellyfin:srv1:u1", "ARTISTS", "favourites", true)
+        repository.setGroupFolded("yandex:301", "PLAYLISTS", "all", true)
+
+        // A restart: a new repository over the same store
+        val restarted = SettingsRepositoryImpl(context)
+        assertEquals(
+            setOf("jellyfin:srv1:u1|ALBUMS|all", "jellyfin:srv1:u1|ARTISTS|favourites", "yandex:301|PLAYLISTS|all"),
+            restarted.foldedGroups.first()
+        )
+        assertEquals(
+            "jellyfin:srv1:u1|ALBUMS|all", SettingsRepository.groupFoldKey("jellyfin:srv1:u1", "ALBUMS", "all")
+        )
+    }
+
+    @Test
+    fun aGroupOpenedAgainLeavesNoTraceAndTheOthersStayFolded() = runBlocking {
+        repository.setGroupFolded("jellyfin:srv1:u1", "ALBUMS", "all", true)
+        repository.setGroupFolded("jellyfin:srv1:u1", "ALBUMS", "favourites", true)
+        repository.setGroupFolded("jellyfin:srv1:u1", "ALBUMS", "all", false)
+
+        assertEquals(setOf("jellyfin:srv1:u1|ALBUMS|favourites"), repository.foldedGroups.first())
+        assertFalse(context.dataStore.data.first().asMap().keys.any { it.name == "fold|jellyfin:srv1:u1|ALBUMS|all" })
+    }
 }

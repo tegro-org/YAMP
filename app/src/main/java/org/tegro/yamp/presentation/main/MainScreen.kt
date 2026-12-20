@@ -491,11 +491,14 @@ fun MainScreen(
                             }
                         }
                     }
+                    // The Music tab's dot while files are fetched or wait (5c-1): a Boolean, so the page does not redraw with the progress
+                    val downloadDot by viewModel.downloadDot.collectAsStateWithLifecycle()
                     if (isLandscape) {
                         DockScrim(Modifier.align(Alignment.BottomStart), tabsOnly = !showMini)
                         FloatingGlassDock(
                             currentRoute = currentTab.route,
                             onNavigate = navigate,
+                            downloadDot = downloadDot,
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .windowInsetsPadding(sideInsets)
@@ -516,7 +519,7 @@ fun MainScreen(
                                 mini()
                                 Spacer(modifier = Modifier.height(10.dp))
                             }
-                            FloatingGlassBottomBar(currentRoute = currentTab.route, onNavigate = navigate)
+                            FloatingGlassBottomBar(currentRoute = currentTab.route, onNavigate = navigate, downloadDot = downloadDot)
                         }
                     }
                 }

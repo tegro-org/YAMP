@@ -288,9 +288,8 @@ internal fun LibraryTab(
     val historyState by historyVm.state.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     val loadFailed by viewModel.libraryLoadFailed.collectAsStateWithLifecycle()
-    val downloadState by viewModel.downloadAllState.collectAsStateWithLifecycle()
+    val downloadStatus by viewModel.downloadStatus.collectAsStateWithLifecycle()
     val downloadedTrackIds by viewModel.downloadedTrackIds.collectAsStateWithLifecycle()
-    val downloadProgress by viewModel.downloadProgress.collectAsStateWithLifecycle()
     val settingsState by settingsVm.state.collectAsStateWithLifecycle()
     val accountName by accountVm.accountName.collectAsStateWithLifecycle()
     val contextAccount by accountVm.contextAccount.collectAsStateWithLifecycle()
@@ -384,14 +383,14 @@ internal fun LibraryTab(
         controlsOnLeft = viewModel.steeringWheelOnLeft.collectAsStateWithLifecycle().value,
         isLoading = isLoading,
         loadFailed = loadFailed,
-        downloadState = downloadState,
+        downloadStatus = downloadStatus,
         downloadedTrackIds = downloadedTrackIds,
-        downloadProgress = downloadProgress,
         onTrackClick = { id -> viewModel.playTrack(id, tracks, PlaylistSource.LIBRARY) },
         onPlayAllClick = { viewModel.playAllLikedTracks() },
         onShuffleClick = { viewModel.shuffleLikedTracks() },
         onDownloadAllClick = { downloadsVm.downloadAll(downloadAllTitle) },
-        onCancelDownload = { downloadsVm.cancelAllLikes() },
+        onCancelDownload = viewModel::stopDownloads,
+        onDismissDownloadFailure = viewModel::dismissDownloadFailure,
         settings = settings,
         settingsActions = settingsActions,
         onRefresh = { jellyfinVm.refresh(); viewModel.loadLikedTracks(); viewModel.pullDownloads() },

@@ -23,8 +23,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Radio
@@ -46,6 +48,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Dp
@@ -93,7 +97,9 @@ fun FloatingGlassBottomBar(
     currentRoute: String,
     onNavigate: (MainTab) -> Unit,
     modifier: Modifier = Modifier,
-    fixedTabHeight: Dp? = null
+    fixedTabHeight: Dp? = null,
+    /** Files are being fetched or wait: the Music tab's icon wears the download dot (5c-1). */
+    downloadDot: Boolean = false
 ) {
     val windowSize = org.tegro.yamp.utils.currentWindowSizeDp()
     val scaleFactor = if (fixedTabHeight != null) 1f else (windowSize.widthDp / 400f).coerceIn(0.9f, 1.2f)
@@ -125,6 +131,7 @@ fun FloatingGlassBottomBar(
                         selected = tab.route == currentRoute,
                         scaleFactor = scaleFactor,
                         modifier = Modifier.weight(1f).height(tabHeight),
+                        dot = downloadDot && tab == MainTab.LIBRARY,
                         onClick = { onNavigate(tab) }
                     )
                 }
@@ -143,6 +150,7 @@ fun FloatingGlassDock(
     currentRoute: String,
     onNavigate: (MainTab) -> Unit,
     modifier: Modifier = Modifier,
+    downloadDot: Boolean = false,
     player: @Composable () -> Unit
 ) {
     val widthDp = org.tegro.yamp.utils.currentWindowSizeDp().widthDp
@@ -155,7 +163,8 @@ fun FloatingGlassDock(
             currentRoute = currentRoute,
             onNavigate = onNavigate,
             modifier = Modifier.width(dockTabsWidth(widthDp).dp),
-            fixedTabHeight = DockHeight - 10.dp
+            fixedTabHeight = DockHeight - 10.dp,
+            downloadDot = downloadDot
         )
         Box(Modifier.weight(1f)) { player() }
     }
@@ -211,7 +220,7 @@ private val DockGap = 12.dp
 val DockClearance = DockHeight + DockBottomGap + 12.dp
 
 @Composable
-private fun TabItem(tab: MainTab, selected: Boolean, scaleFactor: Float, modifier: Modifier, onClick: () -> Unit) {
+private fun TabItem(tab: MainTab, selected: Boolean, scaleFactor: Float, modifier: Modifier, dot: Boolean = false, onClick: () -> Unit) {
     val iconColor by animateColorAsState(
         if (selected) HiFi.Accent else Color.White.copy(alpha = 0.86f),
         HiFiMotion.standard(),
@@ -228,7 +237,10 @@ private fun TabItem(tab: MainTab, selected: Boolean, scaleFactor: Float, modifie
         val plainHome = tab == MainTab.HOME && !LocalWaveTab.current
         val title = stringResource(if (plainHome) R.string.tab_home else tab.title)
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(imageVector = if (plainHome) Icons.Rounded.Home else tab.icon, contentDescription = title, tint = iconColor, modifier = Modifier.size(iconSize))
+            Box {
+                Icon(imageVector = if (plainHome) Icons.Rounded.Home else tab.icon, contentDescription = title, tint = iconColor, modifier = Modifier.size(iconSize))
+                if (dot) DownloadDot(Modifier.align(Alignment.TopEnd).offset(x = DotShiftX, y = DotShiftY))
+            }
             Spacer(Modifier.height(2.dp))
             Text(
                 text = title,
@@ -239,6 +251,30 @@ private fun TabItem(tab: MainTab, selected: Boolean, scaleFactor: Float, modifie
                 // The icon already announces the tab; don't read the label twice
                 modifier = Modifier.clearAndSetSemantics {}
             )
+        }
+    }
+}
+
+private val DotShiftX = 9.dp
+private val DotShiftY = (-6).dp
+
+/**
+ * The download dot (5c-1, canvas `p5c-banner`): a static 16 dp warning-yellow circle with a down arrow, ringed in the ground colour so it
+ * reads on the bar; no animation (cheap on a head unit). Shown while files are being fetched or wait, never for a failed run.
+ */
+@Composable
+internal fun DownloadDot(modifier: Modifier = Modifier) {
+    val description = stringResource(R.string.download_dot_cd)
+    Box(
+        modifier
+            .size(19.dp)
+            .clip(CircleShape)
+            .background(HiFi.Ground)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center
+    ) {
+        Box(Modifier.size(16.dp).clip(CircleShape).background(HiFi.Warning), contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.ArrowDownward, contentDescription = null, tint = Color(0xFF1A1204), modifier = Modifier.size(11.dp))
         }
     }
 }
