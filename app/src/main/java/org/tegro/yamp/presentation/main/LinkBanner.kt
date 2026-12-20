@@ -1,0 +1,125 @@
+package org.tegro.yamp.presentation.main
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.scan
+import kotlinx.coroutines.flow.stateIn
+import org.tegro.yamp.data.player.LinkProblem
+import org.tegro.yamp.data.queue.ActiveQueue
+import org.tegro.yamp.domain.account.Provider
+import org.tegro.yamp.domain.media.Track
+import org.tegro.yamp.domain.queue.QueuePolicy
+import org.tegro.yamp.domain.queue.service
+
+/**
+ * What the «no network» banner says (docs/link-banner-offline-aware.md): nothing, or why the music cannot go on without a link.
+ */
+enum class LinkBannerState {
+    Hidden,
+
+    /** The playing track is not available offline. */
+    ThisTrack,
+
+    /** The playing one is; the next one of the queue is not. */
+    NextTrack,
+
+    /** The network is there, the queue's server does not answer. */
+    Server
+}
+
+/** Where a closed banner was closed: the queue it was closed for and the network episode ([epoch] counts presence changes). */
+data class BannerStamp(val queueId: Long?, val epoch: Int)
+
+/**
+ * The banner's state (the rule, pure). It shows only while there is a [problem] and the music cannot go on without a link: the playing
+ * track, or the [next] one of the queue (null: none known, only the playing one counts), is not [available] offline. This device never
+ * needs it. A [dismissed] stamp equal to [now] keeps it closed: the user closed it for this queue in this network episode.
+ */
+fun linkBannerState(
+    problem: LinkProblem?,
+    current: Track?,
+    next: Track?,
+    available: (Track) -> Boolean,
+    dismissed: BannerStamp?,
+    now: BannerStamp
+): LinkBannerState {
+    if (problem == null || current == null) return LinkBannerState.Hidden
+    if (dismissed != null && dismissed == now) return LinkBannerState.Hidden
+    if (current.ref.service == Provider.LOCAL) return LinkBannerState.Hidden
+    val currentOk = available(current)
+    val nextOk = next == null || available(next)
+    return when {
+        currentOk && nextOk -> LinkBannerState.Hidden
+        problem.network -> LinkBannerState.Server
+        !currentOk -> LinkBannerState.ThisTrack
+        else -> LinkBannerState.NextTrack
+    }
+}
+
+/**
+ * The track that plays after the cursor of [queue] when the current one ends by itself, the same step the player takes
+ * ([QueuePolicy.next]); null when the queue has none yet (a wave or radio that asks its source for more, the end of a queue that does not repeat).
+ */
+fun nextTrackOf(queue: ActiveQueue?): Track? {
+    queue ?: return null
+    if (queue.cursorIndex !in 0 until queue.size) return null
+    val step = QueuePolicy.next(queue.cursorIndex, queue.size, queue.queue.kind, queue.queue.repeat, manual = false)
+    return (step as? QueuePolicy.Advance.To)?.let { queue.tracks.getOrNull(it.index) }
+}
+
+/**
+ * The banner's holder (the main view model owns one): [state] for the screen, computed off the main thread from memory only, and [dismiss]
+ * for the ✕. The dismissal is in memory, never saved; it holds for the queue and the network episode it was made in and is forgotten when
+ * either changes (another queue, or the network appearing or disappearing).
+ */
+class LinkBannerModel(
+    scope: CoroutineScope,
+    problem: Flow<LinkProblem?>,
+    current: Flow<Track?>,
+    queue: Flow<ActiveQueue?>,
+    networkPresent: Flow<Boolean>,
+    private val available: (Track) -> Boolean,
+    /** Emits when what [available] says may have changed. */
+    availabilityMoved: Flow<*>,
+    context: kotlin.coroutines.CoroutineContext = Dispatchers.Default
+) {
+    private val next: Flow<Track?> = queue.map(::nextTrackOf).distinctUntilChanged()
+
+    /** Counts the network's presence changes; the first value of the flow is the first episode. */
+    private val epoch: StateFlow<Int> = networkPresent.distinctUntilChanged().scan(0) { n, _ -> n + 1 }
+        .stateIn(scope, SharingStarted.Eagerly, 0)
+
+    private val queueId: StateFlow<Long?> = queue.map { it?.queue?.id }.distinctUntilChanged()
+        .stateIn(scope, SharingStarted.Eagerly, null)
+
+    private val dismissed = MutableStateFlow<BannerStamp?>(null)
+
+    private val stamp: Flow<BannerStamp> = combine(queueId, epoch, ::BannerStamp).distinctUntilChanged()
+
+    init {
+        // Another queue or another network episode: the earlier ✕ is spent (it does not come back with the old queue either)
+        stamp.onEach { now -> if (dismissed.value != null && dismissed.value != now) dismissed.value = null }.launchIn(scope)
+    }
+
+    val state: StateFlow<LinkBannerState> = combine(
+        problem, current, combine(next, stamp, ::Pair), dismissed, availabilityMoved.map { }.onStart { emit(Unit) }
+    ) { p, cur, (following, now), gone, _ ->
+        linkBannerState(p, cur, following, available, gone, now)
+    }.distinctUntilChanged().flowOn(context).stateIn(scope, SharingStarted.Eagerly, LinkBannerState.Hidden)
+
+    /** The ✕: hidden for the current queue until it changes or the network does. */
+    fun dismiss() {
+        dismissed.value = BannerStamp(queueId.value, epoch.value)
+    }
+}

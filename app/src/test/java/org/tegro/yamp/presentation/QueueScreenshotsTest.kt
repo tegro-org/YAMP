@@ -709,7 +709,7 @@ class QueueScreenshotsTest {
                 org.tegro.yamp.presentation.hifi.HiFiSnackbar(context.getString(org.tegro.yamp.R.string.msg_offline_mix_playing, "Home Media"))
                 org.tegro.yamp.presentation.hifi.HiFiSnackbar(context.getString(org.tegro.yamp.R.string.msg_offline_mix_empty))
                 org.tegro.yamp.presentation.main.components.LinkProblemBanner(
-                    problem = org.tegro.yamp.data.player.LinkProblem(network = true), onRetry = {}, onOffline = {},
+                    state = org.tegro.yamp.presentation.main.LinkBannerState.Server, onRetry = {}, onOffline = {}, onDismiss = {},
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
             }

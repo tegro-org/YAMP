@@ -614,4 +614,7 @@
     <string name="downloaded_favourites_all_title">Избранное</string>
     <string name="downloaded_item_tracks">%1$s · %2$s</string>
     <string name="car_downloaded_songs">Треки</string>
+    <string name="link_problem_this_track">Нет сети — этот трек недоступен офлайн</string>
+    <string name="link_problem_next_track">Нет сети — следующий трек недоступен офлайн</string>
+    <string name="link_banner_dismiss">Закрыть</string>
 </resources>

@@ -56,6 +56,7 @@ class MainViewModel @Inject constructor(
     private val downloadTriggers: DownloadTriggers,
     private val itemDownloads: ItemDownloads,
     networkMonitor: org.tegro.yamp.data.network.NetworkMonitor,
+    offlineAvailability: org.tegro.yamp.data.download.OfflineAvailability,
     private val reactions: org.tegro.yamp.data.player.TrackReactions,
     private val playRequests: PlayRequests,
     private val plusGate: org.tegro.yamp.data.account.PlusGate,
@@ -154,8 +155,17 @@ class MainViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, SettingsRepository.DEFAULT_STEERING_WHEEL_ON_LEFT)
     val linkState = playbackController.linkState
 
-    /** Why the music cannot go on (network / server), for the banner; null when it can. */
-    val linkProblem = playbackController.linkProblem
+    /**
+     * The «no network» banner: shown only when the playing or the next track of the queue is not available offline (or the server is
+     * silent while the network is there), closed by the ✕ for this queue and this network episode. Memory only, off the main thread.
+     */
+    private val linkBannerModel = LinkBannerModel(
+        viewModelScope, playbackController.linkProblem, playbackController.currentTrack, playbackController.activeQueue,
+        networkMonitor.isConnectedFlow, offlineAvailability::isAvailable, offlineAvailability.moved
+    )
+    val linkBanner: StateFlow<LinkBannerState> get() = linkBannerModel.state
+
+    fun dismissLinkBanner() = linkBannerModel.dismiss()
 
     // endregion
 

@@ -327,7 +327,6 @@
     </plurals>
     <string name="state_error_title">Не удалось загрузить</string>
     <string name="state_error_message">Проверьте подключение. Как только сеть появится, приложение повторит само.</string>
-    <string name="link_problem_network">Нет сети — музыка идёт из скачанного</string>
 <string name="link_problem_server">Сервер не отвечает</string>
 <string name="link_problem_retry">Повторить</string>
 <string name="state_retry">Повторить</string>
@@ -1029,4 +1028,7 @@
     <string name="downloaded_favourites_all_title">Favourites</string>
     <string name="downloaded_item_tracks">%1$s · %2$s</string>
     <string name="car_downloaded_songs">Songs</string>
+    <string name="link_problem_this_track">No network — this track is not available offline</string>
+    <string name="link_problem_next_track">No network — the next track is not available offline</string>
+    <string name="link_banner_dismiss">Close</string>
 </resources>

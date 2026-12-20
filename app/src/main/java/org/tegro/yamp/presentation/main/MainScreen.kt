@@ -89,7 +89,7 @@ import org.tegro.yamp.presentation.queues.QueueSwitcherHost
 import org.tegro.yamp.presentation.queues.QueueSwitcherLauncher
 import org.tegro.yamp.presentation.queues.QueueSwitcherViewModel
 import org.tegro.yamp.presentation.main.components.MainTab
-import org.tegro.yamp.presentation.main.components.LinkProblemBanner
+import org.tegro.yamp.presentation.main.components.LinkBannerOverlay
 import org.tegro.yamp.presentation.main.components.MiniPlayer
 import org.tegro.yamp.presentation.main.components.TrackMenuLauncher
 import org.tegro.yamp.presentation.player.FullScreenPlayer
@@ -151,7 +151,7 @@ fun MainScreen(
     val favoriteStationIds by radioVm.favoriteStationIds.collectAsStateWithLifecycle()
     val streamQuality by viewModel.streamQuality.collectAsStateWithLifecycle()
     val linkState by viewModel.linkState.collectAsStateWithLifecycle()
-    val linkProblem by viewModel.linkProblem.collectAsStateWithLifecycle()
+    val linkBanner by viewModel.linkBanner.collectAsStateWithLifecycle()
     // The downloaded badge and the offline grey of every track row, from in-memory sets (5a-6)
     val marksVm: TrackMarksViewModel = hiltViewModel()
     val markedDownloads by marksVm.marks.downloaded.collectAsStateWithLifecycle()
@@ -569,18 +569,15 @@ fun MainScreen(
                     }
                 }
 
-                // A queue that cannot go on (no network, or its server silent): a sticky banner with the two choices
-                linkProblem?.let { problem ->
-                    LinkProblemBanner(
-                        problem = problem,
-                        onRetry = { viewModel.retryPlay() },
-                        onOffline = { viewModel.playOfflineMix() },
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .navigationBarsPadding()
-                            .padding(start = 16.dp, end = 16.dp, bottom = 104.dp)
-                    )
-                }
+                // A queue that cannot go on without a link (the playing or the next track is not available offline, or its server is
+                // silent): a sticky banner, bottom while the player is closed, top while it is open; the ✕ closes it for this queue
+                LinkBannerOverlay(
+                    state = linkBanner,
+                    playerOpen = isPlayerExpanded,
+                    onRetry = { viewModel.retryPlay() },
+                    onOffline = { viewModel.playOfflineMix() },
+                    onDismiss = { viewModel.dismissLinkBanner() }
+                )
 
                 // Playback and playlist errors ("no connection", "station unavailable"), above the mini-player
                 val lifecycleOwner = LocalLifecycleOwner.current
