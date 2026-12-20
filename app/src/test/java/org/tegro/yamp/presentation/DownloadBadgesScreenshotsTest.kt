@@ -118,7 +118,7 @@ class DownloadBadgesScreenshotsTest {
     private val jellyfin = AccountId.jellyfin("srv1", "u1")
     private val server = "jellyfin@srv1"
     private val actions = CatalogActions(
-        onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> }
+        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> }
     )
 
     private fun album(id: String, title: String, artist: String) =
@@ -146,8 +146,10 @@ class DownloadBadgesScreenshotsTest {
 
     private fun fold(kind: BrowseKind, vararg groups: String) = groups.map { SettingsRepository.groupFoldKey(jellyfin.value, kind.name, it) }.toSet()
 
-    private fun browse(state: CatalogPageState, downloaded: Set<String>, mode: ViewMode = ViewMode.LIST, folded: Set<String> = emptySet()) = show(downloaded) {
-        CatalogPageScreen(state, null, false, emptySet(), 0.dp, actions, viewMode = mode, foldedGroups = folded)
+    private fun browse(state: CatalogPageState, downloaded: Set<String>, mode: ViewMode = ViewMode.LIST, folded: Set<String> = emptySet()) {
+        // The badge set goes in through the page's own parameter, as MainScreen passes it
+        val items = mutableStateOf(downloaded)
+        show(downloaded) { CatalogPageScreen(state, null, false, emptySet(), 0.dp, actions, downloadedItems = items, foldedGroups = folded, viewMode = mode) }
     }
 
     @Test

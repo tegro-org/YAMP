@@ -1,5 +1,6 @@
 package org.tegro.yamp.presentation.likes
 
+import org.tegro.yamp.presentation.NoDownloadedItems
 import android.app.Application
 import android.content.Context
 import androidx.compose.runtime.Composable
@@ -83,7 +84,7 @@ class PageAccountScreensTest {
     private val album = Album(MediaRef(MediaRef.PROVIDER_YANDEX, "album", "5"), "Record", emptyList(), cover = null, year = null, trackCount = 1, tracks = listOf(track))
 
     private val actions = CatalogActions(
-        onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> },
+        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> },
         onToggleLike = { t, account -> hearts += t.ref.id to account }
     )
 
@@ -93,7 +94,7 @@ class PageAccountScreensTest {
 
     @Test
     fun anAlbumPagesHeartAndMenusAreThePagesAccounts() {
-        show { CatalogPageScreen(CatalogPageState(CatalogPage.Album("5", "Record", b), album = album, isLoading = false), null, false, emptySet(), 0.dp, actions) }
+        show { CatalogPageScreen(CatalogPageState(CatalogPage.Album("5", "Record", b), album = album, isLoading = false), null, false, emptySet(), 0.dp, actions, downloadedItems = NoDownloadedItems, foldedGroups = emptySet()) }
         heart()
         trackMenu()
         compose.onNodeWithContentDescription(context.getString(R.string.cd_media_menu)).performClick()
@@ -108,7 +109,7 @@ class PageAccountScreensTest {
         val artist = org.tegro.yamp.presentation.catalog.ArtistPage(
             Artist(MediaRef(MediaRef.PROVIDER_YANDEX, "artist", "7"), "Band", cover = null), listOf(track), emptyList()
         )
-        show { CatalogPageScreen(CatalogPageState(CatalogPage.Artist("7", "Band", a), artist = artist, isLoading = false), null, false, emptySet(), 0.dp, actions) }
+        show { CatalogPageScreen(CatalogPageState(CatalogPage.Artist("7", "Band", a), artist = artist, isLoading = false), null, false, emptySet(), 0.dp, actions, downloadedItems = NoDownloadedItems, foldedGroups = emptySet()) }
         heart()
         trackMenu()
         compose.waitForIdle()

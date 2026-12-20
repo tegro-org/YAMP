@@ -90,7 +90,7 @@ class PlaylistGroupsScreenshotsTest {
     private val device = AccountId.local()
     private val yandex = AccountId.yandex("301")
     private val actions = CatalogActions(
-        onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> },
+        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> },
         playlistOps = { PlaylistOp.entries.toSet() }
     )
 
@@ -116,7 +116,7 @@ class PlaylistGroupsScreenshotsTest {
     )
 
     private fun screen(state: CatalogPageState, mode: ViewMode = ViewMode.LIST) = show {
-        CatalogPageScreen(state, null, false, emptySet(), 0.dp, actions, accountTags = tags.filter { it.key == state.page.account?.value }, viewMode = mode)
+        CatalogPageScreen(state, null, false, emptySet(), 0.dp, actions, downloadedItems = NoDownloadedItems, foldedGroups = emptySet(), accountTags = tags.filter { it.key == state.page.account?.value }, viewMode = mode)
     }
 
     private val jfPage get() = page(jellyfin, jfLists(), BrowseGroups(favourites = 2, all = 4), "Home Media")

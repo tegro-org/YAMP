@@ -87,7 +87,7 @@ class JellyfinLibraryScreenshotsTest {
     private val server = "jellyfin@srv1"
     private val lumen = ArtistBrief(MediaRef(server, "artist", "ar1"), "Lumen Lane")
     private val actions = CatalogActions(
-        onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> }
+        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> }
     )
 
     private fun album(id: String, title: String, artist: String, year: Int) =
@@ -165,7 +165,7 @@ class JellyfinLibraryScreenshotsTest {
 
     @Test
     fun browseAlbums() {
-        show { CatalogPageScreen(browse(BrowseKind.ALBUMS, "Albums", albums.map(BrowseItem::OfAlbum)), null, false, emptySet(), 0.dp, actions) }
+        show { CatalogPageScreen(browse(BrowseKind.ALBUMS, "Albums", albums.map(BrowseItem::OfAlbum)), null, false, emptySet(), 0.dp, actions, downloadedItems = NoDownloadedItems, foldedGroups = emptySet()) }
         snap("jellyfin_browse_albums")
     }
 
@@ -173,7 +173,7 @@ class JellyfinLibraryScreenshotsTest {
     @Test
     @Config(qualifiers = "w915dp-h412dp-land-xhdpi")
     fun browseAlbumsLandscape() {
-        show { CatalogPageScreen(browse(BrowseKind.ALBUMS, "Albums", albums.map(BrowseItem::OfAlbum)), null, false, emptySet(), 0.dp, actions) }
+        show { CatalogPageScreen(browse(BrowseKind.ALBUMS, "Albums", albums.map(BrowseItem::OfAlbum)), null, false, emptySet(), 0.dp, actions, downloadedItems = NoDownloadedItems, foldedGroups = emptySet()) }
         snap("jellyfin_browse_albums_land")
     }
 
@@ -181,14 +181,14 @@ class JellyfinLibraryScreenshotsTest {
     @Test
     @Config(qualifiers = "w1280dp-h720dp-land-mdpi")
     fun browseAlbumsHeadUnit() {
-        show { CatalogPageScreen(browse(BrowseKind.ALBUMS, "Albums", albums.map(BrowseItem::OfAlbum)), null, false, emptySet(), 0.dp, actions) }
+        show { CatalogPageScreen(browse(BrowseKind.ALBUMS, "Albums", albums.map(BrowseItem::OfAlbum)), null, false, emptySet(), 0.dp, actions, downloadedItems = NoDownloadedItems, foldedGroups = emptySet()) }
         snap("jellyfin_browse_albums_head")
     }
 
     /** S4 · the same albums in Grid: cards with centred captions. */
     @Test
     fun browseAlbumsGrid() {
-        show { CatalogPageScreen(browse(BrowseKind.ALBUMS, "Albums", albums.map(BrowseItem::OfAlbum)), null, false, emptySet(), 0.dp, actions, viewMode = org.tegro.yamp.domain.model.ViewMode.GRID) }
+        show { CatalogPageScreen(browse(BrowseKind.ALBUMS, "Albums", albums.map(BrowseItem::OfAlbum)), null, false, emptySet(), 0.dp, actions, downloadedItems = NoDownloadedItems, foldedGroups = emptySet(), viewMode = org.tegro.yamp.domain.model.ViewMode.GRID) }
         snap("jellyfin_browse_albums_grid")
     }
 
@@ -196,7 +196,7 @@ class JellyfinLibraryScreenshotsTest {
     @Test
     @Config(qualifiers = "w1280dp-h720dp-land-mdpi")
     fun browseAlbumsHeadUnitGrid() {
-        show { CatalogPageScreen(browse(BrowseKind.ALBUMS, "Albums", albums.map(BrowseItem::OfAlbum)), null, false, emptySet(), 0.dp, actions, viewMode = org.tegro.yamp.domain.model.ViewMode.GRID) }
+        show { CatalogPageScreen(browse(BrowseKind.ALBUMS, "Albums", albums.map(BrowseItem::OfAlbum)), null, false, emptySet(), 0.dp, actions, downloadedItems = NoDownloadedItems, foldedGroups = emptySet(), viewMode = org.tegro.yamp.domain.model.ViewMode.GRID) }
         snap("jellyfin_browse_albums_head_grid")
     }
 
@@ -204,7 +204,7 @@ class JellyfinLibraryScreenshotsTest {
     fun browseArtistsAndGenres() {
         val artists = listOf("Harbor Lights", "Lumen Lane", "North Fields", "The Quiet Coast")
             .mapIndexed { i, name -> BrowseItem.OfArtist(Artist(MediaRef(server, "artist", "ar$i"), name, cover = null)) }
-        show { CatalogPageScreen(browse(BrowseKind.ARTISTS, "Artists", artists), null, false, emptySet(), 0.dp, actions) }
+        show { CatalogPageScreen(browse(BrowseKind.ARTISTS, "Artists", artists), null, false, emptySet(), 0.dp, actions, downloadedItems = NoDownloadedItems, foldedGroups = emptySet()) }
         snap("jellyfin_browse_artists")
     }
 
@@ -212,7 +212,7 @@ class JellyfinLibraryScreenshotsTest {
     fun browseArtistsGrid() {
         val artists = listOf("Harbor Lights", "Lumen Lane", "North Fields", "The Quiet Coast")
             .mapIndexed { i, name -> BrowseItem.OfArtist(Artist(MediaRef(server, "artist", "ar$i"), name, cover = null)) }
-        show { CatalogPageScreen(browse(BrowseKind.ARTISTS, "Artists", artists), null, false, emptySet(), 0.dp, actions, viewMode = org.tegro.yamp.domain.model.ViewMode.GRID) }
+        show { CatalogPageScreen(browse(BrowseKind.ARTISTS, "Artists", artists), null, false, emptySet(), 0.dp, actions, downloadedItems = NoDownloadedItems, foldedGroups = emptySet(), viewMode = org.tegro.yamp.domain.model.ViewMode.GRID) }
         snap("jellyfin_browse_artists_grid")
     }
 
@@ -220,7 +220,7 @@ class JellyfinLibraryScreenshotsTest {
     fun browseGenres() {
         val genres = listOf("Ambient", "Celtic", "Electronica", "Folk", "Jazz")
             .mapIndexed { i, name -> BrowseItem.OfGenre(Genre(MediaRef(server, "genre", "g$i"), name, cover = null)) }
-        show { CatalogPageScreen(browse(BrowseKind.GENRES, "Genres", genres), null, false, emptySet(), 0.dp, actions) }
+        show { CatalogPageScreen(browse(BrowseKind.GENRES, "Genres", genres), null, false, emptySet(), 0.dp, actions, downloadedItems = NoDownloadedItems, foldedGroups = emptySet()) }
         snap("jellyfin_browse_genres")
     }
 
@@ -240,13 +240,13 @@ class JellyfinLibraryScreenshotsTest {
 
     @Test
     fun browseFavourites() {
-        show { CatalogPageScreen(favouritesState(), null, false, emptySet(), 0.dp, actions, downloadedTrackIds = saved) }
+        show { CatalogPageScreen(favouritesState(), null, false, emptySet(), 0.dp, actions, downloadedItems = NoDownloadedItems, foldedGroups = emptySet(), downloadedTrackIds = saved) }
         snap("jellyfin_favourites")
     }
 
     @Test
     fun browseFavouritesGrid() {
-        show { CatalogPageScreen(favouritesState(), null, false, emptySet(), 0.dp, actions, viewMode = org.tegro.yamp.domain.model.ViewMode.GRID, downloadedTrackIds = saved) }
+        show { CatalogPageScreen(favouritesState(), null, false, emptySet(), 0.dp, actions, downloadedItems = NoDownloadedItems, foldedGroups = emptySet(), viewMode = org.tegro.yamp.domain.model.ViewMode.GRID, downloadedTrackIds = saved) }
         snap("jellyfin_favourites_grid")
     }
 
@@ -254,19 +254,19 @@ class JellyfinLibraryScreenshotsTest {
     @Test
     @Config(qualifiers = "w915dp-h412dp-land-xhdpi")
     fun browseFavouritesLandscape() {
-        show { CatalogPageScreen(favouritesState(), null, false, emptySet(), 0.dp, actions, downloadedTrackIds = saved) }
+        show { CatalogPageScreen(favouritesState(), null, false, emptySet(), 0.dp, actions, downloadedItems = NoDownloadedItems, foldedGroups = emptySet(), downloadedTrackIds = saved) }
         snap("jellyfin_favourites_land")
     }
 
     @Test
     fun browsePlaylists() {
-        show { CatalogPageScreen(browse(BrowseKind.PLAYLISTS, "Playlists", playlists.map(BrowseItem::OfPlaylist)), null, false, emptySet(), 0.dp, actions) }
+        show { CatalogPageScreen(browse(BrowseKind.PLAYLISTS, "Playlists", playlists.map(BrowseItem::OfPlaylist)), null, false, emptySet(), 0.dp, actions, downloadedItems = NoDownloadedItems, foldedGroups = emptySet()) }
         snap("jellyfin_playlists")
     }
 
     @Test
     fun browsePlaylistsGrid() {
-        show { CatalogPageScreen(browse(BrowseKind.PLAYLISTS, "Playlists", playlists.map(BrowseItem::OfPlaylist)), null, false, emptySet(), 0.dp, actions, viewMode = org.tegro.yamp.domain.model.ViewMode.GRID) }
+        show { CatalogPageScreen(browse(BrowseKind.PLAYLISTS, "Playlists", playlists.map(BrowseItem::OfPlaylist)), null, false, emptySet(), 0.dp, actions, downloadedItems = NoDownloadedItems, foldedGroups = emptySet(), viewMode = org.tegro.yamp.domain.model.ViewMode.GRID) }
         snap("jellyfin_playlists_grid")
     }
 
@@ -282,7 +282,7 @@ class JellyfinLibraryScreenshotsTest {
         show {
             CatalogPageScreen(
                 CatalogPageState(CatalogPage.Album("a1", "Night Drive", account), album = nightDrive, isLoading = false, serverName = "Home Media"),
-                null, false, emptySet(), 0.dp, actions
+                null, false, emptySet(), 0.dp, actions, downloadedItems = NoDownloadedItems, foldedGroups = emptySet()
             )
         }
         snap("jellyfin_album_page")
@@ -293,7 +293,7 @@ class JellyfinLibraryScreenshotsTest {
         show {
             CatalogPageScreen(
                 CatalogPageState(CatalogPage.Album("a1", "Night Drive", account), album = nightDrive, isLoading = false, offline = true, serverName = "Home Media"),
-                null, false, emptySet(), 0.dp, actions
+                null, false, emptySet(), 0.dp, actions, downloadedItems = NoDownloadedItems, foldedGroups = emptySet()
             )
         }
         snap("jellyfin_page_offline")

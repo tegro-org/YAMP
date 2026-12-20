@@ -96,7 +96,7 @@ class OnePageScreenshotsTest {
     private val saved = setOf("0", "1", "2", "5")
 
     private val actions = CatalogActions(
-        onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> }
+        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> }
     )
 
     private fun page(kind: BrowseKind, title: String, account: AccountId) = CatalogPage.Browse(kind, title, account)
@@ -135,7 +135,7 @@ class OnePageScreenshotsTest {
 
     private fun showPage(state: CatalogPageState, viewMode: ViewMode = ViewMode.LIST, ids: Set<String> = saved) = show {
         CatalogPageScreen(
-            state, "0", true, liked, 0.dp, actions, accountTags = tags, viewMode = viewMode, downloadedTrackIds = ids
+            state, "0", true, liked, 0.dp, actions, downloadedItems = NoDownloadedItems, foldedGroups = emptySet(), accountTags = tags, viewMode = viewMode, downloadedTrackIds = ids
         )
     }
 
@@ -311,7 +311,7 @@ class OnePageScreenshotsTest {
         CompositionLocalProvider(
             LocalTrackMarks provides TrackMarkState(downloaded, offline = true, cacheTick = 0, inCache = { ref, _ -> ref.id in inCache })
         ) {
-            CatalogPageScreen(state, "0", false, liked, 0.dp, actions, accountTags = tags)
+            CatalogPageScreen(state, "0", false, liked, 0.dp, actions, downloadedItems = NoDownloadedItems, foldedGroups = emptySet(), accountTags = tags)
         }
     }
 

@@ -121,7 +121,7 @@ class YandexFavouriteScreenshotsTest {
     )
     private val liked = setOf(album.tracks[0].id)
     private val actions = CatalogActions(
-        onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> }
+        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> }
     )
 
     private val artistRef = MediaRef("yandex", "artist", "7")
@@ -144,7 +144,7 @@ class YandexFavouriteScreenshotsTest {
             CompositionLocalProvider(LocalItemHearts provides hearts()) {
                 CatalogPageScreen(
                     CatalogPageState(CatalogPage.Artist("7", "Кино", account), artist = artistPage, isLoading = false),
-                    null, false, liked, 0.dp, actions, accountTags = pageTags
+                    null, false, liked, 0.dp, actions, downloadedItems = NoDownloadedItems, foldedGroups = emptySet(), accountTags = pageTags
                 )
             }
         }

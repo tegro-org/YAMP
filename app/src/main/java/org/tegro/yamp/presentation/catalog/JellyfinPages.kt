@@ -115,8 +115,8 @@ fun BrowsePageScreen(
     /** The liked ids of the page's account. */
     likedTrackIds: Set<String> = emptySet(),
     downloadedTrackIds: Set<String> = emptySet(),
-    /** The folded favourites groups, `<account>|<kind>|<group>` (5c-1): a group not in it is expanded. */
-    foldedGroups: Set<String> = emptySet()
+    /** The folded favourites groups, `<account>|<kind>|<group>` (5c-1): a group not in it is expanded. Required: no default hides an unwired page. */
+    foldedGroups: Set<String>
 ) {
     val page = state.page as CatalogPage.Browse
     val back = rememberPredictiveBack(enabled = true, onBack = actions.onBack)

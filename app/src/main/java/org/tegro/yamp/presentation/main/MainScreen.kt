@@ -293,6 +293,7 @@ fun MainScreen(
             onOpen = { catalogVm.open(it) },
             onLoadMore = { catalogVm.loadMore() },
             onToggleLike = { track, account -> viewModel.toggleLike(track, account) },
+            onSetGroupFolded = { account, kind, group, folded -> viewModel.setGroupFolded(account.value, kind, group, folded) },
             onAddToEnd = viewModel::addToEnd,
             playlistOps = playlistsVm::supports,
             playlistEditable = playlistsVm::canEdit,
@@ -410,6 +411,9 @@ fun MainScreen(
                         if (catalogTop != null) {
                             // Read here: a file saved recomposes the page, not the whole app
                             val downloadedIds by catalogVm.downloadedIds.collectAsStateWithLifecycle()
+                            // The badge set stays a State (the rows read it) and the folded groups are read here too: only the page redraws
+                            val downloadedItems = catalogVm.downloadedItems.collectAsStateWithLifecycle()
+                            val foldedGroups by viewModel.foldedGroups.collectAsStateWithLifecycle()
                             val pageScreen: @Composable () -> Unit = {
                                 CatalogPageScreen(
                                     state = catalogTop,
@@ -418,6 +422,8 @@ fun MainScreen(
                                     likedTrackIds = likedIn(catalogTop.page.account),
                                     contentBottom = contentBottom,
                                     actions = catalogActions,
+                                    downloadedItems = downloadedItems,
+                                    foldedGroups = foldedGroups,
                                     folderPins = folderPins,
                                     accountTags = allAccountTags,
                                     folderActions = folderActions,

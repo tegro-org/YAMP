@@ -1,5 +1,6 @@
 package org.tegro.yamp.presentation.likes
 
+import org.tegro.yamp.presentation.NoDownloadedItems
 import android.app.Application
 import android.content.Context
 import androidx.compose.runtime.Composable
@@ -63,7 +64,7 @@ class ItemHeartsScreensTest {
     private val song = Track(TrackRef.of("jellyfin@srv", "t1"), "Song", emptyList(), album = null, durationMs = null, cover = null, explicit = false)
     private val album = Album(albumRef, "Record", emptyList(), cover = null, year = null, trackCount = 1, tracks = listOf(song))
     private val actions = CatalogActions(
-        onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> }
+        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> }
     )
 
     private val add get() = context.getString(R.string.fav_add)
@@ -79,7 +80,7 @@ class ItemHeartsScreensTest {
     private fun albumPage(account: AccountId? = jellyfin, ref: MediaRef = albumRef) = @Composable {
         CatalogPageScreen(
             CatalogPageState(CatalogPage.Album(ref.id, "Record", account), album = album.copy(ref = ref), isLoading = false),
-            null, false, emptySet(), 0.dp, actions
+            null, false, emptySet(), 0.dp, actions, downloadedItems = NoDownloadedItems, foldedGroups = emptySet()
         )
     }
 
@@ -142,7 +143,7 @@ class ItemHeartsScreensTest {
         val hearts = FakeItemHearts(setOf(FavKind.ARTIST))
         val artist = ArtistPage(artist = Artist(artistRef, "Lumen Lane", null), popularTracks = listOf(song), albums = emptyList())
         show(hearts) {
-            CatalogPageScreen(CatalogPageState(CatalogPage.Artist("ar", "Lumen Lane", jellyfin), artist = artist, isLoading = false), null, false, emptySet(), 0.dp, actions)
+            CatalogPageScreen(CatalogPageState(CatalogPage.Artist("ar", "Lumen Lane", jellyfin), artist = artist, isLoading = false), null, false, emptySet(), 0.dp, actions, downloadedItems = NoDownloadedItems, foldedGroups = emptySet())
         }
         assertEquals(1, heartsAdd())
         compose.onNodeWithContentDescription(add).performClick()

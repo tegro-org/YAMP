@@ -1,5 +1,6 @@
 package org.tegro.yamp.presentation.catalog
 
+import org.tegro.yamp.presentation.NoDownloadedItems
 import android.app.Application
 import android.content.Context
 import androidx.compose.runtime.CompositionLocalProvider
@@ -51,7 +52,7 @@ class BrowseGroupHeartsTest {
     private val yandex = AccountId.yandex("301")
     private val opened = mutableListOf<CatalogPage>()
     private val actions = CatalogActions(
-        onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> },
+        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> },
         onOpen = { opened += it }
     )
 
@@ -78,7 +79,7 @@ class BrowseGroupHeartsTest {
         compose.mainClock.autoAdvance = true
         compose.setContent {
             CompositionLocalProvider(LocalItemHearts provides hearts) {
-                CatalogPageScreen(state(), null, false, emptySet(), 0.dp, actions, viewMode = mode)
+                CatalogPageScreen(state(), null, false, emptySet(), 0.dp, actions, downloadedItems = NoDownloadedItems, foldedGroups = emptySet(), viewMode = mode)
             }
         }
     }
@@ -150,7 +151,7 @@ class BrowseGroupHeartsTest {
     fun noProviderHeartsMeansNoHeart() {
         // The default (a preview, a screenshot test): nothing is drawn
         compose.setContent {
-            CatalogPageScreen(page(BrowseKind.ALBUMS, jellyfin, albums("jellyfin@srv1"), BrowseGroups(2, 4)), null, false, emptySet(), 0.dp, actions)
+            CatalogPageScreen(page(BrowseKind.ALBUMS, jellyfin, albums("jellyfin@srv1"), BrowseGroups(2, 4)), null, false, emptySet(), 0.dp, actions, downloadedItems = NoDownloadedItems, foldedGroups = emptySet())
         }
         assertEquals(0, hearts())
     }

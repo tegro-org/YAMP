@@ -822,7 +822,7 @@ class ScreenshotTest {
                         artist = ArtistBriefDto(ArtistDto(id = JsonPrimitive(7), name = "Кино"), longList, listOf(album)).toArtistParts().toArtistPage(),
                         isLoading = false
                     ),
-                    currentTrackId = "1", isPlaying = true, likedTrackIds = setOf("1"), contentBottom = DockClearance, actions = catalogActions
+                    currentTrackId = "1", isPlaying = true, likedTrackIds = setOf("1"), contentBottom = DockClearance, actions = catalogActions, downloadedItems = NoDownloadedItems, foldedGroups = emptySet()
                 )
             }
         }
@@ -949,7 +949,7 @@ class ScreenshotTest {
                     artist = ArtistBriefDto(ArtistDto(id = JsonPrimitive(7), name = "Кино"), tracks, listOf(album, album.copy(id = JsonPrimitive(3), title = "Звезда по имени Солнце", year = 1989))).toArtistParts().toArtistPage(),
                     isLoading = false
                 ),
-                currentTrackId = "1", isPlaying = true, likedTrackIds = setOf("1"), contentBottom = 0.dp, actions = catalogActions,
+                currentTrackId = "1", isPlaying = true, likedTrackIds = setOf("1"), contentBottom = 0.dp, actions = catalogActions, downloadedItems = NoDownloadedItems, foldedGroups = emptySet(),
                 accountTags = pageTags
             )
         }
@@ -961,7 +961,7 @@ class ScreenshotTest {
         show {
             CatalogPageScreen(
                 state = CatalogPageState(CatalogPage.Album("2", "Группа крови", pageAccount), album = album.toAlbum(), isLoading = false),
-                currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(), contentBottom = 0.dp, actions = catalogActions,
+                currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(), contentBottom = 0.dp, actions = catalogActions, downloadedItems = NoDownloadedItems, foldedGroups = emptySet(),
                 accountTags = pageTags
             )
         }
@@ -1118,7 +1118,7 @@ class ScreenshotTest {
         snap("next_car_split_loading")
     }
 
-    private val catalogActions = CatalogActions({}, {}, { _, _ -> }, { _, _ -> }, { _, _, _ -> }, { _, _ -> })
+    private val catalogActions = CatalogActions({}, {}, { _, _ -> }, { _, _ -> }, { _, _, _ -> }, { _, _ -> }, { _, _, _, _ -> })
 
     @Test
     fun carPortrait() {
@@ -1200,7 +1200,7 @@ class ScreenshotTest {
         .mapIndexed { i, (title, n) -> org.tegro.yamp.domain.media.Playlist(org.tegro.yamp.domain.queue.MediaRef(plServer, "playlist", "p$i"), title, n, cover = null, isPublic = i == 2) }
 
     private fun plActions(ops: Set<org.tegro.yamp.domain.provider.PlaylistOp>, reason: org.tegro.yamp.domain.provider.PlaylistUnavailableReason? = null) = CatalogActions(
-        onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> },
+        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> },
         playlistOps = { ops }, playlistReason = { reason }
     )
 
@@ -1217,7 +1217,7 @@ class ScreenshotTest {
         reason: org.tegro.yamp.domain.provider.PlaylistUnavailableReason? = null
     ) = show {
         CatalogPageScreen(
-            plPage(lists), null, false, emptySet(), 0.dp, plActions(ops, reason),
+            plPage(lists), null, false, emptySet(), 0.dp, plActions(ops, reason), downloadedItems = NoDownloadedItems, foldedGroups = emptySet(),
             viewMode = if (grid) org.tegro.yamp.domain.model.ViewMode.GRID else org.tegro.yamp.domain.model.ViewMode.LIST
         )
     }

@@ -117,7 +117,7 @@ class LinkBannerScreenshotsTest {
     private val jellyfin = AccountId.jellyfin("srv1", "u1")
     private val server = "jellyfin@srv1"
     private val actions = CatalogActions(
-        onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> }
+        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> }
     )
 
     private fun album(id: String, title: String, artist: String) =
@@ -139,7 +139,7 @@ class LinkBannerScreenshotsTest {
     @Composable
     private fun Page(state: LinkBannerState) {
         Box(Modifier.fillMaxSize()) {
-            CatalogPageScreen(albumsPage, null, false, completeAlbums, 0.dp, actions)
+            CatalogPageScreen(albumsPage, null, false, completeAlbums, 0.dp, actions, downloadedItems = NoDownloadedItems, foldedGroups = emptySet())
             Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 8.dp).fillMaxWidth()) {
                 FloatingGlassBottomBar(currentRoute = "library", onNavigate = {}, downloadDot = false)
             }

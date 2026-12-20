@@ -62,7 +62,7 @@ class LandscapeDockTest {
     private val shownTracks = tracks.map { it.toTrack() }
     private val last = "Песня 30"
 
-    private val actions = CatalogActions({}, {}, { _, _ -> }, { _, _ -> }, { _, _, _ -> }, { _, _ -> })
+    private val actions = CatalogActions({}, {}, { _, _ -> }, { _, _ -> }, { _, _, _ -> }, { _, _ -> }, { _, _, _, _ -> })
 
     private fun docked(page: @Composable () -> Unit) {
         compose.setContent {
@@ -88,7 +88,7 @@ class LandscapeDockTest {
                 artist = ArtistBriefDto(ArtistDto(id = JsonPrimitive(7), name = "Кино"), tracks, emptyList()).toArtistParts().toArtistPage(),
                 isLoading = false
             ),
-            currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(), contentBottom = DockClearance, actions = actions
+            currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(), contentBottom = DockClearance, actions = actions, downloadedItems = NoDownloadedItems, foldedGroups = emptySet()
         )
     }
 

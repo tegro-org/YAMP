@@ -88,7 +88,7 @@ class LocalFavouriteScreenshotsTest {
     }
 
     private val actions = CatalogActions(
-        onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> }
+        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> }
     )
 
     private val quiet = ArtistBrief(MediaRef("local", "artist", "ar1"), "The Quiet Coast")
@@ -138,7 +138,7 @@ class LocalFavouriteScreenshotsTest {
         show {
             // The row's ⋮ (the app provides the menu), as the board and the page's other goldens have it
             CompositionLocalProvider(LocalTrackMenu provides TrackMenuLauncher { _, _, _ -> }) {
-                CatalogPageScreen(state, null, false, favouriteTracks.map { it.id }.toSet(), 0.dp, actions, accountTags = tags)
+                CatalogPageScreen(state, null, false, favouriteTracks.map { it.id }.toSet(), 0.dp, actions, downloadedItems = NoDownloadedItems, foldedGroups = emptySet(), accountTags = tags)
             }
         }
         snap("fav_tracks_local")
@@ -152,7 +152,7 @@ class LocalFavouriteScreenshotsTest {
             CompositionLocalProvider(LocalItemHearts provides hearts) {
                 CatalogPageScreen(
                     CatalogPageState(CatalogPage.Album("a1", "Paper Lanterns", device), album = paperLanterns, isLoading = false),
-                    null, false, setOf(lantern[1].id), 0.dp, actions, accountTags = tags
+                    null, false, setOf(lantern[1].id), 0.dp, actions, downloadedItems = NoDownloadedItems, foldedGroups = emptySet(), accountTags = tags
                 )
             }
         }

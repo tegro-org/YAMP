@@ -61,6 +61,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.State
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -84,6 +85,7 @@ import org.tegro.yamp.domain.media.Album
 import org.tegro.yamp.domain.media.Track
 import org.tegro.yamp.presentation.common.id
 import org.tegro.yamp.presentation.main.components.LocalTrackAccount
+import org.tegro.yamp.presentation.media.LocalDownloadedItems
 import org.tegro.yamp.presentation.main.components.TrackItem
 import org.tegro.yamp.utils.russianQuantityString
 
@@ -96,6 +98,8 @@ class CatalogActions(
     val onPlay: (tracks: List<Track>, trackId: String?, shuffle: Boolean) -> Unit,
     /** The heart of a row on a page of [AccountId] (5a-5): that account's like. */
     val onToggleLike: (Track, AccountId?) -> Unit,
+    /** A group header of an Albums / Artists / Playlists page was tapped (5c-1): [account]'s [kind] page's [group] is folded or opened. Required: a no-op default hid the unwired call in 5c-1. */
+    val onSetGroupFolded: (account: AccountId, kind: String, group: String, folded: Boolean) -> Unit,
     val onAddToEnd: (List<Track>) -> Unit = {},
     /** Any page of the stack — a Jellyfin page names its account (step 22). */
     val onOpen: (CatalogPage) -> Unit = {},
@@ -113,9 +117,7 @@ class CatalogActions(
     val onDownloadLikes: (AccountId) -> Unit = {},
     val onCancelDownload: (AccountId) -> Unit = {},
     /** The Downloaded page's Songs section and its Play / Shuffle: exactly these tracks, in the page's account (5a-6). */
-    val onPlaySection: (tracks: List<Track>, trackId: String?, shuffle: Boolean) -> Unit = { _, _, _ -> },
-    /** A group header of an Albums / Artists / Playlists page was tapped (5c-1): [account]'s [kind] page's [group] is folded or opened. */
-    val onSetGroupFolded: (account: AccountId, kind: String, group: String, folded: Boolean) -> Unit = { _, _, _, _ -> }
+    val onPlaySection: (tracks: List<Track>, trackId: String?, shuffle: Boolean) -> Unit = { _, _, _ -> }
 )
 
 /** The page on top of the catalog stack: an artist or an album. Back returns to the previous page. */
@@ -128,6 +130,13 @@ fun CatalogPageScreen(
     likedTrackIds: Set<String>,
     contentBottom: Dp,
     actions: CatalogActions,
+    /**
+     * The complete downloaded items (`account|type|ref`, [completeItemKey]) for the folder / album / artist / playlist badge (5c-1). Required
+     * (a [State], so a finished download redraws only the rows that read it): a default hid the unwired badge in 5c-1.
+     */
+    downloadedItems: State<Set<String>>,
+    /** The folded favourites groups of the Albums / Artists / Playlists pages (5c-1). Required, like [downloadedItems]. */
+    foldedGroups: Set<String>,
     /** Pinned folders per account key (Phase 4b). */
     folderPins: Map<String, List<org.tegro.yamp.data.folders.PinnedFolder>> = emptyMap(),
     accountTags: List<org.tegro.yamp.presentation.account.AccountTag> = emptyList(),
@@ -135,12 +144,10 @@ fun CatalogPageScreen(
     /** The Music library's List / Grid look (S4). */
     viewMode: org.tegro.yamp.domain.model.ViewMode = org.tegro.yamp.domain.model.ViewMode.LIST,
     /** The files on the device, for the downloaded badge of the library lists. */
-    downloadedTrackIds: Set<String> = emptySet(),
-    /** The folded favourites groups of the Albums / Artists / Playlists pages (5c-1). */
-    foldedGroups: Set<String> = emptySet()
+    downloadedTrackIds: Set<String> = emptySet()
 ) {
-    // Whatever is held or tapped on this page acts on the page's account (5a-5)
-    CompositionLocalProvider(LocalTrackAccount provides state.page.account) {
+    // Whatever is held or tapped on this page acts on the page's account (5a-5); its rows badge the complete downloads
+    CompositionLocalProvider(LocalTrackAccount provides state.page.account, LocalDownloadedItems provides downloadedItems) {
         CatalogPageContent(state, currentTrackId, isPlaying, likedTrackIds, contentBottom, actions, folderPins, accountTags, folderActions, viewMode, downloadedTrackIds, foldedGroups)
     }
 }

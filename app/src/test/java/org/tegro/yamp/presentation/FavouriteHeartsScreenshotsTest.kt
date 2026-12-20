@@ -121,7 +121,7 @@ class FavouriteHeartsScreenshotsTest {
     private val server = "jellyfin@srv1"
     private val lumen = ArtistBrief(MediaRef(server, "artist", "ar1"), "Lumen Lane")
     private val actions = CatalogActions(
-        onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> }
+        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> }
     )
 
     private val albumRef = MediaRef(server, "album", "a1")
@@ -149,7 +149,7 @@ class FavouriteHeartsScreenshotsTest {
         CompositionLocalProvider(LocalItemHearts provides h) {
             CatalogPageScreen(
                 CatalogPageState(CatalogPage.Album("a1", "Night Drive", account), album = nightDrive, isLoading = false, serverName = "Home Media"),
-                null, false, liked, 0.dp, actions
+                null, false, liked, 0.dp, actions, downloadedItems = NoDownloadedItems, foldedGroups = emptySet()
             )
         }
     }
@@ -158,7 +158,7 @@ class FavouriteHeartsScreenshotsTest {
         CompositionLocalProvider(LocalItemHearts provides h) {
             CatalogPageScreen(
                 CatalogPageState(CatalogPage.Artist("ar1", "Lumen Lane", account), artist = artistPage, isLoading = false, serverName = "Home Media"),
-                null, false, liked, 0.dp, actions
+                null, false, liked, 0.dp, actions, downloadedItems = NoDownloadedItems, foldedGroups = emptySet()
             )
         }
     }
@@ -183,7 +183,7 @@ class FavouriteHeartsScreenshotsTest {
             CompositionLocalProvider(LocalItemHearts provides FakeItemHearts(emptySet()), LocalTrackHearts provides org.tegro.yamp.presentation.main.components.YandexOnlyHearts) {
                 CatalogPageScreen(
                     CatalogPageState(CatalogPage.Album("a1", "Night Drive", account), album = nightDrive, isLoading = false, serverName = "Home Media"),
-                    null, false, liked, 0.dp, actions
+                    null, false, liked, 0.dp, actions, downloadedItems = NoDownloadedItems, foldedGroups = emptySet()
                 )
             }
         }

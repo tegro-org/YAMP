@@ -86,7 +86,7 @@ class FoldedGroupsTest {
     @Test
     fun everyGroupHeaderIsAButtonThatSaysWhatItDoes() {
         compose.setContent {
-            YandexMusicTheme { CatalogPageScreen(state(BrowseGroups(2, 3)), null, false, emptySet(), 0.dp, actions()) }
+            YandexMusicTheme { CatalogPageScreen(state(BrowseGroups(2, 3)), null, false, emptySet(), 0.dp, actions(), downloadedItems = NoDownloadedItems, foldedGroups = emptySet()) }
         }
         idle()
         compose.onAllNodes(hasClickLabel(collapse)).assertCountEquals(2)
@@ -104,7 +104,7 @@ class FoldedGroupsTest {
     fun aTapOnAHeaderAsksToFoldItsGroupOfThatAccountAndPage() {
         val taps = Taps()
         compose.setContent {
-            YandexMusicTheme { CatalogPageScreen(state(BrowseGroups(2, 3)), null, false, emptySet(), 0.dp, actions(taps)) }
+            YandexMusicTheme { CatalogPageScreen(state(BrowseGroups(2, 3)), null, false, emptySet(), 0.dp, actions(taps), downloadedItems = NoDownloadedItems, foldedGroups = emptySet()) }
         }
         idle()
         compose.onNode(hasText("ALL · 3")).performClick()
@@ -126,6 +126,7 @@ class FoldedGroupsTest {
                             folded = if (f) folded + key else folded - key
                         }
                     ),
+                    downloadedItems = NoDownloadedItems,
                     foldedGroups = folded
                 )
             }
@@ -152,7 +153,7 @@ class FoldedGroupsTest {
         compose.setContent {
             YandexMusicTheme {
                 // Only this account's Albums «All» is folded: its Artists page and another account's Albums page are not
-                CatalogPageScreen(state(BrowseGroups(2, 3)), null, false, emptySet(), 0.dp, actions(), foldedGroups = setOf(mine))
+                CatalogPageScreen(state(BrowseGroups(2, 3)), null, false, emptySet(), 0.dp, actions(), downloadedItems = NoDownloadedItems, foldedGroups = setOf(mine))
             }
         }
         idle()
@@ -168,7 +169,7 @@ class FoldedGroupsTest {
             SettingsRepository.groupFoldKey(jellyfin.value, "ALBUMS", "favourites").replace("favourites", "own")
         )
         compose.setContent {
-            YandexMusicTheme { CatalogPageScreen(state(BrowseGroups(2, 3)), null, false, emptySet(), 0.dp, actions(), foldedGroups = others) }
+            YandexMusicTheme { CatalogPageScreen(state(BrowseGroups(2, 3)), null, false, emptySet(), 0.dp, actions(), downloadedItems = NoDownloadedItems, foldedGroups = others) }
         }
         idle()
         compose.onNode(hasText("Glasshouse")).assertExists()
@@ -179,7 +180,7 @@ class FoldedGroupsTest {
     fun aPageWithoutGroupsHasNoChevronAndIgnoresAStoredFold() {
         val stale = setOf(SettingsRepository.groupFoldKey(jellyfin.value, "ALBUMS", "all"), SettingsRepository.groupFoldKey(jellyfin.value, "ALBUMS", "favourites"))
         compose.setContent {
-            YandexMusicTheme { CatalogPageScreen(state(groups = null), null, false, emptySet(), 0.dp, actions(), foldedGroups = stale) }
+            YandexMusicTheme { CatalogPageScreen(state(groups = null), null, false, emptySet(), 0.dp, actions(), downloadedItems = NoDownloadedItems, foldedGroups = stale) }
         }
         idle()
         assertEquals(0, compose.onAllNodes(hasClickLabel(collapse)).fetchSemanticsNodes().size)
@@ -193,7 +194,7 @@ class FoldedGroupsTest {
         compose.setContent {
             YandexMusicTheme {
                 CompositionLocalProvider(LocalItemHearts provides hearts) {
-                    Box(Modifier.fillMaxSize()) { CatalogPageScreen(state(BrowseGroups(2, 3)), null, false, emptySet(), 0.dp, actions()) }
+                    Box(Modifier.fillMaxSize()) { CatalogPageScreen(state(BrowseGroups(2, 3)), null, false, emptySet(), 0.dp, actions(), downloadedItems = NoDownloadedItems, foldedGroups = emptySet()) }
                 }
             }
         }

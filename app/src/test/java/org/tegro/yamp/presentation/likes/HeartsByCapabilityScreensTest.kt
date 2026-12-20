@@ -1,5 +1,6 @@
 package org.tegro.yamp.presentation.likes
 
+import org.tegro.yamp.presentation.NoDownloadedItems
 import android.app.Application
 import android.content.Context
 import androidx.compose.runtime.Composable
@@ -75,7 +76,7 @@ class HeartsByCapabilityScreensTest {
 
     private val hearts = mutableListOf<Pair<String, AccountId?>>()
     private val actions = CatalogActions(
-        onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> },
+        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> },
         onToggleLike = { t, account -> hearts += t.ref.id to account }
     )
 
@@ -143,7 +144,7 @@ class HeartsByCapabilityScreensTest {
     fun aCataloguePagesRowsFollowThePagesAccountsProvider() {
         val album = Album(MediaRef("jellyfin@srv", "album", "al"), "Record", emptyList(), cover = null, year = null, trackCount = 1, tracks = listOf(jellyfinSong))
         val page = CatalogPageState(CatalogPage.Album("al", "Record", jellyfin), album = album, isLoading = false)
-        show(says(setOf(jellyfin))) { CatalogPageScreen(page, null, false, emptySet(), 0.dp, actions) }
+        show(says(setOf(jellyfin))) { CatalogPageScreen(page, null, false, emptySet(), 0.dp, actions, downloadedItems = NoDownloadedItems, foldedGroups = emptySet()) }
         assertEquals(1, heartCount())
         compose.onAllNodesWithContentDescription(context.getString(R.string.cd_nravitsya)).onFirst().performClick()
         assertEquals(listOf("t1" to jellyfin as AccountId?), hearts)
@@ -152,7 +153,7 @@ class HeartsByCapabilityScreensTest {
     @Test
     fun aCataloguePageOfAProviderWithoutTrackFavouritesHidesTheHeartEvenForYandex() {
         val album = Album(MediaRef(MediaRef.PROVIDER_YANDEX, "album", "5"), "Record", emptyList(), cover = null, year = null, trackCount = 1, tracks = listOf(yandexSong))
-        show(says()) { CatalogPageScreen(CatalogPageState(CatalogPage.Album("5", "Record", yandex), album = album, isLoading = false), null, false, emptySet(), 0.dp, actions) }
+        show(says()) { CatalogPageScreen(CatalogPageState(CatalogPage.Album("5", "Record", yandex), album = album, isLoading = false), null, false, emptySet(), 0.dp, actions, downloadedItems = NoDownloadedItems, foldedGroups = emptySet()) }
         assertEquals(0, heartCount())
     }
 

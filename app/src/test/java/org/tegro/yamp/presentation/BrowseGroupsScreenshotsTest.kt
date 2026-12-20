@@ -91,7 +91,7 @@ class BrowseGroupsScreenshotsTest {
     private val device = AccountId.local()
     private val yandex = AccountId.yandex("301")
     private val actions = CatalogActions(
-        onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> }
+        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> }
     )
 
     private fun album(provider: String, id: String, title: String, artist: String) =
@@ -125,7 +125,7 @@ class BrowseGroupsScreenshotsTest {
 
     /** One signed-in account, named in the header ("This device", "Anna"); a Jellyfin page names its server itself. */
     private fun screen(state: CatalogPageState, mode: ViewMode = ViewMode.LIST) = show {
-        CatalogPageScreen(state, null, false, emptySet(), 0.dp, actions, accountTags = tags.filter { it.key == state.page.account?.value }, viewMode = mode)
+        CatalogPageScreen(state, null, false, emptySet(), 0.dp, actions, downloadedItems = NoDownloadedItems, foldedGroups = emptySet(), accountTags = tags.filter { it.key == state.page.account?.value }, viewMode = mode)
     }
 
     private val jfAlbums get() = albums("jellyfin@srv1")
