@@ -17,6 +17,27 @@ class QueueFitTest {
     private val homeTrack = TrackRef.of("jellyfin@srv1", "item1")
 
     @Test
+    fun `a shared server is not a shared library for queue edits`() {
+        val sibling = AccountId.jellyfin("srv1", "u2")
+        val album = MediaRef("jellyfin@srv1", "album", "7")
+        assertTrue(homeTrack.fitsQueueOf(sibling))
+        assertFalse(homeTrack.fitsQueueOf(sibling, home))
+        assertFalse(album.fitsQueueOf(home, sibling))
+        assertTrue(album.fitsQueueOf(sibling, sibling))
+        assertFalse(homeTrack.fitsQueueOf(office, office))
+    }
+
+    @Test
+    fun `explicit cross Yandex edits need both accounts and matching content`() {
+        assertTrue(yandexTrack.fitsQueueOf(yandexA, yandexB))
+        assertFalse(yandexTrack.fitsQueueOf(null, yandexB))
+        assertFalse(yandexTrack.fitsQueueOf(yandexA, AccountId.yandex("")))
+        assertFalse(yandexTrack.fitsQueueOf(yandexA, home))
+        assertFalse(homeTrack.fitsQueueOf(yandexA, yandexB))
+        assertTrue(TrackRef.of("local", "file").fitsQueueOf(AccountId.local(), AccountId.local()))
+    }
+
+    @Test
     fun `a Yandex track fits every Yandex account's queue and no Jellyfin one`() {
         assertTrue(yandexTrack.fitsQueueOf(yandexA))
         assertTrue(yandexTrack.fitsQueueOf(yandexB))

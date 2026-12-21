@@ -26,7 +26,7 @@ data class PlayQueue(
     val origin: String? = null,
     /** What a wave/radio/mix was started from: a [MediaRef] for a radio, a station id for a wave; null for STATIC. */
     val seed: String? = null,
-    /** The provider account a WAVE queue belongs to; null for app-wide queues (D22). */
+    /** Owner of this queue, including ordinary queues. Legacy rows may lack an owner. */
     val account: String? = null,
     /** A radio retains what it played (D52); meaningful on RADIO only, false for every other kind. */
     val keepHistory: Boolean = false,
@@ -36,7 +36,14 @@ data class PlayQueue(
     val repeat: RepeatMode = RepeatMode.ALL,
     val sortOrder: Int = 0,
     val updatedAt: Long = 0L
-)
+) {
+    /** Only user-managed lists accept additions. The generated offline mix is persisted as STATIC. */
+    val acceptsAdditions: Boolean get() = kind == QueueKind.STATIC && origin != OFFLINE_MIX_ORIGIN
+
+    companion object {
+        const val OFFLINE_MIX_ORIGIN = "OFFLINE_MIX"
+    }
+}
 
 /** One track in a queue. `position` is the play order, `originalPosition` the insertion order (for un-shuffle). */
 data class QueueEntry(
