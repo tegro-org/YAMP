@@ -42,6 +42,14 @@ class PlayReportPlannerTest {
     }
 
     @Test
+    fun sameTrackOnTheSameServerStillStartsANewSessionForAnotherUser() {
+        val second = AccountId.jellyfin("srv", "other")
+        at(1000)
+        val reports = planner.next(Snapshot("a", second, true, 0L, 2000))
+        assertEquals(listOf(Report.Stopped(account, "a", 1000, "s1"), Report.Started(second, "a", 0, "s2")), reports)
+    }
+
+    @Test
     fun leavingJellyfinStopsAndATrackThatNeverSoundedIsNeverReported() {
         at(0); at(3_000)
         assertEquals(listOf(Report.Stopped(account, "a", 3_000, "s1")), at(4_000, item = null))

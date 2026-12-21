@@ -9,7 +9,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import org.tegro.yamp.presentation.account.AccountViewModel
-import org.tegro.yamp.presentation.auth.AuthViewModel
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -51,7 +50,7 @@ class CarModeInstrumentedTest {
             instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
         }
         ActivityScenario.launch(MainActivity::class.java).use { first ->
-            first.onActivity { ViewModelProvider(it)[AuthViewModel::class.java].saveToken("y0_instrumentation_fake_token") }
+            first.onActivity { seedInstrumentedAccount(it) }
         }
 
         val scenario = ActivityScenario.launch(MainActivity::class.java)
@@ -68,7 +67,7 @@ class CarModeInstrumentedTest {
             device.pressBack()
             assertTrue("bottom bar back after leaving car mode", waitFor(5_000) { hasDesc("Музыка") })
         } finally {
-            accounts?.let { vm -> instrumentation.runOnMainSync { vm.logoutAllAccounts() } }
+            accounts?.let { vm -> instrumentation.runOnMainSync { vm.removeAccount(instrumentedAccountId) } }
             scenario.close()
         }
     }

@@ -16,7 +16,6 @@ import org.tegro.yamp.data.provider.ProviderRegistry
 import org.tegro.yamp.data.provider.radio.FmRadio
 import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.account.Provider
-import org.tegro.yamp.domain.account.accountId
 import org.tegro.yamp.domain.media.Track
 import org.tegro.yamp.domain.queue.QueueKind
 import org.tegro.yamp.utils.toCoverUrl
@@ -79,23 +78,16 @@ class MediaLibraryTree @Inject constructor(
         downloads = downloadedLibrary::snapshot,
         player = object : BrowsePlayer {
             override fun play(account: AccountId, tracks: List<Track>, startId: String?) {
-                // The Yandex account in context plays as its Library does; any other account in its own queue
-                if (account.provider == Provider.YANDEX && account == accountContext.current()) {
-                    playbackController.playTrack(startId ?: tracks.first().ref.id, tracks, PlaylistSource.LIBRARY)
-                } else {
-                    playbackController.playInAccount(account, tracks, startId)
-                }
+                playbackController.playInAccount(account, tracks, startId, PlaylistSource.LIBRARY)
             }
 
             override fun hasWave(account: AccountId): Boolean = account.provider == Provider.YANDEX
 
             override fun playWave(account: AccountId) {
-                if (account == contextYandex()) playbackController.playMyVibe() else playbackController.playMyVibeOf(account)
+                playbackController.playMyVibeOf(account)
             }
         }
     )
-
-    private fun contextYandex(): AccountId? = accountContext.currentUser()?.accountId()
 
     fun root(): MediaItem = folder(ROOT_ID, context.getString(R.string.app_name), MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
         .withExtras(Bundle().apply {
@@ -155,12 +147,14 @@ class MediaLibraryTree @Inject constructor(
         return children(parent)?.firstOrNull { it.mediaId == mediaId }
     }
 
+    internal val accounts get() = signedInAccounts.accounts
+
     /** The car's search (`onSearch`): every account's tracks and albums. */
     suspend fun search(query: String): List<MediaItem> = accountTree.search(query)
 
     /**
      * What a pick starts and the account whose Plus it needs (D101): the item's account, a queue's account, or the
-     * active account for FM radio; a voice request is resolved first, so it is gated by the target it really finds.
+     * frozen queue owner for FM radio; a voice request is resolved first, so it is gated by the target it really finds.
      * [account] null: nothing to check. The browse tree itself stays as it is; only the start is refused.
      */
     class BrowseStart(val account: AccountId?, val action: () -> Unit)
@@ -168,7 +162,12 @@ class MediaLibraryTree @Inject constructor(
     /** [account]'s music is refused for want of Plus. */
     fun blocksPlus(account: AccountId?): Boolean = plusGate.blocks(account)
 
-    private fun activeAccount(): AccountId? = playbackController.activeQueue.value?.queue?.account?.let(::AccountId) ?: contextYandex()
+    private fun ownedStart(account: AccountId, action: () -> Unit): BrowseStart? {
+        val provider = registry.provider(account) ?: return null
+        return BrowseStart(account) {
+            if (registry.provider(account) === provider && !plusGate.blocks(account)) action()
+        }
+    }
 
     /**
      * Resolves a browse item, or a voice [searchQuery] when [mediaId] is empty, into the action that
@@ -176,25 +175,40 @@ class MediaLibraryTree @Inject constructor(
      * service to the foreground (Android 15 denies audio focus otherwise).
      * @return null for an id this tree does not know.
      */
-    suspend fun resolveStart(mediaId: String, searchQuery: String? = null): BrowseStart? = when {
-        mediaId.isEmpty() && !searchQuery.isNullOrBlank() -> searchStart(searchQuery.trim())
-        mediaId.isEmpty() -> contextYandex()?.let { BrowseStart(it) { playbackController.playMyVibe() } }
-        accountTree.owns(mediaId) -> accountTree.startAction(mediaId)?.let { BrowseStart(accountTree.accountOf(mediaId), it) }
-        mediaId.startsWith(RADIO_PREFIX) -> fmRadio.stations()
-            .firstOrNull { it.id == mediaId.removePrefix(RADIO_PREFIX) }
-            ?.let { station -> BrowseStart(activeAccount()) { playbackController.playRadioStation(station) } }
-        mediaId.startsWith(QUEUE_PREFIX) -> mediaId.removePrefix(QUEUE_PREFIX).toLongOrNull()
-            ?.let { id -> queueSummaries().firstOrNull { it.queue.id == id } }
-            ?.let { summary -> BrowseStart(summary.queue.account?.let(::AccountId)) { playbackController.switchQueue(summary.queue.id, play = true) } }
-        else -> null
+    suspend fun resolveStart(mediaId: String, searchQuery: String? = null): BrowseStart? {
+        playbackController.awaitRestoredSession()
+        plusGate.awaitReady()
+        return when {
+            mediaId.isEmpty() && !searchQuery.isNullOrBlank() -> searchStart(searchQuery.trim())
+            mediaId.isEmpty() -> {
+                val queue = playbackController.activeQueue.value
+                if (playbackController.currentTrack.value == null && queue?.entries.isNullOrEmpty()) null
+                else BrowseStart(accountContext.queueOwner()) { playbackController.play() }
+            }
+            accountTree.owns(mediaId) -> {
+                val account = accountTree.accountOf(mediaId) ?: return null
+                val provider = registry.provider(account) ?: return null
+                val action = accountTree.startAction(mediaId) ?: return null
+                if (provider === registry.provider(account)) ownedStart(account, action) else null
+            }
+            mediaId.startsWith(RADIO_PREFIX) -> fmRadio.stations()
+                .firstOrNull { it.id == mediaId.removePrefix(RADIO_PREFIX) }
+                ?.let { station -> BrowseStart(accountContext.queueOwner()) { playbackController.playRadioStation(station) } }
+            mediaId.startsWith(QUEUE_PREFIX) -> {
+                val id = mediaId.removePrefix(QUEUE_PREFIX).toLongOrNull() ?: return null
+                val account = playbackController.peekQueue(id)?.queue?.account?.let(::AccountId) ?: return null
+                ownedStart(account) { playbackController.switchQueue(id, play = true) }
+            }
+            else -> null
+        }
     }
 
     suspend fun startAction(mediaId: String, searchQuery: String? = null): (() -> Unit)? = resolveStart(mediaId, searchQuery)?.action
 
-    /** "Play <station>" picks the station, anything else the first account's top search hits; My Wave when nothing matches. */
+    /** A station first, then a named search hit. No match is not permission to start a Wave. */
     private suspend fun searchStart(query: String): BrowseStart? {
         fmRadio.stations().firstOrNull { it.name.contains(query, ignoreCase = true) }?.let { station ->
-            return BrowseStart(activeAccount()) { playbackController.playRadioStation(station) }
+            return BrowseStart(accountContext.queueOwner()) { playbackController.playRadioStation(station) }
         }
         val found = try {
             accountTree.voiceHit(query) { !plusGate.blocks(it) }
@@ -204,8 +218,7 @@ class MediaLibraryTree @Inject constructor(
             android.util.Log.w("MediaLibraryTree", "Voice search failed", e)
             null
         }
-        if (found != null) return BrowseStart(found.first) { accountTree.playHit(found.first, found.second) }
-        return contextYandex()?.let { BrowseStart(it) { playbackController.playMyVibe() } }
+        return found?.let { ownedStart(it.first) { accountTree.playHit(it.first, it.second) } }
     }
 
     /** The signed-in accounts' names by key (`AccountId.value`), in the accounts' order. */

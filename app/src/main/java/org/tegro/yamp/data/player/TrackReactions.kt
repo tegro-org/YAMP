@@ -7,26 +7,22 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.launchIn
 import org.tegro.yamp.data.download.DownloadTriggers
 import org.tegro.yamp.data.download.LikedDownloads
-import org.tegro.yamp.data.account.AccountContext
 import org.tegro.yamp.data.account.SignedInAccounts
 import org.tegro.yamp.data.favourites.FavouriteSyncs
 import org.tegro.yamp.data.favourites.ProviderTrackHearts
-import org.tegro.yamp.data.favourites.canHeartPlaying
 import org.tegro.yamp.data.favourites.heartsTracks
 import org.tegro.yamp.data.favourites.likedIdsOfAccounts
 import org.tegro.yamp.domain.account.Provider
 import org.tegro.yamp.domain.queue.MediaRef
 import org.tegro.yamp.domain.queue.service
+import org.tegro.yamp.domain.queue.fitsQueueOf
 import org.tegro.yamp.data.provider.ProviderRegistry
-import org.tegro.yamp.data.provider.yandex.editErrorOf
 import org.tegro.yamp.domain.account.AccountId
-import org.tegro.yamp.domain.account.accountId
 import org.tegro.yamp.domain.provider.FavKind
 import org.tegro.yamp.domain.provider.Favorites
 import org.tegro.yamp.domain.provider.can
 import org.tegro.yamp.domain.provider.Outcome
 import org.tegro.yamp.domain.provider.ProviderError
-import org.tegro.yamp.domain.repository.AuthRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.first
@@ -52,8 +48,7 @@ import javax.inject.Singleton
  * the notification shade, on the lock screen and in the car. For a station the heart is "favourite".
  * Process-wide, so the notification's buttons work while no screen of the app is open.
  *
- * A call may name its account (5a-5): the page's or the History row's. Without one, or with the account in context,
- * it is the context's path as before — the player-like surfaces, whose track is the active queue's.
+ * A personal action always names the account of the displayed item. Only FM is accountless.
  */
 @Singleton
 class TrackReactions internal constructor(
@@ -64,14 +59,9 @@ class TrackReactions internal constructor(
     private val downloads: ReactionDownloads,
     /** The account's favourites; null for an account that is not signed in or has none. */
     private val favoritesOf: (AccountId) -> Favorites?,
-    /** The Yandex account in context: what a call without an account is for. */
-    private val contextAccount: () -> AccountId?,
     /** The favourites of the accounts that keep them in the shared queue (5b); null in a test that has none. */
     private val favouriteSyncs: FavouriteSyncs? = null,
-    /** The signed-in account a non-Yandex ref belongs to (its server's / This device); none in a test that has none. */
-    private val accountOfRef: (MediaRef) -> AccountId? = { null },
-    /** The liked ids of the accounts of other providers than Yandex (Jellyfin, This device) by account key; none in a test that has none. */
-    otherLiked: Flow<Map<String, Set<String>>> = flowOf(emptyMap())
+    liked: Flow<Map<String, Set<String>>> = flowOf(emptyMap())
 ) {
     // Narrow seams instead of the player and the download manager, so a test can build it
     @Inject
@@ -82,9 +72,7 @@ class TrackReactions internal constructor(
         likedDownloads: LikedDownloads,
         downloadTriggers: DownloadTriggers,
         registry: ProviderRegistry,
-        authRepository: AuthRepository,
         favouriteSyncs: FavouriteSyncs,
-        accountContext: AccountContext,
         signedInAccounts: SignedInAccounts
     ) : this(
         libraryRepository, radioRepository, playbackController.linkState,
@@ -98,21 +86,18 @@ class TrackReactions internal constructor(
             override suspend fun remove(trackId: String, by: AccountId?) = likedDownloads.removeUnlessLiked(trackId, by)
             override suspend fun download(trackId: String, account: AccountId?) {
                 // A new like joins the end of the queue when the account's switch is on (docs/downloads.md, "What runs when")
-                (account ?: authRepository.getActiveAccount()?.accountId())?.let(downloadTriggers::liked)
+                account?.let(downloadTriggers::liked)
             }
         },
         { registry.provider(it)?.favorites },
-        { authRepository.getActiveAccount()?.accountId() },
         favouriteSyncs,
-        { ref -> accountContext.accountOf(ref) },
-        // Yandex tracks' likes are the library repository's (above); every other account's come from its own provider
-        likedIdsOfAccounts(signedInAccounts.accounts) { id -> if (id.provider == Provider.YANDEX) null else registry.provider(id)?.favorites }
+        likedIdsOfAccounts(signedInAccounts.accounts) { id -> registry.provider(id)?.favorites }
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     /** What decides, by the track's own account's capability, whether a track has a heart (the same rule as the screens'). */
-    private val hearts = ProviderTrackHearts(favoritesOf, contextAccount, accountOfRef)
+    private val hearts = ProviderTrackHearts(favoritesOf)
 
     init {
         // What was liked and disliked without a connection goes out as soon as there is one, for every account
@@ -123,14 +108,7 @@ class TrackReactions internal constructor(
         favouriteSyncs?.refusals?.onEach { _refusals.tryEmit(it) }?.launchIn(scope)
     }
 
-    val likedTrackIds: StateFlow<Set<String>> = libraryRepository.likedIds
-
-    /**
-     * The liked ids of the accounts of the other providers by account key (5b, step 7): what the heart of a playing Jellyfin or
-     * This device track shows in the notification, the car and the widgets. An in-memory set, so reading it between tracks costs
-     * nothing; empty until the providers have read theirs.
-     */
-    val likedByOthers: StateFlow<Map<String, Set<String>>> = otherLiked.stateIn(scope, SharingStarted.Eagerly, emptyMap())
+    val likedIdsByAccount = liked.stateIn(scope, SharingStarted.Eagerly, emptyMap())
     val favoriteStationIds: StateFlow<Set<String>> = radioRepository.favoriteStationIds
         .stateIn(scope, SharingStarted.Eagerly, emptySet())
 
@@ -139,25 +117,17 @@ class TrackReactions internal constructor(
     /** A like or unlike the service refused (the heart went back): the screens say why. */
     val refusals: SharedFlow<ProviderError> = _refusals.asSharedFlow()
 
-    /** The cached likes of the account in context, for a process that starts without a screen (a widget); no network. */
-    suspend fun loadCachedLikes() = libraryRepository.loadCached()
-
-    /**
-     * Whether the heart of [track] is filled: a favourite station, a Yandex track in the context account's likes, a track of
-     * another provider in its own account's favourites. In memory only.
-     */
-    fun isLiked(track: Track): Boolean {
-        if (track.isRadio) return stationId(track) in favoriteStationIds.value
-        val other = hearts.otherAccountOf(track) ?: return track.idString in likedTrackIds.value
-        return track.ref.id in likedByOthers.value[other.value].orEmpty()
+    /** Cached likes for a process that starts without a screen (a widget); no network. */
+    suspend fun loadCachedLikes(account: AccountId?) {
+        if (account?.provider == Provider.YANDEX) libraryRepository.loadCached(account)
     }
 
-    /**
-     * Whether the playing [track] has a heart in the notification, the lock screen, the car and the widgets: its own account's
-     * capability (5b, docs/favourites.md §7; a Yandex track keeps it, see [canHeartPlaying]). A station's heart is its favourite, not
-     * decided here. In memory only (map lookups).
-     */
-    fun canHeart(track: Track): Boolean = hearts.canHeartPlaying(track)
+    fun isLiked(track: Track, account: AccountId?): Boolean {
+        if (track.isRadio) return stationId(track) in favoriteStationIds.value
+        return account != null && track.ref.id in likedIdsByAccount.value[account.value].orEmpty()
+    }
+
+    fun canHeart(track: Track, account: AccountId?): Boolean = hearts.canHeart(track, account)
 
     /**
      * A press of the notification's, the lock screen's or the car's custom [action] on the playing [track] (5b, docs/favourites.md
@@ -166,55 +136,38 @@ class TrackReactions internal constructor(
      * track's shade, a guess of an app): nothing reaches any account then. Runs [toggleLike] / [dislike], which are off the audio path.
      */
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-    fun onSessionAction(track: Track, action: String): Boolean {
-        val offered = SessionButtons.kindsFor(track, liked = false, canHeart = canHeart(track))
+    fun onSessionAction(track: Track, account: AccountId?, action: String): Boolean {
+        if (!track.isRadio && !canHeart(track, account)) return false
+        val offered = SessionButtons.kindsFor(track, liked = false, canHeart = canHeart(track, account))
         when (SessionButtons.tapOf(action, offered)) {
-            SessionButtons.Tap.TOGGLE_LIKE -> toggleLike(track)
-            SessionButtons.Tap.DISLIKE -> dislike(track)
+            SessionButtons.Tap.TOGGLE_LIKE -> toggleLike(track, account)
+            SessionButtons.Tap.DISLIKE -> dislike(track, account)
             null -> return false
         }
         return true
     }
 
-    /**
-     * The heart: like / unlike a track in [account] (null: the context's), favourite a station. A new like is
-     * downloaded when that account's auto-download is on; an unlike removes the file unless another account likes
-     * the track (5a-5).
-     */
-    fun toggleLike(track: Track, account: AccountId? = null) {
+    fun toggleLike(track: Track, account: AccountId?) {
         if (track.isRadio) {
             scope.launch { radioRepository.toggleFavorite(stationId(track)) }
             return
         }
-        // 5b: the heart writes to the track's own account — the one named, else the one its ref names for another provider's
-        // track. A Yandex track without an account is the context's, as before; another provider's track whose account is
-        // not signed in has no heart to write to.
-        val ref = MediaRef.parse(track.ref.value)
-        val foreign = ref != null && ref.service != Provider.YANDEX
-        val own = account ?: ref?.takeIf { foreign }?.let(accountOfRef)
-        if (own == null && foreign) return
-        val other = own?.takeIf { it != contextAccount() }
-        if (other != null) {
-            toggleIn(track, other)
+        if (account == null || !track.ref.fitsQueueOf(account)) {
+            _refusals.tryEmit(ProviderError.NotFound)
             return
         }
-        val trackId = track.idString
-        val like = trackId !in likedTrackIds.value
-        val by = contextAccount()
-        libraryRepository.changeLike(track.toYandexTrack(), like) { failure ->
-            if (failure != null) {
-                _refusals.tryEmit(editErrorOf(failure))
-                return@changeLike
-            }
-            followLike(trackId, like, by)
-        }
-    }
-
-    private fun toggleIn(track: Track, account: AccountId) {
         // A provider without favourites, or not for tracks (an old Jellyfin server), has nothing to write
-        val favorites = favoritesOf(account)?.takeIf { it.heartsTracks() } ?: return
+        val favorites = favoritesOf(account)?.takeIf { it.heartsTracks() }
+        if (favorites == null) {
+            _refusals.tryEmit(ProviderError.Unsupported(FavKind.TRACK))
+            return
+        }
         scope.launch {
             val like = track.ref !in favorites.likedIds.first()
+            if (favoritesOf(account) !== favorites) {
+                _refusals.tryEmit(ProviderError.NotFound)
+                return@launch
+            }
             when (val result = favorites.set(track, like)) {
                 // An account whose tracks go through a sync (Jellyfin) has already said why through the syncs' refusals, once, for
                 // taps and flushes alike; a Yandex account has a sync too, for its albums, artists and playlists, not for its tracks
@@ -250,7 +203,12 @@ class TrackReactions internal constructor(
             return
         }
         scope.launch {
-            val result = favorites.set(item, kind, on ?: (item !in favorites.favouriteIds(kind).first()))
+            val wanted = on ?: (item !in favorites.favouriteIds(kind).first())
+            if (favoritesOf(account) !== favorites) {
+                _refusals.tryEmit(ProviderError.NotFound)
+                return@launch
+            }
+            val result = favorites.set(item, kind, wanted)
             // An account whose sync holds this kind (Jellyfin, Yandex) has already said why through the syncs' refusals, once
             if (result is Outcome.Err && !syncSays(account, kind)) _refusals.tryEmit(result.error)
         }
@@ -272,13 +230,16 @@ class TrackReactions internal constructor(
     val dislikes: SharedFlow<Dislike> = _dislikes.asSharedFlow()
 
     /** "Не нравится": the track leaves the wave and the next one plays; a station leaves the favourites. */
-    fun dislike(track: Track) {
+    fun dislike(track: Track, account: AccountId?) {
         if (track.isRadio) {
             scope.launch { radioRepository.removeFavorite(stationId(track)) }
             return
         }
         // The account it is made in: its Undo goes there even after a switch of queues
-        val account = contextAccount()
+        if (account?.provider != Provider.YANDEX || track.ref.service != Provider.YANDEX || favoritesOf(account) == null) {
+            _refusals.tryEmit(ProviderError.NotFound)
+            return
+        }
         val wasLiked = libraryRepository.dislike(track.toYandexTrack(), account)
         val undo = queue.onTrackDisliked(track.idString)
         scope.launch { downloads.remove(track.idString, account) }
@@ -291,6 +252,10 @@ class TrackReactions internal constructor(
      * its account's auto-download is on.
      */
     fun undoDislike(dislike: Dislike) {
+        if (favoritesOf(dislike.account) == null) {
+            _refusals.tryEmit(ProviderError.NotFound)
+            return
+        }
         libraryRepository.undoDislike(dislike.track.toYandexTrack(), dislike.wasLiked, dislike.account)
         queue.undoDislike(dislike.queue)
         if (dislike.wasLiked) {
@@ -340,6 +305,5 @@ class Dislike internal constructor(
     val track: Track,
     internal val wasLiked: Boolean,
     internal val queue: DislikeUndo,
-    /** Whose dislike it is (the account in context when it was made). */
-    internal val account: AccountId?
+    internal val account: AccountId
 )

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -66,6 +67,23 @@ class QueuePreviousTest {
         SingletonImageLoader.setUnsafe(ImageLoader.Builder(context).coroutineContext(Dispatchers.Unconfined).build())
     }
 
+    @Test
+    fun nextCardsKeepTheSlotOfRepeatedTracksAfterWraparound() {
+        val tracks = listOf(queue[0], queue[0], queue[1])
+        val indices = org.tegro.yamp.data.player.PlaybackQueue.upcoming(
+            tracks.indices.toList(), tracks.lastIndex, org.tegro.yamp.data.player.PlaylistSource.LIBRARY, 3
+        ) { false }
+        val picks = mutableListOf<Int>()
+        compose.setContent {
+            YandexMusicTheme {
+                NextCards(indices.map { tracks[it] }, false, 1f, WideSpec.Phone, 90.dp) { picks.add(indices[it]) }
+            }
+        }
+        compose.onAllNodesWithText(tracks.first().title)[1].performClick()
+        compose.onAllNodesWithText(tracks.first().title)[0].performClick()
+        compose.runOnIdle { assertEquals(listOf(1, 0), picks) }
+    }
+
     private val names = listOf(
         "Speak to Me" to "Pink Floyd", "Breathe" to "Pink Floyd", "Кукушка" to "Кино", "Ветер" to "Мельница",
         "Time" to "Pink Floyd", "Группа крови" to "Кино", "Us and Them" to "Pink Floyd", "Highway Star" to "Deep Purple",
@@ -107,8 +125,7 @@ class QueuePreviousTest {
         FullScreenPlayer(
             track = list[cursor], isPlaying = true, isLiked = true, progress = { 82_000L }, queue = list,
             onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},
-            onTrackSelect = {}, onRemoveFromQueue = {}, onCollapse = {}, onCloseAndClear = {}, onDislikeClick = {},
-            onRemoveEntry = { removedEntry = it },
+            onTrackSelect = {}, onRemoveFromQueue = { removedEntry = it }, onCollapse = {}, onCloseAndClear = {}, onDislikeClick = {},
             sourceLabel = source, initialQueueOpen = true,
             queueEntryIds = ids, queueCursorIndex = cursor, onEntrySelect = { picked = it }
         )
@@ -164,6 +181,14 @@ class QueuePreviousTest {
         compose.onNodeWithText("Breathe", useUnmergedTree = true).performClick()
         settle()
         assertEquals(101L, picked)
+    }
+
+    @Test
+    fun removingTheSecondCopyInNextUsesItsEntry() {
+        show { Player(cursor = 0, list = listOf(queue[0], queue[1], queue[1]), ids = entries.take(3)) }
+        compose.onAllNodes(hasContentDescription("Удалить из очереди"))[1].performClick()
+        settle()
+        assertEquals(102L, removedEntry)
     }
 
     @Test

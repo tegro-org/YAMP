@@ -5,6 +5,7 @@ import androidx.compose.material.icons.rounded.Waves
 import androidx.compose.material.icons.rounded.Sensors
 import org.tegro.yamp.presentation.hifi.HiFiLinkBadge
 import org.tegro.yamp.utils.cover
+import org.tegro.yamp.presentation.main.components.LocalTrackAccount
 import org.tegro.yamp.utils.CoverSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -328,7 +329,7 @@ internal fun PlayerCover(
                         label = "cover_change"
                     ) { shown ->
                         AsyncImage(
-                            model = ImageRequest.Builder(context).cover(shown.coverUri, CoverSize.Large).crossfade(true).build(),
+                            model = ImageRequest.Builder(context).cover(shown.coverUri, CoverSize.Large, LocalTrackAccount.current).crossfade(true).build(),
                             contentDescription = stringResource(R.string.cd_oblozhka),
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
@@ -583,7 +584,7 @@ internal fun NextPlate(next: Track, onClick: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         AsyncImage(
-            model = ImageRequest.Builder(context).cover(next.coverUri, CoverSize.Small).crossfade(true).build(),
+            model = ImageRequest.Builder(context).cover(next.coverUri, CoverSize.Small, LocalTrackAccount.current).crossfade(true).build(),
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier

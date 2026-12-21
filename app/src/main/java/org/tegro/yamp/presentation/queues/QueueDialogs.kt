@@ -85,7 +85,7 @@ internal fun QueueNameDialog(
     var name by remember { mutableStateOf(TextFieldValue(initialName, TextRange(initialName.length))) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
-    val valid = name.text.isNotBlank()
+    val valid = name.text.isNotBlank() && (accounts.isEmpty() || accounts.any { it.key == selectedAccount })
     HiFiAlertDialog(
         onDismissRequest = onDismiss,
         title = title,
@@ -111,6 +111,24 @@ internal fun QueueNameDialog(
             }
         },
         confirm = { HiFiDialogAction(confirmLabel, { onConfirm(name.text.trim()) }, enabled = valid) },
+        dismiss = { HiFiDialogAction(stringResource(R.string.queue_cancel), onDismiss, HiFiDialogActionKind.Quiet) }
+    )
+}
+
+/** No account is preselected, even if the device currently has just one login. */
+@Composable
+internal fun LegacyQueueDialog(row: QueueRowState, accounts: List<AccountTag>, onAssign: (String) -> Unit, onDismiss: () -> Unit) {
+    var selected by remember(row.id, accounts) { mutableStateOf<String?>(null) }
+    HiFiAlertDialog(
+        onDismissRequest = onDismiss,
+        title = row.name,
+        content = {
+            Column {
+                Text(stringResource(if (accounts.isEmpty()) R.string.queue_legacy_sign_in else R.string.queue_legacy_hint))
+                if (accounts.isNotEmpty()) AccountChips(accounts, selected, { selected = it }, Modifier.padding(top = 12.dp))
+            }
+        },
+        confirm = { HiFiDialogAction(stringResource(R.string.queue_legacy_assign), { selected?.let(onAssign) }, enabled = selected != null) },
         dismiss = { HiFiDialogAction(stringResource(R.string.queue_cancel), onDismiss, HiFiDialogActionKind.Quiet) }
     )
 }
@@ -221,7 +239,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.QueueMenuItems(
     } else {
         ContextMenuItem(Icons.Rounded.PlaylistRemove, stringResource(R.string.queue_clear), onClick = onClear)
     }
-    if (row.editable || isRadio) {
+    if (row.editable || isRadio || row.offlineMix) {
         ContextMenuItem(Icons.Rounded.Delete, stringResource(R.string.queue_delete), iconTint = HiFi.Danger, textColor = HiFi.Danger, onClick = onDelete)
     }
     Spacer(Modifier.height(16.dp))

@@ -9,7 +9,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import org.tegro.yamp.presentation.account.AccountViewModel
-import org.tegro.yamp.presentation.auth.AuthViewModel
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -53,7 +52,7 @@ class LandscapeDockInstrumentedTest {
             instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
         }
         ActivityScenario.launch(MainActivity::class.java).use { first ->
-            first.onActivity { ViewModelProvider(it)[AuthViewModel::class.java].saveToken("y0_instrumentation_fake_token") }
+            first.onActivity { seedInstrumentedAccount(it) }
         }
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         var accounts: AccountViewModel? = null
@@ -78,7 +77,7 @@ class LandscapeDockInstrumentedTest {
             Thread.sleep(800)
             device.executeShellCommand("screencap -p /data/local/tmp/dock_library.png")
         } finally {
-            accounts?.let { vm -> instrumentation.runOnMainSync { vm.logoutAllAccounts() } }
+            accounts?.let { vm -> instrumentation.runOnMainSync { vm.removeAccount(instrumentedAccountId) } }
             scenario.close()
         }
     }

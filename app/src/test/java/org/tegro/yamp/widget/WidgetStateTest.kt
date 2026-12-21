@@ -52,7 +52,8 @@ class WidgetStateTest {
         assertTrue(widgetReactionTargets("yandex:1", "yandex:1"))
         assertFalse(widgetReactionTargets("yandex:1", "yandex:2"))
         assertFalse(widgetReactionTargets("yandex:1", null))
-        assertTrue(widgetReactionTargets(null, "yandex:2"))
+        assertFalse(widgetReactionTargets(null, "yandex:2"))
+        assertFalse(widgetReactionTargets("21:5:yandex:track:2", "42:5:yandex:track:2"))
     }
 
     @Test

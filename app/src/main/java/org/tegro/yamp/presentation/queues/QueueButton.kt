@@ -18,6 +18,8 @@ import androidx.compose.ui.platform.LocalDensity
 import org.tegro.yamp.domain.media.Track
 import org.tegro.yamp.presentation.hifi.AppScale
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import org.tegro.yamp.domain.account.AccountId
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,43 +46,54 @@ fun AddToQueueMenu(
     onDismiss: () -> Unit,
     tracks: List<Track>,
     title: String,
-    onAddToEnd: (List<Track>) -> Unit,
+    account: AccountId,
     radioSeed: RadioSeed? = null
 ) {
     val launcher = LocalQueueSwitcher.current
     val appDensity = LocalDensity.current
-    // The page's account (5a-5): a new queue or radio from here starts on it
-    val account = org.tegro.yamp.presentation.main.components.LocalTrackAccount.current?.value
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         AppScale(appDensity) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.track_menu_add_to_end)) },
-                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, contentDescription = null) },
-                onClick = {
-                    onDismiss()
-                    onAddToEnd(tracks)
-                }
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.track_menu_add_to_queue)) },
-                leadingIcon = { Icon(Icons.Rounded.Layers, contentDescription = null) },
-                onClick = {
-                    onDismiss()
-                    launcher?.open(QueueSwitcherRequest.AddTo(tracks, title, account))
-                }
-            )
+            QueueMenuItems(tracks, title, account, onDismiss)
             if (radioSeed != null) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.radio_start)) },
                     leadingIcon = { Icon(Icons.Rounded.Sensors, contentDescription = null) },
                     onClick = {
                         onDismiss()
-                        launcher?.open(QueueSwitcherRequest.StartRadio(radioSeed, account = account))
+                        launcher?.open(QueueSwitcherRequest.StartRadio(radioSeed, account = account.value))
                     }
                 )
             }
         }
     }
+}
+
+@Composable
+internal fun QueueMenuItems(tracks: List<Track>, title: String, account: AccountId, onDismiss: () -> Unit) {
+    val launcher = LocalQueueSwitcher.current ?: return
+    val request = remember(tracks, title, account) { QueueSwitcherRequest.AddTo(tracks, title, account.value) }
+    val destination = remember(launcher, request) { launcher.activeDestination(request) }
+    if (destination != null) {
+        DropdownMenuItem(
+            text = {
+                val action = stringResource(R.string.track_menu_add_to_end)
+                Text(if (destination.account == account.value) action else "$action · ${destination.name}")
+            },
+            leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, contentDescription = null) },
+            onClick = {
+                onDismiss()
+                launcher.addToEnd(request, destination.id)
+            }
+        )
+    }
+    DropdownMenuItem(
+        text = { Text(stringResource(R.string.track_menu_add_to_queue)) },
+        leadingIcon = { Icon(Icons.Rounded.Layers, contentDescription = null) },
+        onClick = {
+            onDismiss()
+            launcher.open(request)
+        }
+    )
 }
 
 /**

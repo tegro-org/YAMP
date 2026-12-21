@@ -49,6 +49,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -120,6 +122,7 @@ internal fun QueueSwitcherSheet(
     // An account's offline mix is not a queue of the list: it is the account's row while the account cannot be reached, and an
     // ordinary playing queue while it plays (5a-6, canvas `p5-mix-list`, `p5-mix-playing`); never a target of a picker
     val signedIn = state.queues.filterNot(state::isRemoved)
+        .filterNot { car && it.account == null }
         .filterNot { it.offlineMix && (!it.isActive || state.mode !is QueueSwitcherRequest.Switch) }
     val offline = if (state.mode is QueueSwitcherRequest.Switch) {
         state.offlineMix.filter { row -> state.tagOf(row.account) != null && state.queues.none { it.offlineMix && it.isActive && it.account == row.account } }
@@ -128,15 +131,15 @@ internal fun QueueSwitcherSheet(
     }
     val rows = when {
         // Only queues that can hold the tracks (D84)
-        adding != null -> signedIn.filter { it.editable && adding.fits(it.account) }.map { it.copy(isActive = false) }
+        adding != null -> signedIn.filter { it.editable && state.tagOf(adding.account) != null && adding.fits(it.account) }.map { it.copy(isActive = false) }
         // Only radios are re-seeded; the user's queues are never a target (D51)
-        radio != null -> signedIn.filter { it.kind == QueueKind.RADIO }
+        radio != null -> signedIn.filter { row -> row.kind == QueueKind.RADIO && state.radioAccounts.any { it.key == row.account } }
         else -> signedIn
     }
     // The removed accounts' queues: collapsed at the bottom of the phone switcher only, never in the car (D62)
     val removed = if (adding == null && radio == null && !car) state.queues.filter(state::isRemoved) else emptyList()
     var removedOpen by remember { mutableStateOf(false) }
-    val chooseAccount = radio != null && state.multiAccount
+    val chooseAccount = radio != null && state.radioAccounts.size > 1
     val newLabel = stringResource(if (radio != null) R.string.radio_new else R.string.queue_new)
     val entries = queueEntries(rows, offline, state)
     // The current queue's place in the drawn list ("keep" included): the sheet opens at it when it is off screen
@@ -223,8 +226,8 @@ internal fun QueueSwitcherSheet(
                 modifier = Modifier.padding(start = d.dp(20f, 34f), end = d.dp(20f, 34f), top = d.dp(10f, 12f), bottom = d.dp(8f, 10f))
             )
             AccountChips(
-                state.accounts,
-                selected = newAccount ?: state.contextAccount,
+                state.radioAccounts,
+                selected = newAccount,
                 onSelect = onNewAccount,
                 big = d.big,
                 modifier = Modifier.padding(start = d.dp(20f, 34f), end = d.dp(20f, 34f), bottom = if (d.big) 26.dp else 0.dp)
@@ -315,7 +318,7 @@ private fun OfflineMixRow(row: OfflineMixRowState, d: RowDims, onClick: () -> Un
                 name()
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(d.dp(7f, 10f))) {
-                    AccountMark(mark, d.dp(18f, 26f))
+                    AccountMark(mark, d.dp(18f, 26f), Modifier.semantics { contentDescription = mark.name })
                     name()
                 }
             }
@@ -461,7 +464,7 @@ internal fun QueueRow(row: QueueRowState, d: RowDims, onClick: () -> Unit, onLon
                 name()
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(d.dp(7f, 10f))) {
-                    AccountMark(mark, d.dp(18f, 26f))
+                    AccountMark(mark, d.dp(18f, 26f), Modifier.semantics { contentDescription = mark.name })
                     name()
                 }
             }
@@ -516,7 +519,9 @@ private fun QueueCover(row: QueueRowState, d: RowDims) {
             Icon(kindIcon(row.kind), contentDescription = null, tint = HiFi.TextTertiary, modifier = Modifier.size(size / 2))
             if (row.coverUrl != null) {
                 AsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current).cover(row.coverUrl, CoverSize.Small).build(),
+                    model = ImageRequest.Builder(LocalContext.current).cover(
+                        row.coverUrl, CoverSize.Small, row.account?.let { org.tegro.yamp.domain.account.AccountId(it) }
+                    ).build(),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.size(size)

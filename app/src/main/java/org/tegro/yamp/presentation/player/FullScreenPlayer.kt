@@ -55,7 +55,7 @@ import org.tegro.yamp.presentation.common.plusDim
 import org.tegro.yamp.presentation.common.id
 import org.tegro.yamp.presentation.common.isRadio
 import org.tegro.yamp.presentation.common.supportsDislikes
-import org.tegro.yamp.data.favourites.canHeartPlaying
+import org.tegro.yamp.presentation.main.components.LocalTrackAccount
 import org.tegro.yamp.presentation.main.components.LocalTrackHearts
 import org.tegro.yamp.presentation.hifi.HiFi
 import org.tegro.yamp.presentation.hifi.HiFiBackdrop
@@ -206,9 +206,7 @@ fun FullScreenPlayer(
     onPrevClick: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onTrackSelect: (String) -> Unit,
-    onRemoveFromQueue: (String) -> Unit,
-    /** A queue row of a known entry removed (the previous rows: the same track may also be ahead). */
-    onRemoveEntry: (Long) -> Unit = {},
+    onRemoveFromQueue: (entryId: Long) -> Unit,
     onCollapse: () -> Unit,
     onCloseAndClear: () -> Unit,
     /** A start the user asked for is still loading: the play knob shows a ring instead of pause. */
@@ -216,7 +214,7 @@ fun FullScreenPlayer(
     /** Landscape: the controls column on the driver's side (the car's steering-wheel setting), the cover on the other. */
     controlsOnLeft: Boolean = false,
     onDislikeClick: () -> Unit,
-    onMoveInQueue: (trackId: String, targetId: String) -> Unit = { _, _ -> },
+    onMoveInQueue: (entryId: Long, targetId: Long) -> Unit = { _, _ -> },
     onLoadMoreQueue: () -> Unit = {},
     isFetchingMoreQueue: Boolean = false,
     sourceLabel: String = "",
@@ -248,7 +246,8 @@ fun FullScreenPlayer(
     /** What really plays next (the player's own rule); null — the queue after the current track. */
     upcoming: List<Track>? = null,
     upcomingLoading: Boolean = false,
-    onUpcomingClick: ((Track) -> Unit)? = null,
+    /** Index in the displayed shelf. Two slots can refer to the same song. */
+    onUpcomingClick: ((Int) -> Unit)? = null,
     /** The caps over the title in the wide layouts: "Очередь · 12 из 48". */
     caption: String = sourceLabel,
     queueName: String = "",
@@ -289,11 +288,11 @@ fun FullScreenPlayer(
     val split = remember(queue, track.id, queueEntryIds, queueCursorIndex) { queueSplitOf(queue, track.id, queueEntryIds, queueCursorIndex) }
     val shownUpcoming = upcoming ?: split.next
     val nextTrack = if (track.isRadio) null else shownUpcoming.firstOrNull()
-    val pickUpcoming: (Track) -> Unit = onUpcomingClick ?: { onTrackSelect(it.id) }
+    val pickUpcoming: (Int) -> Unit = onUpcomingClick ?: { slot -> shownUpcoming.getOrNull(slot)?.let { onTrackSelect(it.id) } }
     // Likes by gestures: a double tap on the cover likes (a heart burst), a hold dislikes; the buttons go
     // The heart is the track's own account's (5b, docs/favourites.md §7): a Jellyfin or This device track has one when its provider
     // can favourite tracks; "Не нравится" stays the Yandex track's (its slot is left empty on the others, canvas `p5-player-heart`)
-    val canLike = !track.isRadio && LocalTrackHearts.current.canHeartPlaying(track)
+    val canLike = !track.isRadio && LocalTrackHearts.current.canHeart(track, LocalTrackAccount.current)
     val canDislike = track.supportsDislikes
     val gestures = likeGestures && canLike
     var burst by remember { mutableIntStateOf(0) }
@@ -587,7 +586,6 @@ fun FullScreenPlayer(
             onDismiss = { sheet.close(scope) },
             onTrackSelect = onTrackSelect,
             onRemove = onRemoveFromQueue,
-            onRemoveEntry = onRemoveEntry,
             onMove = onMoveInQueue,
             onLoadMore = onLoadMoreQueue,
             modes = queueModes,

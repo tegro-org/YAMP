@@ -37,7 +37,10 @@ data class PlayQueue(
     val sortOrder: Int = 0,
     val updatedAt: Long = 0L
 ) {
-    /** Only user-managed lists accept additions. The generated offline mix is persisted as STATIC. */
+    /** The playing Wave or radio also accepts an explicit next/end request, never a list replacement. */
+    val acceptsActiveEdits: Boolean get() = origin != OFFLINE_MIX_ORIGIN
+
+    /** Only user-managed lists are destinations in the queue picker and for automatic list selection. */
     val acceptsAdditions: Boolean get() = kind == QueueKind.STATIC && origin != OFFLINE_MIX_ORIGIN
 
     companion object {

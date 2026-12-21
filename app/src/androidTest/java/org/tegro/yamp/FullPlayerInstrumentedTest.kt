@@ -9,6 +9,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
@@ -53,12 +54,13 @@ class FullPlayerInstrumentedTest {
     fun timelineQueueAndBack() {
         val position = mutableLongStateOf(82_000L)
         var sought = -1L
-        var removed: String? = null
+        var removed: Long? = null
         var collapsed = 0
         compose.setContent {
             YandexMusicTheme {
                 FullScreenPlayer(
                     track = queue[0].toTrack(), isPlaying = false, isLiked = true, progress = { position.longValue }, queue = queue.map { it.toTrack() },
+                    queueEntryIds = listOf(101L, 102L, 103L),
                     onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {},
                     onSeekTo = { sought = it }, onTrackSelect = {}, onRemoveFromQueue = { removed = it },
                     onCollapse = { collapsed++ }, onCloseAndClear = {}, onDislikeClick = {}, sourceLabel = "Моя волна"
@@ -79,23 +81,23 @@ class FullPlayerInstrumentedTest {
         compose.onNodeWithContentDescription("Позиция в треке").performSemanticsAction(SemanticsActions.SetProgress) { it(0.5f) }
         assertEquals(107_500L, sought)
 
-        // "Далее" shows the next track and opens the queue
-        compose.onNodeWithText("ДАЛЕЕ").performClick()
+        // The bottom plate shows the next track and opens the queue
+        compose.onNodeWithText(queue[1].toTrack().title).performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("Очередь").assertExists()
-        compose.onNodeWithText("Моя волна · 3 трека").assertExists()
+        compose.onNodeWithText("Моя волна").assertExists()
+        compose.onNodeWithText(compose.activity.resources.getQuantityString(R.plurals.player_queue_tracks, 3, 3)).assertExists()
         save("player_queue_real")
 
         // Only the tracks after the current one can be removed
         val removeButtons = compose.onAllNodesWithContentDescription("Удалить из очереди").fetchSemanticsNodes()
         assertEquals(2, removeButtons.size)
         compose.onAllNodesWithContentDescription("Удалить из очереди")[0].performClick()
-        assertEquals("2", removed)
+        assertEquals(102L, removed)
 
         // Back closes the sheet first, the player stays open
         Espresso.pressBack()
         compose.waitForIdle()
-        compose.onNodeWithText("Очередь").assertDoesNotExist()
+        compose.onNodeWithText("Моя волна").assertDoesNotExist()
         assertEquals(0, collapsed)
         Espresso.pressBack()
         compose.waitForIdle()
@@ -106,11 +108,12 @@ class FullPlayerInstrumentedTest {
     @Test
     fun pullDownClosesAndQueueRowsMove() {
         var collapsed = 0
-        var moved: Pair<String, String>? = null
+        var moved: Pair<Long, Long>? = null
         compose.setContent {
             YandexMusicTheme {
                 FullScreenPlayer(
                     track = queue[0].toTrack(), isPlaying = false, isLiked = false, progress = { 0L }, queue = queue.map { it.toTrack() },
+                    queueEntryIds = listOf(101L, 102L, 103L),
                     onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {},
                     onSeekTo = {}, onTrackSelect = {}, onRemoveFromQueue = {},
                     onCollapse = { collapsed++ }, onCloseAndClear = {}, onDislikeClick = {},
@@ -118,20 +121,22 @@ class FullPlayerInstrumentedTest {
                 )
             }
         }
-        // A short pull on the header area: nothing happens
-        compose.onNodeWithText("СЕЙЧАС ИГРАЕТ").performTouchInput { swipeDown(startY = centerY, endY = centerY + 60f, durationMillis = 400) }
+        // A short pull over the cover: nothing happens
+        compose.onRoot().performTouchInput { swipeDown(startY = height * 0.25f, endY = height * 0.28f, durationMillis = 400) }
         compose.waitForIdle()
         assertEquals(0, collapsed)
-        // A long pull closes it
-        compose.onNodeWithText("СЕЙЧАС ИГРАЕТ").performTouchInput { swipeDown(startY = centerY, endY = centerY + 1400f, durationMillis = 500) }
-        compose.waitForIdle()
-        assertEquals(1, collapsed)
-
-        // The queue: "Вторая песня" goes one down, below "Третья песня"
-        compose.onNodeWithText("ДАЛЕЕ").performClick()
+        // In the queue "Вторая песня" goes one down, below "Третья песня"
+        compose.onNodeWithText(queue[1].toTrack().title).performClick()
         compose.waitForIdle()
         compose.onAllNodes(hasCustomAction("Ниже"))[0].performCustomAction("Ниже")
-        assertEquals("2" to "3", moved)
+        assertEquals(102L to 103L, moved)
+        Espresso.pressBack()
+        compose.waitForIdle()
+
+        // A long pull closes it
+        compose.onRoot().performTouchInput { swipeDown(startY = height * 0.25f, endY = height * 0.85f, durationMillis = 500) }
+        compose.waitForIdle()
+        assertEquals(1, collapsed)
     }
 
     private fun hasCustomAction(label: String) = androidx.compose.ui.test.SemanticsMatcher("has action $label") { node ->

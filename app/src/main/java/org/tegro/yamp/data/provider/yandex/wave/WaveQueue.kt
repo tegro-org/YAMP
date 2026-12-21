@@ -6,6 +6,7 @@ import org.tegro.yamp.data.dto.TrackDetailsDto
 import org.tegro.yamp.data.network.TrackUrlResolver
 import org.tegro.yamp.data.provider.yandex.network.YandexMusicApi
 import org.tegro.yamp.data.provider.yandex.queue.RotorStations
+import org.tegro.yamp.domain.account.AccountId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -57,22 +58,19 @@ internal class RecentlyPlayed(private val limit: Int) {
  * take them while the wave plays.
  */
 internal class WaveQueue(
-    /** Whose API: read per call, so the account in force at that moment is used. */
-    private val apiOf: () -> YandexMusicApi,
+    private val apiOf: (AccountId) -> YandexMusicApi,
     private val cacheManager: PlaylistCacheManager,
     private val preloadManager: TrackUrlResolver,
     private val scope: CoroutineScope,
     private val recent: RecentlyPlayed,
     private val isOffline: () -> Boolean,
-    private val userFolder: () -> String,
+    private val owner: () -> AccountId?,
     /** Tracks the user does not want in the wave (explicit, when asked) never join it. */
     private val keep: (TrackDetailsDto) -> Boolean = { true },
     /** After a fetch: how many tracks the station offered and how many of them were heard lately (the journal). */
     private val onGathered: (offered: Int, heard: Int) -> Unit = { _, _ -> },
-    private val onFresh: (List<TrackDetailsDto>) -> Unit
+    private val onFresh: (AccountId, String, List<TrackDetailsDto>) -> Unit
 ) {
-    private val api: YandexMusicApi get() = apiOf()
-
     private val _tracks = MutableStateFlow<List<TrackDetailsDto>>(emptyList())
     val tracks: StateFlow<List<TrackDetailsDto>> = _tracks.asStateFlow()
 
@@ -97,6 +95,8 @@ internal class WaveQueue(
     /** Starts over on [newStation] with [start] as the list (My Wave's saved list, or nothing). */
     fun switchTo(newStation: String, start: List<TrackDetailsDto> = emptyList()) {
         generation++
+        batches.clear()
+        _isFetching.value = false
         station = newStation
         _tracks.value = start
         // Whoever waited for the old station's batch gets "nothing new" now rather than never
@@ -154,7 +154,8 @@ internal class WaveQueue(
 
     /** Fetches more of the wave; [onFetched] learns whether new tracks were added. */
     fun fetchMore(onFetched: ((Boolean) -> Unit)? = null) {
-        if (isOffline()) {
+        val account = owner()
+        if (account == null || isOffline()) {
             onFetched?.invoke(false)
             return
         }
@@ -163,16 +164,21 @@ internal class WaveQueue(
         _isFetching.value = true
         val fetchingFor = generation
         fetchingGeneration = fetchingFor
+        val from = station
+        val queueBefore = _tracks.value
+        val heard = recent.snapshot().asReversed().withIndex().associate { it.value to it.index }
         scope.launch {
             var hasNew = false
             try {
-                val from = station
-                val queued = _tracks.value.map { it.idString }.toSet()
+                val queued = queueBefore.map { it.idString }.toSet()
                 val gathered = withContext(Dispatchers.IO) {
-                    gather(_tracks.value.lastOrNull()?.idString, queued, recent::age) { queue -> ask(from, queue) }
+                    val api = apiOf(account)
+                    gather(queueBefore.lastOrNull()?.idString, queued, heard::get) { queue ->
+                        if (fetchingFor != generation || owner() != account) null else ask(api, from, queue)
+                    }
                 }
                 // The station changed meanwhile: these tracks belong to the old one
-                if (fetchingFor != generation) return@launch
+                if (fetchingFor != generation || owner() != account) return@launch
                 // Each offered track is remembered with the batch it came in, so its feedback names it
                 batches.putAll(gathered.batches)
                 onGathered(gathered.offered, gathered.heard)
@@ -182,10 +188,10 @@ internal class WaveQueue(
                 if (fresh.isNotEmpty()) {
                     _tracks.value = _tracks.value + fresh
                     hasNew = true
-                    onFresh(fresh)
+                    onFresh(account, from, fresh)
                     // Only My Wave is kept between launches; a wave by a track is not
-                    if (station == MY_WAVE) cacheManager.saveWaveQueue(userFolder(), _tracks.value)
-                    preloadManager.preloadTracks(fresh.take(5).map { it.idString })
+                    if (from == MY_WAVE) cacheManager.saveWaveQueue(account.value, _tracks.value)
+                    if (fetchingFor == generation && owner() == account) preloadManager.preloadTracks(fresh.take(5).map { it.idString }, account)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -209,7 +215,7 @@ internal class WaveQueue(
     }
 
     /** One request to [from] (a null [queue]: from the station's start); a failure is null, cancellation is not swallowed. */
-    private suspend fun ask(from: String, queue: String?): RotorStations.Answer? = try {
+    private suspend fun ask(api: YandexMusicApi, from: String, queue: String?): RotorStations.Answer? = try {
         api.getStationTracks(from, queue = queue).result?.let { answer ->
             RotorStations.Answer(answer.sequence.mapNotNull { it.track }.filter(keep), answer.batchId)
         }

@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.tegro.yamp.data.player.PlaybackController
+import org.tegro.yamp.domain.account.AccountId
+import org.tegro.yamp.domain.account.Provider
 import org.tegro.yamp.domain.repository.AuthRepository
 import org.tegro.yamp.domain.repository.SettingsRepository
 import org.tegro.yamp.presentation.account.AccountTag
@@ -46,7 +48,7 @@ data class QueueRowState(
     /** An account's offline mix (5a-6): listed only while it is the active queue, or as its account's offline row. */
     val offlineMix: Boolean = false
 ) {
-    val editable: Boolean get() = kind == QueueKind.STATIC
+    val editable: Boolean get() = kind == QueueKind.STATIC && !offlineMix
 }
 
 /** An account's offline mix row (canvas `p5-mix-list`): the account cannot be reached and has [tracks] tracks offline. */
@@ -81,9 +83,9 @@ data class QueueSwitcherUiState(
 
     val multiAccount: Boolean get() = accounts.size > 1
 
-    /** The active queue's account: the default of every selector (D57). */
-    val contextAccount: String? get() = queues.firstOrNull { it.isActive }?.account?.takeIf { key -> accounts.any { it.key == key } }
-        ?: accounts.firstOrNull()?.key
+    val activeOwner: String? get() = tagOf(queues.firstOrNull { it.isActive }?.account)?.key
+
+    val radioAccounts: List<AccountTag> get() = accounts.filter { AccountId(it.key).provider == Provider.YANDEX }
 
     fun tagOf(account: String?): AccountTag? = account?.let { key -> accounts.firstOrNull { it.key == key } }
 
@@ -94,6 +96,7 @@ data class QueueSwitcherUiState(
     val addAccounts: List<AccountTag>
         get() {
             val adding = mode as? QueueSwitcherRequest.AddTo ?: return accounts
+            if (tagOf(adding.account) == null) return emptyList()
             return accounts.filter { tag -> adding.fits(tag.key) }
         }
 
@@ -116,7 +119,7 @@ class QueueSwitcherViewModel @Inject constructor(
     signedInAccounts: org.tegro.yamp.data.account.SignedInAccounts,
     plusGate: org.tegro.yamp.data.account.PlusGate,
     private val offlineMixAccounts: org.tegro.yamp.data.player.OfflineMixAccounts
-) : ViewModel() {
+) : ViewModel(), QueueSwitcherLauncher {
 
     private val mode = MutableStateFlow<QueueSwitcherRequest?>(null)
 
@@ -139,7 +142,7 @@ class QueueSwitcherViewModel @Inject constructor(
         .combine(offlineMix) { state, rows -> state.copy(offlineMix = rows) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), QueueSwitcherUiState(emptyList(), null, null))
 
-    fun open(request: QueueSwitcherRequest) {
+    override fun open(request: QueueSwitcherRequest) {
         mode.value = request
         if (request is QueueSwitcherRequest.Switch) startProbing() else probing?.cancel()
     }
@@ -169,7 +172,9 @@ class QueueSwitcherViewModel @Inject constructor(
 
     fun switchTo(queueId: Long) = playbackController.switchQueue(queueId)
 
-    fun create(name: String, account: String? = null) = playbackController.createQueue(name, account)
+    fun create(name: String, account: String) = playbackController.createQueue(name, account)
+
+    fun assignLegacy(queueId: Long, owner: String) = playbackController.assignLegacyQueue(queueId, AccountId(owner))
 
     fun rename(queueId: Long, name: String) = playbackController.renameQueue(queueId, name)
 
@@ -180,22 +185,30 @@ class QueueSwitcherViewModel @Inject constructor(
     fun clear(queueId: Long) = playbackController.clearQueue(queueId)
 
     /** The tracks of [queueId] as stored, for "Save as playlist" (5a-4); null when the queue is gone. */
-    suspend fun queueTracks(queueId: Long): List<org.tegro.yamp.domain.media.Track>? = playbackController.peekQueue(queueId)?.tracks
+    suspend fun queueTracks(queueId: Long, owner: AccountId): List<org.tegro.yamp.domain.media.Track>? =
+        playbackController.peekQueue(queueId)?.takeIf { it.queue.account == owner.value }?.tracks
 
     /** The picker's row: the tracks of the open [QueueSwitcherRequest.AddTo] go to [queueId]. */
-    fun addTo(queueId: Long) {
-        val tracks = (mode.value as? QueueSwitcherRequest.AddTo)?.tracks ?: return
-        playbackController.addToQueue(queueId, tracks)
+    fun addTo(queueId: Long, request: QueueSwitcherRequest.AddTo) =
+        playbackController.addToQueue(queueId, request.tracks, request.sourceAccount)
+
+    override fun activeDestination(request: QueueSwitcherRequest.AddTo) =
+        playbackController.activeQueue.value?.queue?.takeIf {
+            it.acceptsActiveEdits && request.fits(it.account)
+        }
+
+    override fun addToEnd(request: QueueSwitcherRequest.AddTo, expectedId: Long) {
+        playbackController.addToEnd(request.tracks, request.sourceAccount, expectedId)
     }
 
     /**
      * The radio picker's row ([queueId], re-seeded — it keeps its account, D61) or "New radio" (null) on [account]
-     * (the sheet's selector; null = the active queue's account), with the sheet's Keep switch.
+     * (the sheet's selector), with the sheet's Keep switch.
      */
-    fun startRadioIn(queueId: Long?, keepHistory: Boolean, account: String? = null) {
+    fun startRadioIn(queueId: Long?, keepHistory: Boolean, account: String) {
         val request = mode.value as? QueueSwitcherRequest.StartRadio ?: return
         val target = if (queueId == null) RadioTarget.New else RadioTarget.Replace(queueId)
-        playbackController.startRadioFrom(request.seed, target, keepHistory, request.track, account.takeIf { queueId == null })
+        playbackController.startRadioFrom(request.seed, target, keepHistory, request.track, account)
     }
 
     fun setKeepHistory(queueId: Long, on: Boolean) = playbackController.setKeepHistory(queueId, on)
@@ -215,10 +228,8 @@ class QueueSwitcherViewModel @Inject constructor(
     }
 
     /** The picker's "New queue": created and filled in one go. */
-    fun createAndAdd(name: String, account: String? = null) {
-        val tracks = (mode.value as? QueueSwitcherRequest.AddTo)?.tracks ?: return
-        playbackController.createQueueWith(name, tracks, account)
-    }
+    fun createAndAdd(name: String, account: String, request: QueueSwitcherRequest.AddTo) =
+        playbackController.createQueueWith(name, request.tracks, account, request.sourceAccount)
 
     private fun QueueSummary.toRow(): QueueRowState {
         val current = current

@@ -19,7 +19,6 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.tegro.yamp.data.player.PlaybackController
-import org.tegro.yamp.data.player.TrackReactions
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -49,7 +48,6 @@ private class PlacedWidget(val widget: GlanceAppWidget, val appWidgetId: Int)
 class NowPlayingWidgetUpdater @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val playbackController: PlaybackController,
-    private val reactions: TrackReactions,
     private val hub: WidgetStateHub
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -65,7 +63,6 @@ class NowPlayingWidgetUpdater @Inject constructor(
     fun start() {
         if (started) return
         started = true
-        scope.launch { runCatching { reactions.loadCachedLikes() } }
         scope.launch {
             hub.now.debounce(REDRAW_DEBOUNCE_MS).collectLatest {
                 refresh(placed())

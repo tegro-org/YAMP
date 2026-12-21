@@ -59,6 +59,7 @@ import org.tegro.yamp.data.player.SessionButtons
 import org.tegro.yamp.data.player.TrackReactions
 import org.tegro.yamp.domain.media.Track
 import org.tegro.yamp.domain.queue.service
+import org.tegro.yamp.data.player.reactionKey
 import org.tegro.yamp.domain.repository.AuthRepository
 import org.tegro.yamp.presentation.common.artistNames
 import org.tegro.yamp.presentation.common.isRadio
@@ -86,11 +87,11 @@ data class WidgetNow(
     val source: WidgetSource?,
     val cover: Bitmap?,
     val glow: Bitmap?,
-    /** A Yandex account is signed in: with nothing playing the widget invites to the wave, else to the app. */
+    /** Only an empty Wave queue invites the user to start Wave. */
     val canWave: Boolean = true,
     /** Some account is signed in: without one every tab of the app leads to the sign-in, so no chips are offered. */
     val hasAccount: Boolean = true,
-    /** The track this state shows (its ref), so a press on a heart or thumb can be checked against the playing one. */
+    /** Identifies the exact displayed queue entry, not just its shared catalogue ref. */
     val trackId: String? = null
 ) {
     val hasTrack: Boolean get() = title != null
@@ -147,7 +148,8 @@ internal fun widgetNowOf(
     /** The track's own account can favourite it (5b): the notification's rule. The default is the pre-5b one, a Yandex track. */
     canHeart: Boolean = track?.ref?.service == org.tegro.yamp.domain.account.Provider.YANDEX,
     /** The heart is filled; the default reads the Yandex ids / stations, a track of another provider passes its own account's answer. */
-    liked: Boolean = track != null && widgetLiked(track, likedIds, stationIds)
+    liked: Boolean = track != null && widgetLiked(track, likedIds, stationIds),
+    reactionKey: String? = null
 ): WidgetNow {
     if (track == null) {
         return WidgetNow(null, null, playing, false, false, false, false, null, 0, 0, null, null, null, canWave, hasAccount)
@@ -174,7 +176,7 @@ internal fun widgetNowOf(
         glow = glow,
         canWave = canWave,
         hasAccount = hasAccount,
-        trackId = track.ref.value
+        trackId = reactionKey
     )
 }
 
@@ -186,7 +188,7 @@ internal suspend fun awaitWidgetSession(context: Context, waitMs: Long = SESSION
     val deps = EntryPointAccessors.fromApplication(context.applicationContext, WidgetDependencies::class.java)
     withTimeoutOrNull(waitMs) {
         deps.playbackController().awaitRestoredSession()
-        deps.reactions().loadCachedLikes()
+        deps.reactions().loadCachedLikes(deps.playbackController().nowPlayingItem.value?.account)
     }
 }
 
@@ -269,12 +271,12 @@ internal object WidgetActions {
 
     fun openPlayer(context: Context): Action = actionStartActivity(appIntent(context).putExtra(MainActivity.EXTRA_OPEN_PLAYER, true))
 
-    /** Nothing plays and a Yandex account is signed in: the app opens and the wave starts (as the Home knob does). */
+    /** Start the selected Wave, never an account chosen by the widget. */
     fun startMusic(context: Context): Action = actionStartActivity(appIntent(context).putExtra(MainActivity.EXTRA_START_MUSIC, true))
 
     fun openApp(context: Context): Action = actionStartActivity(appIntent(context))
 
-    /** The empty widget's start: the wave where there is a Yandex account, else the app itself. */
+    /** An empty ordinary queue opens the app. */
     fun invite(context: Context, canWave: Boolean): Action = if (canWave) startMusic(context) else openApp(context)
 
     fun open(context: Context, tab: String): Action = actionStartActivity(appIntent(context).putExtra(MainActivity.EXTRA_OPEN_TAB, tab))
@@ -326,12 +328,13 @@ class WidgetActionReceiver : BroadcastReceiver() {
 
     @OptIn(UnstableApi::class)
     private fun react(deps: WidgetDependencies, action: String?, displayed: String?) {
-        val track = deps.playbackController().currentTrack.value ?: return
-        if (!widgetReactionTargets(displayed, track.ref.value)) return
+        val item = deps.playbackController().nowPlayingItem.value ?: return
+        if (!widgetReactionTargets(displayed, item.reactionKey)) return
         val reactions = deps.reactions()
-        when (widgetReactionOf(action, SessionButtons.kindsFor(track, reactions.isLiked(track), reactions.canHeart(track)))) {
-            WidgetReaction.TOGGLE_LIKE -> reactions.toggleLike(track)
-            WidgetReaction.DISLIKE -> reactions.dislike(track)
+        val (track, account) = item
+        when (widgetReactionOf(action, SessionButtons.kindsFor(track, reactions.isLiked(track, account), reactions.canHeart(track, account)))) {
+            WidgetReaction.TOGGLE_LIKE -> reactions.toggleLike(track, account)
+            WidgetReaction.DISLIKE -> reactions.dislike(track, account)
             null -> Unit
         }
     }

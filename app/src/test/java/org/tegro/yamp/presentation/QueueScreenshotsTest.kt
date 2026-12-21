@@ -150,7 +150,8 @@ class QueueScreenshotsTest {
         QueueRowState(5, "Radio: Time", QueueKind.RADIO, "Echoes", "Pink Floyd", null, 0.55f, 7, 25, isActive = false)
     )
 
-    private fun state(mode: QueueSwitcherRequest = QueueSwitcherRequest.Switch()) = QueueSwitcherUiState(queues, activeId = 1, mode = mode)
+    private fun state(mode: QueueSwitcherRequest = QueueSwitcherRequest.Switch()) =
+        QueueSwitcherUiState(queues.map { it.copy(account = anna.key) }, activeId = 1, mode = mode, accounts = listOf(anna))
 
     @Composable
     private fun Switcher(mode: QueueSwitcherRequest = QueueSwitcherRequest.Switch(), car: Boolean = false, side: PanelSide = PanelSide.RIGHT) {
@@ -190,7 +191,7 @@ class QueueScreenshotsTest {
 
     @Test
     fun addToQueuePicker() {
-        show { Switcher(QueueSwitcherRequest.AddTo(listOf(shown[3]), "Comfortably Numb · Pink Floyd")) }
+        show { Switcher(QueueSwitcherRequest.AddTo(listOf(shown[3]), "Comfortably Numb · Pink Floyd", anna.key)) }
         snapScreen("queue_add_to")
     }
 
@@ -251,13 +252,13 @@ class QueueScreenshotsTest {
     )
 
     private val radioRequest = QueueSwitcherRequest.StartRadio(
-        RadioSeed(MediaRef(MediaRef.PROVIDER_YANDEX, MediaRef.KIND_TRACK, "4"), "Comfortably Numb"), shown[3]
+        RadioSeed(MediaRef(MediaRef.PROVIDER_YANDEX, MediaRef.KIND_TRACK, "4"), "Comfortably Numb"), shown[3], account = "yandex:1001"
     )
 
     @Composable
     private fun RadioPicker(car: Boolean = false, side: PanelSide = PanelSide.RIGHT, keep: Boolean = false) {
         QueueSwitcherSheet(
-            state = QueueSwitcherUiState(withRadios, activeId = 1, mode = radioRequest),
+            state = QueueSwitcherUiState(withRadios.map { it.copy(account = anna.key) }, activeId = 1, mode = radioRequest, accounts = listOf(anna)),
             car = car, side = side, onDismiss = {}, onSelect = {}, onLongPress = null, onNew = {}, keepHistory = keep
         )
     }

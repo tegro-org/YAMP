@@ -15,6 +15,9 @@ import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.tegro.yamp.domain.queue.QueueKind
+import org.tegro.yamp.domain.queue.TrackRef
+import org.tegro.yamp.domain.media.Track
+import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.presentation.account.AccountTag
 import org.tegro.yamp.presentation.hifi.PanelSide
 import org.tegro.yamp.ui.theme.YandexMusicTheme
@@ -50,6 +53,22 @@ class QueueSwitcherScrollTest {
         id = id, name = name, kind = QueueKind.STATIC, trackTitle = "Track", artist = "Artist", coverUrl = null,
         progress = 0f, position = 1, total = 10, isActive = active, account = account
     )
+
+    @Test
+    fun pickerExcludesTheOtherUserOfTheSameServerAndGeneratedMixes() {
+        val first = AccountTag(AccountId.jellyfin("srv", "1").value, "First", "F", Color.Gray)
+        val second = AccountTag(AccountId.jellyfin("srv", "2").value, "Second", "S", Color.Blue)
+        val track = Track(TrackRef.of("jellyfin@srv", "1"), "Song", emptyList(), null, null, null, explicit = false)
+        val rows = listOf(
+            queue(1, "Other user", active = true, account = first.key),
+            queue(2, "My queue", account = second.key),
+            queue(3, "My mix", account = second.key).copy(offlineMix = true)
+        )
+        show(QueueSwitcherUiState(rows, 1, QueueSwitcherRequest.AddTo(listOf(track), "Song", second.key), listOf(first, second)))
+        compose.onNodeWithText("My queue").assertIsDisplayed()
+        compose.onNodeWithText("Other user").assertDoesNotExist()
+        compose.onNodeWithText("My mix").assertDoesNotExist()
+    }
 
     @Test
     fun opensAtTheCurrentQueue() {

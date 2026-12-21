@@ -33,7 +33,10 @@ class LegacySessionImportTest {
         override suspend fun remember(tracks: List<org.tegro.yamp.domain.media.Track>) = Unit
         override suspend fun recall(entries: List<QueueEntry>): List<org.tegro.yamp.domain.media.Track> = emptyList()
     }
-    private val import = LegacySessionImport(stateStore, PlaylistCacheManager(context, json), store, bridge)
+    private val import = LegacySessionImport(stateStore, PlaylistCacheManager(context, json), store, bridge, object : org.tegro.yamp.data.cache.CacheKeyMigration {
+        override suspend fun ensure() = Unit
+        override fun keyForLegacyFolder(folder: String) = if (folder == "driver") "yandex:1001" else folder
+    })
 
     private fun dto(id: String) = TrackDetailsDto(id = JsonPrimitive(id), title = "T$id", artists = listOf(ArtistDto(name = "A")))
 
@@ -44,6 +47,7 @@ class LegacySessionImportTest {
         val q = store.queuesById[id]!!
         assertEquals("Main", q.name)
         assertEquals(QueueKind.STATIC, q.kind)
+        assertEquals("yandex:1001", q.account)
         assertEquals("Library", q.origin)
         val entries = store.entriesByQueue[id]!!
         assertEquals(listOf("1", "2", "3"), entries.map { it.ref.id })
@@ -59,8 +63,17 @@ class LegacySessionImportTest {
         val id = import.run("Main", "My Wave")!!
         val q = store.queuesById[id]!!
         assertEquals(QueueKind.WAVE, q.kind)
-        assertEquals("driver", q.account)
+        assertEquals("yandex:1001", q.account)
         assertEquals("My Wave", q.name)
+    }
+
+    @Test
+    fun anUnknownOwnerStaysAvailableForRecovery() = runBlocking {
+        val before = PlaybackSnapshot("unknown", "LIBRARY", listOf(dto("5")), currentTrackId = "5", positionMs = 300L)
+        stateStore.save(before)
+        assertNull(import.run("Main", "My Wave"))
+        assertEquals(0, store.queuesById.size)
+        assertEquals("unknown", stateStore.load()?.userFolder)
     }
 
     @Test

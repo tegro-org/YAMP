@@ -7,6 +7,7 @@ import org.tegro.yamp.data.network.TrackDownloadManager
 import org.tegro.yamp.data.network.TrackPreloadManager
 import org.tegro.yamp.data.provider.yandex.network.YandexMusicApi
 import org.tegro.yamp.data.player.fakes.FixedYandexClients
+import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.model.UserAccount
 import org.tegro.yamp.domain.repository.AuthRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -73,7 +74,9 @@ class SoundModeTest {
     private fun mode(choice: Boolean?, decoder: Boolean = true) = SoundMode(flowOf(choice), {}, { decoder })
 
     private fun manager(mode: SoundMode, downloads: TrackDownloadManager = TrackDownloadManager(context, client)) =
-        TrackPreloadManager(FixedYandexClients(api, client), downloads, NoAuth, mode, org.tegro.yamp.data.account.AccountContext(NoAuth))
+        TrackPreloadManager(FixedYandexClients(api, client), downloads, NoAuth, mode)
+
+    private val owner = AccountId.yandex("1")
 
     /** Wait for the mode to load: [SoundMode.compatible] is the main thread's quick answer. */
     private suspend fun SoundMode.loaded(value: Boolean) = apply { withTimeout(2_000) { compatible.first { it == value } } }
@@ -87,7 +90,8 @@ class SoundModeTest {
         // The backfill indexes what is in the folder, as the app does at its start
         runBlocking {
             org.tegro.yamp.data.download.backfillOf(
-                index, downloads, org.tegro.yamp.data.download.FakeLikes(), org.tegro.yamp.data.download.FakeDownloadAccounts()
+                index, downloads, org.tegro.yamp.data.download.FakeLikes().apply { lists[owner] = listOf(trackId) },
+                org.tegro.yamp.data.download.FakeDownloadAccounts(yandex = listOf(owner))
             ).run()
         }
         return downloads
@@ -126,7 +130,7 @@ class SoundModeTest {
 
     @Test
     fun compatibleDownloadsTakeOnlyTheOrdinaryStream() = runBlocking {
-        val stream = manager(mode(true)).resolveForDownload("1")
+        val stream = manager(mode(true)).resolveForDownload("1", owner)
 
         assertNotNull(stream)
         assertEquals("mp3", stream!!.quality.codec)
@@ -138,9 +142,12 @@ class SoundModeTest {
     fun compatiblePlaybackTakesOnlyTheOrdinaryStream() = runBlocking {
         val manager = manager(mode(true))
 
-        assertNotNull(manager.getOrFetchUrl("2"))
+        assertNotNull(manager.getOrFetchUrl("2", owner))
 
-        assertEquals(192, manager.qualityOf("2")?.bitrateKbps)
+        assertEquals(192, manager.qualityOf("2", owner)?.bitrateKbps)
+        assertNull(manager.qualityOf("2", AccountId.yandex("2")))
+        assertNull(manager.offeredOf("2", AccountId.yandex("2")))
+        assertNull(manager.getOrFetchUrl("2", null))
         assertEquals(listOf("/tracks/2/download-info", "/info"), requested)
     }
 
@@ -151,7 +158,7 @@ class SoundModeTest {
 
         assertFalse(manager.hasPlayableCopy("10"))
         assertNull(manager.playableCopy("10"))
-        assertNotNull("so the stream is fetched instead", manager.getOrFetchUrl("10"))
+        assertNotNull("so the stream is fetched instead", manager.getOrFetchUrl("10", owner))
     }
 
     @Test
@@ -181,20 +188,10 @@ class SoundModeTest {
     }
 
     private object NoAuth : AuthRepository {
-        override val activeAccount = MutableStateFlow<UserAccount?>(null)
         override val allAccounts = MutableStateFlow(emptyList<UserAccount>())
-        override val defaultAccountUid = MutableStateFlow<String?>(null)
-        override fun getActiveAccount(): UserAccount? = null
-        override fun getAllAccounts(): List<UserAccount> = emptyList()
-        override fun getToken(): String? = null
-        override fun isAuthorized() = flowOf(false)
-        override fun getDefaultAccountUid(): String? = null
         override fun saveToken(token: String) = Unit
-        override fun clearToken() = Unit
         override fun saveOrUpdateAccount(account: UserAccount) = Unit
-        override fun switchAccount(uid: String) = false
         override fun removeAccount(uid: String): UserAccount? = null
         override fun clearAllAccounts() = Unit
-        override fun setDefaultAccountUid(uid: String?) = Unit
     }
 }

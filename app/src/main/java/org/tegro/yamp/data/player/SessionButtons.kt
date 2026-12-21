@@ -36,6 +36,7 @@ internal object SessionButtons {
     const val LIKE_ACTION = "org.tegro.yamp.LIKE"
     const val LIKED_ACTION = "org.tegro.yamp.LIKED"
     const val DISLIKE_ACTION = "org.tegro.yamp.DISLIKE"
+    const val TARGET = "org.tegro.yamp.REACTION_TARGET"
 
     /**
      * Which buttons to show, left to right. Pure; unit-tested.
@@ -77,7 +78,8 @@ internal object SessionButtons {
         context: Context,
         track: org.tegro.yamp.domain.media.Track?,
         liked: Boolean,
-        canHeart: Boolean = track?.ref?.service == org.tegro.yamp.domain.account.Provider.YANDEX
+        canHeart: Boolean = track?.ref?.service == org.tegro.yamp.domain.account.Provider.YANDEX,
+        target: String? = null
     ): List<CommandButton> =
         kindsFor(track, liked, canHeart).map { kind ->
             val station = track?.isRadio == true
@@ -85,7 +87,7 @@ internal object SessionButtons {
                 Kind.DISLIKE -> CommandButton.Builder(CommandButton.ICON_THUMB_DOWN_UNFILLED)
                     .setCustomIconResId(R.drawable.ic_notification_dislike)
                     .setDisplayName(context.getString(R.string.cd_ne_nravitsya))
-                    .setSessionCommand(DISLIKE)
+                    .setSessionCommand(DISLIKE.forTarget(target))
                     .setSlots(CommandButton.SLOT_BACK_SECONDARY, CommandButton.SLOT_OVERFLOW)
                     .build()
                 Kind.LIKE, Kind.UNLIKE -> CommandButton.Builder(
@@ -103,9 +105,16 @@ internal object SessionButtons {
                         )
                     )
                     // Liked and not liked are two commands, so every shade and widget draws the change
-                    .setSessionCommand(if (kind == Kind.UNLIKE) LIKED else LIKE)
+                    .setSessionCommand((if (kind == Kind.UNLIKE) LIKED else LIKE).forTarget(target))
                     .setSlots(CommandButton.SLOT_FORWARD_SECONDARY, CommandButton.SLOT_OVERFLOW)
                     .build()
             }
         }
+
+    private fun SessionCommand.forTarget(target: String?): SessionCommand =
+        if (target == null) this else SessionCommand(customAction, Bundle().apply { putString(TARGET, target) })
 }
+
+/** Queue ownership is permanent. Two users can play the very same catalogue ref. */
+internal val PlayingItem.reactionKey: String
+    get() = "$queueId:$entryId:${track.ref.value}"

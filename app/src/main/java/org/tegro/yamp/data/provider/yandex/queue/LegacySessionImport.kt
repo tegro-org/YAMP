@@ -5,6 +5,9 @@ import org.tegro.yamp.data.provider.yandex.cache.PlaybackStateStore
 import org.tegro.yamp.data.provider.yandex.cache.PlaylistCacheManager
 import org.tegro.yamp.data.dto.TrackDetailsDto
 import org.tegro.yamp.data.provider.yandex.toTrack
+import org.tegro.yamp.data.queue.atomic
+import org.tegro.yamp.domain.account.AccountId
+import org.tegro.yamp.domain.account.Provider
 import org.tegro.yamp.domain.queue.PlayQueue
 import org.tegro.yamp.domain.queue.QueueKind
 import org.tegro.yamp.domain.queue.QueueStore
@@ -30,12 +33,11 @@ class LegacySessionImport @Inject constructor(
 ) {
     /** Returns the active queue id after the import, or null when there was nothing to import. */
     suspend fun run(mainName: String, waveName: String): Long? {
+        keys.ensure()
         if (store.queues().isNotEmpty()) return null
         val snapshot = stateStore.load() ?: return null
-        val result = runCatching { import(snapshot, mainName, waveName) }
-            .onFailure { Log.w(TAG, "Legacy session not imported", it) }
-            .getOrNull()
-        if (result != null || snapshot.queue.isEmpty()) stateStore.clear()
+        val result = import(snapshot, mainName, waveName)
+        if (result != null) stateStore.clear()
         return result
     }
 
@@ -44,23 +46,29 @@ class LegacySessionImport @Inject constructor(
         val isRadio = snapshot.source == "RADIO" || snapshot.currentTrackId.startsWith("radio_")
         if (isRadio) return null
         val account = keys.keyForLegacyFolder(snapshot.userFolder)
+        if (AccountId(account).provider != Provider.YANDEX || AccountId(account).id.isBlank()) return null
         val list: List<TrackDetailsDto> = if (isWave) {
             val cached = cacheManager.loadWaveQueue(account)
             (snapshot.queue + cached).distinctBy { it.idString }
         } else snapshot.queue
         if (list.isEmpty()) return null
 
-        val queue = store.create(
-            if (isWave) PlayQueue(0L, waveName, QueueKind.WAVE, account = account, seed = snapshot.waveSeed?.idString, sortOrder = -1)
-            else PlayQueue(0L, mainName, QueueKind.STATIC, origin = snapshot.source.lowercase().replaceFirstChar { it.uppercase() })
-        )
-        tracks.remember(list.map { it.toTrack() })
-        val entries = store.replaceEntries(queue.id, list.map { it.toEntry() })
-        val cursor = entries.firstOrNull { it.ref.id == snapshot.currentTrackId } ?: entries.first()
-        store.saveCursor(queue.id, cursor.entryId, snapshot.positionMs)
-        store.setActiveQueueId(queue.id)
-        Log.i(TAG, "Imported the old session as queue ${queue.id} (${list.size} tracks, wave=$isWave)")
-        return queue.id
+        return store.atomic {
+            if (store.queues().isNotEmpty()) return@atomic null
+            val queue = store.create(
+                if (isWave) PlayQueue(0L, waveName, QueueKind.WAVE, account = account, seed = snapshot.waveSeed?.idString, sortOrder = -1)
+                else PlayQueue(0L, mainName, QueueKind.STATIC, account = account, origin = snapshot.source.lowercase().replaceFirstChar { it.uppercase() })
+            )
+            tracks.remember(list.map { it.toTrack() })
+            val entries = store.replaceEntries(queue.id, list.map { it.toEntry() })
+            val cursor = entries.firstOrNull { it.ref.id == snapshot.currentTrackId } ?: entries.first()
+            store.saveCursor(queue.id, cursor.entryId, snapshot.positionMs)
+            store.setActiveQueueId(queue.id)
+            val saved = checkNotNull(store.queue(queue.id))
+            check(saved.account == account && saved.cursorEntryId == cursor.entryId && store.entries(queue.id).size == list.size)
+            Log.i(TAG, "Imported the old session as queue ${queue.id} (${list.size} tracks, wave=$isWave)")
+            queue.id
+        }
     }
 
     private fun TrackDetailsDto.toEntry() = org.tegro.yamp.domain.queue.QueueEntry(

@@ -7,6 +7,7 @@
     <string name="msg_offline_mix_playing">Нет сети — играет офлайн-микс аккаунта %1$s</string>
     <string name="msg_offline_mix_empty">Нет музыки без сети для этого аккаунта</string>
     <string name="queue_switcher_title">Очереди</string>
+    <string name="queue_target_unavailable">Это действие больше недоступно для выбранной очереди.</string>
     <string name="queue_switcher_hint">Нажмите, чтобы переключить · удерживайте для действий</string>
     <string name="queue_new">Новая очередь</string>
     <string name="queue_new_hint">Создаётся пустой. Добавляйте музыку через «Добавить в очередь…» или сделайте её активной и включите что-нибудь.</string>
@@ -88,7 +89,6 @@
     <string name="msg_wave_stuck_saved">В «Моей волне» нет новых треков — играют сохранённые</string>
     <string name="cd_radio_keep_on">История хранится</string>
     <!-- Phase 2a: аккаунты одновременно, очереди привязаны к аккаунту (D56–D64) -->
-    <string name="settings_g_queues">Очереди</string>
     <string name="settings_g_music">Музыка</string>
     <string name="settings_music_view_mode">Вид списка</string>
     <string name="settings_music_view_mode_hint">Избранное, плейлисты, альбомы, исполнители и папки</string>
@@ -96,7 +96,6 @@
     <string name="settings_music_view_grid">Плитка</string>
     <string name="settings_show_recently_added">Показывать недавно добавленные</string>
     <string name="settings_show_recently_added_hint">Новейшие альбомы каждого источника на вкладке «Музыка»</string>
-    <string name="settings_group_queues">Группировать</string>
     <string name="settings_group_queues_hint">Раздел на каждый аккаунт. Выкл. — один список с метками</string>
     <string name="radio_new_on">Новое радио в аккаунте</string>
     <string name="queue_account">Аккаунт</string>
@@ -117,8 +116,6 @@
         <item quantity="other">Удалённые аккаунты · %1$d</item>
     </plurals>
     <string name="queue_account_caption">аккаунт %1$s</string>
-    <string name="account_management_all_live">Все аккаунты работают одновременно. Каждая очередь принадлежит аккаунту, в котором создана.</string>
-    <string name="settings_logout_note">Очереди аккаунта скрываются и вернутся, когда вы снова войдёте в него; его загрузки удаляются.</string>
     <!-- Playback cache (docs/playback-cache.md): Settings -> Storage -->
     <string name="settings_section_storage">Хранилище</string>
     <string name="settings_summary_storage">Кэш %1$s</string>
@@ -152,7 +149,6 @@
     <string name="welcome_local_sub">Папка, SD-карта или USB-флешка — без аккаунта</string>
     <string name="welcome_jellyfin_sub">Свой музыкальный сервер — адрес, затем код или пароль</string>
     <string name="welcome_later">Яндекс Музыку и другие аккаунты можно добавить позже: Настройки → Аккаунты.</string>
-    <string name="account_leaves_no_source">Это ваш единственный источник. После выхода нужно будет добавить папку на этом устройстве или сервер Jellyfin, чтобы приложение открылось. Яндекс Музыку можно добавить снова позже: Настройки → Аккаунты.</string>
     <string name="queue_empty_title">Очередь пока пуста</string>
     <string name="queue_empty_hint">Добавьте музыку из Библиотеки или Поиска</string>
     <string name="jellyfin_intro">Ваш собственный музыкальный сервер. Укажите его адрес, а затем подтвердите код в Jellyfin или войдите со своей учётной записью.</string>
@@ -182,7 +178,6 @@
     <string name="jellyfin_duplicate_title">Уже добавлен</string>
     <string name="jellyfin_duplicate_text">%1$s уже есть в аккаунтах. Один сервер и пользователь — один аккаунт: его очереди и музыка уже здесь.</string>
     <string name="jellyfin_duplicate_ok">Понятно</string>
-    <string name="jellyfin_remove_confirm">Выйти из %1$s? Его очереди будут скрыты, пока вы снова не войдёте на тот же сервер под тем же пользователем.</string>
     <string name="jellyfin_lib_albums">Альбомы</string>
     <string name="jellyfin_lib_genres">Жанры</string>
     <string name="jellyfin_lib_artists">Исполнители</string>
@@ -341,7 +336,6 @@
     <string name="account_already_first">Уже первый</string>
     <string name="account_already_last">Уже последний</string>
     <string name="account_remove">Удалить</string>
-    <string name="account_order_hint">Перетащите ≡ или ⋮ → «Выше» / «Ниже». Этот порядок — везде: «Музыка», машина, Android Auto, очереди. Новые аккаунты — в конец.</string>
     <string name="cd_account_drag">Перетащить</string>
     <string name="cd_account_menu">Действия с аккаунтом</string>
     <!-- Local files scan (docs/phase-4d-local-files.md §5): the foreground notification -->
@@ -599,9 +593,7 @@
     <string name="download_remove_all_title">Удалить все загрузки?</string>
     <string name="download_remove_all_off">Автоскачивание «Мне нравится» и избранного выключится для аккаунтов: %1$s. Включить снова можно в настройках аккаунтов.</string>
     <string name="settings_lists_title">Очистить кэш списков</string>
-    <string name="settings_lists_hint">«Мне нравится», плейлисты и альбомы загрузятся с сервиса заново. Загрузки останутся.</string>
     <string name="settings_lists_confirm_title">Очистить кэш списков?</string>
-    <string name="settings_lists_confirm_text">«Мне нравится», плейлисты и альбомы загрузятся с сервиса заново. Скачанные треки останутся на устройстве.</string>
     <string name="downloaded_section_likes">Мне нравится</string>
     <string name="downloaded_section_favourites">Избранное</string>
     <string name="downloaded_section_songs">Треки</string>
@@ -617,4 +609,7 @@
     <string name="link_problem_this_track">Нет сети — этот трек недоступен офлайн</string>
     <string name="link_problem_next_track">Нет сети — следующий трек недоступен офлайн</string>
     <string name="link_banner_dismiss">Закрыть</string>
+    <string name="queue_legacy_assign">Назначить аккаунт</string>
+    <string name="queue_legacy_hint">Выберите аккаунт Яндекса для этой старой очереди. Изменить выбор потом нельзя. Треки и позиция сохранятся.</string>
+    <string name="queue_legacy_sign_in">Чтобы восстановить эту старую очередь, войдите в аккаунт Яндекса с Плюсом.</string>
 </resources>

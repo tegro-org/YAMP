@@ -141,8 +141,8 @@ class YandexStreamResolverTest {
         val fetched = mutableListOf<Pair<String, AccountId?>>()
         val evicted = mutableListOf<Pair<String, AccountId?>>()
 
-        override fun qualityOf(trackId: String) = quality
-        override fun offeredOf(trackId: String): String? = null
+        override fun qualityOf(trackId: String, account: AccountId?) = quality
+        override fun offeredOf(trackId: String, account: AccountId?): String? = null
         override fun getResolvedUrl(trackId: String, account: AccountId?) = fresh[trackId]
         override suspend fun getOrFetchUrl(trackId: String, account: AccountId?): String? {
             fetched += trackId to account

@@ -31,11 +31,7 @@ class YandexStreamResolver internal constructor(
     private val dispatchers: DispatcherProvider,
     /** The on-disk stream cache (D86): a track whose bytes are all there still plays when no link can be had. */
     private val streamCache: org.tegro.yamp.data.player.CachedStreams,
-    /**
-     * Whose links these are (step 10: one resolver per account). Null: the account context at the moment of each
-     * call — the resolver used while nobody is signed in or an entry names no account.
-     */
-    private val account: AccountId?
+    private val account: AccountId
 ) : StreamResolver {
 
     /** Makes the resolver of one account; the provider registry keeps one per account. */
@@ -45,7 +41,7 @@ class YandexStreamResolver internal constructor(
         private val dispatchers: DispatcherProvider,
         private val streamCache: org.tegro.yamp.data.player.CachedStreams
     ) {
-        fun forAccount(account: AccountId?) = YandexStreamResolver(links, dispatchers, streamCache, account)
+        fun forAccount(account: AccountId) = YandexStreamResolver(links, dispatchers, streamCache, account)
     }
 
     override fun cached(track: TrackRef): ResolvedStream? {
@@ -55,13 +51,13 @@ class YandexStreamResolver internal constructor(
 
     override suspend fun resolve(track: TrackRef, prefs: StreamPrefs): Outcome<ResolvedStream> {
         val id = track.id
-        withContext(dispatchers.io) { links.playableCopy(id) }?.let {
+        withContext(dispatchers.io) { links.playableCopy(id, account) }?.let {
             return Outcome.Ok(ResolvedStream(Uri.fromFile(it).toString(), localFile = true))
         }
         cached(track)?.let { return Outcome.Ok(it) }
         if (id.startsWith(RADIO_PREFIX)) return Outcome.Err(ProviderError.NotFound)
         val url = links.getOrFetchUrl(id, account)?.takeIf { it.isNotBlank() }
-            ?: return withContext(dispatchers.io) { streamCache.completeStreamFor(org.tegro.yamp.data.player.StreamCache.keyPrefix(account?.value, id)) }
+            ?: return withContext(dispatchers.io) { streamCache.completeStreamFor(org.tegro.yamp.data.player.StreamCache.keyPrefix(account.value, id)) }
                 ?.let { Outcome.Ok(it) }
                 ?: Outcome.Err(ProviderError.Unavailable("no stream link"))
         // Kept with the cache entry: once all its bytes are on disk it plays offline, also after a restart
@@ -77,7 +73,7 @@ class YandexStreamResolver internal constructor(
     }
 
     private fun stream(id: String, url: String): ResolvedStream {
-        val quality = links.qualityOf(id)?.let { StreamQuality(it.codec, it.bitrateKbps) }
+        val quality = links.qualityOf(id, account)?.let { StreamQuality(it.codec, it.bitrateKbps) }
         return ResolvedStream(
             uri = url,
             quality = quality,
@@ -85,7 +81,7 @@ class YandexStreamResolver internal constructor(
             decryption = if (url.contains(ENCRAW_FRAGMENT)) Decryption(ENCRAW) else null,
             // Same account, track and quality: the same bytes on disk, whatever the signed link (D86)
             cacheKey = org.tegro.yamp.data.player.StreamCache.key(
-                account?.value, id, quality?.let { "${it.codec}-${it.bitrateKbps}" } ?: "default"
+                account.value, id, quality?.let { "${it.codec}-${it.bitrateKbps}" } ?: "default"
             )
         )
     }

@@ -137,6 +137,7 @@ import org.tegro.yamp.presentation.main.components.waveTuningSummary
 import org.tegro.yamp.utils.CoverSize
 import org.tegro.yamp.utils.browserUserAgent
 import org.tegro.yamp.utils.cover
+import org.tegro.yamp.presentation.main.components.LocalTrackAccount
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -327,7 +328,7 @@ internal fun WidePlayer(
     onLike: () -> Unit,
     onDislike: () -> Unit,
     onSeek: (Long) -> Unit,
-    onUpcomingClick: (Track) -> Unit,
+    onUpcomingClick: (Int) -> Unit,
     onOpenQueue: () -> Unit,
     onNextBounds: (Rect) -> Unit,
     coverGestures: Modifier = Modifier,
@@ -767,7 +768,7 @@ private fun WideCover(track: Track, s: Float, modifier: Modifier) {
         ) { uri ->
             AsyncImage(
                 model = ImageRequest.Builder(context)
-                    .cover(uri, CoverSize.Large)
+                    .cover(uri, CoverSize.Large, LocalTrackAccount.current)
                     .crossfade(true)
                     .apply { if (track.isRadio) browserUserAgent() }
                     .build(),
@@ -798,7 +799,7 @@ private fun WideCover(track: Track, s: Float, modifier: Modifier) {
  * shows the next track's state (D81) and stays the whole tap target.
  */
 @Composable
-internal fun NextCards(tracks: List<Track>, loading: Boolean, s: Float, spec: WideSpec, card: Dp, onClick: (Track) -> Unit) {
+internal fun NextCards(tracks: List<Track>, loading: Boolean, s: Float, spec: WideSpec, card: Dp, onClick: (Int) -> Unit) {
     if (tracks.isEmpty() && !loading) {
         Spacer(Modifier.height(card))
         return
@@ -817,7 +818,7 @@ internal fun NextCards(tracks: List<Track>, loading: Boolean, s: Float, spec: Wi
             slots.forEach { slot ->
                 val track = tracks.getOrNull(slot)
                 when {
-                    track != null -> NextCard(track, card, s, spec, look = if (slot == 0) nextLook else NextLook.READY) { onClick(track) }
+                    track != null -> NextCard(track, card, s, spec, look = if (slot == 0) nextLook else NextLook.READY) { onClick(slot) }
                     loading -> Box(Modifier.size(card).clip(RoundedCornerShape((18 * s).dp)).background(Color.White.copy(alpha = 0.06f)))
                     else -> Spacer(Modifier.width(card))
                 }
@@ -842,7 +843,7 @@ private fun NextCard(track: Track, size: Dp, s: Float, spec: WideSpec, look: Nex
     ) {
         Box(contentAlignment = Alignment.Center) {
             AsyncImage(
-                model = ImageRequest.Builder(context).cover(track.coverUri, CoverSize.Medium).crossfade(true).build(),
+                model = ImageRequest.Builder(context).cover(track.coverUri, CoverSize.Medium, LocalTrackAccount.current).crossfade(true).build(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
@@ -877,7 +878,7 @@ private fun NextOne(next: Track, s: Float, spec: WideSpec, modifier: Modifier, o
         verticalAlignment = Alignment.CenterVertically
     ) {
         AsyncImage(
-            model = ImageRequest.Builder(context).cover(next.coverUri, CoverSize.Small).crossfade(true).build(),
+            model = ImageRequest.Builder(context).cover(next.coverUri, CoverSize.Small, LocalTrackAccount.current).crossfade(true).build(),
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier.size(h * 0.68f).clip(RoundedCornerShape(h * 0.16f)).background(HiFi.Placeholder)

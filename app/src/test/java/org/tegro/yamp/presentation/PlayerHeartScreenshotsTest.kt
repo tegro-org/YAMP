@@ -159,17 +159,16 @@ class PlayerHeartScreenshotsTest {
     }
 
     @Test
-    fun aTrackWhoseAccountCannotFavouriteHasNeitherAndAYandexTrackStillBoth() {
+    fun aJellyfinTrackWhoseAccountCannotFavouriteHasNeither() {
         show(nobodyHearts) { Phone(jellyfinQueue, liked = false) }
         hearts().assertCountEquals(0)
         dislikes().assertCountEquals(0)
     }
 
     @Test
-    fun theYandexHeartDoesNotDependOnTheRegistry() {
-        // The pre-5b rule kept for the working path: a Yandex track has its heart and its dislike whatever the hearts say
+    fun aYandexTrackCannotBorrowAHeartWithoutItsOwner() {
         show(nobodyHearts) { Phone(yandexQueue, liked = false) }
-        hearts().assertCountEquals(1)
+        hearts().assertCountEquals(0)
         dislikes().assertCountEquals(1)
     }
 

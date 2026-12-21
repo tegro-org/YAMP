@@ -1,6 +1,7 @@
 package org.tegro.yamp.presentation.player
 
 import org.tegro.yamp.utils.cover
+import org.tegro.yamp.presentation.main.components.LocalTrackAccount
 import org.tegro.yamp.utils.CoverSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -195,14 +196,13 @@ internal fun QueueSheet(
     fullHeight: Boolean,
     onDismiss: () -> Unit,
     onTrackSelect: (String) -> Unit,
-    onRemove: (String) -> Unit,
-    onMove: (String, String) -> Unit,
+    onRemove: (Long) -> Unit,
+    onMove: (Long, Long) -> Unit,
     onLoadMore: () -> Unit,
     modes: QueueModes = QueueModes(),
     onEntrySelect: (Long) -> Unit = {},
     account: AccountTag? = null,
-    queueName: String = "",
-    onRemoveEntry: (Long) -> Unit = {}
+    queueName: String = ""
 ) {
     // Back closes the sheet first; the predictive gesture lowers it under the finger
     val visible by remember(state) { androidx.compose.runtime.derivedStateOf { state.isVisible } }
@@ -228,7 +228,6 @@ internal fun QueueSheet(
             onDismiss = onDismiss,
             onTrackSelect = onTrackSelect,
             onRemove = onRemove,
-            onRemoveEntry = onRemoveEntry,
             onMove = onMove,
             onLoadMore = onLoadMore,
             modes = modes,
@@ -259,9 +258,8 @@ private fun QueueSheetContent(
     isFetchingMore: Boolean,
     onDismiss: () -> Unit,
     onTrackSelect: (String) -> Unit,
-    onRemove: (String) -> Unit,
-    onRemoveEntry: (Long) -> Unit,
-    onMove: (String, String) -> Unit,
+    onRemove: (Long) -> Unit,
+    onMove: (Long, Long) -> Unit,
     onLoadMore: () -> Unit,
     modes: QueueModes,
     onEntrySelect: (Long) -> Unit,
@@ -283,7 +281,7 @@ private fun QueueSheetContent(
     val nextIds = remember(rowKeys) { rowKeys.toHashSet() }
     // A previous row's key: its entry, else its place (the same track may be ahead too: keys must differ from Next's)
     val previousKeys = remember(split) { split.previous.mapIndexed { i, t -> split.previousEntryIds.getOrNull(i)?.let { "e$it" } ?: "p$i:${t.id}" } }
-    val trackIdOf = remember(split, rowKeys) { rowKeys.zip(split.next.map { it.id }).toMap() }
+    val entryOf = remember(split, rowKeys) { rowKeys.zip(split.nextEntryIds).toMap() }
     val fetching by rememberUpdatedState(isFetchingMore)
     val loadMore by rememberUpdatedState(onLoadMore)
     // Prefetch as soon as the list is within 12 rows of its end
@@ -396,7 +394,7 @@ private fun QueueSheetContent(
                             if (entryId != null) onEntrySelect(entryId) else onTrackSelect(item.id)
                             onDismiss()
                         },
-                        onRemove = { if (entryId != null) onRemoveEntry(entryId) else onRemove(item.id) }
+                        onRemove = { entryId?.let(onRemove) }
                     )
                 }
             }
@@ -429,15 +427,17 @@ private fun QueueSheetContent(
                         .animateItem(placementSpec = if (dragged) null else HiFiMotion.spring())
                         .reorderItem(reorder, key)
                         .reorderHandle(reorder, key, canMoveTo = { it in nextIds }, afterLongPress = true) { from, to ->
-                            onMove(trackIdOf.getValue(from as String), trackIdOf.getValue(to as String))
+                            val source = entryOf[from] ?: return@reorderHandle
+                            val target = entryOf[to] ?: return@reorderHandle
+                            onMove(source, target)
                         },
-                    moveUp = split.next.getOrNull(index - 1)?.let { prev -> { onMove(id, prev.id) } },
-                    moveDown = split.next.getOrNull(index + 1)?.let { nxt -> { onMove(id, nxt.id) } },
+                    moveUp = split.nextEntryIds.getOrNull(index - 1)?.let { prev -> { if (entryId != null) onMove(entryId, prev) } },
+                    moveDown = split.nextEntryIds.getOrNull(index + 1)?.let { next -> { if (entryId != null) onMove(entryId, next) } },
                     onClick = {
                         if (entryId != null) onEntrySelect(entryId) else onTrackSelect(id)
                         onDismiss()
                     },
-                    onRemove = { onRemove(id) }
+                    onRemove = { entryId?.let(onRemove) }
                 )
             }
             if (isFetchingMore) {
@@ -620,7 +620,7 @@ private fun ModeToggle(icon: androidx.compose.ui.graphics.vector.ImageVector, on
 private fun QueueCover(track: Track) {
     val context = LocalContext.current
     AsyncImage(
-        model = ImageRequest.Builder(context).cover(track.coverUri, CoverSize.Small).build(),
+        model = ImageRequest.Builder(context).cover(track.coverUri, CoverSize.Small, LocalTrackAccount.current).build(),
         contentDescription = null,
         contentScale = ContentScale.Crop,
         modifier = Modifier

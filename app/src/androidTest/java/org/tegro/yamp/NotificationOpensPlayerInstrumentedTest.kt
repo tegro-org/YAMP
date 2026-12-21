@@ -9,7 +9,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
-import org.tegro.yamp.presentation.auth.AuthViewModel
 import org.tegro.yamp.presentation.account.AccountViewModel
 import org.tegro.yamp.presentation.main.MainViewModel
 import org.tegro.yamp.presentation.radio.RadioViewModel
@@ -68,7 +67,7 @@ class NotificationOpensPlayerInstrumentedTest {
         // Save the token, then start a fresh activity: recreate() would restore the auth screen when the
         // short splash has already navigated there, which made this test flaky
         ActivityScenario.launch(MainActivity::class.java).use { first ->
-            first.onActivity { ViewModelProvider(it)[AuthViewModel::class.java].saveToken("y0_instrumentation_fake_token") }
+            first.onActivity { seedInstrumentedAccount(it) }
         }
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         var mainVm: MainViewModel? = null
@@ -125,7 +124,7 @@ class NotificationOpensPlayerInstrumentedTest {
             // ActivityScenario calls would wait forever: stop playback and collapse it first
             instrumentation.runOnMainSync {
                 mainVm?.stopAndClearPlayer()
-                accountVm?.logoutAllAccounts()
+                accountVm?.removeAccount(instrumentedAccountId)
             }
             device.pressBack()
             scenario.close()

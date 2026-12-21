@@ -229,6 +229,7 @@ class MusicService : MediaLibraryService() {
         diagnosticLog.event("SERVICE", "created")
         // A cold start without the app (a headset, a wheel, a widget, Android Auto) asks Plus too, at most once a minute (D101)
         accountSession.refreshPlusIfStale()
+        serviceScope.launch { libraryTree.accounts.collect { lastSearch = null } }
         // The device mixer's native output: the players resample every track to it (fixed output format, D69)
         journal.record(PlaybackJournal.Kind.AUDIO, detail = "${mixerLine(audioManager)}, fixed output ${fixedOutput.mixerRateHz} Hz")
         serviceScope.launch { settings.duckForAnnouncements.collect { duckForAnnouncements = it } }
@@ -510,10 +511,13 @@ class MusicService : MediaLibraryService() {
                 customCommand: SessionCommand,
                 args: android.os.Bundle
             ): ListenableFuture<SessionResult> {
-                val track = playbackController.currentTrack.value
+                val item = playbackController.nowPlayingItem.value
                     ?: return Futures.immediateFuture(SessionResult(SessionError.ERROR_INVALID_STATE))
-                // The playing track decides what a press does (5b): the heart goes to its own account, "Не нравится" to a Yandex track only
-                if (!reactions.onSessionAction(track, customCommand.customAction)) {
+                val target = customCommand.customExtras.getString(SessionButtons.TARGET)
+                if (target != null && item.reactionKey != target) {
+                    return Futures.immediateFuture(SessionResult(SessionError.ERROR_INVALID_STATE))
+                }
+                if (!reactions.onSessionAction(item.track, item.account, customCommand.customAction)) {
                     return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
                 }
                 return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
@@ -560,13 +564,13 @@ class MusicService : MediaLibraryService() {
         serviceScope.launch {
             // The heart is the playing track's own account's (5b): the other providers' favourites are part of what it follows, and a
             // track from another provider brings its own buttons at once (nothing is kept from the previous track)
-            combine(playbackController.currentTrack, reactions.likedTrackIds, reactions.favoriteStationIds, reactions.likedByOthers) { track, _, _, _ ->
-                SessionButtons.buttonsFor(
-                    this@MusicService, track, track != null && reactions.isLiked(track), track != null && reactions.canHeart(track)
-                )
+            combine(playbackController.nowPlayingItem, reactions.likedIdsByAccount, reactions.favoriteStationIds) { item, _, _ ->
+                Triple(item, item != null && reactions.isLiked(item.track, item.account), item != null && reactions.canHeart(item.track, item.account))
             }
                 .distinctUntilChanged()
-                .collect { session.setMediaButtonPreferences(it) }
+                .collect { (item, liked, canHeart) ->
+                    session.setMediaButtonPreferences(SessionButtons.buttonsFor(this@MusicService, item?.track, liked, canHeart, item?.reactionKey))
+                }
         }
     }
 
@@ -574,8 +578,12 @@ class MusicService : MediaLibraryService() {
     private var lastSearch: Pair<String, List<MediaItem>>? = null
 
     private suspend fun searchResults(query: String): List<MediaItem> {
+        val accounts = libraryTree.accounts.value
         lastSearch?.takeIf { it.first == query }?.let { return it.second }
-        return libraryTree.search(query).also { lastSearch = query to it }
+        val found = libraryTree.search(query)
+        if (accounts !== libraryTree.accounts.value) return emptyList()
+        lastSearch = query to found
+        return found
     }
 
     private fun <T : Any> libraryFuture(block: suspend () -> LibraryResult<T>): ListenableFuture<LibraryResult<T>> {

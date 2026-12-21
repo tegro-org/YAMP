@@ -55,6 +55,7 @@ import org.tegro.yamp.presentation.hifi.HiFi
 import org.tegro.yamp.presentation.hifi.HiFiMotion
 import org.tegro.yamp.utils.CoverSize
 import org.tegro.yamp.utils.cover
+import org.tegro.yamp.presentation.main.components.LocalTrackAccount
 
 /**
  * "Next tracks: 3" on the phone (canvas `pl-player-3`): three compact cards in the place of the single "Далее" plate,
@@ -92,7 +93,7 @@ private fun NextStripCard(track: Track, look: NextLook, onClick: () -> Unit, mod
     ) {
         Box(contentAlignment = Alignment.Center) {
             AsyncImage(
-                model = ImageRequest.Builder(context).cover(track.coverUri, CoverSize.Small).crossfade(true).build(),
+                model = ImageRequest.Builder(context).cover(track.coverUri, CoverSize.Small, LocalTrackAccount.current).crossfade(true).build(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.size(43.dp).clip(RoundedCornerShape(10.dp)).background(HiFi.Placeholder)

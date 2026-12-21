@@ -62,7 +62,8 @@ class LandscapeDockTest {
     private val shownTracks = tracks.map { it.toTrack() }
     private val last = "Песня 30"
 
-    private val actions = CatalogActions({}, {}, { _, _ -> }, { _, _ -> }, { _, _, _ -> }, { _, _ -> }, { _, _, _, _ -> })
+    private val actions = CatalogActions({}, {}, {}, { _, _, _, _ -> }, { _, _, _, _ -> }, { _, _ -> }, { _, _, _, _ -> })
+    private val owner = org.tegro.yamp.domain.account.AccountId.yandex("1001")
 
     private fun docked(page: @Composable () -> Unit) {
         compose.setContent {
@@ -84,7 +85,7 @@ class LandscapeDockTest {
     private fun artistPage() = docked {
         CatalogPageScreen(
             state = CatalogPageState(
-                CatalogPage.Artist("7", "Кино"),
+                CatalogPage.Artist("7", "Кино", owner),
                 artist = ArtistBriefDto(ArtistDto(id = JsonPrimitive(7), name = "Кино"), tracks, emptyList()).toArtistParts().toArtistPage(),
                 isLoading = false
             ),
@@ -94,7 +95,7 @@ class LandscapeDockTest {
 
     private fun playlistPage() = docked {
         PlaylistScreen(
-            opened = OpenedPlaylist(UserPlaylistDto(kind = JsonPrimitive(1003), title = "Избранное", trackCount = 30, revision = 2).toPlaylist()!!, shownTracks, isLoading = false),
+            opened = OpenedPlaylist(UserPlaylistDto(kind = JsonPrimitive(1003), title = "Избранное", trackCount = 30, revision = 2).toPlaylist()!!, shownTracks, isLoading = false, account = owner),
             currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(), downloadedTrackIds = emptySet(),
             contentBottom = DockClearance, onBack = {}, onPlay = {}, onTrackClick = {}, onToggleLike = {}, onRetry = {},
             onRename = {}, onDelete = {}

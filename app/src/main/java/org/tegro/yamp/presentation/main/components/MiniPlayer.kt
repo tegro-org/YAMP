@@ -237,7 +237,7 @@ fun MiniPlayer(
             ) {
                 AsyncImage(
                     model = ImageRequest.Builder(context)
-                        .cover(track.coverUri, CoverSize.Small)
+                        .cover(track.coverUri, CoverSize.Small, LocalTrackAccount.current)
                         .crossfade(true)
                         .apply { if (track.isRadio) browserUserAgent() }
                         .build(),

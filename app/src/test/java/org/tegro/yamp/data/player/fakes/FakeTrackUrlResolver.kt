@@ -19,7 +19,7 @@ class FakeTrackUrlResolver : TrackUrlResolver {
     var pending: CompletableDeferred<Unit>? = null
 
     val fetched = mutableListOf<String>()
-    /** The account each [getOrFetchUrl] was for, in call order (`null` = the account context). */
+    /** The account each [getOrFetchUrl] was for, in call order. */
     val fetchedFor = mutableListOf<AccountId?>()
     val evicted = mutableListOf<String>()
     val preloaded = mutableListOf<List<String>>()
@@ -29,8 +29,8 @@ class FakeTrackUrlResolver : TrackUrlResolver {
     /** What the stream of a track is (the quality part of its cache key); none: unknown, key "default". */
     val qualities = mutableMapOf<String, TrackPreloadManager.StreamQuality>()
 
-    override fun qualityOf(trackId: String): TrackPreloadManager.StreamQuality? = qualities[trackId]
-    override fun offeredOf(trackId: String): String? = null
+    override fun qualityOf(trackId: String, account: AccountId?): TrackPreloadManager.StreamQuality? = qualities[trackId]
+    override fun offeredOf(trackId: String, account: AccountId?): String? = null
     override fun getResolvedUrl(trackId: String, account: AccountId?): String? = null
 
     override suspend fun getOrFetchUrl(trackId: String, account: AccountId?): String? {
@@ -56,5 +56,9 @@ class FakeTrackUrlResolver : TrackUrlResolver {
         preloaded += trackIds
     }
 
-    override fun clearCache() = urls.clear()
+    var afterClear: () -> Unit = {}
+    override fun clearCache() {
+        urls.clear()
+        afterClear()
+    }
 }

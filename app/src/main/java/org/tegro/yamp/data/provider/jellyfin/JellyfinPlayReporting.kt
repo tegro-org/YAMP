@@ -43,10 +43,10 @@ class JellyfinPlayReporting @Inject constructor(
     }
 
     private fun snapshot(): PlayReportPlanner.Snapshot {
-        val track = playback.currentTrack.value?.takeIf { it.ref.service == Provider.JELLYFIN }
-        val account = playback.playingAccount?.takeIf { it.provider == Provider.JELLYFIN }
+        val item = playback.nowPlayingItem.value?.takeIf { it.track.ref.service == Provider.JELLYFIN }
+        val account = item?.account?.takeIf { it.provider == Provider.JELLYFIN }
         return PlayReportPlanner.Snapshot(
-            itemId = track?.takeIf { account != null }?.ref?.id,
+            itemId = item?.track?.ref?.id?.takeIf { account != null },
             account = account,
             playing = playback.isPlaying.value,
             positionMs = playback.progress.value,
