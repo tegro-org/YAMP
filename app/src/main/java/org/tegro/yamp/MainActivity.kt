@@ -259,7 +259,7 @@ fun AppNavigation(
     val navController = rememberNavController()
     val mainViewModel: MainViewModel = hiltViewModel()
     // Any provider's account opens the app; with none the first start asks where the music is (Yandex isn't required)
-    val hasAccount by mainViewModel.hasAnyAccount.collectAsStateWithLifecycle()
+    val hasAccount by mainViewModel.canOpenMain.collectAsStateWithLifecycle()
     // Music is playing or a session was restored: open straight to the player UI, like Apple Music.
     val startDestination = remember {
         val hasSession = mainViewModel.currentTrack.value != null
@@ -316,7 +316,8 @@ fun AppNavigation(
         composable("auth") {
             AuthScreen(
                 onAuthSuccess = {
-                    navController.navigate("main") { popUpTo("auth") { inclusive = true } }
+                    // Return to the existing Settings page, even if both sign-in callbacks fire.
+                    if (navController.currentDestination?.route == "auth") navController.popBackStack()
                 }
             )
         }

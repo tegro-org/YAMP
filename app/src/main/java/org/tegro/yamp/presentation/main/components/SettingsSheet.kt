@@ -20,7 +20,6 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -46,8 +45,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.rounded.Login
-import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.Animation
 import androidx.compose.material.icons.rounded.PlayCircle
@@ -68,13 +65,11 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.Storage
-import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.SwipeLeft
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -109,6 +104,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.tegro.yamp.presentation.hifi.AppDialog
+import org.tegro.yamp.presentation.account.AccountEntry
+import org.tegro.yamp.presentation.account.AccountManagement
 import org.tegro.yamp.presentation.main.StartMusicPlan
 import androidx.compose.ui.window.DialogProperties
 import org.tegro.yamp.BuildConfig
@@ -163,13 +160,13 @@ fun SettingsSheet(
 
     val density = LocalDensity.current
     val dragOffset = remember { Animatable(0f) }
-    var confirmLogout by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     // Settings → Storage → Downloads: the opened row, and what is being removed (a row, or all)
     var detailId by rememberSaveable { mutableStateOf<Long?>(null) }
     var removingId by rememberSaveable { mutableStateOf<Long?>(null) }
     var removingAll by rememberSaveable { mutableStateOf(false) }
     var pageName by rememberSaveable { mutableStateOf(initialPage?.name) }
+    val accountScroll = rememberScrollState()
     // "Hide section" while its page is open: back to the list (a side: the first section)
     val page = pageName?.let { SettingsPage.valueOf(it) }?.takeIf { it != SettingsPage.DEVELOPER || state.developerSection }
     // On a side there is always an open section; in portrait Back first returns to the root list
@@ -177,12 +174,13 @@ fun SettingsSheet(
     val detail = detailId?.let { id -> state.downloads.rows.firstOrNull { it.id == id } }
     // A row that is gone (removed elsewhere) closes its details
     if (detailId != null && detail == null) LaunchedEffect(detailId) { detailId = null }
-    val pageActions = actions.copyWith(onLogout = { confirmLogout = true }, onClearLibraryLists = { confirmClear = true }, close = close)
+    val pageActions = actions.copy(onClearLibraryLists = { confirmClear = true })
     val downloadsUi = DownloadsView(detail, { detailId = it }, { removingId = it }, { removingAll = true })
 
     AppDialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         // Inside the dialog's window: Back there first steps out of a page to the root list, then closes
-        BackHandler(enabled = !isLandscape && page != null) { if (detailId != null) detailId = null else pageName = null }
+        val back = { if (page == SettingsPage.STORAGE && detailId != null) detailId = null else pageName = null }
+        BackHandler(enabled = !isLandscape && page != null, onBack = back)
         Box(Modifier.fillMaxSize()) {
             AnimatedVisibility(visibleState = visible, enter = fadeIn(HiFiMotion.standard()), exit = fadeOut(HiFiMotion.standard())) {
                 Box(
@@ -239,7 +237,7 @@ fun SettingsSheet(
                         ) {
                             val sub = page.takeIf { !isLandscape }
                             if (sub != null) {
-                                GlassCircleButton(onClick = { if (detailId != null) detailId = null else pageName = null }, contentDescription = stringResource(R.string.cd_nazad)) {
+                                GlassCircleButton(onClick = back, contentDescription = stringResource(R.string.cd_nazad)) {
                                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
                                 }
                                 Spacer(Modifier.width(12.dp))
@@ -269,7 +267,9 @@ fun SettingsSheet(
                                     .padding(top = 8.dp, bottom = 16.dp)
                                     .selectableGroup()
                             ) {
-                                SectionNavItem(SettingsPage.ACCOUNT, state.accountName.ifEmpty { stringResource(R.string.settings_group_account) }, accountSummary(state), open == SettingsPage.ACCOUNT) { pageName = it.name }
+                                AccountCard(actions.accounts.entries, state.allowYandexWithoutPlus, selected = open == SettingsPage.ACCOUNT) {
+                                    pageName = SettingsPage.ACCOUNT.name
+                                }
                                 SectionNavItem(SettingsPage.PLAYBACK, stringResource(R.string.settings_section_playback), playbackSummary(state), open == SettingsPage.PLAYBACK) { pageName = it.name }
                                 SectionNavItem(SettingsPage.STORAGE, stringResource(R.string.settings_section_storage), storageSummary(state), open == SettingsPage.STORAGE) { pageName = it.name }
                                 SectionNavItem(SettingsPage.PLAYER, stringResource(R.string.settings_section_player), playerSummary(state), open == SettingsPage.PLAYER) { pageName = it.name }
@@ -289,7 +289,7 @@ fun SettingsSheet(
                                 Column(
                                     Modifier
                                         .fillMaxSize()
-                                        .verticalScroll(rememberScrollState())
+                                        .verticalScroll(if (shown == SettingsPage.ACCOUNT) accountScroll else rememberScrollState())
                                         .navigationBarsPadding()
                                         .padding(bottom = 20.dp)
                                 ) { SettingsPageContent(shown, state, pageActions, downloadsUi) }
@@ -310,11 +310,11 @@ fun SettingsSheet(
                             Column(
                                 Modifier
                                     .fillMaxSize()
-                                    .verticalScroll(rememberScrollState())
+                                    .verticalScroll(if (shown == SettingsPage.ACCOUNT) accountScroll else rememberScrollState())
                                     .navigationBarsPadding()
                                     .padding(start = 16.dp, end = 16.dp, bottom = 28.dp)
                             ) {
-                                if (shown == null) RootPage(state) { pageName = it.name }
+                                if (shown == null) RootPage(state, actions.accounts.entries) { pageName = it.name }
                                 else SettingsPageContent(shown, state, pageActions, downloadsUi)
                             }
                         }
@@ -324,23 +324,10 @@ fun SettingsSheet(
         }
     }
 
-    if (confirmLogout) {
-        ConfirmDialog(
-            title = stringResource(R.string.settings_logout_confirm_title),
-            text = stringResource(R.string.settings_logout_confirm_text),
-            confirm = stringResource(R.string.account_management_vyyti),
-            onConfirm = {
-                confirmLogout = false
-                actions.onLogout()
-                close()
-            },
-            onDismiss = { confirmLogout = false }
-        )
-    }
     if (confirmClear) {
         ConfirmDialog(
             title = stringResource(R.string.settings_lists_confirm_title),
-            text = stringResource(R.string.settings_lists_confirm_text),
+            text = stringResource(R.string.settings_all_lists_hint),
             confirm = stringResource(R.string.settings_clear),
             onConfirm = {
                 confirmClear = false
@@ -387,7 +374,7 @@ internal class DownloadsView(
 
 private val SettingsPage.titleRes: Int
     get() = when (this) {
-        SettingsPage.ACCOUNT -> R.string.settings_group_account
+        SettingsPage.ACCOUNT -> R.string.settings_accounts
         SettingsPage.PLAYBACK -> R.string.settings_section_playback
         SettingsPage.STORAGE -> R.string.settings_section_storage
         SettingsPage.PLAYER -> R.string.settings_section_player
@@ -398,7 +385,7 @@ private val SettingsPage.titleRes: Int
 
 private val SettingsPage.icon: ImageVector
     get() = when (this) {
-        SettingsPage.ACCOUNT -> Icons.Rounded.Person
+        SettingsPage.ACCOUNT -> Icons.Rounded.Group
         SettingsPage.PLAYBACK -> Icons.Rounded.PlayArrow
         SettingsPage.STORAGE -> Icons.Rounded.Storage
         SettingsPage.PLAYER -> Icons.Rounded.PlayCircle
@@ -407,22 +394,7 @@ private val SettingsPage.icon: ImageVector
         SettingsPage.DEVELOPER -> Icons.Rounded.Code
     }
 
-/** The actions a page uses, with the ones that need the sheet (confirmations, closing) wired to it. */
-private fun SettingsActions.copyWith(onLogout: () -> Unit, onClearLibraryLists: () -> Unit, close: () -> Unit) = copy(
-    onAddAccount = { onAddAccount(); close() },
-    onLogout = onLogout,
-    onClearLibraryLists = onClearLibraryLists
-)
-
 // region Summaries: one line under each section
-
-@Composable
-private fun accountSummary(state: SettingsUiState): String = when {
-    state.accountSubtitle != null -> state.accountSubtitle
-    state.plusMissing && state.allowYandexWithoutPlus -> stringResource(R.string.account_plus_dev_tag)
-    state.plusMissing -> stringResource(R.string.plus_missing)
-    else -> stringResource(if (state.hasPlus) R.string.settings_account_plus else R.string.settings_account_no_plus)
-}
 
 @Composable
 private fun playbackSummary(state: SettingsUiState): String {
@@ -475,11 +447,9 @@ private fun developerSummary(state: SettingsUiState): String =
 // endregion
 
 @Composable
-private fun ColumnScope.RootPage(state: SettingsUiState, onOpen: (SettingsPage) -> Unit) {
+private fun ColumnScope.RootPage(state: SettingsUiState, entries: List<AccountEntry>, onOpen: (SettingsPage) -> Unit) {
     Spacer(Modifier.heightIn(min = 14.dp))
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color.White.copy(alpha = 0.05f))) {
-        AccountCard(state.accountName, state.avatarUrl, state.hasPlus, onClick = { onOpen(SettingsPage.ACCOUNT) }, subtitle = state.accountSubtitle, plusMissing = state.plusMissing, developerMode = state.allowYandexWithoutPlus)
-    }
+    AccountCard(entries, state.allowYandexWithoutPlus, selected = null) { onOpen(SettingsPage.ACCOUNT) }
     Spacer(Modifier.heightIn(min = 14.dp))
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color.White.copy(alpha = 0.05f)).selectableGroup()) {
         SectionRow(SettingsPage.PLAYBACK, stringResource(R.string.settings_section_playback), playbackSummary(state), onOpen)
@@ -543,7 +513,10 @@ private fun SectionNavItem(page: SettingsPage, title: String, summary: String, s
 @Composable
 private fun ColumnScope.SettingsPageContent(page: SettingsPage, state: SettingsUiState, actions: SettingsActions, downloads: DownloadsView) {
     when (page) {
-        SettingsPage.ACCOUNT -> AccountPage(state, actions)
+        SettingsPage.ACCOUNT -> AccountManagement(
+            actions.accounts, state.steeringWheelOnLeft, state.groupQueues, state.allowYandexWithoutPlus,
+            landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+        )
         SettingsPage.PLAYBACK -> PlaybackPage(state, actions)
         SettingsPage.STORAGE -> StoragePage(state, actions, downloads)
         SettingsPage.PLAYER -> PlayerPage(state, actions)
@@ -551,25 +524,6 @@ private fun ColumnScope.SettingsPageContent(page: SettingsPage, state: SettingsU
         SettingsPage.ABOUT -> AboutPage(state, actions)
         SettingsPage.DEVELOPER -> DeveloperPage(state, actions)
     }
-}
-
-@Composable
-private fun ColumnScope.AccountPage(state: SettingsUiState, actions: SettingsActions) {
-    SettingsGroup(stringResource(R.string.settings_g_profile)) {
-        // All accounts are live (D56): the card opens the accounts list (add, remove, default), nothing to switch to
-        AccountCard(state.accountName, state.avatarUrl, state.hasPlus, onClick = actions.onAccountManagement, subtitle = state.accountSubtitle, plusMissing = state.plusMissing, developerMode = state.allowYandexWithoutPlus)
-        SettingsRow(icon = Icons.AutoMirrored.Rounded.Login, title = stringResource(R.string.add_account_title), onClick = actions.onAddAccount)
-    }
-    // With one account nothing is grouped, so the switch only shows with two or more (D58, D64)
-    if (state.multiAccount) {
-        SettingsGroup(stringResource(R.string.settings_g_queues)) {
-            SwitchRow(Icons.Rounded.AccountTree, stringResource(R.string.settings_group_queues), stringResource(R.string.settings_group_queues_hint), state.groupQueues, actions.onGroupQueuesChange)
-        }
-    }
-    SettingsGroup(null) {
-        SettingsRow(icon = Icons.AutoMirrored.Rounded.Logout, title = stringResource(R.string.settings_logout), danger = true, chevron = false, onClick = actions.onLogout)
-    }
-    SettingsNote(stringResource(R.string.settings_logout_note))
 }
 
 @Composable
@@ -635,6 +589,7 @@ private fun ColumnScope.PlaybackPage(state: SettingsUiState, actions: SettingsAc
                 fontSize = 13.sp
             )
             Spacer(Modifier.heightIn(min = 10.dp))
+            state.launchWaveName?.let { SettingsHint(stringResource(R.string.settings_launch_wave_owner, it)) }
             SettingsHint(stringResource(R.string.settings_start_music_note))
         }
         SwitchRow(Icons.Rounded.Bluetooth, stringResource(R.string.settings_bluetooth), stringResource(R.string.settings_bluetooth_hint), state.bluetoothAutoplay, actions.onBluetoothAutoplayChange)
@@ -838,7 +793,7 @@ private fun ColumnScope.DeveloperPage(state: SettingsUiState, actions: SettingsA
         SettingsRow(
             icon = Icons.Rounded.PlaylistRemove,
             title = stringResource(R.string.settings_lists_title),
-            subtitle = stringResource(R.string.settings_lists_hint),
+            subtitle = stringResource(R.string.settings_all_lists_hint),
             chevron = false,
             onClick = null,
             trailing = {
@@ -860,7 +815,7 @@ private fun ColumnScope.DeveloperPage(state: SettingsUiState, actions: SettingsA
 }
 
 @Composable
-private fun SwitchRow(icon: ImageVector, title: String, hint: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(icon: ImageVector, title: String, hint: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     SettingsRow(
         icon = icon,
         title = title,

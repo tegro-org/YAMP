@@ -1,4 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="settings_accounts">Аккаунты</string>
     <string name="settings_accounts_unreadable">Не удалось прочитать сохранённые аккаунты. Аккаунт не добавлен. Перезапустите приложение и повторите попытку.</string>
+    <plurals name="settings_accounts_count">
+        <item quantity="one">%1$d аккаунт</item>
+        <item quantity="few">%1$d аккаунта</item>
+        <item quantity="many">%1$d аккаунтов</item>
+        <item quantity="other">%1$d аккаунта</item>
+    </plurals>
+    <string name="settings_manage_accounts">Управление аккаунтами</string>
+    <string name="settings_reorder_accounts">Перетащите строку или нажмите ⋮ → «Выше» / «Ниже».</string>
+    <string name="settings_group_queues_by_account">Группировать очереди по аккаунтам</string>
+    <string name="settings_remove_account">Удалить аккаунт</string>
+    <string name="settings_remove_account_title">Удалить аккаунт?</string>
+    <string name="settings_remove_account_details">С устройства удалятся данные для входа, кэш и загрузки, которые не используются другими аккаунтами. Очереди сохранятся и появятся при повторном входе.</string>
+    <string name="settings_logout_all_yandex">Выйти из всех аккаунтов Яндекса</string>
+    <string name="settings_logout_all_yandex_title">Выйти из всех аккаунтов Яндекса?</string>
+    <string name="settings_logout_all_yandex_details">С устройства удалятся данные для входа, кэш и загрузки этих аккаунтов Яндекса. Очереди сохранятся до повторного входа. Аккаунты Jellyfin и локальные папки останутся.</string>
+    <string name="settings_sign_out">Выйти</string>
+    <string name="settings_last_source">Источников музыки не останется. Чтобы снова открыть приложение, сначала добавьте папку на этом устройстве или сервер Jellyfin. Яндекс Музыку можно добавить позже: Настройки → Аккаунты.</string>
+    <string name="settings_launch_wave_owner">Моя волна: %1$s</string>
+    <string name="settings_all_lists_hint">Обновить кэш списков библиотеки для всех поддерживаемых аккаунтов. Несинхронизированные изменения, очереди и загрузки останутся.</string>
+    <string name="settings_pending_sign_in">Незавершённый вход в Яндекс</string>
 </resources>

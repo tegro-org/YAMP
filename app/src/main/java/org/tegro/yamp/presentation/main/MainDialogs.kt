@@ -8,7 +8,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.tegro.yamp.R
@@ -17,7 +16,12 @@ import org.tegro.yamp.presentation.common.id
 import org.tegro.yamp.presentation.common.isRadio
 import org.tegro.yamp.domain.media.Playlist
 import org.tegro.yamp.data.updater.UpdateCheckResult
-import org.tegro.yamp.presentation.account.AccountManagementDialog
+import org.tegro.yamp.presentation.account.AccountManagementUi
+import org.tegro.yamp.presentation.account.AccountQualityUi
+import org.tegro.yamp.presentation.account.accountEntries
+import org.tegro.yamp.presentation.account.isHeadUnitWidth
+import org.tegro.yamp.presentation.sources.LocalSourcesHost
+import org.tegro.yamp.presentation.sources.LocalStart
 import org.tegro.yamp.presentation.account.AccountViewModel
 import org.tegro.yamp.presentation.catalog.CatalogViewModel
 import org.tegro.yamp.presentation.crash.CrashLogDialog
@@ -34,8 +38,8 @@ internal data class TrackMenuRequest(
     val track: Track,
     val playlist: Playlist?,
     val pickPlaylist: Boolean,
-    /** Whose the row was (a library page, a History row, 5a-5); null: the player or a list of the context's own. */
-    val account: org.tegro.yamp.domain.account.AccountId? = null
+    val account: org.tegro.yamp.domain.account.AccountId,
+    val queueId: Long?
 )
 
 /** "⋮" on any track, or the player's "add to playlist". */
@@ -45,23 +49,27 @@ internal fun TrackMenuHost(
     viewModel: MainViewModel,
     playlistsVm: PlaylistsViewModel,
     catalogVm: CatalogViewModel,
-    /** The liked ids of the request's account (the context's when it names none). */
+    /** The liked ids of the request's account. */
     likedTrackIds: Set<String>,
     snackbar: SnackbarHostState,
+    scope: kotlinx.coroutines.CoroutineScope,
     onDismiss: () -> Unit,
     onLeavePlayer: () -> Unit
 ) {
     val pickerPlaylists by playlistsVm.pickerPlaylists.collectAsStateWithLifecycle()
-    // The page's or row's account; a menu without one acts on the account of the queue it was opened from when the
-    // track fits it, else the context's
-    val queueAccount = viewModel.activeQueue.collectAsStateWithLifecycle().value?.queue?.account?.let { org.tegro.yamp.domain.account.AccountId(it) }
-    val account = request.account ?: queueAccount
-    val rowAccount = request.account?.value
+    val account = request.account
+    val rowAccount = account.value
+    val tags by viewModel.accountTags.collectAsStateWithLifecycle()
+    if (tags.none { it.key == rowAccount }) {
+        LaunchedEffect(request) { onDismiss() }
+        return
+    }
+    val queue = viewModel.activeQueue.collectAsStateWithLifecycle().value?.queue?.takeIf { it.id == request.queueId }
+    val destination = queue?.account?.let { org.tegro.yamp.domain.account.AccountId(it) }
     // The picker lists the target account's playlists, whichever provider it is (D84)
     LaunchedEffect(request.track.ref, account) { playlistsVm.loadPickerFor(request.track, account) }
-    val playlists = pickerPlaylists.orEmpty()
+    val playlists = pickerPlaylists?.takeIf { it.account == account }?.playlists.orEmpty()
     val playNextDone = stringResource(R.string.track_menu_play_next_done)
-    val scope = rememberCoroutineScope()
     val track = request.track
     val queueSwitcher = LocalQueueSwitcher.current
     val downloadsVm: org.tegro.yamp.presentation.download.DownloadsViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
@@ -82,13 +90,17 @@ internal fun TrackMenuHost(
     TrackContextMenu(
         track = track,
         inPlaylist = request.playlist,
+        ownerName = viewModel.markOf(tags, rowAccount)?.name,
+        destinationName = queue?.takeIf { it.account != rowAccount }?.name,
         playlists = playlists,
         isLiked = track.id in likedTrackIds,
         startWithPlaylists = request.pickPlaylist,
         onDismiss = onDismiss,
         onPlayNext = {
-            viewModel.enqueueNext(track)
-            scope.launch { snackbar.showSnackbar(playNextDone) }
+            queue?.let {
+                val change = viewModel.enqueueNext(track, account, it.id)
+                scope.launch { if (change.await()) snackbar.showSnackbar(playNextDone) }
+            }
         },
         onToggleLike = { viewModel.toggleLike(track, request.account) },
         onAddTo = { playlistsVm.addTracks(it, listOf(track), account) },
@@ -96,15 +108,15 @@ internal fun TrackMenuHost(
         canLike = org.tegro.yamp.presentation.main.components.LocalTrackHearts.current.canHeart(track, request.account),
         canAddToPlaylist = playlistsVm.canAddToPlaylist(track, account),
         canCreatePlaylist = playlistsVm.canCreatePlaylist(org.tegro.yamp.domain.queue.MediaRef.parse(track.ref.value), account),
-        canRemoveFromPlaylist = request.playlist?.let { org.tegro.yamp.domain.provider.PlaylistOp.REMOVE in playlistsVm.supportsFor(it) } ?: false,
-        onRemoveFromPlaylist = { request.playlist?.let { playlistsVm.removeTrack(it, track.id) } },
-        onTrackWave = { viewModel.waveOrRadio(track) { queueSwitcher?.open(QueueSwitcherRequest.StartRadio.of(track, account = rowAccount)) } },
-        waveActive = viewModel.waveActive.collectAsStateWithLifecycle().value,
+        canRemoveFromPlaylist = request.playlist?.let { org.tegro.yamp.domain.provider.PlaylistOp.REMOVE in playlistsVm.supportsOf(account, it.ref) } ?: false,
+        onRemoveFromPlaylist = { request.playlist?.let { playlistsVm.removeTrack(it, track.id, account = account) } },
+        onTrackWave = { viewModel.waveOrRadio(track, account) { queueSwitcher?.open(QueueSwitcherRequest.StartRadio.of(track, account = rowAccount)) } },
+        waveActive = queue?.kind == org.tegro.yamp.domain.queue.QueueKind.WAVE && destination == account,
         onStartRadio = queueSwitcher?.let { switcher -> { switcher.open(QueueSwitcherRequest.StartRadio.of(track, account = rowAccount)) } },
-        onAddToEnd = { viewModel.addToEnd(listOf(track)) },
+        onAddToEnd = { queue?.let { viewModel.addToEnd(listOf(track), account, it.id) } },
         onAddToQueue = { queueSwitcher?.open(QueueSwitcherRequest.AddTo(listOf(track), trackLabel, rowAccount)) },
-        fitsActiveQueue = viewModel.activeQueue.collectAsStateWithLifecycle().value
-            ?.let { active -> track.ref.fitsQueueOf(active.queue.account?.let { org.tegro.yamp.domain.account.AccountId(it) }) } ?: true,
+        fitsActiveQueue = queue?.acceptsActiveEdits == true &&
+            track.ref.fitsQueueOf(destination, account),
         onOpenArtist = if (track.artists.any { it.ref != null && it.name.isNotBlank() }) {
             {
                 onLeavePlayer()
@@ -146,31 +158,9 @@ internal fun UpdateHost(updateVm: UpdateViewModel) {
     )
 }
 
-/**
- * Account management (from Settings): add, remove, default. No switcher and no startup picker any more — every
- * signed-in account is live at once and the active queue's account is the context (D56).
- */
+/** The same per-account controls are available from Settings and the player. */
 @Composable
-internal fun AccountHost(
-    accountVm: AccountViewModel,
-    showManagement: Boolean,
-    onCloseManagement: () -> Unit,
-    onAddAccount: () -> Unit,
-    showChooser: Boolean = false,
-    onChooser: (Boolean) -> Unit = {},
-    /** The player's ⋮ → quality: one account's quality sheet (account key, name, is Jellyfin) without the list. */
-    qualitySheet: Triple<String, String, Boolean>? = null,
-    onCloseQualitySheet: () -> Unit = {},
-    /** The steering wheel's side: Settings → Accounts puts its ≡ handles and row menu there on the head unit. */
-    wheelLeft: Boolean = true,
-    /** Opens Account management again (after a folder was added from the chooser, the new card shows its scan). */
-    onOpenManagement: () -> Unit = {}
-) {
-    val accounts by accountVm.allAccounts.collectAsStateWithLifecycle()
-    val order by accountVm.accountOrder.collectAsStateWithLifecycle()
-    val defaultUid by accountVm.defaultAccountUid.collectAsStateWithLifecycle()
-    val hidden by accountVm.hiddenAccounts.collectAsStateWithLifecycle()
-    val jellyfin by accountVm.jellyfinRows.collectAsStateWithLifecycle()
+private fun accountQualityUi(accountVm: AccountViewModel): AccountQualityUi {
     val qualityChoices by accountVm.qualityChoices.collectAsStateWithLifecycle()
     val globalCompatible by accountVm.globalCompatible.collectAsStateWithLifecycle()
     val nowMetered by accountVm.nowMetered.collectAsStateWithLifecycle()
@@ -179,11 +169,7 @@ internal fun AccountHost(
     val plusBlocked by accountVm.plusBlocked.collectAsStateWithLifecycle()
     val allowWithoutPlus by accountVm.allowWithoutPlus.collectAsStateWithLifecycle()
     val context = androidx.compose.ui.platform.LocalContext.current
-    var jellyfinSignIn by remember { mutableStateOf(false) }
-    // "This device" (Phase 4d): the add flow from the chooser, or the Sources screen from its card
-    var localFlow by remember { mutableStateOf<org.tegro.yamp.presentation.sources.LocalStart?>(null) }
-    val overview by accountVm.localOverview.collectAsStateWithLifecycle()
-    val qualityUi = org.tegro.yamp.presentation.account.AccountQualityUi(
+    return AccountQualityUi(
         choices = qualityChoices,
         global = globalCompatible,
         nowMetered = nowMetered,
@@ -202,65 +188,78 @@ internal fun AccountHost(
         blocked = plusBlocked,
         allowWithoutPlus = allowWithoutPlus
     )
+}
+
+@Composable
+internal fun accountManagementUi(
+    accountVm: AccountViewModel,
+    wheelLeft: Boolean,
+    onAddAccount: () -> Unit,
+    onGroupQueuesChange: (Boolean) -> Unit
+): AccountManagementUi {
+    val directory by accountVm.directory.collectAsStateWithLifecycle()
+    val accounts by accountVm.allAccounts.collectAsStateWithLifecycle()
+    val jellyfin by accountVm.jellyfinRows.collectAsStateWithLifecycle()
+    val overview by accountVm.localOverview.collectAsStateWithLifecycle()
+    val local = directory.firstOrNull { it.provider == org.tegro.yamp.domain.account.Provider.LOCAL }?.let { account ->
+        val (sub, status) = org.tegro.yamp.presentation.sources.localAccountLines(overview)
+        org.tegro.yamp.presentation.account.LocalAccountRow(account.displayName, sub, status, warning = overview.absent.isNotEmpty() && overview.scanning == null)
+    }
+    var showSources by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    if (showSources) {
+        LocalSourcesHost(LocalStart.SOURCES, isHeadUnitWidth(), wheelLeft, onClose = { showSources = false })
+    }
+    return AccountManagementUi(
+        entries = accountEntries(accounts, jellyfin, directory.map { it.id.value }, local),
+        pending = accounts.filterNot { it.hasRealUid },
+        quality = accountQualityUi(accountVm),
+        onMove = accountVm::moveAccount,
+        onRemoveAccount = accountVm::removeAccount,
+        onLogoutAllYandex = accountVm::logoutAllYandex,
+        onOpenLocal = { showSources = true },
+        onAddAccount = onAddAccount,
+        onGroupQueuesChange = onGroupQueuesChange,
+        debug = if (org.tegro.yamp.BuildConfig.DEBUG) {
+            org.tegro.yamp.presentation.account.AccountDebugActions(
+                hidden = accountVm.hiddenAccounts.collectAsStateWithLifecycle().value,
+                onHide = accountVm::hideAccount,
+                onUnhide = accountVm::unhideAccount
+            )
+        } else null
+    )
+}
+
+/** Transient add flows and the player's quality sheet. Settings stays on the list behind these. */
+@Composable
+internal fun AccountHost(
+    accountVm: AccountViewModel,
+    onAddAccount: () -> Unit,
+    showChooser: Boolean,
+    onChooser: (Boolean) -> Unit,
+    qualitySheet: Triple<String, String, Boolean>?,
+    onCloseQualitySheet: () -> Unit,
+    wheelLeft: Boolean
+) {
+    var jellyfinSignIn by remember { mutableStateOf(false) }
+    var addLocal by remember { mutableStateOf(false) }
     qualitySheet?.let { (key, name, jellyfin) ->
-        val big = with(androidx.compose.ui.platform.LocalDensity.current) {
-            org.tegro.yamp.utils.currentWindowSizePx().width.toDp().value >=
-                org.tegro.yamp.presentation.account.HEAD_UNIT_MIN_WIDTH_DP
+        val directory by accountVm.directory.collectAsStateWithLifecycle()
+        if (directory.any { it.id.value == key }) {
+            org.tegro.yamp.presentation.account.AccountQualitySheet(name, key, jellyfin, accountQualityUi(accountVm), isHeadUnitWidth(), onDismiss = onCloseQualitySheet)
+        } else {
+            LaunchedEffect(key) { onCloseQualitySheet() }
         }
-        org.tegro.yamp.presentation.account.AccountQualitySheet(name, key, jellyfin, qualityUi, big, onDismiss = onCloseQualitySheet)
     }
     if (showChooser) {
         org.tegro.yamp.presentation.account.AddAccountChooser(
             onYandex = { onChooser(false); onAddAccount() },
             onJellyfin = { onChooser(false); jellyfinSignIn = true },
             onDismiss = { onChooser(false) },
-            onLocal = { onChooser(false); localFlow = org.tegro.yamp.presentation.sources.LocalStart.ADD }
+            onLocal = { onChooser(false); addLocal = true }
         )
     }
-    localFlow?.let { start ->
-        val big = with(androidx.compose.ui.platform.LocalDensity.current) {
-            org.tegro.yamp.utils.currentWindowSizePx().width.toDp().value >=
-                org.tegro.yamp.presentation.account.HEAD_UNIT_MIN_WIDTH_DP
-        }
-        org.tegro.yamp.presentation.sources.LocalSourcesHost(start, big, wheelLeft, onClose = {
-            localFlow = null
-            if (start == org.tegro.yamp.presentation.sources.LocalStart.ADD) onOpenManagement()
-        })
-    }
+    if (addLocal) LocalSourcesHost(LocalStart.ADD, isHeadUnitWidth(), wheelLeft, onClose = { addLocal = false })
     if (jellyfinSignIn) org.tegro.yamp.presentation.account.JellyfinSignInHost(onDismiss = { jellyfinSignIn = false })
-    if (showManagement) {
-        AccountManagementDialog(
-            accounts = accounts,
-            defaultAccountUid = defaultUid,
-            onSetDefaultAccount = { accountVm.setDefaultAccount(it) },
-            onRemoveAccount = { accountVm.removeAccount(it) },
-            // "Add account" asks where the music is: Yandex or Jellyfin (step 21)
-            onAddNewAccount = { onChooser(true) },
-            onLogoutCurrent = { accountVm.logoutCurrentAccount() },
-            onLogoutAll = { accountVm.logoutAllAccounts() },
-            onDismiss = onCloseManagement,
-            // Debug: test sign-out without losing credentials
-            debugActions = if (org.tegro.yamp.BuildConfig.DEBUG) {
-                org.tegro.yamp.presentation.account.AccountDebugActions(
-                    hidden = hidden,
-                    onHide = { accountVm.hideAccount(it) },
-                    onUnhide = { accountVm.unhideAccount(it) }
-                )
-            } else null,
-            jellyfinAccounts = jellyfin,
-            onRemoveJellyfin = { accountVm.removeJellyfin(it) },
-            local = accountVm.localAccount.collectAsStateWithLifecycle().value?.let { account ->
-                val (sub, status) = org.tegro.yamp.presentation.sources.localAccountLines(overview)
-                org.tegro.yamp.presentation.account.LocalAccountRow(account.displayName, sub, status, warning = overview.absent.isNotEmpty() && overview.scanning == null)
-            },
-            onOpenLocal = { onCloseManagement(); localFlow = org.tegro.yamp.presentation.sources.LocalStart.SOURCES },
-            quality = qualityUi,
-            order = order,
-            onMove = { key, index -> accountVm.moveAccount(key, index) },
-            wheelLeft = wheelLeft,
-            allowWithoutPlus = allowWithoutPlus
-        )
-    }
 }
 
 @Composable

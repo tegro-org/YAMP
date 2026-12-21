@@ -309,7 +309,7 @@ class LayoutSafetyTest {
     @Test
     fun testMultiAccountArchitectureComponentsExist() {
         val authRepoFile = File(sourceDir, "data/repository/AuthRepositoryImpl.kt").readText()
-        assertTrue("AuthRepositoryImpl must implement switchAccount", authRepoFile.contains("fun switchAccount("))
+        assertFalse("Queue changes must not switch logins", authRepoFile.contains("fun switchAccount("))
         assertTrue("AuthRepositoryImpl must implement removeAccount", authRepoFile.contains("fun removeAccount("))
         assertTrue("AuthRepositoryImpl must implement clearAllAccounts", authRepoFile.contains("fun clearAllAccounts()"))
 
@@ -318,14 +318,9 @@ class LayoutSafetyTest {
         assertTrue("PlaylistCacheManager must key lists by the account folder", cacheManagerFile.contains("sanitizeUserFolder(userFolder)"))
         assertTrue("PlaylistCacheManager must contain clearUserCache", cacheManagerFile.contains("fun clearUserCache("))
 
-        val dialogFile = File(sourceDir, "presentation/account/AccountManagementDialog.kt").readText()
-        assertTrue("AccountManagementDialog must declare AccountManagementDialog composable",
-            dialogFile.contains("fun AccountManagementDialog("))
-        // No account switch any more: every account is live, the active queue's account is the context (D56)
-        org.junit.Assert.assertFalse("AccountManagementDialog must not switch accounts (D56)",
-            dialogFile.contains("onSwitchAccount"))
-        assertTrue("AccountManagementDialog must support removing accounts",
-            dialogFile.contains("onRemoveAccount"))
+        val management = File(sourceDir, "presentation/account/AccountManagement.kt").readText()
+        assertFalse("Account management must not switch accounts", management.contains("onSwitchAccount"))
+        assertTrue("Removal addresses an explicit account", management.contains("onRemoveAccount"))
     }
 
     @Test
@@ -347,14 +342,16 @@ class LayoutSafetyTest {
     }
 
     @Test
-    fun testDefaultAccountAndStartupPickerArchitecture() {
-        val authRepoImpl = File(sourceDir, "data/repository/AuthRepositoryImpl.kt").readText()
-        assertTrue("AuthRepositoryImpl must contain KEY_DEFAULT_ACCOUNT_UID",
-            authRepoImpl.contains("KEY_DEFAULT_ACCOUNT_UID"))
-        assertTrue("AuthRepositoryImpl must implement defaultAccountUid StateFlow",
-            authRepoImpl.contains("defaultAccountUid: StateFlow<String?>"))
-        assertTrue("AuthRepositoryImpl must implement setDefaultAccountUid",
-            authRepoImpl.contains("fun setDefaultAccountUid("))
+    fun noGlobalLoginOrStartupPicker() {
+        val implicit = Regex("""\b(getActiveAccount|defaultAccountUid|setDefaultAccountUid|switchAccount|inContext)\b|\bgetToken\(\)|\b(accountContext|clients)\.current\(\)""")
+        val violations = sourceDir.walkTopDown().filter { it.extension == "kt" }.flatMap { file ->
+            file.readLines().mapIndexedNotNull { index, line ->
+                if (implicit.containsMatchIn(line.substringBefore("//")) && !line.trimStart().startsWith("*")) {
+                    "${file.name}:${index + 1}"
+                } else null
+            }
+        }.toList()
+        assertTrue("An operation still selects an implicit account: $violations", violations.isEmpty())
 
         // The startup account picker retired with the account switch (D56)
         org.junit.Assert.assertFalse("StartupAccountPickerDialog is gone (D56)",
@@ -455,8 +452,9 @@ class LayoutSafetyTest {
             playerRepoFile.contains("_staleStreamEvent.tryEmit(it)"))
         assertFalse("PlayerRepositoryImpl must not resolve streams (D74)", playerRepoFile.contains("TrackUrlResolver"))
         val controllerFile = File(sourceDir, "data/player/PlaybackController.kt").readText()
-        assertTrue("PlaybackController must invalidate a stale stream",
-            controllerFile.contains("staleStreamEvent.onEach { streams.forAccount(playbackAccount).invalidate("))
+        assertTrue("A stale stream must be invalidated for the item that failed",
+            controllerFile.contains("staleStreamEvent.onEach(::invalidateStream)") &&
+                controllerFile.contains("streams.forAccount(item?.account ?: accountOf(track)).invalidate(track.ref)"))
     }
 
     @Test
@@ -467,14 +465,15 @@ class LayoutSafetyTest {
         assertFalse("must not call liked playlists fallback", repo.contains("likes/playlists"))
         // Zero likes is a valid state: the (empty) server list replaces the cache instead of being ignored
         assertTrue("likes sync must store whatever list the server returned",
-            repo.contains("_likedTracks.value = tracks") && repo.contains("cacheManager.saveLikedTracks(folder, tracks)"))
+            repo.contains("putLikes(folder, tracks, ids.toSet())") && repo.contains("cacheManager.saveLikedTracks(folder, tracks)"))
     }
 
     @Test
     fun testLibrarySyncIsSingleFlightAndIncremental() {
         val repo = File(sourceDir, "data/provider/yandex/repository/LibraryRepository.kt").readText()
         // One running sync per account (Phase 2a): a concurrent call for the same account joins it
-        assertTrue("concurrent syncs must join the running one", repo.contains("likesSyncs[folder]?.takeIf { it.isActive }"))
+        assertTrue("concurrent syncs must join only the same login's job",
+            repo.contains("previous.session !== session") && repo.contains("previous?.job?.takeIf { it.isActive }"))
         assertTrue("unchanged revision must skip work", repo.contains("cacheManager.loadLikesRevision(folder)"))
         assertTrue("metadata only for tracks that are not cached", repo.contains("it !in cachedById"))
         val viewModel = File(sourceDir, "presentation/main/MainViewModel.kt").readText()

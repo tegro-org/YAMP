@@ -136,9 +136,9 @@ class AccountOrderTest {
     fun settingsListsBothServicesInTheOrder() {
         val tag = AccountTag(h, "dev · Home Media", "D", androidx.compose.ui.graphics.Color.Red)
         val rows = listOf(JellyfinAccountRow(tag, "Jellyfin 10.10.3"))
-        assertEquals(listOf(h, a, r), accountEntries(listOf(anna, rock), rows, emptyList(), null).map { it.key })
-        val mixed = accountEntries(listOf(anna, rock), rows, listOf(a, h, r), defaultUid = "2")
+        assertEquals(listOf(h, a, r), accountEntries(listOf(anna, rock), rows, listOf(h, a, r), null).map { it.key })
+        val mixed = accountEntries(listOf(anna, rock), rows, listOf(a, h, r), local = null)
         assertEquals(listOf(a, h, r), mixed.map { it.key })
-        assertEquals(listOf(false, false, true), mixed.map { it.isDefault })
+        assertEquals(listOf("1", null, "2"), mixed.map { it.yandex?.uid })
     }
 }

@@ -41,7 +41,6 @@ import org.tegro.yamp.domain.media.FolderLevel
 import org.tegro.yamp.domain.media.Track
 import org.tegro.yamp.domain.model.UserAccount
 import org.tegro.yamp.domain.queue.TrackRef
-import org.tegro.yamp.presentation.account.AccountManagementDialog
 import org.tegro.yamp.presentation.account.AddAccountChooser
 import org.tegro.yamp.presentation.account.JellyfinAccountRow
 import org.tegro.yamp.presentation.account.LocalAccountRow
@@ -142,9 +141,8 @@ class LocalScreenshotsTest {
     private fun Accounts(wheelLeft: Boolean = true, scanning: Boolean = false) {
         val shown = if (scanning) LocalOverview(listOf(sources[1].copy(id = 9, volumeName = "Phone", volumeId = LocalVolume.PRIMARY, percent = 12)), 0) else overview
         val (sub, status) = localAccountLines(shown)
-        AccountManagementDialog(
-            accounts = listOf(anna), defaultAccountUid = "1",
-            onRemoveAccount = {}, onAddNewAccount = {}, onLogoutCurrent = {}, onLogoutAll = {}, onDismiss = {},
+        AccountSettingsPage(
+            accounts = listOf(anna),
             jellyfinAccounts = listOf(JellyfinAccountRow(tags[1], "Jellyfin 10.10.3 · music.example.org")),
             quality = quality,
             order = listOf(AccountId.yandex("1").value, home.id.value, AccountId.local().value),
@@ -183,20 +181,20 @@ class LocalScreenshotsTest {
     // ── 2 · Sources ──────────────────────────────────────────────────────────────
     @Test
     fun sources() {
-        show { SourcesDialog(overview, big = false, wheelLeft = true, actions = sourcesActions) }
+        show { SourcesDialog(overview, big = false, wheelLeft = true, hasOtherAccounts = true, actions = sourcesActions) }
         snap("local_sources")
     }
 
     @Test
     @Config(qualifiers = "ru-rRU-w360dp-h740dp-port-xhdpi")
     fun sourcesNarrowRussian() {
-        show { SourcesDialog(overview, big = false, wheelLeft = true, actions = sourcesActions) }
+        show { SourcesDialog(overview, big = false, wheelLeft = true, hasOtherAccounts = true, actions = sourcesActions) }
         snap("local_sources_narrow_ru")
     }
 
     @Test
     fun sourceMenu() {
-        show { SourcesDialog(overview, big = false, wheelLeft = true, actions = sourcesActions) }
+        show { SourcesDialog(overview, big = false, wheelLeft = true, hasOtherAccounts = true, actions = sourcesActions) }
         val more = ApplicationProvider.getApplicationContext<Application>().getString(R.string.cd_account_menu)
         compose.onAllNodes(hasContentDescription(more))[1].performClick()
         idle()
@@ -205,21 +203,21 @@ class LocalScreenshotsTest {
 
     @Test
     fun sourcesEmpty() {
-        show { SourcesDialog(LocalOverview(), big = false, wheelLeft = true, actions = sourcesActions) }
+        show { SourcesDialog(LocalOverview(), big = false, wheelLeft = true, hasOtherAccounts = true, actions = sourcesActions) }
         snap("local_sources_empty")
     }
 
     @Test
     @Config(qualifiers = "w1173dp-h480dp-land-hdpi")
     fun sourcesHeadLeft() {
-        show { SourcesDialog(overview, big = true, wheelLeft = true, actions = sourcesActions) }
+        show { SourcesDialog(overview, big = true, wheelLeft = true, hasOtherAccounts = true, actions = sourcesActions) }
         snap("local_sources_head_left")
     }
 
     @Test
     @Config(qualifiers = "w1173dp-h480dp-land-hdpi")
     fun sourcesHeadRightWithTheMenu() {
-        show { SourcesDialog(overview, big = true, wheelLeft = false, actions = sourcesActions) }
+        show { SourcesDialog(overview, big = true, wheelLeft = false, hasOtherAccounts = true, actions = sourcesActions) }
         snap("local_sources_head_right")
         val more = ApplicationProvider.getApplicationContext<Application>().getString(R.string.cd_account_menu)
         compose.onAllNodes(hasContentDescription(more))[1].performClick()
@@ -229,7 +227,7 @@ class LocalScreenshotsTest {
 
     // ── 3 · Library section ──────────────────────────────────────────────────────
     private val annaTag = tags[0]
-    private val ySection = AccountLibrary(AccountId.yandex("1"), "Anna", "Yandex", mapOf(LibraryRow.ALBUMS to 140, LibraryRow.ARTISTS to 58), inContext = true)
+    private val ySection = AccountLibrary(AccountId.yandex("1"), "Anna", "Yandex", mapOf(LibraryRow.ALBUMS to 140, LibraryRow.ARTISTS to 58))
     private val jfSection = AccountLibrary(home.id, "Home Media", "Jellyfin", mapOf(LibraryRow.LIKED to 87, LibraryRow.ALBUMS to 486, LibraryRow.FOLDERS to 34))
     private val localSection = AccountLibrary(
         AccountId.local(), "This device", "This device",
@@ -269,7 +267,7 @@ class LocalScreenshotsTest {
 
     // ── 4 · Folders: the volumes at the root, an absent stick ────────────────────
     private val folderActions = FolderActions(onPlay = { _, _, _ -> }, onOpen = {}, onJump = {}, onPlayTracks = { _, _, _ -> })
-    private val catalogActions = CatalogActions(onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> })
+    private val catalogActions = CatalogActions(onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onOpen = {}, onPlay = { _, _, _, _ -> }, onPlaySection = { _, _, _, _ -> }, onToggleLike = { _, _ -> })
     private val volumeFolders = listOf(
         Folder(LocalRefs.folder(LocalVolume.PRIMARY, ""), "Phone", null, trackCount = 1240),
         Folder(LocalRefs.folder(sd, ""), "SD card", null, trackCount = 1930),

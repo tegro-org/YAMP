@@ -7,6 +7,7 @@ import org.tegro.yamp.domain.model.AnimationMode
 import org.tegro.yamp.domain.model.StartMusic
 import org.tegro.yamp.domain.model.StartPage
 import org.tegro.yamp.data.player.PlaybackJournal
+import org.tegro.yamp.presentation.account.AccountManagementUi
 
 /** The pages of the settings: a short root list and one page per section. */
 enum class SettingsPage { ACCOUNT, PLAYBACK, STORAGE, PLAYER, INTERFACE, ABOUT, DEVELOPER }
@@ -44,21 +45,9 @@ data class DownloadsUi(
 /** Everything the settings show, in one value: the sheet draws it and calls [SettingsActions]. */
 @Immutable
 data class SettingsUiState(
-    val accountName: String = "",
-    val avatarUrl: String? = null,
-    val hasPlus: Boolean = false,
-    /** The server has said the context account has no Plus (D101). */
-    val plusMissing: Boolean = false,
     /** Settings → Developer is shown, and its option: Yandex accounts without Plus play (D101). */
     val developerSection: Boolean = false,
     val allowYandexWithoutPlus: Boolean = false,
-    /**
-     * The card's second line when the context account isn't a Yandex one (Jellyfin only): "Jellyfin · server";
-     * null = the Yandex Plus line.
-     */
-    val accountSubtitle: String? = null,
-    /** More than one signed-in account: the "Group" switch shows (D58, D64). */
-    val multiAccount: Boolean = false,
     val groupQueues: Boolean = true,
     val updateStatus: String? = null,
     val crashReports: Int = 0,
@@ -96,7 +85,9 @@ data class SettingsUiState(
     val audioRouterActive: Boolean = false,
     val startMusic: StartMusic = StartMusic.OFF,
     /** A Yandex account is signed in: only then is there a wave for "Music on launch" to start. */
-    val hasYandex: Boolean = true,
+    val hasYandex: Boolean = false,
+    /** The Wave launch option names its owner only when more than one Yandex account is signed in. */
+    val launchWaveName: String? = null,
     /** Head-unit start: a short silent start claims the unit's player (only with [startMusic] Off). */
     val claimMediaOnStart: Boolean = false,
     val bluetoothAutoplay: Boolean = false,
@@ -118,12 +109,10 @@ data class SettingsUiState(
     val animationMode: AnimationMode = AnimationMode.AUTO
 )
 
-/** What the settings can do. Every action has a harmless default, so previews and tests pass only what they need. */
+/** Account management is required, including its callbacks, even when entering another Settings page. */
 data class SettingsActions(
-    val onAccountManagement: () -> Unit = {},
-    val onAddAccount: () -> Unit = {},
-    val onLogout: () -> Unit = {},
-    val onGroupQueuesChange: (Boolean) -> Unit = {},
+    val accounts: AccountManagementUi,
+    val onRetryDownload: (originId: Long, trackId: String) -> Unit,
     val onCheckForUpdates: () -> Unit = {},
     val onOpenCrashLog: () -> Unit = {},
     val onShareJournal: (String) -> Unit = {},
@@ -165,7 +154,6 @@ data class SettingsActions(
     val downloadFreed: suspend (Long) -> Long = { 0L },
     val onRemoveDownload: (Long) -> Unit = {},
     val onRemoveAllDownloads: () -> Unit = {},
-    val onRetryDownload: (String) -> Unit = {},
     val onStartPageChange: (StartPage) -> Unit = {},
     val onExpandPlayerChange: (Boolean) -> Unit = {},
     val onSwipeToCloseChange: (Boolean) -> Unit = {},

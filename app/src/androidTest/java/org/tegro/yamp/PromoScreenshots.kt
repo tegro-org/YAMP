@@ -1,6 +1,9 @@
 package org.tegro.yamp
 
-import org.tegro.yamp.data.provider.yandex.toPlaylist
+import org.tegro.yamp.data.provider.ComposedSearch
+import org.tegro.yamp.presentation.main.SearchCharts
+import org.tegro.yamp.presentation.catalog.AccountLibrary
+import org.tegro.yamp.presentation.catalog.LibraryRow
 import org.tegro.yamp.data.provider.yandex.toTrack
 import android.content.Intent
 import android.graphics.Bitmap
@@ -33,7 +36,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.tegro.yamp.data.dto.AlbumDto
 import org.tegro.yamp.data.dto.ArtistDto
 import org.tegro.yamp.data.dto.TrackDetailsDto
-import org.tegro.yamp.data.dto.UserPlaylistDto
 import org.tegro.yamp.data.repository.RadioRepository
 import org.tegro.yamp.domain.model.RadioCategory
 import org.tegro.yamp.presentation.car.LocalCarClock
@@ -135,24 +137,26 @@ class PromoScreenshots {
     @Test
     fun search() = shoot("search") {
         SearchScreen(
-            query = "", onQueryChange = {}, results = emptyList(), weeklyHits = tracks.drop(2).take(6).map { it.toTrack() }, trendTracks = tracks.drop(4).map { it.toTrack() },
-            isSearching = false, currentTrackId = nowPlaying.idString, isPlaying = true, likedTrackIds = liked,
-            onTrackClick = { _, _, _ -> }, onToggleLike = {}, hasActiveTrack = true
+            query = "", onQueryChange = {}, found = ComposedSearch(),
+            charts = SearchCharts(instrumentedAccountId, tracks.drop(2).take(6).map { it.toTrack() }, tracks.drop(4).map { it.toTrack() }),
+            isSearching = false, currentTrackId = nowPlaying.idString, isPlaying = true, playingAccount = instrumentedAccountId,
+            likedIdsByAccount = mapOf(instrumentedAccountId.value to liked), accountTags = emptyList(),
+            onTrackClick = { _, _, _ -> }, onToggleLike = { _, _ -> }, hasActiveTrack = true,
+            onLoadMoreHits = {}, onLoadMoreTrends = {}, onArtistClick = { _, _ -> }, onAlbumClick = { _, _ -> },
+            onRemoveFromHistory = {}, onClearHistory = {}, onSubmit = {}
         )
         BottomChrome(MainTab.SEARCH, mini = true)
     }
 
     @Test
     fun library() = shoot("library") {
-        val playlists = listOf(
-            UserPlaylistDto(kind = JsonPrimitive(1), title = "В дорогу", trackCount = 42, revision = 1, ogImage = cover("p1", 4, 30f)),
-            UserPlaylistDto(kind = JsonPrimitive(2), title = "Спокойное", trackCount = 18, revision = 1, ogImage = cover("p2", 2, 200f))
-        ).mapNotNull { it.toPlaylist() }
+        val songs = tracks.drop(1).map { it.toTrack() }
+        val counts = mapOf(LibraryRow.LIKED to songs.size, LibraryRow.DOWNLOADED to 4, LibraryRow.PLAYLISTS to 2)
         LibraryScreen(
-            tracks = tracks.drop(1).map { it.toTrack() }, isLoading = false, downloadedTrackIds = setOf("2", "3", "4", "7"),
-            onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
+            sections = listOf(AccountLibrary(instrumentedAccountId, "Алексей", "Yandex", counts, liked = songs)),
+            onRecentTrackClick = { _, _, _ -> }, onPlayFavourites = { _, _ -> }, onOpenPage = {}, accountTags = emptyList(),
             onDownloadAllClick = {}, onCancelDownload = {},
-            hasActiveTrack = true, playlists = playlists
+            hasActiveTrack = true, settingsActions = testSettingsActions("Алексей")
         )
         BottomChrome(MainTab.LIBRARY, mini = true)
     }
@@ -180,9 +184,9 @@ class PromoScreenshots {
     fun settings() = shoot("settings") {
         org.tegro.yamp.presentation.main.components.SettingsSheet(
             state = org.tegro.yamp.presentation.main.components.SettingsUiState(
-                accountName = "Алексей", hasPlus = true, crossfadeMs = 3000, cacheSizeBytes = 1_288_000_000L
+                hasYandex = true, crossfadeMs = 3000, cacheSizeBytes = 1_288_000_000L
             ),
-            actions = org.tegro.yamp.presentation.main.components.SettingsActions(),
+            actions = testSettingsActions("Алексей"),
             onDismiss = {}
         )
     }

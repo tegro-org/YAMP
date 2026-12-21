@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.tegro.yamp.R
+import org.tegro.yamp.data.account.SignedInAccounts
 import org.tegro.yamp.data.provider.local.FileSourceFs
 import org.tegro.yamp.data.provider.local.LocalAccountSession
 import org.tegro.yamp.data.provider.local.LocalJournal
@@ -61,9 +62,11 @@ class SourcesViewModel @Inject constructor(
     private val sources: LocalSources,
     private val volumes: VolumeMonitor,
     private val journal: LocalJournal,
+    signedInAccounts: SignedInAccounts,
     overview: LocalOverviewModel
 ) : ViewModel() {
 
+    val accounts = signedInAccounts.accounts
     val overview: StateFlow<LocalOverview> = overview.overview
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 2)

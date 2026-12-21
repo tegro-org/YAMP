@@ -8,6 +8,7 @@ import org.tegro.yamp.data.network.TrackDownloadManager
 import org.tegro.yamp.data.player.PlaybackController
 import org.tegro.yamp.data.player.PlaybackJournal
 import org.tegro.yamp.data.player.SoundMode
+import org.tegro.yamp.domain.account.Provider
 import org.tegro.yamp.domain.model.AnimationMode
 import org.tegro.yamp.domain.model.StartMusic
 import org.tegro.yamp.domain.model.StartPage
@@ -53,12 +54,15 @@ class SettingsViewModel @Inject constructor(
 
     /** The quality the playing account gets on the network in use: its own choice, else the global one (summary line). */
     private val effectiveCompatible: Flow<Boolean> =
-        combine(soundMode.compatible, qualityStore.choices, qualityStore.metered) { _, _, _ -> soundMode.compatibleFor(accountContext.current()) }
+        combine(soundMode.compatible, qualityStore.choices, qualityStore.metered, playbackController.nowPlayingItem, playbackController.activeQueue) { _, _, _, playing, _ ->
+            soundMode.compatibleFor(if (playing == null) accountContext.queueOwner() else playing.account)
+        }
 
     private data class Sound(
         val compatible: Boolean, val crossfade: Int, val normalize: Boolean, val startMusic: StartMusic,
         val bluetooth: Boolean, val explicit: Boolean, val history: Boolean = true,
-        val duck: Boolean = false, val resumeQuiet: Boolean = false, val fadeThenRise: Boolean = false, val hasYandex: Boolean = true,
+        val duck: Boolean = false, val resumeQuiet: Boolean = false, val fadeThenRise: Boolean = false, val hasYandex: Boolean = false,
+        val launchWaveName: String? = null,
         val claimMedia: Boolean = false,
         val playPause: Int = SettingsRepository.DEFAULT_PLAY_PAUSE_MS, val seek: Int = SettingsRepository.DEFAULT_SEEK_MS
     )
@@ -80,7 +84,13 @@ class SettingsViewModel @Inject constructor(
             sound.copy(duck = duck, resumeQuiet = quiet)
         }
         .combine(settings.transitionFadeThenRise) { sound, fadeRise -> sound.copy(fadeThenRise = fadeRise) }
-        .combine(signedInAccounts.accounts) { sound, accounts -> sound.copy(hasYandex = StartMusicPlan.firstYandex(accounts) != null) }
+        .combine(signedInAccounts.accounts) { sound, accounts ->
+            val first = StartMusicPlan.firstYandex(accounts)
+            val name = if (accounts.count { it.provider == Provider.YANDEX } > 1) {
+                accounts.first { it.id == first }.let { it.displayName.ifBlank { it.id.id } }
+            } else null
+            sound.copy(hasYandex = first != null, launchWaveName = name)
+        }
         .combine(combine(settings.playPauseMs, settings.seekMs, ::Pair)) { sound, (playPause, seek) ->
             sound.copy(playPause = playPause, seek = seek)
         }
@@ -146,6 +156,7 @@ class SettingsViewModel @Inject constructor(
             audioRouterActive = audioRouter.active.value,
             startMusic = s.startMusic,
             hasYandex = s.hasYandex,
+            launchWaveName = s.launchWaveName,
             claimMediaOnStart = s.claimMedia,
             bluetoothAutoplay = s.bluetooth,
             skipExplicit = s.explicit,
@@ -262,8 +273,8 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { items.removeAll() }
     }
 
-    fun retryDownload(trackId: String) {
-        viewModelScope.launch { items.retry(trackId) }
+    fun retryDownload(originId: Long, trackId: String) {
+        viewModelScope.launch { items.retry(originId, trackId) }
     }
 
     fun upgradeDownloads() {

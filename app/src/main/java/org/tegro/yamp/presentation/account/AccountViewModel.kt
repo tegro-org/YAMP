@@ -3,6 +3,8 @@ package org.tegro.yamp.presentation.account
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import org.tegro.yamp.data.account.AccountSessionManager
+import org.tegro.yamp.domain.account.AccountId
+import org.tegro.yamp.domain.account.Provider
 import org.tegro.yamp.domain.model.UserAccount
 import org.tegro.yamp.domain.repository.AuthRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -14,19 +16,18 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.stateIn
 import javax.inject.Inject
 
-/** Saved accounts: who is signed in, the default one, signing out (no switching any more — D56). */
+/** The signed-in directory, its order and each account's own settings. */
 @HiltViewModel
 class AccountViewModel @Inject constructor(
-    private val authRepository: AuthRepository,
+    authRepository: AuthRepository,
     private val session: AccountSessionManager,
-    accountContext: org.tegro.yamp.data.account.AccountContext,
+    private val accountContext: org.tegro.yamp.data.account.AccountContext,
     jellyfinStore: org.tegro.yamp.data.provider.jellyfin.JellyfinAccountStore,
     private val jellyfinSession: org.tegro.yamp.data.provider.jellyfin.JellyfinAccountSession,
     private val signedInAccounts: org.tegro.yamp.data.account.SignedInAccounts,
     private val qualityStore: org.tegro.yamp.data.player.AccountQualityStore,
     private val soundMode: org.tegro.yamp.data.player.SoundMode,
     private val playbackController: org.tegro.yamp.data.player.PlaybackController,
-    private val accountContextRef: org.tegro.yamp.data.account.AccountContext,
     private val settings: org.tegro.yamp.domain.repository.SettingsRepository,
     private val downloadTriggers: org.tegro.yamp.data.download.DownloadTriggers,
     localOverview: org.tegro.yamp.data.provider.local.LocalOverviewModel,
@@ -38,12 +39,9 @@ class AccountViewModel @Inject constructor(
     val allowWithoutPlus: StateFlow<Boolean> =
         settings.allowYandexWithoutPlus.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
-    /** "This device" while it has a source (D92): its card in Settings → Accounts. */
-    val localAccount: StateFlow<org.tegro.yamp.domain.account.ProviderAccount?> = signedInAccounts.accounts
-        .map { list -> list.firstOrNull { it.provider == org.tegro.yamp.domain.account.Provider.LOCAL } }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, signedInAccounts.current().firstOrNull { it.provider == org.tegro.yamp.domain.account.Provider.LOCAL })
+    val directory = signedInAccounts.accounts
 
-    /** Its sources, tracks and scan, for the card's lines. */
+    /** This device's sources, tracks and scan, for the card's lines. */
     val localOverview: StateFlow<org.tegro.yamp.data.provider.local.LocalOverview> = localOverview.overview
 
     /** The volumes that are not connected (id → name): what lists dim (D96). */
@@ -60,8 +58,9 @@ class AccountViewModel @Inject constructor(
     /** Saves [account]'s auto-download; turned on, its liked tracks not on the device yet start downloading. */
     fun setAutoDownload(account: String, enabled: Boolean) {
         viewModelScope.launch {
+            if (!signedInAccounts.isSignedIn(account)) return@launch
             settings.setAccountAutoDownload(account, enabled)
-            if (enabled) downloadTriggers.switchTurnedOn(org.tegro.yamp.domain.account.AccountId(account))
+            if (enabled && signedInAccounts.isSignedIn(account)) downloadTriggers.switchTurnedOn(AccountId(account))
         }
     }
 
@@ -81,72 +80,52 @@ class AccountViewModel @Inject constructor(
         val compatible = choice != SoundChoice.BEST
         val economy = choice == SoundChoice.ECONOMY
         viewModelScope.launch {
+            if (!signedInAccounts.isSignedIn(account)) return@launch
             qualityStore.set(account, metered, compatible, economy)
             val key = org.tegro.yamp.domain.repository.SettingsRepository.accountQualityKey(account, metered)
             val economyKey = org.tegro.yamp.domain.repository.SettingsRepository.accountEconomyKey(account, metered)
             kotlinx.coroutines.withTimeoutOrNull(QUALITY_SAVE_WAIT_MS) {
                 qualityStore.choices.first { it[key] == compatible && (it[economyKey] == true) == economy }
             }
-            playbackController.onSoundModeChanged(soundMode.compatibleFor(accountContextRef.current()))
+            val playing = playbackController.nowPlayingItem.value?.account
+            if (playing?.value == account && accountContext.queueOwner() == playing && nowMetered.value == metered) {
+                playbackController.onSoundModeChanged(soundMode.compatibleFor(playing))
+            }
         }
     }
 
     /** The Jellyfin accounts for Settings → Accounts, with the markers they have among all accounts (D78). */
     val jellyfinRows: StateFlow<List<JellyfinAccountRow>> =
-        kotlinx.coroutines.flow.combine(jellyfinStore.accounts, signedInAccounts.accounts) { jellyfin, all ->
-            val tags = providerAccountTags(all).associateBy { it.key }
-            jellyfin.mapNotNull { account ->
-                tags[account.id.value]?.let { JellyfinAccountRow(it, listOf(account.serverVersion.takeIf { v -> v.isNotBlank() }?.let { v -> "Jellyfin $v" }, account.serverUrl.substringAfter("://")).filterNotNull().joinToString(" · ")) }
-            }
-        }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+        kotlinx.coroutines.flow.combine(jellyfinStore.accounts, directory, ::buildJellyfinRows)
+            .stateIn(viewModelScope, SharingStarted.Eagerly, buildJellyfinRows(jellyfinStore.accounts.value, directory.value))
 
-    /** The accounts' keys in the user's order (D90): Settings → Accounts lists them so. */
-    val accountOrder: StateFlow<List<String>> = signedInAccounts.accounts
-        .map { list -> list.map { it.id.value } }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, signedInAccounts.current().map { it.id.value })
+    private fun buildJellyfinRows(
+        jellyfin: List<org.tegro.yamp.data.provider.jellyfin.JellyfinAccount>,
+        accounts: List<org.tegro.yamp.domain.account.ProviderAccount>
+    ): List<JellyfinAccountRow> {
+        val tags = providerAccountTags(accounts).associateBy { it.key }
+        return jellyfin.mapNotNull { account ->
+            val tag = tags[account.id.value] ?: return@mapNotNull null
+            val service = "Jellyfin ${account.serverVersion}".trimEnd()
+            JellyfinAccountRow(tag, "$service · ${account.serverUrl.substringAfter("://")}")
+        }
+    }
 
     /** A drop after a drag, or «Выше» / «Ниже»: [key] to [index] of the list. */
     fun moveAccount(key: String, index: Int) = signedInAccounts.move(key, index)
 
-    fun removeJellyfin(key: String) = jellyfinSession.signOut(org.tegro.yamp.domain.account.AccountId(key))
-
     val allAccounts: StateFlow<List<UserAccount>> = authRepository.allAccounts
-    val activeAccount: StateFlow<UserAccount?> = authRepository.activeAccount
-    val defaultAccountUid: StateFlow<String?> = authRepository.defaultAccountUid
 
-    /** The account the Settings profile shows: the context — the active queue's account (D56). */
-    val contextAccount: StateFlow<UserAccount?> = accountContext.user
-        .stateIn(viewModelScope, SharingStarted.Eagerly, accountContext.currentUser())
-
-    val accountName: StateFlow<String> = contextAccount
-        .map { it?.displayLabel.orEmpty() }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, accountContext.currentUser()?.displayLabel.orEmpty())
-
-    val accountAvatarUrl: StateFlow<String?> = contextAccount
-        .map { it?.avatarUrl }
-        .stateIn(viewModelScope, SharingStarted.Lazily, null)
-
-
-    fun setDefaultAccount(uid: String?) = authRepository.setDefaultAccountUid(uid)
-
-    /**
-     * Takes the user into [uid]'s account (its My Wave queue becomes active). No screen offers this since D56 —
-     * a queue of the account is the way in; the instrumented tests use it to re-enter a seeded account.
-     */
-    fun enterAccount(uid: String) {
-        session.launch { switchAccount(uid) }
+    fun logoutAllYandex(expectedUids: Set<String>) {
+        session.launch { logoutAll(expectedUids) }
     }
 
-    fun logoutCurrentAccount() {
-        session.launch { logoutCurrent() }
-    }
-
-    fun logoutAllAccounts() {
-        session.launch { logoutAll() }
-    }
-
-    fun removeAccount(uid: String) {
-        session.launch { removeAccount(uid) }
+    fun removeAccount(id: AccountId) {
+        when (id.provider) {
+            Provider.YANDEX -> session.launch { removeAccount(id.id) }
+            Provider.JELLYFIN -> jellyfinSession.signOut(id)
+            else -> Unit // This device leaves with its last folder in Sources.
+        }
     }
 
     // Debug: test sign-out without losing credentials
@@ -163,7 +142,4 @@ class AccountViewModel @Inject constructor(
     private companion object {
         const val QUALITY_SAVE_WAIT_MS = 2_000L
     }
-
-    private val UserAccount.displayLabel: String
-        get() = displayName.ifBlank { login }.ifBlank { "UID: $uid" }
 }

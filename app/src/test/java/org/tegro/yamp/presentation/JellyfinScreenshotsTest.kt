@@ -11,8 +11,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.RoborazziOptions
@@ -30,7 +33,6 @@ import org.tegro.yamp.domain.account.Provider
 import org.tegro.yamp.domain.account.ProviderAccount
 import org.tegro.yamp.domain.account.toProviderAccount
 import org.tegro.yamp.domain.model.UserAccount
-import org.tegro.yamp.presentation.account.AccountManagementDialog
 import org.tegro.yamp.presentation.account.AddAccountChooser
 import org.tegro.yamp.presentation.account.JellyfinAccountRow
 import org.tegro.yamp.presentation.account.JellyfinSignInActions
@@ -157,9 +159,8 @@ class JellyfinScreenshotsTest {
         val jf = ProviderAccount(Provider.JELLYFIN, AccountId.jellyfin("srv1", "u1"), "alex · Home Media", null, false)
         val tags = providerAccountTags(listOf(me, car).map { it.toProviderAccount() } + jf)
         show {
-            AccountManagementDialog(
-                accounts = listOf(me, car), defaultAccountUid = "1",
-                onRemoveAccount = {}, onAddNewAccount = {}, onLogoutCurrent = {}, onLogoutAll = {}, onDismiss = {},
+            AccountSettingsPage(
+                accounts = listOf(me, car),
                 jellyfinAccounts = listOf(JellyfinAccountRow(tags.last(), "Jellyfin 10.10.3 · music.example.org"))
             )
         }
@@ -168,8 +169,7 @@ class JellyfinScreenshotsTest {
 
     /**
      * A head unit (1760×720 px, ≈ 1173×480 dp) with 2 Yandex + 1 Jellyfin accounts, quality and the debug
-     * rows on: the dialog is one scroll, so the Jellyfin group and the buttons below are reachable — the Yandex
-     * group used to scroll on its own inside a 240 dp box and the rest stayed under the screen's edge.
+     * rows on: the right pane scrolls independently and reaches the final account and the actions below it.
      */
     @Test
     @Config(qualifiers = "w1173dp-h480dp-land-hdpi")
@@ -182,28 +182,29 @@ class JellyfinScreenshotsTest {
             choices = emptyMap(), global = false, nowMetered = false, onSet = { _, _, _ -> }, onOpenWifi = {}
         )
         show {
-            AccountManagementDialog(
-                accounts = listOf(me, car), defaultAccountUid = "1",
-                onRemoveAccount = {}, onAddNewAccount = {}, onLogoutCurrent = {}, onLogoutAll = {}, onDismiss = {},
+            AccountSettingsPage(
+                accounts = listOf(me, car),
                 debugActions = org.tegro.yamp.presentation.account.AccountDebugActions(emptyList(), {}, {}),
                 jellyfinAccounts = listOf(JellyfinAccountRow(tags.last(), "Jellyfin 10.10.3 · music.example.org")),
                 quality = quality,
-                // A saved order with Jellyfin last: the bottom of the scroll is where it is checked
                 order = listOf(AccountId.yandex("1").value, AccountId.yandex("2").value, jf.id.value)
             )
         }
-        // To the very end, as a finger would; the paused clock needs the frames advanced by hand
-        val scroll = compose.onNode(hasScrollAction()).fetchSemanticsNode()
-        compose.runOnUiThread { scroll.config[SemanticsActions.ScrollBy].action?.invoke(0f, 10_000f) }
-        repeat(5) {
-            compose.mainClock.advanceTimeBy(100)
+        val pane = compose.onNode(hasScrollAction() and hasAnyDescendant(hasText(jf.displayName)))
+        pane.performTouchInput { swipeUp(durationMillis = 800) }
+        compose.mainClock.advanceTimeBy(600)
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        compose.onNodeWithText(jf.displayName).assertIsDisplayed()
+        val signOut = compose.onNodeWithText(
+            androidx.test.core.app.ApplicationProvider.getApplicationContext<Application>()
+                .getString(org.tegro.yamp.R.string.settings_logout_all_yandex)
+        )
+        repeat(3) {
+            pane.performTouchInput { swipeUp() }
+            compose.mainClock.advanceTimeBy(800)
             Shadows.shadowOf(Looper.getMainLooper()).idle()
         }
-        compose.onNodeWithText("alex · Home Media", substring = true).assertIsDisplayed()
-        compose.onNodeWithText(
-            androidx.test.core.app.ApplicationProvider.getApplicationContext<Application>()
-                .getString(org.tegro.yamp.R.string.account_management_vyyti_so_vseh_akkauntov)
-        ).assertIsDisplayed()
+        signOut.assertIsDisplayed()
         snap("jellyfin_accounts_head_unit_bottom")
     }
 
@@ -219,9 +220,8 @@ class JellyfinScreenshotsTest {
     )
 
     @Composable
-    private fun OrderedAccounts(wheelLeft: Boolean = true, one: Boolean = false) = AccountManagementDialog(
-        accounts = if (one) listOf(anna) else listOf(anna, rock), defaultAccountUid = "1",
-        onRemoveAccount = {}, onAddNewAccount = {}, onLogoutCurrent = {}, onLogoutAll = {}, onDismiss = {},
+    private fun OrderedAccounts(wheelLeft: Boolean = true, one: Boolean = false) = AccountSettingsPage(
+        accounts = if (one) listOf(anna) else listOf(anna, rock),
         jellyfinAccounts = if (one) emptyList() else listOf(homeRow), quality = orderQuality,
         // A mixed order: Anna · Home Media · Rock
         order = listOf(AccountId.yandex("1").value, homeMedia.id.value, AccountId.yandex("2").value),

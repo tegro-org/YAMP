@@ -64,6 +64,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.tegro.yamp.R
 import org.tegro.yamp.data.provider.local.LocalSources
 import org.tegro.yamp.data.provider.local.SourceStatus
+import org.tegro.yamp.domain.account.Provider
 import org.tegro.yamp.presentation.folders.FolderPlaceholder
 import org.tegro.yamp.presentation.hifi.AppDialog
 import org.tegro.yamp.presentation.hifi.GlassCircleButton
@@ -145,9 +146,11 @@ fun LocalSourcesHost(start: LocalStart, big: Boolean, wheelLeft: Boolean, onClos
         }
     }
     if (showSources) {
+        val accounts by vm.accounts.collectAsStateWithLifecycle()
         SourcesDialog(
             overview, big, wheelLeft,
-            SourcesActions(
+            hasOtherAccounts = accounts.any { it.provider != Provider.LOCAL },
+            actions = SourcesActions(
                 onBack = onClose,
                 onDismiss = onClose,
                 onAddFolder = addFolder,

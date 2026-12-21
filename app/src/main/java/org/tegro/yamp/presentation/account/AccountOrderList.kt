@@ -23,8 +23,6 @@ import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.DragHandle
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.UsbOff
 import androidx.compose.material3.Icon
@@ -33,7 +31,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -71,7 +68,7 @@ import org.tegro.yamp.presentation.hifi.HiFiSheetPanel
 import org.tegro.yamp.presentation.hifi.PanelSide
 import org.tegro.yamp.presentation.main.components.ContextMenuItem
 
-/** One row of Settings → Accounts' flat list (D90, canvas `ac-order`): a Yandex or a Jellyfin account. */
+/** One row shared by the Settings shortcut and the ordered list. */
 @Immutable
 data class AccountEntry(
     /** `AccountId.value`. */
@@ -80,7 +77,6 @@ data class AccountEntry(
     val name: String,
     /** The second line: the Yandex login (when it differs from the name), the Jellyfin server. */
     val sub: String?,
-    val isDefault: Boolean = false,
     val yandex: UserAccount? = null,
     val jellyfin: JellyfinAccountRow? = null,
     /** "This device" (D92): its card's lines; its tap opens Sources. */
@@ -92,15 +88,14 @@ data class AccountEntry(
 data class LocalAccountRow(val name: String, val sub: String, val status: String?, val warning: Boolean = false)
 
 /**
- * The accounts of both services as one list in [order] (keys; D90). An account [order] does not hold yet comes after
- * the ordered ones, "This device" before Jellyfin before Yandex, as given: an empty [order] is the default order (D102).
+ * Only the accounts present in the directory, in its saved order. A provider's own flow may briefly
+ * still contain an account that left, so it cannot add a row to the directory.
  */
 fun accountEntries(
     yandex: List<UserAccount>,
     jellyfin: List<JellyfinAccountRow>,
     order: List<String>,
-    defaultUid: String?,
-    local: LocalAccountRow? = null
+    local: LocalAccountRow?
 ): List<AccountEntry> {
     val yandexEntries = yandex.map { account ->
         val name = account.displayName.ifBlank { account.login }.ifBlank { "UID: ${account.uid}" }
@@ -109,14 +104,13 @@ fun accountEntries(
             provider = Provider.YANDEX,
             name = name,
             sub = account.login.takeIf { it.isNotBlank() && it != name },
-            isDefault = account.uid == defaultUid,
             yandex = account
         )
     }
     val all = listOfNotNull(local?.let { AccountEntry(AccountId.local().value, Provider.LOCAL, it.name, it.sub, local = it) }) +
         jellyfin.map { row -> AccountEntry(row.tag.key, Provider.JELLYFIN, row.tag.name, row.sub, jellyfin = row) } + yandexEntries
-    val place = order.withIndex().associate { (i, key) -> key to i }
-    return all.withIndex().sortedBy { (i, entry) -> place[entry.key] ?: (order.size + i) }.map { it.value }
+    val byKey = all.associateBy { it.key }
+    return order.mapNotNull(byKey::get)
 }
 
 /** The drag of one row: the shown order, the lifted row and how far it is from its slot. */
@@ -151,16 +145,15 @@ internal fun AccountOrderList(
     entries: List<AccountEntry>,
     big: Boolean,
     handleOnLeft: Boolean,
-    quality: AccountQualityUi?,
+    quality: AccountQualityUi,
     onOpen: (AccountEntry) -> Unit,
     onMenu: (AccountEntry) -> Unit,
     onMove: (key: String, index: Int) -> Unit,
     /** Developer option on (D101): an account without Plus carries the tag instead of the warning. */
-    allowWithoutPlus: Boolean = false
+    allowWithoutPlus: Boolean
 ) {
     val keys = entries.map { it.key }
-    val drag = remember { ReorderDrag(keys) }
-    LaunchedEffect(keys) { if (drag.dragged == null) drag.order = keys }
+    val drag = remember(keys) { ReorderDrag(keys) }
     val currentKeys by rememberUpdatedState(keys)
     val move by rememberUpdatedState(onMove)
     val byKey = entries.associateBy { it.key }
@@ -170,7 +163,7 @@ internal fun AccountOrderList(
         drag.dragged = null
         drag.offset = 0f
         val to = drag.order.indexOf(key)
-        if (to >= 0 && to != currentKeys.indexOf(key)) move(key, to)
+        if (keys == currentKeys && to >= 0 && to != currentKeys.indexOf(key)) move(key, to)
     }
     Column(Modifier.fillMaxWidth()) {
         drag.order.forEach { rowKey ->
@@ -201,7 +194,7 @@ internal fun AccountOrderList(
                             {
                                 DragHandle(
                                     big,
-                                    Modifier.pointerInput(rowKey) {
+                                    Modifier.pointerInput(rowKey, drag) {
                                         detectVerticalDragGestures(
                                             onDragStart = { drag.dragged = rowKey; drag.offset = 0f },
                                             onDragEnd = { drop() },
@@ -229,7 +222,7 @@ private fun AccountEntryRow(
     entry: AccountEntry,
     big: Boolean,
     handleOnLeft: Boolean,
-    quality: AccountQualityUi?,
+    quality: AccountQualityUi,
     allowWithoutPlus: Boolean,
     lifted: Boolean,
     /** The ≡ handle with its gesture; null: no handle (one account). */
@@ -238,6 +231,7 @@ private fun AccountEntryRow(
     onMenu: () -> Unit
 ) {
     val shape = RoundedCornerShape(if (big) 20.dp else 16.dp)
+    val menu = onMenu.takeIf { handle != null || entry.local == null }
     // The right-hand head unit mirrors the row: ≡ and ⋮ change sides, the text aligns to the wheel (canvas `ac-order-car-r`)
     CompositionLocalProvider(LocalLayoutDirection provides if (handleOnLeft) LayoutDirection.Ltr else LayoutDirection.Rtl) {
         Row(
@@ -250,7 +244,7 @@ private fun AccountEntryRow(
                     else Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.06f), Color.White.copy(alpha = 0.03f)))
                 )
                 .border(BorderStroke(1.dp, if (lifted) Color(0x80C9CED8) else Color.White.copy(alpha = 0.08f)), shape)
-                .combinedClickable(onClick = { if (quality != null || entry.local != null) onOpen() }, onLongClick = onMenu)
+                .combinedClickable(onClick = onOpen, onLongClick = menu)
                 .padding(start = if (handle != null) 2.dp else 14.dp, end = 2.dp, top = if (big) 12.dp else 9.dp, bottom = if (big) 12.dp else 9.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -269,9 +263,6 @@ private fun AccountEntryRow(
                         modifier = Modifier.weight(1f, fill = false)
                     )
                     ProviderBadge(entry.provider, size = if (big) 22.dp else 16.dp)
-                    if (entry.isDefault) {
-                        Icon(Icons.Default.Star, stringResource(R.string.account_is_default), tint = Color.White, modifier = Modifier.size(if (big) 22.dp else 16.dp))
-                    }
                 }
                 entry.sub?.let {
                     Text(it, color = Color.White.copy(alpha = 0.45f), fontSize = if (big) 16.sp else 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -287,7 +278,7 @@ private fun AccountEntryRow(
                     // The Plus gate (D101): the warning (or, with the developer option on, the tag) in place of the quality line
                     if (allowWithoutPlus) org.tegro.yamp.presentation.common.DeveloperTag(Modifier.padding(top = 2.dp))
                     else org.tegro.yamp.presentation.common.PlusMissingLine(fontSize = if (big) 16.sp else 11.5.sp)
-                } else if (quality != null && entry.local == null) {
+                } else if (entry.local == null) {
                     Text(
                         qualitySummary(quality, entry.key, jellyfin = entry.provider == Provider.JELLYFIN),
                         color = Color.White.copy(alpha = 0.55f),
@@ -297,7 +288,7 @@ private fun AccountEntryRow(
                     )
                 }
             }
-            IconButton(onClick = onMenu, modifier = Modifier.size(if (big) 56.dp else 40.dp)) {
+            if (menu != null) IconButton(onClick = menu, modifier = Modifier.size(if (big) 56.dp else 40.dp)) {
                 Icon(Icons.Rounded.MoreVert, stringResource(R.string.cd_account_menu), tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(if (big) 30.dp else 20.dp))
             }
         }
@@ -315,7 +306,7 @@ private fun DragHandle(big: Boolean, modifier: Modifier = Modifier) {
 
 /** The Yandex avatar (its initial on steel without one); a Jellyfin account's marker. */
 @Composable
-private fun AccountAvatar(entry: AccountEntry, size: androidx.compose.ui.unit.Dp) {
+internal fun AccountAvatar(entry: AccountEntry, size: androidx.compose.ui.unit.Dp) {
     entry.jellyfin?.let { AccountMark(it.tag, size); return }
     if (entry.local != null) {
         org.tegro.yamp.presentation.sources.LocalDeviceMark(size)
@@ -343,7 +334,7 @@ private fun AccountAvatar(entry: AccountEntry, size: androidx.compose.ui.unit.Dp
 
 /**
  * The row menu (⋮ or hold; canvas `ac-order-menu`, `ac-order-car-l`): Move up · Move down (only with more than one
- * account; off at the ends) · Make default (Yandex) · Remove. A bottom sheet on the phone, a panel on the wheel side
+ * account; off at the ends) · Remove. A bottom sheet on the phone, a panel on the wheel side
  * in landscape — the main way to reorder in the car.
  */
 @Composable
@@ -354,8 +345,6 @@ internal fun AccountRowMenu(
     big: Boolean,
     side: PanelSide,
     onMove: (Int) -> Unit,
-    /** Null: the account has no default (Jellyfin). */
-    onToggleDefault: (() -> Unit)?,
     /** Null: no Remove here ("This device" goes with its last source, in Sources). */
     onRemove: (() -> Unit)?,
     onDismiss: () -> Unit
@@ -393,17 +382,9 @@ internal fun AccountRowMenu(
             )
             Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp).height(1.dp).background(HiFi.Hairline))
         }
-        onToggleDefault?.let { toggle ->
-            ContextMenuItem(
-                if (entry.isDefault) Icons.Default.Star else Icons.Default.StarBorder,
-                stringResource(if (entry.isDefault) R.string.account_is_default else R.string.account_make_default),
-                big = big,
-                onClick = { toggle(); onDismiss() }
-            )
-        }
         onRemove?.let { remove ->
             ContextMenuItem(
-                Icons.AutoMirrored.Filled.Logout, stringResource(R.string.account_remove), iconTint = HiFi.Danger, textColor = HiFi.Danger, big = big,
+                Icons.AutoMirrored.Filled.Logout, stringResource(R.string.settings_remove_account), iconTint = HiFi.Danger, textColor = HiFi.Danger, big = big,
                 onClick = { onDismiss(); remove() }
             )
         }

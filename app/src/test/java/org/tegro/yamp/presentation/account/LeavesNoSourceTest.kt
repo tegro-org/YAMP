@@ -7,19 +7,23 @@ import org.junit.Test
 /** The sign-out dialogs warn only when nothing would be left to open the app with (D100). */
 class LeavesNoSourceTest {
     @Test
-    fun aYandexOnlyUserLeavingEverythingIsWarned() {
-        assertTrue(leavesNoSource(listOf("1"), setOf("1"), otherSources = 0))
-        assertTrue(leavesNoSource(listOf("1", "2"), setOf("1", "2"), otherSources = 0))
+    fun removingTheOnlyAccountOrTheLastSetOfYandexLoginsWarns() {
+        assertTrue(leavesNoSource(setOf("yandex:1"), setOf("yandex:1")))
+        assertTrue(leavesNoSource(setOf("jellyfin:srv/1"), setOf("jellyfin:srv/1")))
+        val both = setOf("yandex:1", "yandex:2")
+        assertTrue(leavesNoSource(both, both))
     }
 
     @Test
     fun anotherSourceOrAStayingYandexAccountMeansNoWarning() {
-        assertFalse(leavesNoSource(listOf("1"), setOf("1"), otherSources = 1))
-        assertFalse(leavesNoSource(listOf("1", "2"), setOf("1"), otherSources = 0))
+        val leaving = setOf("yandex:1", "yandex:2")
+        assertFalse(leavesNoSource(leaving + "local:device", leaving))
+        assertFalse(leavesNoSource(leaving + "jellyfin:srv/1", leaving))
+        assertFalse(leavesNoSource(leaving, setOf("yandex:1")))
     }
 
     @Test
-    fun withoutYandexAccountsThereIsNothingToWarnAbout() {
-        assertFalse(leavesNoSource(emptyList(), emptySet(), otherSources = 0))
+    fun anotherUserOnTheSameServerIsAnotherSource() {
+        assertFalse(leavesNoSource(setOf("jellyfin:srv/1", "jellyfin:srv/2"), setOf("jellyfin:srv/1")))
     }
 }

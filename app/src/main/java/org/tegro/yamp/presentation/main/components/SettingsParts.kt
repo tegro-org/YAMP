@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,7 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -48,7 +49,8 @@ import androidx.compose.ui.unit.dp
 import org.tegro.yamp.presentation.common.DeveloperTag
 import org.tegro.yamp.presentation.common.PlusMissingLine
 import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImage
+import org.tegro.yamp.presentation.account.AccountAvatar
+import org.tegro.yamp.presentation.account.AccountEntry
 import org.tegro.yamp.presentation.hifi.HiFiDialogActionKind
 import org.tegro.yamp.presentation.hifi.HiFiDialogAction
 import org.tegro.yamp.presentation.hifi.HiFiAlertDialog
@@ -142,53 +144,55 @@ internal fun SettingsRow(
 
 @Composable
 internal fun AccountCard(
-    name: String,
-    avatarUrl: String?,
-    hasPlus: Boolean,
-    onClick: (() -> Unit)? = null,
-    subtitle: String? = null,
-    /** The server said there is no Plus: the warning line, or with [developerMode] the developer tag (D101). */
-    plusMissing: Boolean = false,
-    developerMode: Boolean = false
+    entries: List<AccountEntry>,
+    developerMode: Boolean,
+    /** Null in portrait, otherwise the selection in the left pane. */
+    selected: Boolean?,
+    onClick: () -> Unit
 ) {
+    if (entries.isEmpty()) return
+    val single = entries.singleOrNull()
+    val yandex = single?.yandex
+    val wide = selected != null
+    val size = if (wide) 42.dp else 60.dp
     Row(
         Modifier
             .fillMaxWidth()
-            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color.White.copy(alpha = if (selected == true) 0.10f else 0.05f))
+            .then(if (selected == null) Modifier.clickable(role = Role.Button, onClick = onClick)
+                  else Modifier.selectable(selected, role = Role.Tab, onClick = onClick))
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            Modifier
-                .size(60.dp)
-                .clip(CircleShape)
-                .background(Brush.verticalGradient(HiFi.MetalEdge))
-                .padding(2.dp)
-                .clip(CircleShape)
-                .background(Brush.linearGradient(listOf(HiFi.SteelLight, HiFi.SteelDark))),
-            contentAlignment = Alignment.Center
-        ) {
-            Text((name.firstOrNull() ?: 'Я').uppercaseChar().toString(), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            if (!avatarUrl.isNullOrBlank()) {
-                AsyncImage(model = avatarUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(CircleShape))
+        if (single != null) {
+            AccountAvatar(single, size)
+        } else {
+            Box(Modifier.size(size).clip(CircleShape).background(HiFi.GlassFill), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Group, null, tint = Color.White, modifier = Modifier.size(size * 0.58f))
             }
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(name.ifEmpty { "—" }, color = Color.White, fontSize = 19.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (subtitle == null && plusMissing) {
+            Text(single?.name ?: stringResource(R.string.settings_accounts), color = Color.White, fontSize = if (wide) 17.sp else 19.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (yandex?.plusMissing == true) {
                 if (developerMode) DeveloperTag(Modifier.padding(top = 2.dp)) else PlusMissingLine()
             } else {
+                val summary = when {
+                    single == null -> pluralStringResource(R.plurals.settings_accounts_count, entries.size, entries.size)
+                    yandex != null -> stringResource(if (yandex.hasPlus) R.string.settings_account_plus else R.string.settings_account_no_plus)
+                    else -> single.sub.orEmpty()
+                }
                 Text(
-                    subtitle ?: stringResource(if (hasPlus) R.string.settings_account_plus else R.string.settings_account_no_plus),
+                    summary,
                     color = HiFi.TextSecondary,
-                    fontSize = 14.sp,
-                    maxLines = 1,
+                    fontSize = if (wide) 13.sp else 14.sp,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
         }
-        if (onClick != null) {
+        if (!wide) {
             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = Color.White.copy(alpha = 0.45f), modifier = Modifier.size(20.dp))
         }
     }

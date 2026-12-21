@@ -1,7 +1,8 @@
 package org.tegro.yamp.presentation.main
 
 import org.tegro.yamp.presentation.common.isRadio
-import org.tegro.yamp.domain.queue.fitsQueueOf
+import org.tegro.yamp.domain.account.AccountId
+import org.tegro.yamp.domain.account.Provider
 import org.tegro.yamp.domain.queue.service
 import org.tegro.yamp.domain.model.WaveTuning
 import kotlinx.coroutines.flow.take
@@ -19,15 +20,11 @@ import androidx.lifecycle.viewModelScope
 import org.tegro.yamp.data.account.AccountSessionManager
 import org.tegro.yamp.data.download.DownloadTriggers
 import org.tegro.yamp.data.download.ItemDownloads
-import org.tegro.yamp.data.provider.yandex.toTrack
 import org.tegro.yamp.domain.media.Track
-import org.tegro.yamp.presentation.common.id
-import org.tegro.yamp.data.network.TrackDownloadManager
 import org.tegro.yamp.data.player.PlaybackController
 import org.tegro.yamp.data.player.PlaylistSource
 import org.tegro.yamp.data.player.SleepTimerState
 import org.tegro.yamp.data.provider.yandex.repository.LibraryRepository
-import org.tegro.yamp.domain.repository.AuthRepository
 import org.tegro.yamp.domain.repository.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharedFlow
@@ -46,13 +43,11 @@ import javax.inject.Inject
  */
 @HiltViewModel
 class MainViewModel @Inject constructor(
-    authRepository: AuthRepository,
     private val signedInAccounts: org.tegro.yamp.data.account.SignedInAccounts,
     private val session: AccountSessionManager,
     private val playbackController: PlaybackController,
     private val settingsRepository: SettingsRepository,
     private val libraryRepository: LibraryRepository,
-    private val downloadManager: TrackDownloadManager,
     private val downloadTriggers: DownloadTriggers,
     private val itemDownloads: ItemDownloads,
     networkMonitor: org.tegro.yamp.data.network.NetworkMonitor,
@@ -60,7 +55,6 @@ class MainViewModel @Inject constructor(
     private val reactions: org.tegro.yamp.data.player.TrackReactions,
     private val playRequests: PlayRequests,
     private val plusGate: org.tegro.yamp.data.account.PlusGate,
-    registry: org.tegro.yamp.data.provider.ProviderRegistry,
     /** Which rows have hearts: the track's own account's provider says so (5b); MainScreen hands it to every list. */
     val trackHearts: org.tegro.yamp.data.favourites.ProviderTrackHearts,
     /** Which albums, artists and playlists have a heart: the item's own account's provider says so (5b); MainScreen hands it to every page and menu. */
@@ -79,35 +73,22 @@ class MainViewModel @Inject constructor(
     val plusNotice: StateFlow<String?> = session.plusNotice
     fun dismissPlusNotice() = session.dismissPlusNotice()
 
-    val isAuthorized = authRepository.isAuthorized()
-        .stateIn(viewModelScope, SharingStarted.Eagerly, authRepository.getToken() != null)
-
     /**
      * Any account of any provider is signed in: what decides between the app and the first-start chooser. Yandex
-     * isn't required — with Jellyfin only the app runs on its queues ([isAuthorized] stays Yandex's).
+     * isn't required — with Jellyfin only the app runs on its queues.
      */
     val hasAnyAccount: StateFlow<Boolean> = signedInAccounts.accounts.map { it.isNotEmpty() }
         .stateIn(viewModelScope, SharingStarted.Eagerly, signedInAccounts.current().isNotEmpty())
 
+    val canOpenMain = kotlinx.coroutines.flow.combine(hasAnyAccount, signedInAccounts.hasPendingSignIn) { ready, pending ->
+        ready || pending
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, hasAnyAccount.value || signedInAccounts.hasPendingSignIn.value)
+
     // region Library
 
-    // Library and charts live in the process-wide LibraryRepository (single-flight, incremental sync)
-    val tracks: StateFlow<List<Track>> = libraryRepository.likedTracks.map { list -> list.map { it.toTrack() } }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, libraryRepository.likedTracks.value.map { it.toTrack() })
-    val likedTrackIds: StateFlow<Set<String>> = libraryRepository.likedIds
-    /**
-     * Every account's liked ids by key, for the accounts that have favourites: a library page and a History row show
-     * their own account's hearts (5a-5).
-     */
-    val likedIdsByAccount: StateFlow<Map<String, Set<String>>> = likedIdsByAccount(signedInAccounts.accounts) { registry.provider(it)?.favorites }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+    val likedIdsByAccount = reactions.likedIdsByAccount
     /** A like or unlike the service refused: the screen says why. */
     val likeRefusals: SharedFlow<org.tegro.yamp.domain.provider.ProviderError> get() = reactions.refusals
-    val popularTracks: StateFlow<List<Track>> = libraryRepository.popularTracks.map { list -> list.map { it.toTrack() } }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, libraryRepository.popularTracks.value.map { it.toTrack() })
-    val isLoading: StateFlow<Boolean> = libraryRepository.isSyncingLikes
-    /** The likes could not be loaded; they are retried by themselves as soon as the network is back. */
-    val libraryLoadFailed: StateFlow<Boolean> = libraryRepository.likesSyncFailed
 
     init {
         networkMonitor.isConnectedFlow
@@ -149,8 +130,6 @@ class MainViewModel @Inject constructor(
         viewModelScope.launch { settingsRepository.setGroupFolded(account, kind, group, folded) }
     }
 
-    val downloadedTrackIds: StateFlow<Set<String>> = downloadManager.downloadedTrackIds
-
     val steeringWheelOnLeft: StateFlow<Boolean> = settingsRepository.steeringWheelOnLeft
         .stateIn(viewModelScope, SharingStarted.Eagerly, SettingsRepository.DEFAULT_STEERING_WHEEL_ON_LEFT)
     val linkState = playbackController.linkState
@@ -160,12 +139,12 @@ class MainViewModel @Inject constructor(
      * silent while the network is there), closed by the ✕ for this queue and this network episode. Memory only, off the main thread.
      */
     private val linkBannerModel = LinkBannerModel(
-        viewModelScope, playbackController.linkProblem, playbackController.currentTrack, playbackController.activeQueue,
+        viewModelScope, playbackController.linkProblem, playbackController.nowPlayingItem, playbackController.activeQueue,
         networkMonitor.isConnectedFlow, offlineAvailability::isAvailable, offlineAvailability.moved
     )
-    val linkBanner: StateFlow<LinkBannerState> get() = linkBannerModel.state
+    val linkBanner get() = linkBannerModel.snapshot
 
-    fun dismissLinkBanner() = linkBannerModel.dismiss()
+    fun dismissLinkBanner(shown: LinkBannerSnapshot) = linkBannerModel.dismiss(shown)
 
     // endregion
 
@@ -174,9 +153,7 @@ class MainViewModel @Inject constructor(
     val currentSource: StateFlow<PlaylistSource> = playbackController.currentSource
     val currentPlaylist: StateFlow<List<Track>> = playbackController.currentPlaylist
     val currentTrack: StateFlow<Track?> = playbackController.currentTrack
-    val currentTrackId: StateFlow<String?> = playbackController.currentTrack
-        .map { it?.id }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, playbackController.currentTrack.value?.id)
+    val nowPlayingItem = playbackController.nowPlayingItem
     val isPlaying: StateFlow<Boolean> = playbackController.isPlaying
     val isBuffering: StateFlow<Boolean> = playbackController.isBuffering
     val progress: StateFlow<Long> = playbackController.progress
@@ -206,22 +183,12 @@ class MainViewModel @Inject constructor(
     // endregion
 
     init {
-        // The controller outlives this ViewModel; give it the library for "play liked" fallbacks.
-        libraryRepository.likedTracks.onEach { playbackController.updateLibrary(it.map { track -> track.toTrack() }) }.launchIn(viewModelScope)
-
-        viewModelScope.launch { session.refreshProfileIfIncomplete() }
-
-        // Once per start: favourites set on a Jellyfin server (YAMP cannot set them) and likes from other devices
-        // arrive for the accounts with auto-download on; nothing runs for the others
         downloadTriggers.onStart()
         favouriteTriggers.onStart()
 
-        // Cached library instantly, then exactly one network sync per authorization
         viewModelScope.launch {
             session.loadCached()
-            authRepository.isAuthorized().collect { isAuth ->
-                if (isAuth) session.syncAll()
-            }
+            session.syncAll()
         }
     }
 
@@ -242,7 +209,7 @@ class MainViewModel @Inject constructor(
      * The heart: a track's like, or a station's favourite (shared with the player in the notification). It writes to the
      * track's own account (5b); a provider without favourites for tracks has nothing to write and ignores it.
      */
-    fun toggleLike(track: Track, account: org.tegro.yamp.domain.account.AccountId? = null) {
+    fun toggleLike(track: Track, account: AccountId?) {
         reactions.toggleLike(track, account)
     }
 
@@ -252,22 +219,30 @@ class MainViewModel @Inject constructor(
     fun undoDislike(dislike: org.tegro.yamp.data.player.Dislike) = reactions.undoDislike(dislike)
 
     /** "Не нравится": a track leaves the wave and the next one plays; a station leaves the favourites. */
-    fun dislikeTrack(track: Track) {
+    fun dislikeTrack(track: Track, account: AccountId?) {
         if (track.ref.service != org.tegro.yamp.domain.account.Provider.YANDEX && !track.isRadio) return
-        reactions.dislike(track)
+        val playing = nowPlayingItem.value ?: return
+        if (playing.track.ref == track.ref && playing.account == account) reactions.dislike(track, account)
     }
 
     /** What plays now and what the server offered, for the quality details in the player. */
     fun qualityDetails() = playbackController.qualityDetails()
 
-    /** Deletes the active user's downloads (except tracks other saved accounts liked) and reloads the lists. */
+    /** Clears rebuildable lists without deleting downloads or pending writes. */
     fun clearMusicCache() = session.launch { clearMusicCache() }
 
     // endregion
 
     // region Playback: delegated to the process-wide PlaybackController
 
-    fun playMyVibe() = playbackController.playMyVibe()
+    fun startSelectedWave() {
+        viewModelScope.launch {
+            playbackController.awaitRestoredSession()
+            if (!isPlaying.value && activeQueue.value?.queue?.kind == org.tegro.yamp.domain.queue.QueueKind.WAVE) {
+                homeKnob(wavePage = true, pagePlays = false)
+            }
+        }
+    }
     fun playWaveFrom(trackId: String) {
         playRequests.userStarted()
         playbackController.playWaveFrom(trackId)
@@ -293,50 +268,15 @@ class MainViewModel @Inject constructor(
 
     fun loadMoreQueue() = playbackController.loadMoreQueue()
 
-    fun playAllLikedTracks() {
-        playRequests.userStarted()
-        playbackController.playAllLikedTracks()
-    }
-
-    /** The liked tracks that are on the device, in the library's order. */
-    fun playDownloaded() {
-        val downloaded = tracks.value.filter { it.id in downloadedTrackIds.value }
-        downloaded.firstOrNull()?.let {
-            playRequests.userStarted()
-            playbackController.playTrack(it.id, downloaded, PlaylistSource.LIBRARY)
-        }
-    }
-
-    fun shuffleLikedTracks() {
-        playRequests.userStarted()
-        playbackController.playAllLikedTracks(shuffle = true)
-    }
-
-    fun playHits(shuffle: Boolean = true) {
-        playRequests.userStarted()
-        playbackController.playHits(libraryRepository.weeklyHits.value.map { it.toTrack() }, shuffle)
-    }
-
-    /**
-     * @param byUser the user chose this track (a list, a card); false when the app moves on by itself.
-     * @param account the account the list's track was listed under (a search result), where the queue in force
-     * cannot take it.
-     */
     fun playTrack(
         trackId: String,
         playlist: List<Track>,
-        source: PlaylistSource? = null,
+        source: PlaylistSource,
         byUser: Boolean = true,
-        account: org.tegro.yamp.domain.account.AccountId? = null
+        account: AccountId
     ) {
         if (byUser) playRequests.userStarted()
-        val tapped = playlist.firstOrNull { it.id == trackId }
-        val own = tapped?.let { ownAccountToPlay(it.ref, account, activeQueue.value) }
-        if (tapped != null && own != null) {
-            playbackController.playInAccount(own, playlist.filter { it.ref.provider == tapped.ref.provider }, trackId)
-            return
-        }
-        playbackController.playTrack(trackId, playlist, source)
+        playbackController.playInAccount(account, playlist, trackId, source)
     }
 
     // region My Wave: tuning and a wave by a track
@@ -346,9 +286,9 @@ class MainViewModel @Inject constructor(
     val trackWaveStarted: Flow<Track> = playbackController.trackWaveStarted
 
     fun setWaveTuning(tuning: WaveTuning) = playbackController.setWaveTuning(tuning)
-    fun startTrackWave(track: Track) {
+    fun startTrackWave(track: Track, owner: AccountId) {
         playRequests.userStarted()
-        playbackController.startTrackWave(track)
+        playbackController.startTrackWave(track, owner)
     }
     /** The active queue is My Wave: the wave controls are wave-internal there and "Start radio" elsewhere (D54). */
     val waveActive: StateFlow<Boolean> = activeQueue
@@ -356,8 +296,11 @@ class MainViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     /** D54, the one place the choice is made: a wave by [track] on My Wave, the radio picker on any other queue. */
-    fun waveOrRadio(track: Track, openRadioPicker: () -> Unit) {
-        if (waveActive.value) startTrackWave(track) else openRadioPicker()
+    fun waveOrRadio(track: Track, owner: AccountId, openRadioPicker: () -> Unit) {
+        val queue = activeQueue.value?.queue
+        if (queue?.account == owner.value && queue.kind == org.tegro.yamp.domain.queue.QueueKind.WAVE) {
+            startTrackWave(track, owner)
+        } else openRadioPicker()
     }
 
     fun returnToMyWave() = playbackController.returnToMyWave()
@@ -436,11 +379,11 @@ class MainViewModel @Inject constructor(
 
     fun playNext() = playbackController.playNext()
 
-    /** The banner's «Слушать скачанное». */
-    fun playOfflineMix() = playbackController.playOfflineMix()
-
-    /** The banner's «Повторить»: another try at the current track, the check of the link included. */
-    fun retryPlay() = playbackController.play()
+    fun actOnBanner(shown: LinkBannerSnapshot, offline: Boolean) {
+        val item = shown.item ?: return
+        if (shown != linkBanner.value || item != nowPlayingItem.value || item.queueId != activeQueue.value?.queue?.id) return
+        if (offline) playbackController.playOfflineMix(item) else playbackController.play(item)
+    }
 
     fun playPrev() = playbackController.playPrev()
 
@@ -448,24 +391,21 @@ class MainViewModel @Inject constructor(
 
     fun seekTo(positionMs: Long) = playbackController.seekTo(positionMs)
 
-    fun removeFromQueue(trackId: String) = playbackController.removeFromQueue(trackId)
     fun removeEntry(entryId: Long) = playbackController.removeEntry(entryId)
-    fun moveInQueue(trackId: String, targetId: String) = playbackController.moveInQueue(trackId, targetId)
+    fun moveEntry(entryId: Long, targetId: Long) = playbackController.moveEntry(entryId, targetId)
 
-    fun enqueueNext(track: Track) = playbackController.enqueueNext(track)
+    fun enqueueNext(track: Track, account: AccountId, queueId: Long) = playbackController.enqueueNext(track, account, queueId)
 
     /** "Add to end of queue" for a track or a whole list. */
-    fun addToEnd(tracks: List<Track>) = playbackController.addToEnd(tracks)
+    fun addToEnd(tracks: List<Track>, account: AccountId, queueId: Long) = playbackController.addToEnd(tracks, account, queueId)
 
     /**
      * History's row: the track plays now, right after the cursor; the active queue goes on after it. A track that
      * queue cannot take goes to the row's [account] (D84).
      */
-    fun playNowKeepQueue(track: Track, account: org.tegro.yamp.domain.account.AccountId? = null) {
+    fun playNowKeepQueue(track: Track, account: AccountId) {
         playRequests.userStarted()
-        val own = activeQueue.value?.let { ownAccountToPlay(track.ref, account, it) }
-        if (own != null) playbackController.playInAccount(own, listOf(track), track.id)
-        else playbackController.playNowKeepQueue(track)
+        playbackController.playNowKeepQueue(track, account)
     }
 
     /** The queue sheet's row: that entry, so a track that is in the queue twice works. */
@@ -488,34 +428,11 @@ class MainViewModel @Inject constructor(
     // endregion
 }
 
-/**
- * Where a tapped track must start itself: [listed] (the account its row was listed under) when it is a Jellyfin
- * account — two users on one server share refs, so the ref alone picks the first of them — and [active] cannot take the
- * track. Null: the player's own rule applies. Pure; unit-tested.
- */
-internal fun ownAccountToPlay(
-    track: org.tegro.yamp.domain.queue.TrackRef,
-    listed: org.tegro.yamp.domain.account.AccountId?,
-    active: org.tegro.yamp.data.queue.ActiveQueue?
-): org.tegro.yamp.domain.account.AccountId? {
-    if (listed?.provider != org.tegro.yamp.domain.account.Provider.JELLYFIN || !track.fitsQueueOf(listed)) return null
-    val queueFits = active != null && track.fitsQueueOf(active.queue.account?.let { org.tegro.yamp.domain.account.AccountId(it) })
-    return if (queueFits) null else listed
-}
-
 /** The liked ids of every account of [accounts] that has favourites, by account key. */
 internal fun likedIdsByAccount(
     accounts: Flow<List<org.tegro.yamp.domain.account.ProviderAccount>>,
     favoritesOf: (org.tegro.yamp.domain.account.AccountId) -> org.tegro.yamp.domain.provider.Favorites?
 ): Flow<Map<String, Set<String>>> = org.tegro.yamp.data.favourites.likedIdsOfAccounts(accounts, favoritesOf)
 
-/**
- * The hearts of [account]'s rows: its own liked ids — none until they are read, never another account's, whatever its
- * provider (5b). Without an account (null) the [context]'s. Pure; unit-tested.
- */
-internal fun likedIdsIn(
-    account: org.tegro.yamp.domain.account.AccountId?,
-    byAccount: Map<String, Set<String>>,
-    context: Set<String>
-): Set<String> =
-    if (account != null) byAccount[account.value].orEmpty() else context
+internal fun likedIdsIn(account: AccountId?, byAccount: Map<String, Set<String>>): Set<String> =
+    account?.let { byAccount[it.value] }.orEmpty()

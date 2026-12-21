@@ -92,9 +92,12 @@ class ScreenInsetsInstrumentedTest {
     fun search() {
         show {
             SearchScreen(
-                query = "", onQueryChange = {}, results = emptyList(), weeklyHits = tracks.map { it.toTrack() }, trendTracks = tracks.map { it.toTrack() },
-                isSearching = false, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(),
-                onTrackClick = { _, _, _ -> }, onToggleLike = {}
+                query = "", onQueryChange = {}, found = org.tegro.yamp.data.provider.ComposedSearch(),
+                charts = org.tegro.yamp.presentation.main.SearchCharts(instrumentedAccountId, tracks.map { it.toTrack() }, tracks.map { it.toTrack() }),
+                isSearching = false, currentTrackId = null, isPlaying = false, playingAccount = null,
+                onTrackClick = { _, _, _ -> }, onToggleLike = { _, _ -> }, accountTags = emptyList(), likedIdsByAccount = emptyMap(),
+                onLoadMoreHits = {}, onLoadMoreTrends = {}, onArtistClick = { _, _ -> }, onAlbumClick = { _, _ -> },
+                onRemoveFromHistory = {}, onClearHistory = {}, onSubmit = {}
             )
         }
         assertBelowStatusBar("Search")
@@ -104,8 +107,9 @@ class ScreenInsetsInstrumentedTest {
     fun library() {
         show {
             LibraryScreen(
-                tracks = tracks.map { it.toTrack() }, isLoading = false, downloadedTrackIds = emptySet(),
-                onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
+                sections = listOf(org.tegro.yamp.presentation.catalog.AccountLibrary(instrumentedAccountId, "Test", "Yandex", liked = tracks.map { it.toTrack() })),
+                settingsActions = testSettingsActions(), onOpenPage = {}, accountTags = emptyList(),
+                onRecentTrackClick = { _, _, _ -> }, onPlayFavourites = { _, _ -> },
                 onDownloadAllClick = {}, onCancelDownload = {}
             )
         }

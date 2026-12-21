@@ -124,9 +124,9 @@ fun localAccountLines(overview: LocalOverview): Pair<String, String?> {
  * wheel side and the menu is a panel there.
  */
 @Composable
-fun SourcesDialog(overview: LocalOverview, big: Boolean, wheelLeft: Boolean, actions: SourcesActions) {
+fun SourcesDialog(overview: LocalOverview, big: Boolean, wheelLeft: Boolean, hasOtherAccounts: Boolean, actions: SourcesActions) {
     var menuFor by remember { mutableStateOf<Long?>(null) }
-    var removeFor by remember { mutableStateOf<SourceStatus?>(null) }
+    var removeFor by remember { mutableStateOf<Long?>(null) }
     var showSkipped by remember { mutableStateOf(false) }
     val side = if (wheelLeft) PanelSide.LEFT else PanelSide.RIGHT
     AppDialog(onDismissRequest = actions.onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -187,14 +187,22 @@ fun SourcesDialog(overview: LocalOverview, big: Boolean, wheelLeft: Boolean, act
     menuFor?.let { id ->
         val source = overview.sources.firstOrNull { it.id == id }
         if (source == null) menuFor = null
-        else SourceMenu(source, big, side, actions, onRemove = { removeFor = source }, onDismiss = { menuFor = null })
+        else SourceMenu(source, big, side, actions, onRemove = { removeFor = source.id }, onDismiss = { menuFor = null })
     }
-    removeFor?.let { source ->
+    overview.sources.firstOrNull { it.id == removeFor }?.let { source ->
         HiFiAlertDialog(
             onDismissRequest = { removeFor = null },
             title = stringResource(R.string.local_remove_title),
             content = {
-                Text(stringResource(R.string.local_remove_text, sourceTitle(source)), color = HiFi.TextSecondary, fontSize = 15.sp, lineHeight = 21.sp)
+                Column {
+                    Text(stringResource(R.string.local_remove_text, sourceTitle(source)), color = HiFi.TextSecondary, fontSize = 15.sp, lineHeight = 21.sp)
+                    if (!hasOtherAccounts && overview.sources.size == 1) {
+                        Text(
+                            stringResource(R.string.settings_last_source), color = HiFi.Warning,
+                            fontSize = 15.sp, lineHeight = 21.sp, modifier = Modifier.padding(top = 10.dp)
+                        )
+                    }
+                }
             },
             confirm = { HiFiDialogAction(stringResource(R.string.account_management_udalit), { removeFor = null; actions.onRemove(source.id) }, HiFiDialogActionKind.Danger) },
             dismiss = { HiFiDialogAction(stringResource(R.string.account_management_otmena), { removeFor = null }, HiFiDialogActionKind.Quiet) }

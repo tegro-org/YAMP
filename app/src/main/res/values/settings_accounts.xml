@@ -1,4 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="settings_accounts">Accounts</string>
     <string name="settings_accounts_unreadable">Could not read saved accounts. No account was added. Restart the app and try again.</string>
+    <plurals name="settings_accounts_count">
+        <item quantity="one">%1$d account</item>
+        <item quantity="other">%1$d accounts</item>
+    </plurals>
+    <string name="settings_manage_accounts">Account management</string>
+    <string name="settings_reorder_accounts">Drag to reorder or use ⋮ → Move up / Move down.</string>
+    <string name="settings_group_queues_by_account">Group queues by account</string>
+    <string name="settings_remove_account">Remove account</string>
+    <string name="settings_remove_account_title">Remove account?</string>
+    <string name="settings_remove_account_details">This removes the sign-in, cached data and downloads not shared with another account from this device. Saved queues are kept and will reappear when you sign in again.</string>
+    <string name="settings_logout_all_yandex">Sign out of all Yandex accounts</string>
+    <string name="settings_logout_all_yandex_title">Sign out of all Yandex accounts?</string>
+    <string name="settings_logout_all_yandex_details">These Yandex sign-ins, cached data and downloads will be removed from this device. Saved queues are kept for when you sign in again. Jellyfin accounts and local folders stay.</string>
+    <string name="settings_sign_out">Sign out</string>
+    <string name="settings_last_source">No music sources will remain. To open the app again, first add a folder on this device or a Jellyfin server. You can add Yandex Music later in Settings → Accounts.</string>
+    <string name="settings_launch_wave_owner">My Wave: %1$s</string>
+    <string name="settings_all_lists_hint">Refresh cached library lists for all supported accounts. Pending changes, queues and downloads stay.</string>
+    <string name="settings_pending_sign_in">Incomplete Yandex sign-in</string>
 </resources>

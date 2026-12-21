@@ -9,7 +9,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.tegro.yamp.domain.model.UserAccount
 
-/** D64: the account groups keep their place — the default account first, then the order the accounts were added. */
+/** Storage order is insertion order; old selectors must never change it. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class AccountOrderTest {
@@ -25,7 +25,7 @@ class AccountOrderTest {
         val auth = AuthRepositoryImpl(context)
         listOf(anna, boris, clara).forEach { auth.saveOrUpdateAccount(it) }
 
-        auth.switchAccount(clara.uid)
+        auth.updatePlus(clara.uid, true, 123L)
         auth.saveOrUpdateAccount(boris.copy(displayName = "Boris"))
 
         assertEquals(listOf("anna", "boris", "clara"), auth.order())
@@ -33,15 +33,39 @@ class AccountOrderTest {
     }
 
     @Test
-    fun theDefaultAccountComesFirstAndTheRestKeepTheirOrder() {
+    fun legacySelectorsCannotChooseWhoseTokenToReturn() {
         val auth = AuthRepositoryImpl(context)
         listOf(anna, boris, clara).forEach { auth.saveOrUpdateAccount(it) }
-
-        auth.setDefaultAccountUid(boris.uid)
-        assertEquals(listOf("boris", "anna", "clara"), auth.order())
-
-        auth.removeAccount(anna.uid)
-        assertEquals(listOf("boris", "clara"), auth.order())
+        val storage = context.getSharedPreferences("auth_prefs_fallback", 0)
+        storage.edit().putString("default_account_uid", "2").putString("active_account_uid", "3")
+            .putString("yandex_token", "obsolete").commit()
+        val restarted = AuthRepositoryImpl(context)
+        assertEquals(listOf("anna", "boris", "clara"), restarted.order())
+        restarted.removeAccount(anna.uid)
         assertEquals(listOf("boris", "clara"), AuthRepositoryImpl(context).order())
+        assertEquals(null, restarted.token(org.tegro.yamp.domain.account.AccountId.yandex("1")))
+        assertEquals(false, storage.contains("yandex_token"))
+    }
+
+    @Test
+    fun unreadableListIsNotReplacedByTheFallbackCredential() {
+        val storage = context.getSharedPreferences("auth_prefs_fallback", 0)
+        storage.edit().putString("accounts_list_json", "{").putString("yandex_token", "old").commit()
+        val auth = AuthRepositoryImpl(context)
+        assertEquals(false, auth.accountsReadable)
+        auth.saveToken("new")
+        assertEquals("{", storage.getString("accounts_list_json", null))
+        assertEquals("old", storage.getString("yandex_token", null))
+    }
+
+    @Test
+    fun legacySingleLoginIsCopiedOnceAndCannotReappearAfterRemoval() {
+        val storage = context.getSharedPreferences("auth_prefs_fallback", 0)
+        storage.edit().putString("yandex_token", "old").commit()
+        val imported = AuthRepositoryImpl(context)
+        assertEquals("old", imported.getAllAccounts().single().token)
+        assertEquals(imported.getAllAccounts(), AuthRepositoryImpl(context).getAllAccounts())
+        imported.removeAccount("me")
+        assertEquals(emptyList<UserAccount>(), AuthRepositoryImpl(context).getAllAccounts())
     }
 }

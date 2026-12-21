@@ -33,7 +33,6 @@ import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.model.RadioCategory
 import org.tegro.yamp.domain.model.UserAccount
 import org.tegro.yamp.domain.queue.QueueKind
-import org.tegro.yamp.presentation.account.AccountManagementDialog
 import org.tegro.yamp.presentation.account.AccountQualitySheet
 import org.tegro.yamp.presentation.account.AccountQualityUi
 import org.tegro.yamp.presentation.account.accountTags
@@ -45,7 +44,6 @@ import org.tegro.yamp.presentation.hifi.LocalArtworkTint
 import org.tegro.yamp.presentation.hifi.PanelSide
 import org.tegro.yamp.presentation.main.PlusNoticeDialog
 import org.tegro.yamp.presentation.main.components.LocalAppVersion
-import org.tegro.yamp.presentation.main.components.SettingsActions
 import org.tegro.yamp.presentation.main.components.SettingsSheet
 import org.tegro.yamp.presentation.main.components.SettingsUiState
 import org.tegro.yamp.presentation.player.FullScreenPlayer
@@ -117,11 +115,11 @@ class PlusScreenshotsTest {
 
     // ---- 1 · cards
 
-    private val settingsState = SettingsUiState(accountName = "Rock", hasPlus = false, plusMissing = true)
+    private val settingsState = SettingsUiState(hasYandex = true)
 
     @Composable
     private fun Settings(state: SettingsUiState) =
-        SettingsSheet(state = state, actions = SettingsActions(), onDismiss = {})
+        SettingsSheet(state = state, actions = testSettingsActions(accounts = listOf(rock)), onDismiss = {})
 
     @Test
     fun settingsCardSaysThereIsNoPlus() {
@@ -136,9 +134,8 @@ class PlusScreenshotsTest {
     }
 
     @Composable
-    private fun Accounts(allow: Boolean) = AccountManagementDialog(
-        accounts = listOf(anna, rock), defaultAccountUid = "1001",
-        onRemoveAccount = {}, onAddNewAccount = {}, onLogoutCurrent = {}, onLogoutAll = {}, onDismiss = {},
+    private fun Accounts(allow: Boolean) = AccountSettingsPage(
+        accounts = listOf(anna, rock),
         quality = quality(), allowWithoutPlus = allow
     )
 

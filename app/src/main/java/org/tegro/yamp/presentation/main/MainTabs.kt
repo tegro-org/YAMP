@@ -41,12 +41,9 @@ data class NowPlaying(
     val isBuffering: Boolean,
     val source: PlaylistSource,
     val likedTrackIds: Set<String>,
-    /**
-     * The heart of [track] is filled: in its own account's favourites (5b), not only the Yandex context's [likedTrackIds] (which
-     * stay the hearts of the context's rows). The default is the Yandex reading.
-     */
-    val trackLiked: Boolean = track?.id?.let { it in likedTrackIds } == true
+    val account: org.tegro.yamp.domain.account.AccountId?
 ) {
+    val trackLiked: Boolean get() = trackId in likedTrackIds
     val trackId: String? get() = track?.id
     val hasTrack: Boolean get() = track != null
     /** The wave is what plays (or is paused) right now. */
@@ -132,7 +129,6 @@ internal fun HomeTab(
     }
     val groups by homeVm.groups.collectAsStateWithLifecycle()
     val shownGroups = remember(groups) { groups.filterNot { it.isEmpty } }
-    val yandex by viewModel.isAuthorized.collectAsStateWithLifecycle()
     val homeBottom = if (pagePlays && !isLandscape) 100.dp else contentBottom
     val screen: @Composable (Dp) -> Unit = { bottom -> HomeScreen(
         waveTrack = remember(now.track, pagePlays) { if (pagePlays) now.track else null },
@@ -145,14 +141,14 @@ internal fun HomeTab(
         shimmer = isFetchingWave || now.isBuffering,
         // Like Yandex Music: the knob controls what the page shows; from any other context it starts it
         onPlayPause = { viewModel.homeKnob(wavePage, pagePlays) },
-        onLike = { now.track?.let { viewModel.toggleLike(it) } },
-        onDislike = { now.track?.let { viewModel.dislikeTrack(it) } },
+        onLike = { now.track?.let { viewModel.toggleLike(it, now.account) } },
+        onDislike = { now.track?.let { viewModel.dislikeTrack(it, now.account) } },
         onOpenPlayer = onOpenPlayer,
         onShelfClick = { track ->
             val queuePage = active?.takeIf { !wavePage }
             when {
                 queuePage != null -> shelfEntryOf(queuePage, track.id)?.let { viewModel.playEntry(it.entryId) }
-                pagePlays -> viewModel.playTrack(track.id, queue, PlaylistSource.VIBE)
+                pagePlays -> active?.let { shelfEntryOf(it, track.id) }?.let { viewModel.playEntry(it.entryId) }
                 else -> viewModel.playWaveFrom(track.id)
             }
         },
@@ -168,7 +164,7 @@ internal fun HomeTab(
         account = viewModel.markOf(accountTags, active?.queue?.account),
         mode = mode,
         // A queue of the user's own with nothing in it yet (a new Jellyfin account's default queue, D83)
-        emptyQueue = !wavePage && active?.entries?.isEmpty() == true,
+        emptyQueue = !wavePage && active?.entries.isNullOrEmpty(),
         onOpenLibrary = { onOpenTab(MainTab.LIBRARY) },
         onOpenSearch = { onOpenTab(MainTab.SEARCH) }
     ) }
@@ -187,8 +183,7 @@ internal fun HomeTab(
     HomeWithGroups(
         groups = shownGroups,
         tags = accountTags,
-        // One Jellyfin account without Yandex needs no name over its group (canvas `hj-home-b`)
-        headers = yandex || shownGroups.size > 1,
+        headers = accountTags.size > 1,
         // The groups scroll under the mini player once it is back
         contentBottom = contentBottom,
         heroBottom = homeBottom,
@@ -212,51 +207,79 @@ internal fun SearchTab(
     now: NowPlaying
 ) {
     val query by searchVm.query.collectAsStateWithLifecycle()
-    val results by searchVm.results.collectAsStateWithLifecycle()
     val isSearching by searchVm.isSearching.collectAsStateWithLifecycle()
     val found by searchVm.found.collectAsStateWithLifecycle()
     val history by searchVm.history.collectAsStateWithLifecycle()
-    val weeklyHits by searchVm.weeklyHits.collectAsStateWithLifecycle()
-    val trendTracks by searchVm.trendTracks.collectAsStateWithLifecycle()
+    val charts by searchVm.charts.collectAsStateWithLifecycle()
+    SearchTab(
+        now, query, found, charts, history, isSearching,
+        accountTags = viewModel.accountTags.collectAsStateWithLifecycle().value,
+        likedIdsByAccount = viewModel.likedIdsByAccount.collectAsStateWithLifecycle().value,
+        onQueryChange = searchVm::onQueryChange,
+        onSubmit = searchVm::rememberQuery,
+        onPlay = { id, list, source, owner -> viewModel.playTrack(id, list, source, account = owner) },
+        onToggleLike = viewModel::toggleLike,
+        onOpenPage = { catalogVm.open(it) },
+        onLoadMoreHits = searchVm::loadMoreHits,
+        onLoadMoreTrends = searchVm::loadMoreTrends,
+        onRemoveFromHistory = searchVm::removeFromHistory,
+        onClearHistory = searchVm::clearHistory
+    )
+}
+
+/** Bind Search's displayed results, query history and chart owner to the application commands. */
+@Composable
+internal fun SearchTab(
+    now: NowPlaying,
+    query: String,
+    found: org.tegro.yamp.data.provider.ComposedSearch,
+    charts: SearchCharts?,
+    history: RecentSearches,
+    isSearching: Boolean,
+    accountTags: List<org.tegro.yamp.presentation.account.AccountTag>,
+    likedIdsByAccount: Map<String, Set<String>>,
+    onQueryChange: (String) -> Unit,
+    onSubmit: () -> Unit,
+    onPlay: (String, List<Track>, PlaylistSource, org.tegro.yamp.domain.account.AccountId) -> Unit,
+    onToggleLike: (Track, org.tegro.yamp.domain.account.AccountId) -> Unit,
+    onOpenPage: (org.tegro.yamp.presentation.catalog.CatalogPage) -> Unit,
+    onLoadMoreHits: (org.tegro.yamp.domain.account.AccountId) -> Unit,
+    onLoadMoreTrends: (org.tegro.yamp.domain.account.AccountId) -> Unit,
+    onRemoveFromHistory: (org.tegro.yamp.domain.account.AccountId?, String) -> Unit,
+    onClearHistory: (org.tegro.yamp.domain.account.AccountId?) -> Unit
+) {
     SearchScreen(
         query = query,
-        onQueryChange = { searchVm.onQueryChange(it) },
-        results = results,
-        weeklyHits = weeklyHits,
-        trendTracks = trendTracks,
+        onQueryChange = onQueryChange,
+        found = found,
+        charts = charts,
         isSearching = isSearching,
         currentTrackId = now.trackId,
         isPlaying = now.isPlaying,
-        likedTrackIds = now.likedTrackIds,
+        playingAccount = now.account,
+        accountTags = accountTags,
         onTrackClick = { id, playlist, account ->
-            searchVm.rememberQuery()
-            viewModel.playTrack(id, playlist, PlaylistSource.SEARCH, account = account)
+            onSubmit()
+            val source = if (query.isEmpty()) PlaylistSource.TRENDS else PlaylistSource.SEARCH
+            onPlay(id, playlist, source, account)
         },
-        onToggleLike = { track -> viewModel.toggleLike(track) },
-        onLoadMoreHits = { searchVm.loadMoreHits() },
-        onLoadMoreTrends = { searchVm.loadMoreTrends() },
+        onToggleLike = onToggleLike,
+        onLoadMoreHits = onLoadMoreHits,
+        onLoadMoreTrends = onLoadMoreTrends,
         hasActiveTrack = now.hasTrack,
-        artists = remember(found.artists) { found.artists.map { it.item } },
-        albums = remember(found.albums) { found.albums.map { it.item } },
-        history = history,
-        // An artist or album opens on its result's own account (step 24; Yandex too, 5a-5: the header names it)
+        history = history.queries,
         onArtistClick = { artist, account ->
-            searchVm.rememberQuery()
-            catalogVm.open(org.tegro.yamp.presentation.catalog.CatalogPage.Artist(artist.ref.id, artist.name, account))
+            onSubmit()
+            onOpenPage(org.tegro.yamp.presentation.catalog.CatalogPage.Artist(artist.ref.id, artist.name, account))
         },
         onAlbumClick = { album, account ->
-            searchVm.rememberQuery()
-            catalogVm.open(org.tegro.yamp.presentation.catalog.CatalogPage.Album(album.ref.id, album.title, account))
+            onSubmit()
+            onOpenPage(org.tegro.yamp.presentation.catalog.CatalogPage.Album(album.ref.id, album.title, account))
         },
-        accounts = remember(found) {
-            SearchAccounts(found.tracks.map { it.account }, found.artists.map { it.account }, found.albums.map { it.account })
-        },
-        badges = found.showBadges,
-        likedIdsByAccount = viewModel.likedIdsByAccount.collectAsStateWithLifecycle().value,
-        yandex = viewModel.isAuthorized.collectAsStateWithLifecycle().value,
-        onRemoveFromHistory = { searchVm.removeFromHistory(it) },
-        onClearHistory = { searchVm.clearHistory() },
-        onSubmit = { searchVm.rememberQuery() }
+        likedIdsByAccount = likedIdsByAccount,
+        onRemoveFromHistory = { onRemoveFromHistory(history.account, it) },
+        onClearHistory = { onClearHistory(history.account) },
+        onSubmit = onSubmit
     )
 }
 
@@ -264,17 +287,15 @@ internal fun SearchTab(
 internal fun LibraryTab(
     viewModel: MainViewModel,
     accountVm: AccountViewModel,
-    playlistsVm: PlaylistsViewModel,
     updateVm: UpdateViewModel,
     crashVm: CrashLogViewModel,
     now: NowPlaying,
-    onOpenAccounts: () -> Unit,
     onOpenCrashLog: () -> Unit,
     onAddAccount: () -> Unit,
     settingsVm: SettingsViewModel = hiltViewModel(),
     historyVm: org.tegro.yamp.presentation.history.HistoryViewModel = hiltViewModel(),
     /** Opens a page of the catalog stack: an account's browse list or its Folders (gap (e)). */
-    onOpenPage: (org.tegro.yamp.presentation.catalog.CatalogPage) -> Unit = {},
+    onOpenPage: (org.tegro.yamp.presentation.catalog.CatalogPage) -> Unit,
     jellyfinVm: org.tegro.yamp.presentation.catalog.JellyfinLibraryViewModel = hiltViewModel(),
     downloadsVm: org.tegro.yamp.presentation.download.DownloadsViewModel = hiltViewModel()
 ) {
@@ -283,48 +304,27 @@ internal fun LibraryTab(
     val refreshing by jellyfinVm.refreshing.collectAsStateWithLifecycle()
     val accountTags by viewModel.accountTags.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { jellyfinVm.refreshIfStale() }
-    val tracks by viewModel.tracks.collectAsStateWithLifecycle()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(jellyfinVm, context) {
+        jellyfinVm.messages.collect { message ->
+            android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
     val likedByAccount by viewModel.likedIdsByAccount.collectAsStateWithLifecycle()
     val historyState by historyVm.state.collectAsStateWithLifecycle()
-    val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
-    val loadFailed by viewModel.libraryLoadFailed.collectAsStateWithLifecycle()
     val downloadStatus by viewModel.downloadStatus.collectAsStateWithLifecycle()
-    val downloadedTrackIds by viewModel.downloadedTrackIds.collectAsStateWithLifecycle()
     val settingsState by settingsVm.state.collectAsStateWithLifecycle()
-    val accountName by accountVm.accountName.collectAsStateWithLifecycle()
-    val contextAccount by accountVm.contextAccount.collectAsStateWithLifecycle()
-    val accountAvatarUrl by accountVm.accountAvatarUrl.collectAsStateWithLifecycle()
-    val allAccounts by accountVm.allAccounts.collectAsStateWithLifecycle()
-    val jellyfinRows by accountVm.jellyfinRows.collectAsStateWithLifecycle()
-    val activeQueue by viewModel.activeQueue.collectAsStateWithLifecycle()
+    val management = accountManagementUi(accountVm, settingsState.steeringWheelOnLeft, onAddAccount, settingsVm::setGroupQueues)
     val updateStatusMessage by updateVm.statusMessage.collectAsStateWithLifecycle()
     val crashReports by crashVm.reports.collectAsStateWithLifecycle()
-    val userPlaylists by playlistsVm.playlists.collectAsStateWithLifecycle()
 
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        if (viewModel.tracks.value.isEmpty()) viewModel.loadLikedTracks()
-    }
-
-    // Without a Yandex account the card shows the active queue's Jellyfin account (or the first one)
-    val jellyfinCard = if (contextAccount == null) {
-        jellyfinRows.firstOrNull { it.tag.key == activeQueue?.queue?.account } ?: jellyfinRows.firstOrNull()
-    } else null
     val settings = settingsState.copy(
-        accountName = jellyfinCard?.tag?.name ?: accountName,
-        avatarUrl = if (jellyfinCard != null) null else accountAvatarUrl,
-        hasPlus = contextAccount?.hasPlus == true,
-        plusMissing = contextAccount?.plusMissing == true,
-        accountSubtitle = jellyfinCard?.let { if (it.sub.contains("Jellyfin")) it.sub else listOf("Jellyfin", it.sub).filter(String::isNotBlank).joinToString(" · ") },
-        multiAccount = allAccounts.size > 1,
         updateStatus = updateStatusMessage,
         crashReports = crashReports.size
     )
-    val settingsActions = remember(settingsVm, accountVm, updateVm, viewModel) {
+    val settingsActions = remember(settingsVm, management, updateVm, viewModel) {
         SettingsActions(
-            onAccountManagement = onOpenAccounts,
-            onAddAccount = onAddAccount,
-            onLogout = { accountVm.logoutCurrentAccount() },
-            onGroupQueuesChange = settingsVm::setGroupQueues,
+            accounts = management,
             onCheckForUpdates = { updateVm.checkForUpdates(silent = false) },
             onOpenCrashLog = onOpenCrashLog,
             onShareJournal = settingsVm::shareJournal,
@@ -379,15 +379,9 @@ internal fun LibraryTab(
     }
 
     LibraryScreen(
-        tracks = tracks,
         controlsOnLeft = viewModel.steeringWheelOnLeft.collectAsStateWithLifecycle().value,
-        isLoading = isLoading,
-        loadFailed = loadFailed,
         downloadStatus = downloadStatus,
-        downloadedTrackIds = downloadedTrackIds,
-        onTrackClick = { id -> viewModel.playTrack(id, tracks, PlaylistSource.LIBRARY) },
-        onPlayAllClick = { viewModel.playAllLikedTracks() },
-        onShuffleClick = { viewModel.shuffleLikedTracks() },
+        onRecentTrackClick = { id, list, account -> viewModel.playTrack(id, list, PlaylistSource.LIBRARY, account = account) },
         onDownloadAllClick = { downloadsVm.downloadAll(downloadAllTitle) },
         onCancelDownload = viewModel::stopDownloads,
         onDismissDownloadFailure = viewModel::dismissDownloadFailure,
@@ -396,15 +390,13 @@ internal fun LibraryTab(
         onRefresh = { jellyfinVm.refresh(); viewModel.loadLikedTracks(); viewModel.pullDownloads() },
         isRefreshing = refreshing,
         hasActiveTrack = now.hasTrack,
-        playlists = userPlaylists,
         historyCount = historyState.weekCount,
         historyPage = { modifier, contentBottom, onBack ->
             org.tegro.yamp.presentation.history.HistoryScreen(
                 state = historyState,
                 currentTrackId = now.trackId,
                 isPlaying = now.isPlaying,
-                likedTrackIds = now.likedTrackIds,
-                downloadedTrackIds = downloadedTrackIds,
+                playingAccount = now.account,
                 contentBottom = contentBottom,
                 onBack = onBack,
                 onOpened = historyVm::opened,
@@ -418,7 +410,6 @@ internal fun LibraryTab(
         },
         sections = sections,
         accountTags = accountTags,
-        yandex = viewModel.isAuthorized.collectAsStateWithLifecycle().value,
         onOpenPage = onOpenPage,
         onPlayFavourites = jellyfinVm::playFavourites
     )

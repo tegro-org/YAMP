@@ -21,13 +21,12 @@ class ArchitectureTest {
     }
 
     @Test
-    fun accountChangesResetPerUserDataInOnePlace() {
-        val resets = sourceDir.walk()
-            .filter { it.isFile && it.extension == "kt" }
-            .filter { it.readText().contains("playlistsRepository.resetForAccountChange()") }
-            .map { it.name }
-            .toList()
-        assertEquals(listOf("AccountSessionManager.kt"), resets)
+    fun accountChangesOnlyDropTheLeavingOwnersData() {
+        val session = File(sourceDir, "data/account/AccountSessionManager.kt").readText()
+        assertTrue(session.contains("libraryRepository.stopSync(id)"))
+        assertTrue(session.contains("playlistsRepository.forget(id)"))
+        assertTrue(session.contains("clients.forget(id)"))
+        assertTrue("Account changes must never reset every library", !session.contains("resetForAccountChange()"))
         assertTrue(File(sourceDir, "presentation/main/MainViewModel.kt").readText().contains("session.syncAll()"))
     }
 

@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import org.tegro.yamp.presentation.queues.LocalQueueSwitcher
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
@@ -295,7 +296,7 @@ class ScreenshotTest {
     fun openedPlaylist() {
         show {
             PlaylistScreen(
-                opened = OpenedPlaylist(playlists[0], shown, isLoading = false),
+                opened = OpenedPlaylist(playlists[0], shown, isLoading = false, account = pageAccount),
                 currentTrackId = null, isPlaying = false, likedTrackIds = setOf("1"), downloadedTrackIds = emptySet(),
                 contentBottom = 0.dp, onBack = {}, onPlay = {}, onTrackClick = {}, onToggleLike = {}, onRetry = {},
                 onRename = {}, onDelete = {}
@@ -360,10 +361,7 @@ class ScreenshotTest {
         val me = org.tegro.yamp.domain.model.UserAccount(uid = "1", login = "me", displayName = "Тестовый Аккаунт", token = "t")
         val other = org.tegro.yamp.domain.model.UserAccount(uid = "2", login = "car", displayName = "Машина", token = "t")
         show {
-            org.tegro.yamp.presentation.account.AccountManagementDialog(
-                accounts = listOf(me, other), defaultAccountUid = "1",
-                onRemoveAccount = {}, onAddNewAccount = {}, onLogoutCurrent = {}, onLogoutAll = {}, onDismiss = {}
-            )
+            AccountSettingsPage(accounts = listOf(me, other))
         }
         snapScreen("dialog_accounts")
     }
@@ -391,13 +389,18 @@ class ScreenshotTest {
     }
 
     private val settingsState = org.tegro.yamp.presentation.main.components.SettingsUiState(
-        accountName = "Тестовый Аккаунт", hasPlus = true, crashReports = 0,
+        hasYandex = true, crashReports = 0,
         crossfadeMs = 3000, cacheSizeBytes = 1_288_000_000L,
         equalizerAvailable = true,
         storage = org.tegro.yamp.data.download.StorageStatus(cardAvailable = true, onCard = false, cardFreeBytes = 21_400_000_000L)
     )
 
-    private fun settings(name: String, page: org.tegro.yamp.presentation.main.components.SettingsPage? = null, state: org.tegro.yamp.presentation.main.components.SettingsUiState = settingsState) {
+    private fun settings(
+        name: String,
+        page: org.tegro.yamp.presentation.main.components.SettingsPage? = null,
+        state: org.tegro.yamp.presentation.main.components.SettingsUiState = settingsState,
+        actions: org.tegro.yamp.presentation.main.components.SettingsActions = testSettingsActions()
+    ) {
         show {
             // The real version comes from git and changes with every commit; the goldens need a fixed one.
             androidx.compose.runtime.CompositionLocalProvider(
@@ -405,7 +408,7 @@ class ScreenshotTest {
             ) {
                 org.tegro.yamp.presentation.main.components.SettingsSheet(
                     state = state,
-                    actions = org.tegro.yamp.presentation.main.components.SettingsActions(),
+                    actions = actions,
                     onDismiss = {},
                     initialPage = page
                 )
@@ -427,7 +430,7 @@ class ScreenshotTest {
     fun settingsAccountMulti() = settings(
         "accounts_settings_account",
         org.tegro.yamp.presentation.main.components.SettingsPage.ACCOUNT,
-        settingsState.copy(multiAccount = true)
+        actions = testSettingsActions(local = org.tegro.yamp.presentation.account.LocalAccountRow("This device", "2 sources · 45 tracks", null))
     )
 
     // Tall windows: the whole page in one picture, so nothing below the fold goes unchecked
@@ -536,7 +539,7 @@ class ScreenshotTest {
             androidx.compose.foundation.layout.Column(Modifier.padding(horizontal = 16.dp, vertical = 24.dp)) {
                 DownloadDetails(
                     downloadsUi.rows[3],
-                    org.tegro.yamp.presentation.main.components.SettingsActions(downloadTracks = { songs }),
+                    testSettingsActions().copy(downloadTracks = { songs }),
                     onBack = null
                 ) {}
             }
@@ -601,7 +604,8 @@ class ScreenshotTest {
     @Config(qualifiers = HEAD_UNIT)
     fun settingsDeveloperHeadUnit() = settings(
         "head_settings_developer", org.tegro.yamp.presentation.main.components.SettingsPage.DEVELOPER,
-        settingsState.copy(developerSection = true, allowYandexWithoutPlus = true, plusMissing = true, hasPlus = false)
+        settingsState.copy(developerSection = true, allowYandexWithoutPlus = true),
+        actions = testSettingsActions(accounts = listOf(settingsUser.copy(hasPlus = false)))
     )
 
     @Test
@@ -818,7 +822,7 @@ class ScreenshotTest {
             Docked("library") {
                 CatalogPageScreen(
                     state = CatalogPageState(
-                        CatalogPage.Artist("7", "Кино"),
+                        CatalogPage.Artist("7", "Кино", pageAccount),
                         artist = ArtistBriefDto(ArtistDto(id = JsonPrimitive(7), name = "Кино"), longList, listOf(album)).toArtistParts().toArtistPage(),
                         isLoading = false
                     ),
@@ -857,13 +861,13 @@ class ScreenshotTest {
 
     @Test
     @Config(qualifiers = HEAD_UNIT)
-    fun headUnitPlaylist() = dockedPlaylist("head_playlist", OpenedPlaylist(playlists[0], longList.map { it.toTrack() }, isLoading = false))
+    fun headUnitPlaylist() = dockedPlaylist("head_playlist", OpenedPlaylist(playlists[0], longList.map { it.toTrack() }, isLoading = false, account = pageAccount))
 
     @Test
     @Config(qualifiers = HEAD_UNIT)
     fun headUnitPlaylistFailed() = dockedPlaylist(
         "head_playlist_failed",
-        OpenedPlaylist(playlists[0], isLoading = false, failed = true, failReason = "HTTP 400 playlistIdBindingError")
+        OpenedPlaylist(playlists[0], isLoading = false, failed = true, failReason = "HTTP 400 playlistIdBindingError", account = pageAccount)
     )
 
     private fun dockedWave(name: String) {
@@ -1118,7 +1122,7 @@ class ScreenshotTest {
         snap("next_car_split_loading")
     }
 
-    private val catalogActions = CatalogActions({}, {}, { _, _ -> }, { _, _ -> }, { _, _, _ -> }, { _, _ -> }, { _, _, _, _ -> })
+    private val catalogActions = CatalogActions({}, {}, {}, { _, _, _, _ -> }, { _, _, _, _ -> }, { _, _ -> }, { _, _, _, _ -> })
 
     @Test
     fun carPortrait() {
@@ -1200,7 +1204,7 @@ class ScreenshotTest {
         .mapIndexed { i, (title, n) -> org.tegro.yamp.domain.media.Playlist(org.tegro.yamp.domain.queue.MediaRef(plServer, "playlist", "p$i"), title, n, cover = null, isPublic = i == 2) }
 
     private fun plActions(ops: Set<org.tegro.yamp.domain.provider.PlaylistOp>, reason: org.tegro.yamp.domain.provider.PlaylistUnavailableReason? = null) = CatalogActions(
-        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> },
+        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onOpen = {}, onPlay = { _, _, _, _ -> }, onPlaySection = { _, _, _, _ -> }, onToggleLike = { _, _ -> },
         playlistOps = { ops }, playlistReason = { reason }
     )
 
@@ -1293,12 +1297,14 @@ class ScreenshotTest {
         download: org.tegro.yamp.presentation.media.ItemDownloadMenu = org.tegro.yamp.presentation.media.ItemDownloadMenu.Hidden
     ) {
         show {
-            PlaylistScreen(
-                opened = OpenedPlaylist(playlists[0], shown, isLoading = false),
-                currentTrackId = null, isPlaying = false, likedTrackIds = setOf("1"), downloadedTrackIds = emptySet(),
-                contentBottom = 0.dp, onBack = {}, onPlay = {}, onTrackClick = {}, onToggleLike = {}, onRetry = {},
-                onRename = {}, onDelete = {}, ops = ops, download = download
-            )
+            CompositionLocalProvider(LocalQueueSwitcher provides SampleQueueSwitcher(pageAccount)) {
+                PlaylistScreen(
+                    opened = OpenedPlaylist(playlists[0], shown, isLoading = false, account = pageAccount),
+                    currentTrackId = null, isPlaying = false, likedTrackIds = setOf("1"), downloadedTrackIds = emptySet(),
+                    contentBottom = 0.dp, onBack = {}, onPlay = {}, onTrackClick = {}, onToggleLike = {}, onRetry = {},
+                    onRename = {}, onDelete = {}, ops = ops, download = download
+                )
+            }
         }
         compose.onNodeWithContentDescription("Действия с плейлистом").performClick()
         repeat(5) {

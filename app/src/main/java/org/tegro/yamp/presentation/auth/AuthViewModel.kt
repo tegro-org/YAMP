@@ -59,8 +59,9 @@ class AuthViewModel @Inject constructor(
         }
     }
 
-    fun saveToken(token: String) {
+    fun saveToken(token: String): Boolean {
         authRepository.saveToken(token)
+        return authRepository.getAllAccounts().any { it.token == token }
     }
 
     /** Starts the sign-in by code once; the screen calls it whenever it is shown. */
@@ -103,8 +104,7 @@ class AuthViewModel @Inject constructor(
                     _phone.value = PhoneSignInState.Waiting(code, expiresAt)
                 }
                 is DeviceSignIn.Poll.Token -> {
-                    saveToken(answer.token)
-                    _signedIn.value = true
+                    if (saveToken(answer.token)) _signedIn.value = true else _phone.value = PhoneSignInState.Denied
                     return
                 }
                 DeviceSignIn.Poll.Expired -> {

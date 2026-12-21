@@ -2,7 +2,11 @@ package org.tegro.yamp
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import dagger.hilt.android.EntryPointAccessors
 import org.tegro.yamp.data.repository.AuthRepositoryImpl
+import org.tegro.yamp.domain.account.AccountId
+import org.tegro.yamp.domain.model.UserAccount
+import org.tegro.yamp.widget.WidgetDependencies
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -10,6 +14,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+
+internal val instrumentedAccountId = AccountId.yandex("900009999")
+
+/** Offline fixtures need a known UID: a provisional login is not a usable catalogue account. */
+internal fun seedInstrumentedAccount(context: android.content.Context) {
+    val auth = EntryPointAccessors.fromApplication(context.applicationContext, WidgetDependencies::class.java).authRepository()
+    check(auth.getAllAccounts().isEmpty()) { "Run with an isolated test installation" }
+    auth.saveOrUpdateAccount(UserAccount(uid = instrumentedAccountId.id, login = "YAMP-test", token = "y0_instrumentation_fake_token"))
+}
 
 /**
  * Right after sign-in an account has a provisional id, and the server refuses it in a playlist's address.
@@ -29,20 +42,18 @@ class ProvisionalAccountInstrumentedTest {
     fun theRealIdReplacesTheProvisionalOneForGood() {
         val auth = AuthRepositoryImpl(context)
         auth.saveToken("y0_instrumentation_fake_token")
-        val provisional = auth.getActiveAccount()!!
+        val provisional = auth.getAllAccounts().single()
         assertTrue(provisional.uid.startsWith("temp_"))
         assertFalse(provisional.hasRealUid)
-        auth.setDefaultAccountUid(provisional.uid)
 
         auth.saveOrUpdateAccount(provisional.copy(uid = "414787002", login = "driver"))
 
-        assertEquals("414787002", auth.getActiveAccount()?.uid)
-        assertTrue(auth.getActiveAccount()!!.hasRealUid)
+        assertEquals("414787002", auth.getAllAccounts().single().uid)
+        assertTrue(auth.getAllAccounts().single().hasRealUid)
         assertEquals("one account, not two", listOf("414787002"), auth.getAllAccounts().map { it.uid })
-        assertEquals("the default account follows", "414787002", auth.getDefaultAccountUid())
 
         val afterRestart = AuthRepositoryImpl(context)
-        assertEquals("414787002", afterRestart.getActiveAccount()?.uid)
+        assertEquals("414787002", afterRestart.getAllAccounts().single().uid)
         assertEquals(listOf("414787002"), afterRestart.getAllAccounts().map { it.uid })
     }
 
@@ -50,14 +61,14 @@ class ProvisionalAccountInstrumentedTest {
     fun anotherAccountIsLeftAlone() {
         val auth = AuthRepositoryImpl(context)
         auth.saveToken("y0_first")
-        val first = auth.getActiveAccount()!!
+        val first = auth.getAllAccounts().single()
         auth.saveOrUpdateAccount(first.copy(uid = "1", login = "first"))
         auth.saveToken("y0_second")
-        val second = auth.getActiveAccount()!!
+        val second = auth.getAllAccounts().single { !it.hasRealUid }
 
         auth.saveOrUpdateAccount(second.copy(uid = "2", login = "second"))
 
         assertEquals(setOf("1", "2"), auth.getAllAccounts().map { it.uid }.toSet())
-        assertEquals("2", auth.getActiveAccount()?.uid)
+        assertEquals("y0_first", auth.getAllAccounts().single { it.uid == "1" }.token)
     }
 }

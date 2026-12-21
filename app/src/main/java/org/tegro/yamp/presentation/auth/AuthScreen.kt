@@ -114,8 +114,8 @@ fun AuthScreen(
                 fun handleTokenUrl(url: String): Boolean {
                     if (tokenHandled || !isTrustedYandexUrl(url)) return false
                     val token = extractTokenFromUrl(url) ?: return false
+                    if (!viewModel.saveToken(token)) return true
                     tokenHandled = true
-                    viewModel.saveToken(token)
                     onAuthSuccess()
                     return true
                 }
