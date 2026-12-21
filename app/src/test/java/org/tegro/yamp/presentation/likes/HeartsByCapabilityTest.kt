@@ -134,9 +134,8 @@ class HeartsByCapabilityTest {
     @Test
     fun anotherProvidersRowsShowTheirOwnAccountsHeartsNeverTheContexts() {
         val byAccount = mapOf(f.idA.value to setOf("1"), f.alex.id.value to setOf("jf-1"))
-        assertEquals(setOf("jf-1"), likedIdsIn(f.alex.id, byAccount, setOf("1")))
-        assertEquals("not read yet: none, not the context's", emptySet<String>(), likedIdsIn(AccountId.local(), byAccount, setOf("1")))
-        assertEquals(setOf("1"), likedIdsIn(f.idA, byAccount, emptySet()))
-        assertEquals(setOf("1"), likedIdsIn(null, byAccount, setOf("1")))
+        assertEquals(setOf("jf-1"), likedIdsIn(f.alex.id, byAccount))
+        assertEquals("not read yet: none, never another account's", emptySet<String>(), likedIdsIn(AccountId.local(), byAccount))
+        assertEquals(setOf("1"), likedIdsIn(f.idA, byAccount))
     }
 }

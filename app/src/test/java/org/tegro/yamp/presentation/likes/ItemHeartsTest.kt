@@ -45,8 +45,8 @@ class ItemHeartsTest {
         yandex to Provider(setOf(FavKind.TRACK)),
         local to Provider(setOf(FavKind.TRACK, FavKind.ALBUM))
     )
-    private fun hearts(context: AccountId? = yandex) =
-        ProviderItemHearts({ providers[it] }, { context }, { account, item, kind -> flips += Triple(account, item, kind) }, { account, item, kind -> removes += Triple(account, item, kind) })
+    private fun hearts() =
+        ProviderItemHearts({ providers[it] }, { account, item, kind -> flips += Triple(account, item, kind) }, { account, item, kind -> removes += Triple(account, item, kind) })
 
     @Test
     fun theCapabilityOfTheItemsOwnAccountDecidesPerKind() {
@@ -57,14 +57,6 @@ class ItemHeartsTest {
         assertTrue("This device here has albums only", h.canHeart(local, FavKind.ALBUM))
         assertFalse(h.canHeart(local, FavKind.ARTIST))
         assertFalse("Yandex has tracks only until its albums arrive (step 5)", h.canHeart(yandex, FavKind.ALBUM))
-    }
-
-    @Test
-    fun aPageThatNamesNoAccountIsTheContextsAndAnotherAccountIsNever() {
-        val h = hearts(context = jellyfin)
-        assertTrue(h.canHeart(null, FavKind.ALBUM))
-        assertFalse("an explicit account is not replaced by the context", h.canHeart(yandex, FavKind.ALBUM))
-        assertFalse("no context, no account: nothing to write to", hearts(context = null).canHeart(null, FavKind.ALBUM))
     }
 
     @Test
@@ -86,23 +78,19 @@ class ItemHeartsTest {
     }
 
     @Test
-    fun aFlipGoesToTheNamedAccountOrTheContext() {
-        val h = hearts(context = yandex)
+    fun aFlipGoesToTheNamedAccount() {
+        val h = hearts()
         h.toggle(jellyfin, album, FavKind.ALBUM)
-        h.toggle(null, MediaRef("yandex", "album", "9"), FavKind.ALBUM)
+        h.toggle(yandex, MediaRef("yandex", "album", "9"), FavKind.ALBUM)
         assertEquals(listOf(Triple(jellyfin, album, FavKind.ALBUM), Triple(yandex, MediaRef("yandex", "album", "9"), FavKind.ALBUM)), flips)
-        hearts(context = null).toggle(null, album, FavKind.ALBUM)
-        assertEquals("no account at all: nothing is sent", 2, flips.size)
     }
 
     @Test
-    fun aRemovalGoesToTheNamedAccountOrTheContextAndIsNotAFlip() {
-        val h = hearts(context = yandex)
+    fun aRemovalGoesToTheNamedAccountAndIsNotAFlip() {
+        val h = hearts()
         h.remove(jellyfin, album, FavKind.ALBUM)
-        h.remove(null, MediaRef("yandex", "album", "9"), FavKind.ALBUM)
+        h.remove(yandex, MediaRef("yandex", "album", "9"), FavKind.ALBUM)
         assertEquals(listOf(Triple(jellyfin, album, FavKind.ALBUM), Triple(yandex, MediaRef("yandex", "album", "9"), FavKind.ALBUM)), removes)
-        hearts(context = null).remove(null, album, FavKind.ALBUM)
-        assertEquals("no account at all: nothing is sent", 2, removes.size)
         assertTrue("a removal is not a flip", flips.isEmpty())
     }
 }

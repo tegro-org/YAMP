@@ -103,6 +103,7 @@ class PlayerLayoutScreenshotsTest {
 
     @Composable
     private fun Phone(nextThree: Boolean = false, likeGestures: Boolean = false, moreOpen: Boolean = false, tuneOpen: Boolean = false) = FullScreenPlayer(
+        account = null,
         track = tracks[0], isPlaying = true, isLiked = true, progress = { 106_000L }, queue = tracks,
         onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},
         onTrackSelect = {}, onRemoveFromQueue = {}, onCollapse = {}, onCloseAndClear = {}, onDislikeClick = {},

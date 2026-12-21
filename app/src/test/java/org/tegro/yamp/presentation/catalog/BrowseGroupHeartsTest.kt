@@ -1,5 +1,6 @@
 package org.tegro.yamp.presentation.catalog
 
+import org.tegro.yamp.presentation.testCatalogActions
 import org.tegro.yamp.presentation.NoDownloadedItems
 import android.app.Application
 import android.content.Context
@@ -51,8 +52,8 @@ class BrowseGroupHeartsTest {
     private val device = AccountId.local()
     private val yandex = AccountId.yandex("301")
     private val opened = mutableListOf<CatalogPage>()
-    private val actions = CatalogActions(
-        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> },
+    private val actions = testCatalogActions(
+        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> },
         onOpen = { opened += it }
     )
 

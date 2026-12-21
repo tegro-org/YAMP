@@ -35,8 +35,8 @@ internal data class TrackMenuRequest(
     val track: Track,
     val playlist: Playlist?,
     val pickPlaylist: Boolean,
-    /** Whose the row was (a library page, a History row, 5a-5); null: the player or a list of the context's own. */
-    val account: org.tegro.yamp.domain.account.AccountId? = null
+    /** The surface's account (a page, a row, a search result, the playing entry): every action goes there (D115). */
+    val account: org.tegro.yamp.domain.account.AccountId
 )
 
 /** "⋮" on any track, or the player's "add to playlist". */
@@ -46,19 +46,15 @@ internal fun TrackMenuHost(
     viewModel: MainViewModel,
     playlistsVm: PlaylistsViewModel,
     catalogVm: CatalogViewModel,
-    /** The liked ids of the request's account (the context's when it names none). */
+    /** The liked ids of the request's account. */
     likedTrackIds: Set<String>,
     snackbar: SnackbarHostState,
     onDismiss: () -> Unit,
     onLeavePlayer: () -> Unit
 ) {
     val pickerPlaylists by playlistsVm.pickerPlaylists.collectAsStateWithLifecycle()
-    // The page's or row's account; a menu without one acts on the account of the queue it was opened from when the
-    // track fits it, else the context's
-    val queueAccount = viewModel.activeQueue.collectAsStateWithLifecycle().value?.queue?.account?.let { org.tegro.yamp.domain.account.AccountId(it) }
-    val account = request.account ?: queueAccount
-    val rowAccount = request.account?.value
-    // The picker lists the target account's playlists, whichever provider it is (D84)
+    val account = request.account
+    // The picker lists the account's playlists, whichever provider it is (D84)
     LaunchedEffect(request.track.ref, account) { playlistsVm.loadPickerFor(request.track, account) }
     val playlists = pickerPlaylists.orEmpty()
     val playNextDone = stringResource(R.string.track_menu_play_next_done)
@@ -67,13 +63,12 @@ internal fun TrackMenuHost(
     val queueSwitcher = LocalQueueSwitcher.current
     val downloadsVm: org.tegro.yamp.presentation.download.DownloadsViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
     val downloadStates by downloadsVm.states.collectAsStateWithLifecycle()
-    val downloadAccount = downloadsVm.accountFor(track, account)
-    val holders by androidx.compose.runtime.produceState(emptyList<org.tegro.yamp.data.cache.DownloadOriginEntity>(), downloadAccount, track, downloadStates) {
-        value = downloadAccount?.let { downloadsVm.holdersOf(it, track.id) }.orEmpty()
+    val holders by androidx.compose.runtime.produceState(emptyList<org.tegro.yamp.data.cache.DownloadOriginEntity>(), account, track, downloadStates) {
+        value = downloadsVm.holdersOf(account, track.id)
     }
     val held = org.tegro.yamp.presentation.download.heldText(holders)
     val downloadMenu = when {
-        downloadAccount == null || downloadAccount.provider == org.tegro.yamp.domain.account.Provider.LOCAL || track.isRadio ->
+        account.provider == org.tegro.yamp.domain.account.Provider.LOCAL || track.isRadio ->
             org.tegro.yamp.presentation.main.components.TrackDownloadMenu.Hidden
         holders.isEmpty() -> org.tegro.yamp.presentation.main.components.TrackDownloadMenu.Start
         held == null -> org.tegro.yamp.presentation.main.components.TrackDownloadMenu.Remove
@@ -91,19 +86,19 @@ internal fun TrackMenuHost(
             viewModel.enqueueNext(track)
             scope.launch { snackbar.showSnackbar(playNextDone) }
         },
-        onToggleLike = { viewModel.toggleLike(track, request.account) },
+        onToggleLike = { viewModel.toggleLike(track, account) },
         onAddTo = { playlistsVm.addTracks(it, listOf(track), account) },
         onCreatePlaylist = { playlistsVm.createWith(it, listOf(track), account) },
-        canLike = org.tegro.yamp.presentation.main.components.LocalTrackHearts.current.canHeart(track, request.account),
+        canLike = org.tegro.yamp.presentation.main.components.LocalTrackHearts.current.canHeart(track, account),
         canAddToPlaylist = playlistsVm.canAddToPlaylist(track, account),
         canCreatePlaylist = playlistsVm.canCreatePlaylist(org.tegro.yamp.domain.queue.MediaRef.parse(track.ref.value), account),
-        canRemoveFromPlaylist = request.playlist?.let { org.tegro.yamp.domain.provider.PlaylistOp.REMOVE in playlistsVm.supportsFor(it) } ?: false,
-        onRemoveFromPlaylist = { request.playlist?.let { playlistsVm.removeTrack(it, track.id) } },
-        onTrackWave = { viewModel.waveOrRadio(track) { queueSwitcher?.open(QueueSwitcherRequest.StartRadio.of(track, account = rowAccount)) } },
+        canRemoveFromPlaylist = request.playlist?.let { org.tegro.yamp.domain.provider.PlaylistOp.REMOVE in playlistsVm.supportsOf(account, it.ref) } ?: false,
+        onRemoveFromPlaylist = { request.playlist?.let { playlistsVm.removeTrack(it, track.id, account) } },
+        onTrackWave = { viewModel.waveOrRadio(track) { queueSwitcher?.open(QueueSwitcherRequest.StartRadio.of(track, account)) } },
         waveActive = viewModel.waveActive.collectAsStateWithLifecycle().value,
-        onStartRadio = queueSwitcher?.let { switcher -> { switcher.open(QueueSwitcherRequest.StartRadio.of(track, account = rowAccount)) } },
+        onStartRadio = queueSwitcher?.let { switcher -> { switcher.open(QueueSwitcherRequest.StartRadio.of(track, account)) } },
         onAddToEnd = { viewModel.addToEnd(listOf(track)) },
-        onAddToQueue = { queueSwitcher?.open(QueueSwitcherRequest.AddTo(listOf(track), trackLabel, rowAccount)) },
+        onAddToQueue = { queueSwitcher?.open(QueueSwitcherRequest.AddTo(listOf(track), trackLabel, account)) },
         fitsActiveQueue = viewModel.activeQueue.collectAsStateWithLifecycle().value
             ?.let { active -> track.ref.fitsQueueOf(active.queue.account?.let { org.tegro.yamp.domain.account.AccountId(it) }) } ?: true,
         onOpenArtist = if (track.artists.any { it.ref != null && it.name.isNotBlank() }) {
@@ -113,7 +108,7 @@ internal fun TrackMenuHost(
             }
         } else null,
         download = downloadMenu,
-        onDownload = { downloadAccount?.let { downloadsVm.downloadSong(it, track) } },
+        onDownload = { downloadsVm.downloadSong(account, track) },
         onRemoveDownload = { holders.firstOrNull { it.type == org.tegro.yamp.data.cache.Downloads.SONG }?.let(downloadsVm::askRemove) },
         onOpenAlbum = if (track.album?.ref != null) {
             {

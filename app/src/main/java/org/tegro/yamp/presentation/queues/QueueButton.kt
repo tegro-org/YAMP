@@ -44,16 +44,18 @@ fun AddToQueueMenu(
     onDismiss: () -> Unit,
     tracks: List<Track>,
     title: String,
+    /** The page's account (5a-5): a new queue or radio from here starts on it. */
+    account: org.tegro.yamp.domain.account.AccountId,
     onAddToEnd: (List<Track>) -> Unit,
+    /** Whether the active queue can take these tracks (D84): "Add to end" is hidden when it cannot. */
+    fitsActiveQueue: (List<Track>) -> Boolean,
     radioSeed: RadioSeed? = null
 ) {
     val launcher = LocalQueueSwitcher.current
     val appDensity = LocalDensity.current
-    // The page's account (5a-5): a new queue or radio from here starts on it
-    val account = org.tegro.yamp.presentation.main.components.LocalTrackAccount.current?.value
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         AppScale(appDensity) {
-            DropdownMenuItem(
+            if (fitsActiveQueue(tracks)) DropdownMenuItem(
                 text = { Text(stringResource(R.string.track_menu_add_to_end)) },
                 leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, contentDescription = null) },
                 onClick = {

@@ -184,7 +184,7 @@ internal fun DownloadedPage(
                                 action = if (more) { { HiFiTextAction(stringResource(R.string.downloaded_all), { actions.onOpen(CatalogPage.Browse(BrowseKind.DOWNLOADED_LIKES, likesTitle, account)) }) } } else null
                             )
                         }
-                        trackRows("likes", shown, columns, state.hearts, likedTrackIds, currentTrackId, isPlaying, onToggleLike = { actions.onToggleLike(it, account) }) { id ->
+                        trackRows("likes", account, shown, columns, state.hearts, likedTrackIds, currentTrackId, isPlaying, onToggleLike = { actions.onToggleLike(it, account) }) { id ->
                             actions.onPlay(state.tracks.orEmpty(), id, false)
                         }
                     }
@@ -195,7 +195,7 @@ internal fun DownloadedPage(
                                 Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp)
                             )
                         }
-                        trackRows("songs", sections.songs, columns, state.hearts, likedTrackIds, currentTrackId, isPlaying, onToggleLike = { actions.onToggleLike(it, account) }) { id ->
+                        trackRows("songs", account, sections.songs, columns, state.hearts, likedTrackIds, currentTrackId, isPlaying, onToggleLike = { actions.onToggleLike(it, account) }) { id ->
                             actions.onPlaySection(sections.songs, id, false)
                         }
                     }
@@ -229,6 +229,7 @@ internal fun emptyDownloadedText(page: CatalogPage.Browse): Int =
 /** A section's songs, laid out by the columns rule; each row carries its section in its key (a song can stand in two). */
 private fun LazyListScope.trackRows(
     section: String,
+    account: org.tegro.yamp.domain.account.AccountId,
     tracks: List<Track>,
     columns: Int,
     hearts: Boolean,
@@ -246,6 +247,7 @@ private fun LazyListScope.trackRows(
                 Box(Modifier.weight(1f)) {
                     TrackItem(
                         track = track,
+                        account = account,
                         isPlaying = isPlaying && track.ref.id == currentTrackId,
                         isLiked = hearts && track.ref.id in likedTrackIds,
                         isDownloaded = true,

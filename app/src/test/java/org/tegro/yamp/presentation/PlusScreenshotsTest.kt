@@ -176,6 +176,7 @@ class PlusScreenshotsTest {
     @Composable
     private fun Player(block: PlusBlock) = CompositionLocalProvider(LocalPlusBlock provides block) {
         FullScreenPlayer(
+            account = null,
             track = tracks[0], isPlaying = false, isLiked = true, progress = { 0L }, queue = tracks,
             onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},
             onTrackSelect = {}, onRemoveFromQueue = {}, onCollapse = {}, onCloseAndClear = {}, onDislikeClick = {},
@@ -223,7 +224,8 @@ class PlusScreenshotsTest {
     fun theQueuesOfAnAccountWithoutPlusStayListedAndDimmed() {
         show {
             QueueSwitcherSheet(
-                QueueSwitcherUiState(queueRows, activeId = 11, mode = QueueSwitcherRequest.Switch(), accounts = tags, plusBlocked = setOf(tags[1].key)),
+                newAccount = null,
+                state = QueueSwitcherUiState(queueRows, activeId = 11, mode = QueueSwitcherRequest.Switch(), accounts = tags, plusBlocked = setOf(tags[1].key)),
                 car = false, side = PanelSide.RIGHT, onDismiss = {}, onSelect = {}, onLongPress = {}, onNew = {}
             )
         }

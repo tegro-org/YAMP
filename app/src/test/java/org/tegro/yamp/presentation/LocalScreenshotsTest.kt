@@ -49,7 +49,6 @@ import org.tegro.yamp.presentation.account.JellyfinAccountRow
 import org.tegro.yamp.presentation.account.LocalAccountRow
 import org.tegro.yamp.presentation.account.providerAccountTags
 import org.tegro.yamp.presentation.catalog.AccountLibrary
-import org.tegro.yamp.presentation.catalog.CatalogActions
 import org.tegro.yamp.presentation.catalog.CatalogPageState
 import org.tegro.yamp.presentation.catalog.FolderPage
 import org.tegro.yamp.presentation.catalog.LibraryRow
@@ -276,7 +275,7 @@ class LocalScreenshotsTest {
 
     // ── 4 · Folders: the volumes at the root, an absent stick ────────────────────
     private val folderActions = FolderActions(onPlay = { _, _, _ -> }, onOpen = {}, onJump = {}, onPlayTracks = { _, _, _ -> })
-    private val catalogActions = CatalogActions(onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> })
+    private val catalogActions = testCatalogActions(onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> })
     private val volumeFolders = listOf(
         Folder(LocalRefs.folder(LocalVolume.PRIMARY, ""), "Phone", null, trackCount = 1240),
         Folder(LocalRefs.folder(sd, ""), "SD card", null, trackCount = 1930),
@@ -329,6 +328,7 @@ class LocalScreenshotsTest {
         show(absent = mapOf(usbK to "USB “KINGSTON”")) {
             QueueSheet(
                 state = QueueSheetState(initiallyOpen = true), split = split, isPlaying = true, sourceLabel = "This device",
+                playingAccount = org.tegro.yamp.domain.account.AccountId.local(),
                 isFetchingMore = false, fullHeight = false, onDismiss = {}, onTrackSelect = {}, onRemove = {}, onMove = { _, _ -> }, onLoadMore = {},
                 account = deviceTag
             )

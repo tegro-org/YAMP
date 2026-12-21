@@ -154,7 +154,7 @@ class QueueScreenshotsTest {
 
     @Composable
     private fun Switcher(mode: QueueSwitcherRequest = QueueSwitcherRequest.Switch(), car: Boolean = false, side: PanelSide = PanelSide.RIGHT) {
-        QueueSwitcherSheet(state = state(mode), car = car, side = side, onDismiss = {}, onSelect = {}, onLongPress = {}, onNew = {})
+        QueueSwitcherSheet(state = state(mode), car = car, side = side, onDismiss = {}, onSelect = {}, onLongPress = {}, onNew = {}, newAccount = null)
     }
 
     @Test
@@ -178,7 +178,7 @@ class QueueScreenshotsTest {
 
     @Test
     fun newQueueDialog() {
-        show { QueueNameDialog(title = "New queue", confirmLabel = "Create", initialName = "Weekend trip", hint = "Starts empty. Add music with “Add to queue…”, or make it active and play something.", onConfirm = {}, onDismiss = {}) }
+        show { QueueNameDialog(selectedAccount = null, title = "New queue", confirmLabel = "Create", initialName = "Weekend trip", hint = "Starts empty. Add music with “Add to queue…”, or make it active and play something.", onConfirm = {}, onDismiss = {}) }
         snapScreen("queue_dialog_new")
     }
 
@@ -190,7 +190,7 @@ class QueueScreenshotsTest {
 
     @Test
     fun addToQueuePicker() {
-        show { Switcher(QueueSwitcherRequest.AddTo(listOf(shown[3]), "Comfortably Numb · Pink Floyd")) }
+        show { Switcher(QueueSwitcherRequest.AddTo(listOf(shown[3]), "Comfortably Numb · Pink Floyd", org.tegro.yamp.domain.account.AccountId.yandex("1001"))) }
         snapScreen("queue_add_to")
     }
 
@@ -251,20 +251,21 @@ class QueueScreenshotsTest {
     )
 
     private val radioRequest = QueueSwitcherRequest.StartRadio(
-        RadioSeed(MediaRef(MediaRef.PROVIDER_YANDEX, MediaRef.KIND_TRACK, "4"), "Comfortably Numb"), shown[3]
+        RadioSeed(MediaRef(MediaRef.PROVIDER_YANDEX, MediaRef.KIND_TRACK, "4"), "Comfortably Numb"),
+        org.tegro.yamp.domain.account.AccountId.yandex("1001"), shown[3]
     )
 
     @Composable
     private fun RadioPicker(car: Boolean = false, side: PanelSide = PanelSide.RIGHT, keep: Boolean = false) {
         QueueSwitcherSheet(
             state = QueueSwitcherUiState(withRadios, activeId = 1, mode = radioRequest),
-            car = car, side = side, onDismiss = {}, onSelect = {}, onLongPress = null, onNew = {}, keepHistory = keep
+            car = car, side = side, onDismiss = {}, onSelect = {}, onLongPress = null, onNew = {}, keepHistory = keep, newAccount = null
         )
     }
 
     @Test
     fun switcherWithRadios() {
-        show { QueueSwitcherSheet(state = QueueSwitcherUiState(withRadios, 1, QueueSwitcherRequest.Switch()), car = false, side = PanelSide.RIGHT, onDismiss = {}, onSelect = {}, onLongPress = {}, onNew = {}) }
+        show { QueueSwitcherSheet(state = QueueSwitcherUiState(withRadios, 1, QueueSwitcherRequest.Switch()), car = false, side = PanelSide.RIGHT, onDismiss = {}, onSelect = {}, onLongPress = {}, onNew = {}, newAccount = null) }
         snapScreen("radio_switcher")
     }
 
@@ -323,6 +324,7 @@ class QueueScreenshotsTest {
     fun playerQueueWithModes() {
         show {
             FullScreenPlayer(
+                account = null,
                 track = tracks[0].toTrack(), isPlaying = true, isLiked = true, progress = { 82_000L }, queue = tracks.map { it.toTrack() },
                 onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},
                 onTrackSelect = {}, onRemoveFromQueue = {}, onCollapse = {}, onCloseAndClear = {}, onDislikeClick = {},
@@ -339,6 +341,7 @@ class QueueScreenshotsTest {
     fun playerQueueLongName() {
         show {
             FullScreenPlayer(
+                account = null,
                 track = tracks[0].toTrack(), isPlaying = true, isLiked = true, progress = { 82_000L }, queue = tracks.map { it.toTrack() },
                 onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},
                 onTrackSelect = {}, onRemoveFromQueue = {}, onCollapse = {}, onCloseAndClear = {}, onDislikeClick = {},
@@ -542,13 +545,13 @@ class QueueScreenshotsTest {
 
     @Test
     fun switcherGroupedByAccount() {
-        show { QueueSwitcherSheet(accountState(), car = false, side = PanelSide.RIGHT, onDismiss = {}, onSelect = {}, onLongPress = {}, onNew = {}) }
+        show { QueueSwitcherSheet(accountState(), car = false, side = PanelSide.RIGHT, onDismiss = {}, onSelect = {}, onLongPress = {}, onNew = {}, newAccount = null) }
         snapScreen("accounts_switcher_grouped")
     }
 
     @Test
     fun switcherFlatWithMarkers() {
-        show { QueueSwitcherSheet(accountState(grouped = false), car = false, side = PanelSide.RIGHT, onDismiss = {}, onSelect = {}, onLongPress = {}, onNew = {}) }
+        show { QueueSwitcherSheet(accountState(grouped = false), car = false, side = PanelSide.RIGHT, onDismiss = {}, onSelect = {}, onLongPress = {}, onNew = {}, newAccount = null) }
         snapScreen("accounts_switcher_flat")
     }
 
@@ -556,7 +559,7 @@ class QueueScreenshotsTest {
     @Test
     @Config(qualifiers = "w411dp-h1400dp")
     fun switcherRemovedAccountsOpen() {
-        show { QueueSwitcherSheet(accountState(), car = false, side = PanelSide.RIGHT, onDismiss = {}, onSelect = {}, onLongPress = {}, onNew = {}) }
+        show { QueueSwitcherSheet(accountState(), car = false, side = PanelSide.RIGHT, onDismiss = {}, onSelect = {}, onLongPress = {}, onNew = {}, newAccount = null) }
         compose.onNodeWithText("Removed accounts · 1 queue").performClick()
         repeat(5) {
             compose.mainClock.advanceTimeBy(100)
@@ -618,7 +621,7 @@ class QueueScreenshotsTest {
     fun carPanelGroupedWideHeadUnit() {
         show {
             Car(account = anna)
-            QueueSwitcherSheet(accountState(), car = true, side = PanelSide.LEFT, onDismiss = {}, onSelect = {}, onLongPress = null, onNew = {})
+            QueueSwitcherSheet(accountState(), car = true, side = PanelSide.LEFT, onDismiss = {}, onSelect = {}, onLongPress = null, onNew = {}, newAccount = null)
         }
         snapScreen("accounts_wide_head_queue_panel")
     }
@@ -628,7 +631,7 @@ class QueueScreenshotsTest {
     fun carPanelFlatWideHeadUnit() {
         show {
             Car(account = anna)
-            QueueSwitcherSheet(accountState(grouped = false), car = true, side = PanelSide.LEFT, onDismiss = {}, onSelect = {}, onLongPress = null, onNew = {})
+            QueueSwitcherSheet(accountState(grouped = false), car = true, side = PanelSide.LEFT, onDismiss = {}, onSelect = {}, onLongPress = null, onNew = {}, newAccount = null)
         }
         snapScreen("accounts_wide_head_queue_panel_flat")
     }
@@ -678,14 +681,14 @@ class QueueScreenshotsTest {
     /** Home Media cannot be reached: its offline mix row first under its header; Anna's group is unchanged (`p5-mix-list`). */
     @Test
     fun offlineMixRowPhone() {
-        show { QueueSwitcherSheet(mixState(playing = false), car = false, side = PanelSide.RIGHT, onDismiss = {}, onSelect = {}, onLongPress = {}, onNew = {}) }
+        show { QueueSwitcherSheet(mixState(playing = false), car = false, side = PanelSide.RIGHT, onDismiss = {}, onSelect = {}, onLongPress = {}, onNew = {}, newAccount = null) }
         snapScreen("queue_switcher_offline_mix")
     }
 
     /** The row's playing state: the mix is an ordinary playing queue, first under its account (`p5-mix-playing`). */
     @Test
     fun offlineMixPlayingPhone() {
-        show { QueueSwitcherSheet(mixState(playing = true), car = false, side = PanelSide.RIGHT, onDismiss = {}, onSelect = {}, onLongPress = {}, onNew = {}) }
+        show { QueueSwitcherSheet(mixState(playing = true), car = false, side = PanelSide.RIGHT, onDismiss = {}, onSelect = {}, onLongPress = {}, onNew = {}, newAccount = null) }
         snapScreen("queue_switcher_offline_mix_playing")
     }
 
@@ -695,7 +698,7 @@ class QueueScreenshotsTest {
     fun offlineMixRowWideHeadUnit() {
         show {
             Car(account = mixAccounts[1])
-            QueueSwitcherSheet(mixState(playing = false), car = true, side = PanelSide.LEFT, onDismiss = {}, onSelect = {}, onLongPress = null, onNew = {})
+            QueueSwitcherSheet(mixState(playing = false), car = true, side = PanelSide.LEFT, onDismiss = {}, onSelect = {}, onLongPress = null, onNew = {}, newAccount = null)
         }
         snapScreen("queue_switcher_offline_mix_head")
     }
@@ -722,6 +725,7 @@ class QueueScreenshotsTest {
     fun playerQueueWithAccount() {
         show {
             FullScreenPlayer(
+                account = null,
                 track = tracks[0].toTrack(), isPlaying = true, isLiked = true, progress = { 82_000L }, queue = tracks.map { it.toTrack() },
                 onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},
                 onTrackSelect = {}, onRemoveFromQueue = {}, onCollapse = {}, onCloseAndClear = {}, onDislikeClick = {},

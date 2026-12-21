@@ -16,8 +16,8 @@ import org.tegro.yamp.domain.queue.TrackRef
 import org.tegro.yamp.presentation.queues.QueueSwitcherRequest
 
 class MediaActionsTest {
-    private val yandexAlbum = MediaTarget(MediaRef(MediaRef.PROVIDER_YANDEX, "album", "1"), "Дикие травы", "Album", null, isArtist = false)
-    private val jellyfinAlbum = MediaTarget(MediaRef("jellyfin@srv", "album", "a1"), "Test", "Album", null, isArtist = false)
+    private val yandexAlbum = MediaTarget(MediaRef(MediaRef.PROVIDER_YANDEX, "album", "1"), "Дикие травы", "Album", null, isArtist = false, account = AccountId.yandex("301"))
+    private val jellyfinAlbum = MediaTarget(MediaRef("jellyfin@srv", "album", "a1"), "Test", "Album", null, isArtist = false, account = AccountId.jellyfin("srv", "u"))
 
     private fun album(id: String, year: Int?, tracks: Int, kind: AlbumKind = AlbumKind.ALBUM) =
         Album(MediaRef(MediaRef.PROVIDER_YANDEX, "album", id), "A$id", emptyList(), null, year, tracks, kind = kind)
@@ -163,13 +163,13 @@ class MediaActionsTest {
     @Test
     fun `the queue picker offers only queues of the album's account (D84)`() {
         val jellyfinTracks = listOf(Track(TrackRef.of("jellyfin@srv", "t1"), "t1", emptyList(), null, null, null, explicit = false))
-        val request = QueueSwitcherRequest.AddTo(jellyfinTracks, "Test")
+        val request = QueueSwitcherRequest.AddTo(jellyfinTracks, "Test", AccountId.jellyfin("srv", "u1"))
         assertTrue(request.fits(AccountId.jellyfin("srv", "u1").value))
         assertFalse(request.fits(AccountId.yandex("1").value))
         assertFalse(request.fits(AccountId.jellyfin("other", "u1").value))
     }
 
-    private val folder = MediaTarget(MediaRef("jellyfin@srv", "folder", "f1"), "Мельница", "Folder", null, isArtist = false)
+    private val folder = MediaTarget(MediaRef("jellyfin@srv", "folder", "f1"), "Мельница", "Folder", null, isArtist = false, account = AccountId.jellyfin("srv", "u"))
 
     @Test
     fun `a folder adds Shuffle after Play now and Pin or Unpin last`() {
@@ -214,7 +214,7 @@ class MediaActionsTest {
 
     @Test
     fun `Add to playlist follows the capability, not the provider`() {
-        val local = MediaTarget(MediaRef("local", "album", "a"), "Album", "Album", null, isArtist = false)
+        val local = MediaTarget(MediaRef("local", "album", "a"), "Album", "Album", null, isArtist = false, account = AccountId.local())
         assertFalse(MediaMenuRow.ADD_TO_PLAYLIST in mediaMenuRows(local, fitsActiveQueue = true, canAddToPlaylist = false))
         assertTrue(MediaMenuRow.ADD_TO_PLAYLIST in mediaMenuRows(local, fitsActiveQueue = true, canAddToPlaylist = true))
         assertFalse(MediaMenuRow.ADD_TO_PLAYLIST in mediaMenuRows(yandexAlbum, fitsActiveQueue = true, canAddToPlaylist = false))
@@ -253,10 +253,9 @@ class MediaActionsTest {
 
     @Test
     fun `This device has no download row, and a playlist has its rows before Rename and Delete`() {
-        val local = MediaTarget(MediaRef("local", "album", "1"), "Local", "Album", null, isArtist = false)
+        val local = MediaTarget(MediaRef("local", "album", "1"), "Local", "Album", null, isArtist = false, account = AccountId.local())
         assertEquals(ItemDownloadMenu.Hidden, itemDownloadMenu(local, AccountId.local(), emptyList()))
         assertEquals(ItemDownloadMenu.Hidden, itemDownloadMenu(yandexAlbum, AccountId.local(), emptyList()))
-        assertEquals(ItemDownloadMenu.Hidden, itemDownloadMenu(yandexAlbum, null, emptyList()))
 
         val playlist = MediaTarget.of(
             org.tegro.yamp.domain.media.Playlist(MediaRef(MediaRef.PROVIDER_YANDEX, "playlist", "k"), "Road", 3, null, false), "Playlist", anna,

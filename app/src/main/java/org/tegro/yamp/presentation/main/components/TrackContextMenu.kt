@@ -97,18 +97,11 @@ sealed interface TrackDownloadMenu {
 
 /** Opens the track menu. MainScreen provides it, so every [TrackItem] shows the "⋮" button. */
 fun interface TrackMenuLauncher {
-    /** [account]: whose the row is ([LocalTrackAccount]); null: none of its own. */
-    fun open(track: Track, playlist: Playlist?, account: org.tegro.yamp.domain.account.AccountId?)
+    /** [account]: whose the row is; every action of the menu goes there (D115). */
+    fun open(track: Track, playlist: Playlist?, account: org.tegro.yamp.domain.account.AccountId)
 }
 
 val LocalTrackMenu = staticCompositionLocalOf<TrackMenuLauncher?> { null }
-
-/**
- * The account the listed tracks belong to (5a-5): a library page's, its playlist's, a History row's. Their menus —
- * the heart, "Add to playlist", the radio picker, "Open album / artist" — act on it. Null (the player's surfaces,
- * Search for Yandex, the context's own lists): the account in context or the queue's, as each action had it.
- */
-val LocalTrackAccount = staticCompositionLocalOf<org.tegro.yamp.domain.account.AccountId?> { null }
 
 /** The playlist whose tracks are listed, so the menu can offer "remove from playlist". */
 val LocalTrackMenuPlaylist = staticCompositionLocalOf<Playlist?> { null }
@@ -152,7 +145,7 @@ fun TrackContextMenu(
     /** The opened playlist's account can remove from it (REMOVE): "Remove from playlist". */
     canRemoveFromPlaylist: Boolean = true,
     /** The track's own account's provider can favourite tracks (5b): the like row. Hidden, not disabled, when it cannot. */
-    canLike: Boolean = LocalTrackHearts.current.canHeart(track, LocalTrackAccount.current),
+    canLike: Boolean,
     /** The track's download rows (5a-6), with what they do. */
     download: TrackDownloadMenu = TrackDownloadMenu.Hidden,
     onDownload: () -> Unit = {},

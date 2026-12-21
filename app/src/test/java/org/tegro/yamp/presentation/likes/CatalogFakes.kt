@@ -18,14 +18,6 @@ internal class RecordingCatalogPlayer(private val played: MutableList<String>) :
     override fun playInAccount(account: AccountId, tracks: List<Track>, startId: String?, source: PlaylistSource) {
         played += "in ${account.value}: ${tracks.joinToString { it.ref.id }} from $startId${label(source)}"
     }
-
-    override fun playTrack(trackId: String, tracks: List<Track>, source: PlaylistSource) {
-        played += "context: ${tracks.joinToString { it.ref.id }} from $trackId${label(source)}"
-    }
-
-    override fun playAllLiked(shuffle: Boolean) {
-        played += "all liked, shuffle $shuffle"
-    }
 }
 
 /** The files on the device and each account's download, set by the test; notes the button and Cancel. */

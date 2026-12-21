@@ -36,6 +36,7 @@ internal fun CarPlayerForTest(
     initialMoreOpen: Boolean = false
 ) = CompositionLocalProvider(LocalCarClock provides { CAR_FIXED_TIME }) {
     FullScreenPlayer(
+        account = null,
         track = track, isPlaying = true, isLiked = true, progress = { 82_000L }, queue = queue,
         onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},
         onTrackSelect = {}, onRemoveFromQueue = {}, onCollapse = {}, onCloseAndClear = {}, onDislikeClick = {},

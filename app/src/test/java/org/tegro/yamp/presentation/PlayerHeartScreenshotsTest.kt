@@ -67,14 +67,16 @@ class PlayerHeartScreenshotsTest {
 
     /** What the app's `ProviderTrackHearts` answers when every provider can favourite tracks (the Yandex rule is not consulted). */
     private val everyProviderHearts = object : TrackHearts {
-        override fun canHeart(track: Track, account: AccountId?) = true
-        override fun canHeartIn(account: AccountId?) = true
+        override fun canHeart(track: Track, account: AccountId) = true
+        override fun canHeartIn(account: AccountId) = true
+        override fun canHeartByRef(track: Track) = true
     }
 
     /** A Jellyfin server older than the favourites API, a provider without favourites: nobody can heart. */
     private val nobodyHearts = object : TrackHearts {
-        override fun canHeart(track: Track, account: AccountId?) = false
-        override fun canHeartIn(account: AccountId?) = false
+        override fun canHeart(track: Track, account: AccountId) = false
+        override fun canHeartIn(account: AccountId) = false
+        override fun canHeartByRef(track: Track) = false
     }
 
     private fun show(hearts: TrackHearts = everyProviderHearts, content: @Composable () -> Unit) {
@@ -124,6 +126,7 @@ class PlayerHeartScreenshotsTest {
 
     @Composable
     private fun Phone(queue: List<Track>, liked: Boolean, likeGestures: Boolean = false, moreOpen: Boolean = false) = FullScreenPlayer(
+        account = null,
         track = queue[0], isPlaying = true, isLiked = liked, progress = { 82_000L }, queue = queue,
         onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},
         onTrackSelect = {}, onRemoveFromQueue = {}, onCollapse = {}, onCloseAndClear = {}, onDislikeClick = {},

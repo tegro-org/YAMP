@@ -19,7 +19,9 @@ val LocalTrackHearts = staticCompositionLocalOf<TrackHearts> { YandexOnlyHearts 
  * before the capability (Yandex tracks only). The running app never uses it.
  */
 internal object YandexOnlyHearts : TrackHearts {
-    override fun canHeart(track: Track, account: AccountId?): Boolean = track.ref.service == Provider.YANDEX
+    override fun canHeart(track: Track, account: AccountId): Boolean = track.ref.service == Provider.YANDEX
 
-    override fun canHeartIn(account: AccountId?): Boolean = account == null || account.provider == Provider.YANDEX
+    override fun canHeartIn(account: AccountId): Boolean = account.provider == Provider.YANDEX
+
+    override fun canHeartByRef(track: Track): Boolean = false
 }

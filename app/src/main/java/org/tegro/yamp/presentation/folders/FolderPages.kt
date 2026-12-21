@@ -351,10 +351,11 @@ private fun LazyListScope.levelItems(
                             Box(Modifier.weight(1f)) {
                                 TrackItem(
                                     track = track,
+                                    account = state.page.account,
                                     isPlaying = isPlaying && track.ref.id == currentTrackId,
                                     isLiked = track.ref.id in likedTrackIds,
                                     onToggleLike = { onToggleLike(track) },
-                                    onClick = { state.page.account?.let { a -> folderActions.onPlayTracks(a, view.tracks, track.ref.id) } },
+                                    onClick = { folderActions.onPlayTracks(state.page.account, view.tracks, track.ref.id) },
                                     showLike = org.tegro.yamp.presentation.main.components.LocalTrackHearts.current.canHeart(track, state.page.account)
                                 )
                             }

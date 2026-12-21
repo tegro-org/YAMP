@@ -69,6 +69,8 @@ import kotlin.math.sin
 @Composable
 fun TrackItem(
     track: Track,
+    /** Whose the row is: its menu and offline mark act there (D115). Null: no signed-in account can take it — no ⋮. */
+    account: org.tegro.yamp.domain.account.AccountId?,
     isPlaying: Boolean,
     isLiked: Boolean = false,
     isDownloaded: Boolean = false,
@@ -84,8 +86,7 @@ fun TrackItem(
 ) {
     val menu = LocalTrackMenu.current
     val menuPlaylist = LocalTrackMenuPlaylist.current
-    val account = LocalTrackAccount.current
-    val openMenu: (() -> Unit)? = menu?.let { { it.open(track, menuPlaylist, account) } }
+    val openMenu: (() -> Unit)? = if (menu == null || account == null) null else ({ menu.open(track, menuPlaylist, account) })
     val context = LocalContext.current
     // A local file on a volume that is not connected (D96): dimmed, its volume named on the second line
     val absent = org.tegro.yamp.presentation.sources.LocalAbsentVolumes.current.let { track.absentVolumeOrNull(it) }

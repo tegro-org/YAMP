@@ -207,6 +207,8 @@ fun FullScreenPlayer(
     onSeekTo: (Long) -> Unit,
     onTrackSelect: (String) -> Unit,
     onRemoveFromQueue: (String) -> Unit,
+    /** The playing entry's account: the queue sheet's rows are marked in it; null when nothing plays under one. */
+    account: org.tegro.yamp.domain.account.AccountId?,
     /** A queue row of a known entry removed (the previous rows: the same track may also be ahead). */
     onRemoveEntry: (Long) -> Unit = {},
     onCollapse: () -> Unit,
@@ -576,6 +578,7 @@ fun FullScreenPlayer(
         }
 
         QueueSheet(
+            playingAccount = account,
             state = sheet,
             split = split,
             isPlaying = isPlaying,

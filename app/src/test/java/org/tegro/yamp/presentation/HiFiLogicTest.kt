@@ -304,7 +304,7 @@ class HiFiLogicTest {
         cursorIndex = cursor
     )
 
-    private fun now(track: TrackDetailsDto?, source: PlaylistSource) = NowPlaying(track?.toTrack(), isPlaying = true, isBuffering = false, source = source, likedTrackIds = emptySet(), account = null)
+    private fun now(track: TrackDetailsDto?, source: PlaylistSource) = NowPlaying(track?.toTrack(), isPlaying = true, isBuffering = false, source = source, account = null, trackLiked = false)
 
     @Test
     fun theFirstTabIsTheWavePageWithoutAnotherActiveQueue() {

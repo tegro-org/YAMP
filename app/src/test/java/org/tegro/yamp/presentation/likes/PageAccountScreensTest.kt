@@ -1,5 +1,8 @@
 package org.tegro.yamp.presentation.likes
 
+import org.tegro.yamp.data.provider.Sourced
+import androidx.compose.ui.test.onAllNodesWithText
+import org.tegro.yamp.presentation.testCatalogActions
 import org.tegro.yamp.presentation.NoDownloadedItems
 import android.app.Application
 import android.content.Context
@@ -23,15 +26,12 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.tegro.yamp.R
-import org.tegro.yamp.data.history.HistoryEntity
-import org.tegro.yamp.data.history.HistoryItem
 import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.media.Album
 import org.tegro.yamp.domain.media.Artist
 import org.tegro.yamp.domain.media.Track
 import org.tegro.yamp.domain.queue.MediaRef
 import org.tegro.yamp.domain.queue.TrackRef
-import org.tegro.yamp.presentation.catalog.CatalogActions
 import org.tegro.yamp.presentation.catalog.CatalogPage
 import org.tegro.yamp.presentation.catalog.CatalogPageScreen
 import org.tegro.yamp.presentation.catalog.CatalogPageState
@@ -40,8 +40,7 @@ import org.tegro.yamp.presentation.history.DaySection
 import org.tegro.yamp.presentation.history.HistoryRow
 import org.tegro.yamp.presentation.history.HistoryScreen
 import org.tegro.yamp.presentation.history.HistoryUiState
-import org.tegro.yamp.presentation.history.historyRowOf
-import org.tegro.yamp.presentation.main.SearchAccounts
+import org.tegro.yamp.presentation.foundBy
 import org.tegro.yamp.presentation.main.SearchScreen
 import org.tegro.yamp.presentation.main.components.LocalTrackMenu
 import org.tegro.yamp.presentation.main.components.TrackMenuLauncher
@@ -83,8 +82,8 @@ class PageAccountScreensTest {
     private val track = song(TrackRef.yandex("5"), "Song")
     private val album = Album(MediaRef(MediaRef.PROVIDER_YANDEX, "album", "5"), "Record", emptyList(), cover = null, year = null, trackCount = 1, tracks = listOf(track))
 
-    private val actions = CatalogActions(
-        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> },
+    private val actions = testCatalogActions(
+        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onPlay = { _, _, _ -> },
         onToggleLike = { t, account -> hearts += t.ref.id to account }
     )
 
@@ -117,25 +116,13 @@ class PageAccountScreensTest {
         assertEquals(listOf(a as AccountId?), menus)
     }
 
-    private fun item(account: String?) = HistoryItem(
-        HistoryEntity(id = 1, ref = track.ref.value, trackId = "5", title = "Song", artist = "Band", startedAt = 0, account = account),
-        track
-    )
-
-    @Test
-    fun aHistoryRowKeepsItsAccountWhileThatIsSignedIn() {
-        assertEquals(b, historyRowOf(item(b.value), setOf(a.value, b.value)).account)
-        assertEquals(null, historyRowOf(item(b.value), setOf(a.value)).account)
-        assertEquals(null, historyRowOf(item(null), setOf(a.value)).account)
-    }
-
     @Test
     fun aHistoryRowsHeartAndMenuAreItsAccounts() {
         val tapped = mutableListOf<AccountId?>()
         val state = HistoryUiState(days = listOf(DaySection(DayKey.Today, listOf(HistoryRow(1, track, null, b)))), loading = false)
         show {
             HistoryScreen(
-                state = state, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(), downloadedTrackIds = emptySet(),
+                state = state, currentTrackId = null, isPlaying = false, downloadedTrackIds = emptySet(),
                 contentBottom = 0.dp, onBack = {}, onOpened = {}, onSelectFilter = {},
                 onTrackClick = { _, account -> tapped += account },
                 onToggleLike = { t, account -> hearts += t.ref.id to account },
@@ -151,6 +138,46 @@ class PageAccountScreensTest {
         assertEquals(listOf(b as AccountId?), tapped)
     }
 
+    /** B7: a list header's "Add to end" shows only when the active queue can take the list; "Add to queue…" stays. */
+    private fun headerMenu(fits: Boolean, content: @Composable (org.tegro.yamp.presentation.catalog.CatalogActions) -> Unit) {
+        val asked = mutableListOf<List<Track>>()
+        compose.mainClock.autoAdvance = true
+        compose.setContent { content(testCatalogActions(fitsActiveQueue = { asked += it; fits })) }
+        compose.onNodeWithContentDescription(context.getString(R.string.cd_playlist_menu)).performClick()
+        compose.waitForIdle()
+        assertEquals(1, compose.onAllNodesWithText(context.getString(R.string.track_menu_add_to_queue)).fetchSemanticsNodes().size)
+        assertEquals(if (fits) 1 else 0, compose.onAllNodesWithText(context.getString(R.string.track_menu_add_to_end)).fetchSemanticsNodes().size)
+        assertEquals(listOf(track), asked.last())
+    }
+
+    private fun albumHeader(fits: Boolean) = headerMenu(fits) { actions ->
+        // No album menu is provided: the header's ⋮ is the plain list menu
+        CatalogPageScreen(CatalogPageState(CatalogPage.Album("5", "Record", b), album = album, isLoading = false), null, false, emptySet(), 0.dp, actions, downloadedItems = NoDownloadedItems, foldedGroups = emptySet())
+    }
+
+    private fun playlistHeader(fits: Boolean) = headerMenu(fits) { actions ->
+        org.tegro.yamp.presentation.main.PlaylistScreen(
+            opened = org.tegro.yamp.presentation.main.OpenedPlaylist(
+                org.tegro.yamp.domain.media.Playlist(MediaRef(MediaRef.PROVIDER_YANDEX, "playlist", "p"), "Road", 1, null, false), listOf(track), isLoading = false
+            ),
+            account = b, fitsActiveQueue = actions.fitsActiveQueue, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(),
+            downloadedTrackIds = emptySet(), contentBottom = 0.dp, onBack = {}, onPlay = {}, onTrackClick = {}, onToggleLike = {},
+            onRetry = {}, onRename = {}, onDelete = {}, onAddToEnd = actions.onAddToEnd
+        )
+    }
+
+    @Test
+    fun anAlbumHeaderHidesAddToEndWhenTheQueueCannotTakeIt() = albumHeader(fits = false)
+
+    @Test
+    fun anAlbumHeaderOffersAddToEndWhenTheQueueTakesIt() = albumHeader(fits = true)
+
+    @Test
+    fun aPlaylistHeaderHidesAddToEndWhenTheQueueCannotTakeIt() = playlistHeader(fits = false)
+
+    @Test
+    fun aPlaylistHeaderOffersAddToEndWhenTheQueueTakesIt() = playlistHeader(fits = true)
+
     @Test
     fun searchResultsOfTwoUsersOnOneServerShowAndCarryTheirAccount() {
         val alex = AccountId.jellyfin("srv", "alex")
@@ -158,43 +185,63 @@ class PageAccountScreensTest {
         val shared = song(TrackRef.of("jellyfin@srv", "t1"), "Shared song")
         val sharedAlbum = Album(MediaRef("jellyfin@srv", "album", "al"), "Shared record", emptyList(), cover = null, year = null, trackCount = 1)
         val sharedArtist = Artist(MediaRef("jellyfin@srv", "artist", "ar"), "Shared band", cover = null)
+        val tapped = mutableListOf<Pair<Int, AccountId>>()
+        // Both users' servers can favourite tracks
+        val everyHeart = object : org.tegro.yamp.data.favourites.TrackHearts {
+            override fun canHeart(track: Track, account: AccountId) = true
+            override fun canHeartIn(account: AccountId) = true
+            override fun canHeartByRef(track: Track) = true
+        }
         show {
+            CompositionLocalProvider(org.tegro.yamp.presentation.main.components.LocalTrackHearts provides everyHeart) {
             SearchScreen(
-                query = "shared", onQueryChange = {}, results = listOf(shared, shared), weeklyHits = emptyList(), trendTracks = emptyList(),
-                isSearching = false, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(),
+                query = "shared", onQueryChange = {}, results = listOf(Sourced(shared, alex), Sourced(shared, sam)),
+                weeklyHits = emptyList(), trendTracks = emptyList(), isSearching = false, currentTrackId = null, isPlaying = false,
+                onResultClick = { _, list, account -> tapped += list.size to account }, onChartClick = { _, _ -> },
+                onToggleLike = { _, account -> hearts += "t1" to account },
                 // The same refs twice: a list keyed by the ref alone would crash here
-                onTrackClick = { _, _, _ -> }, onToggleLike = {},
-                artists = listOf(sharedArtist, sharedArtist), albums = listOf(sharedAlbum, sharedAlbum),
-                accounts = SearchAccounts(listOf(alex, sam), listOf(alex, sam), listOf(alex, sam))
+                artists = listOf(Sourced(sharedArtist, alex), Sourced(sharedArtist, sam)),
+                albums = listOf(Sourced(sharedAlbum, alex), Sourced(sharedAlbum, sam)),
+                onArtistClick = { _, _ -> }, onAlbumClick = { _, _ -> }, likedIdsByAccount = emptyMap()
             )
+            }
         }
         compose.onAllNodesWithContentDescription(context.getString(R.string.cd_track_menu))[1].performClick()
         compose.onAllNodesWithContentDescription(context.getString(R.string.cd_track_menu)).onFirst().performClick()
         compose.waitForIdle()
         assertEquals(listOf(sam as AccountId?, alex as AccountId?), menus)
+        // The second user's row: its heart and its tap are that user's, and it queues that user's results only
+        compose.onAllNodesWithContentDescription(context.getString(R.string.cd_nravitsya))[1].performClick()
+        compose.onAllNodesWithText("Shared song")[1].performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("t1" to sam as AccountId?), hearts)
+        assertEquals(listOf(1 to sam), tapped)
     }
 
     @Test
-    fun aYandexResultOpensItsPageInItsAccountButItsMenuStaysTheContexts() {
+    fun aYandexResultOpensItsPageAndItsMenusInTheAccountThatFoundIt() {
         val artist = Artist(MediaRef(MediaRef.PROVIDER_YANDEX, "artist", "7"), "Found band", cover = null)
         val opened = mutableListOf<AccountId?>()
         show {
             SearchScreen(
-                query = "found", onQueryChange = {}, results = listOf(track), weeklyHits = emptyList(), trendTracks = emptyList(),
-                isSearching = false, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(),
-                onTrackClick = { _, _, _ -> }, onToggleLike = {}, artists = listOf(artist),
-                onArtistClick = { _, account -> opened += account },
-                accounts = SearchAccounts(tracks = listOf(a), artists = listOf(a))
+                query = "found", onQueryChange = {}, results = listOf(track).foundBy(a), weeklyHits = emptyList(), trendTracks = emptyList(),
+                isSearching = false, currentTrackId = null, isPlaying = false,
+                onResultClick = { _, _, _ -> }, onChartClick = { _, _ -> }, onToggleLike = { _, account -> hearts += "5" to account },
+                artists = listOf(artist).foundBy(a),
+                onArtistClick = { _, account -> opened += account }, onAlbumClick = { _, _ -> },
+                likedIdsByAccount = emptyMap()
             )
         }
         // The best result's card is the artist: its click, then its long press
         val card = compose.onAllNodes(androidx.compose.ui.test.hasText("Found band") and androidx.compose.ui.test.hasClickAction()).onFirst()
         card.performClick()
         card.performSemanticsAction(SemanticsActions.OnLongClick)
+        heart()
         trackMenu()
         compose.waitForIdle()
         assertEquals(listOf(a as AccountId?), opened)
-        assertEquals(null, held.single().account)
-        assertEquals(listOf(null as AccountId?), menus)
+        assertEquals(a, held.single().account)
+        assertEquals(listOf("5" to a as AccountId?), hearts)
+        assertEquals(listOf(a as AccountId?), menus)
     }
 }

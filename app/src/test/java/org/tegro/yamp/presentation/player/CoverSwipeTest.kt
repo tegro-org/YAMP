@@ -59,6 +59,7 @@ class CoverSwipeTest {
         compose.setContent {
             YandexMusicTheme {
                 FullScreenPlayer(
+                    account = null,
                     track = tracks[0], isPlaying = false, isLiked = false, progress = { 82_000L }, queue = tracks,
                     onPlayPauseClick = {}, onToggleLike = {}, onNextClick = { nexts++ }, onPrevClick = { prevs++ },
                     onSeekTo = {}, onTrackSelect = {}, onRemoveFromQueue = {}, onCollapse = {}, onCloseAndClear = {},

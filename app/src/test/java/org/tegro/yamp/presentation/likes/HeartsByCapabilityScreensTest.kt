@@ -1,5 +1,6 @@
 package org.tegro.yamp.presentation.likes
 
+import org.tegro.yamp.presentation.testCatalogActions
 import org.tegro.yamp.presentation.NoDownloadedItems
 import android.app.Application
 import android.content.Context
@@ -26,7 +27,6 @@ import org.tegro.yamp.domain.media.Album
 import org.tegro.yamp.domain.media.Track
 import org.tegro.yamp.domain.queue.MediaRef
 import org.tegro.yamp.domain.queue.TrackRef
-import org.tegro.yamp.presentation.catalog.CatalogActions
 import org.tegro.yamp.presentation.catalog.CatalogPage
 import org.tegro.yamp.presentation.catalog.CatalogPageScreen
 import org.tegro.yamp.presentation.catalog.CatalogPageState
@@ -38,7 +38,7 @@ import org.tegro.yamp.presentation.history.HistoryUiState
 import org.tegro.yamp.presentation.main.HomeJellyfinActions
 import org.tegro.yamp.presentation.main.HomeJellyfinGroup
 import org.tegro.yamp.presentation.main.HomeJellyfinGroupView
-import org.tegro.yamp.presentation.main.SearchAccounts
+import org.tegro.yamp.presentation.foundBy
 import org.tegro.yamp.presentation.main.SearchScreen
 import org.tegro.yamp.presentation.main.components.LocalTrackHearts
 import org.tegro.yamp.presentation.main.components.TrackContextMenu
@@ -64,19 +64,20 @@ class HeartsByCapabilityScreensTest {
     private val yandexSong = song(TrackRef.yandex("5"), "Yandex song")
     private val jellyfinSong = song(TrackRef.of("jellyfin@srv", "t1"), "Jellyfin song")
 
-    /** What the providers say: [accounts] can heart tracks; a track is asked as its [owner] names it. */
-    private class Says(private val accounts: Set<AccountId>, private val owner: (Track, AccountId?) -> AccountId?) : TrackHearts {
-        override fun canHeart(track: Track, account: AccountId?) = owner(track, account) in accounts
-        override fun canHeartIn(account: AccountId?) = account in accounts
+    /** What the providers say: [accounts] can heart tracks; a ref without one is [named]'s. */
+    private class Says(private val accounts: Set<AccountId>, private val named: (Track) -> AccountId) : TrackHearts {
+        override fun canHeart(track: Track, account: AccountId) = account in accounts
+        override fun canHeartIn(account: AccountId) = account in accounts
+        override fun canHeartByRef(track: Track) = named(track) in accounts
     }
 
-    private fun says(accounts: Set<AccountId> = emptySet()) = Says(accounts) { track, given ->
-        given ?: if (track.ref.provider.startsWith("jellyfin")) jellyfin else yandex
+    private fun says(accounts: Set<AccountId> = emptySet()) = Says(accounts) { track ->
+        if (track.ref.provider.startsWith("jellyfin")) jellyfin else yandex
     }
 
     private val hearts = mutableListOf<Pair<String, AccountId?>>()
-    private val actions = CatalogActions(
-        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> },
+    private val actions = testCatalogActions(
+        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onPlay = { _, _, _ -> },
         onToggleLike = { t, account -> hearts += t.ref.id to account }
     )
 
@@ -87,40 +88,40 @@ class HeartsByCapabilityScreensTest {
 
     private fun heartCount() = compose.onAllNodesWithContentDescription(context.getString(R.string.cd_nravitsya)).fetchSemanticsNodes().size
 
-    private fun search(results: List<Track>, accounts: SearchAccounts, liked: Map<String, Set<String>> = emptyMap(), onLike: (Track) -> Unit = {}) = @Composable {
+    private fun search(results: List<Track>, account: AccountId, onLike: (Track, AccountId) -> Unit = { _, _ -> }) = @Composable {
         SearchScreen(
-            query = "song", onQueryChange = {}, results = results, weeklyHits = emptyList(), trendTracks = emptyList(),
-            isSearching = false, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(),
-            onTrackClick = { _, _, _ -> }, onToggleLike = onLike, accounts = accounts, likedIdsByAccount = liked
+            query = "song", onQueryChange = {}, results = results.foundBy(account), weeklyHits = emptyList(), trendTracks = emptyList(),
+            isSearching = false, currentTrackId = null, isPlaying = false,
+            onResultClick = { _, _, _ -> }, onChartClick = { _, _ -> }, onToggleLike = onLike,
+            onArtistClick = { _, _ -> }, onAlbumClick = { _, _ -> }, likedIdsByAccount = emptyMap()
         )
     }
 
     @Test
     fun aJellyfinSearchResultGetsAHeartWhenItsProviderSaysSoAndNoneWhenItDoesNot() {
-        val accounts = SearchAccounts(tracks = listOf(jellyfin))
-        show(says(setOf(jellyfin)), search(listOf(jellyfinSong), accounts))
+        show(says(setOf(jellyfin)), search(listOf(jellyfinSong), jellyfin))
         assertEquals(1, heartCount())
     }
 
     @Test
     fun aJellyfinSearchResultWithoutTrackFavouritesHasNoHeart() {
-        show(says(), search(listOf(jellyfinSong), SearchAccounts(tracks = listOf(jellyfin))))
+        show(says(), search(listOf(jellyfinSong), jellyfin))
         assertEquals(0, heartCount())
     }
 
     @Test
-    fun aYandexSearchResultStillActsOnTheContextAndGoesOutWithoutAnAccount() {
-        val tapped = mutableListOf<Track>()
-        show(says(setOf(yandex)), search(listOf(yandexSong), SearchAccounts(tracks = listOf(yandex)), onLike = { tapped += it }))
+    fun aYandexSearchResultCarriesTheAccountThatFoundIt() {
+        val tapped = mutableListOf<Pair<Track, AccountId>>()
+        show(says(setOf(yandex)), search(listOf(yandexSong), yandex, onLike = { t, a -> tapped += t to a }))
         assertEquals(1, heartCount())
         compose.onAllNodesWithContentDescription(context.getString(R.string.cd_nravitsya)).onFirst().performClick()
-        assertEquals(listOf(yandexSong), tapped)
+        assertEquals(listOf(yandexSong to yandex), tapped)
     }
 
     private fun history() = @Composable {
         val state = HistoryUiState(days = listOf(DaySection(DayKey.Today, listOf(HistoryRow(1, jellyfinSong, null, jellyfin)))), loading = false)
         HistoryScreen(
-            state = state, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(), downloadedTrackIds = emptySet(),
+            state = state, currentTrackId = null, isPlaying = false, likedIdsByAccount = emptyMap(), downloadedTrackIds = emptySet(),
             contentBottom = 0.dp, onBack = {}, onOpened = {}, onSelectFilter = {}, onTrackClick = { _, _ -> },
             onToggleLike = { t, account -> hearts += t.ref.id to account }, onClear = {}
         )
@@ -175,12 +176,11 @@ class HeartsByCapabilityScreensTest {
     @Test
     fun theTrackMenusLikeRowIsThereWhenItsAccountCanLike() {
         show(says(setOf(jellyfin))) {
-            CompositionLocalProvider(org.tegro.yamp.presentation.main.components.LocalTrackAccount provides jellyfin) {
-                TrackContextMenu(
-                    track = jellyfinSong, inPlaylist = null, playlists = emptyList(), isLiked = false, startWithPlaylists = false,
-                    onDismiss = {}, onPlayNext = {}, onToggleLike = {}, onAddTo = {}, onCreatePlaylist = {}, onRemoveFromPlaylist = {}
-                )
-            }
+            TrackContextMenu(
+                track = jellyfinSong, inPlaylist = null, playlists = emptyList(), isLiked = false, startWithPlaylists = false,
+                canLike = org.tegro.yamp.presentation.main.components.LocalTrackHearts.current.canHeart(jellyfinSong, jellyfin),
+                onDismiss = {}, onPlayNext = {}, onToggleLike = {}, onAddTo = {}, onCreatePlaylist = {}, onRemoveFromPlaylist = {}
+            )
         }
         compose.waitForIdle()
         assertEquals("another provider's track says favourites, not Liked (5b)", 1, compose.onAllNodesWithText(context.getString(R.string.fav_add)).fetchSemanticsNodes().size)
@@ -192,6 +192,7 @@ class HeartsByCapabilityScreensTest {
         show(says(setOf(yandex))) {
             TrackContextMenu(
                 track = yandexSong, inPlaylist = null, playlists = emptyList(), isLiked = false, startWithPlaylists = false,
+                canLike = org.tegro.yamp.presentation.main.components.LocalTrackHearts.current.canHeart(yandexSong, yandex),
                 onDismiss = {}, onPlayNext = {}, onToggleLike = {}, onAddTo = {}, onCreatePlaylist = {}, onRemoveFromPlaylist = {}
             )
         }
@@ -205,6 +206,7 @@ class HeartsByCapabilityScreensTest {
         show(says()) {
             TrackContextMenu(
                 track = yandexSong, inPlaylist = null, playlists = emptyList(), isLiked = false, startWithPlaylists = false,
+                canLike = org.tegro.yamp.presentation.main.components.LocalTrackHearts.current.canHeart(yandexSong, yandex),
                 onDismiss = {}, onPlayNext = {}, onToggleLike = {}, onAddTo = {}, onCreatePlaylist = {}, onRemoveFromPlaylist = {}
             )
         }

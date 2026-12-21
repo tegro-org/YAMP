@@ -45,15 +45,12 @@ import org.tegro.yamp.domain.queue.fitsQueueOf
 import org.tegro.yamp.presentation.common.id
 import javax.inject.Inject
 
-/** Which accounts are signed in and which is the context: all the playlist screens need to know about accounts. */
+/** Which accounts are signed in, and whose list is the published one: all the playlist screens need to know about accounts. */
 internal interface PlaylistAccounts {
     /** [account]'s provider; null when it is not signed in. */
     fun provider(account: AccountId): MusicProvider?
 
-    /** Every signed-in account's provider, in the stable provider order. */
-    fun signedIn(): List<MusicProvider>
-
-    /** The account context (the Yandex one the library page shows); may name no signed-in account. */
+    /** The account context (the Yandex one whose list is published, read and cached); may name no signed-in account. */
     fun context(): AccountId
 }
 
@@ -62,7 +59,6 @@ private class RegistryAccounts(
     private val repository: YandexPlaylists
 ) : PlaylistAccounts {
     override fun provider(account: AccountId): MusicProvider? = registry.provider(account)
-    override fun signedIn(): List<MusicProvider> = registry.all() + registry.others()
     override fun context(): AccountId = repository.contextAccount()
 }
 
@@ -78,8 +74,8 @@ sealed interface SaveAsPlaylistResult {
 /**
  * The playlists of every account: the opened one, and every edit (create, rename, delete, add, remove, move, make
  * public) through the account's [PlaylistEdit] capability (docs/playlist-editing.md) — nothing here knows which
- * provider an account is. An edit names its account; a caller that does not know it passes a preferred one or none
- * and [accountFor] decides. The context Yandex account keeps its revision-based reload and offline cache (via
+ * provider an account is. Every call names its account, the surface's (D115); nothing here picks one. The context
+ * Yandex account keeps its revision-based reload and offline cache (via
  * [YandexPlaylists]); every other account is read through its provider and reloads on its `changes` signal. Playing
  * the opened playlist is the catalog page's (5a-5).
  */
@@ -107,57 +103,34 @@ class PlaylistsViewModel internal constructor(
 
     // region Accounts
 
-    /**
-     * The account an action on [ref] (a track, album, artist or playlist; null: none yet) goes to: [preferred] (the
-     * page or queue it was opened from) when it is signed in and [ref] fits it ([fitsQueueOf]), else the context
-     * account, else the first signed-in account that fits. Null when none does.
-     */
-    fun accountFor(ref: MediaRef?, preferred: AccountId? = null): AccountId? {
-        fun usable(account: AccountId?) =
-            account != null && accounts.provider(account) != null && (ref == null || ref.fitsQueueOf(account))
-        return preferred?.takeIf(::usable)
-            ?: accounts.context().takeIf(::usable)
-            ?: accounts.signedIn().map { it.account }.firstOrNull(::usable)
-    }
-
     /** What [account] can do with playlists; empty when it is unknown or read-only. */
-    fun supports(account: AccountId?): Set<PlaylistOp> =
-        account?.let(accounts::provider)?.playlistEdit?.supports.orEmpty()
+    fun supports(account: AccountId): Set<PlaylistOp> = accounts.provider(account)?.playlistEdit?.supports.orEmpty()
 
     /** Why [account]'s playlist editing is off (an old server, no Plus), when the capability says; null otherwise. */
-    fun unavailableReason(account: AccountId?): PlaylistUnavailableReason? =
-        account?.let(accounts::provider)?.playlistEdit?.unavailableReason
-
-    /** The account context (the Yandex one the library page shows). */
-    fun contextAccount(): AccountId = accounts.context()
+    fun unavailableReason(account: AccountId): PlaylistUnavailableReason? = accounts.provider(account)?.playlistEdit?.unavailableReason
 
     /**
      * What the account can do with [playlist]: [supports], or nothing for a playlist the account cannot edit (another user's, which it
      * only liked: no rename, delete, reorder, add or remove).
      */
-    fun supportsOf(account: AccountId?, playlist: MediaRef?): Set<PlaylistOp> =
-        if (playlist != null && !canEdit(account, playlist)) emptySet() else supports(account)
+    fun supportsOf(account: AccountId, playlist: MediaRef): Set<PlaylistOp> =
+        if (!canEdit(account, playlist)) emptySet() else supports(account)
 
     /** Whether [playlist] is [account]'s to edit ([PlaylistEdit.canEdit]); true when the account is unknown. */
-    fun canEdit(account: AccountId?, playlist: MediaRef): Boolean =
-        account?.let(accounts::provider)?.playlistEdit?.canEdit(playlist) ?: true
+    fun canEdit(account: AccountId, playlist: MediaRef): Boolean = accounts.provider(account)?.playlistEdit?.canEdit(playlist) ?: true
 
-    /** What the account of [playlist] (the opened one's own account when it is open, else the context's) supports. */
-    fun supportsFor(playlist: Playlist?): Set<PlaylistOp> =
-        supportsOf(playlist?.let { accountOf(it, null) ?: accountFor(it.ref) } ?: accounts.context(), playlist?.ref)
+    /** True when [account] can take [track] into one of its playlists. */
+    fun canAddToPlaylist(track: Track, account: AccountId): Boolean =
+        can(PlaylistOp.ADD, MediaRef.parse(track.ref.value), account)
 
-    /** True when [track]'s account can take it into a playlist. */
-    fun canAddToPlaylist(track: Track, preferred: AccountId? = null): Boolean =
-        can(PlaylistOp.ADD, MediaRef.parse(track.ref.value), preferred)
+    /** True when [account] can take [ref]'s (an album's, an artist's) tracks into a playlist. */
+    fun canAddToPlaylist(ref: MediaRef?, account: AccountId): Boolean = can(PlaylistOp.ADD, ref, account)
 
-    /** True when [ref]'s (an album's, an artist's) account can take tracks into a playlist. */
-    fun canAddToPlaylist(ref: MediaRef?, preferred: AccountId? = null): Boolean = can(PlaylistOp.ADD, ref, preferred)
+    /** True when [account] can create a playlist for [ref]'s (a track, an album): the picker's "New playlist" row. */
+    fun canCreatePlaylist(ref: MediaRef?, account: AccountId): Boolean = can(PlaylistOp.CREATE, ref, account)
 
-    /** True when [ref]'s (a track's, an album's) account can create a playlist: the picker's "New playlist" row. */
-    fun canCreatePlaylist(ref: MediaRef?, preferred: AccountId? = null): Boolean = can(PlaylistOp.CREATE, ref, preferred)
-
-    private fun can(op: PlaylistOp, ref: MediaRef?, preferred: AccountId?): Boolean =
-        ref != null && op in supports(accountFor(ref, preferred))
+    private fun can(op: PlaylistOp, ref: MediaRef?, account: AccountId): Boolean =
+        ref != null && ref.fitsQueueOf(account) && op in supports(account)
 
     /** [account]'s change signal (ticks after a successful write); pages and pickers reload on it. */
     fun changesOf(account: AccountId): Flow<Int> = accounts.provider(account)?.changes ?: emptyFlow()
@@ -199,14 +172,14 @@ class PlaylistsViewModel internal constructor(
         }.launchIn(viewModelScope)
     }
 
-    /** Opens [playlist] of [account] (null: the one [accountFor] finds). */
-    fun open(playlist: Playlist, account: AccountId? = null) {
-        val owner = accountFor(playlist.ref, account) ?: return
-        openedAccount = owner
-        if (isContextYandex(owner)) {
+    /** Opens [playlist] of [account]. */
+    fun open(playlist: Playlist, account: AccountId) {
+        if (accounts.provider(account) == null || !playlist.ref.fitsQueueOf(account)) return
+        openedAccount = account
+        if (isContextYandex(account)) {
             repository.entry(playlist.ref)?.let { openEntry(it); return }
         }
-        openRemote(playlist, owner)
+        openRemote(playlist, account)
     }
 
     /** @param keepShownTracks reload in place (after an edit) instead of showing the spinner. */
@@ -307,17 +280,15 @@ class PlaylistsViewModel internal constructor(
     val pickerPlaylists: StateFlow<List<Playlist>?> = _pickerPlaylists.asStateFlow()
     private var pickerJob: Job? = null
 
-    /** Loads the picker's list for [track]'s account ([preferred]: the page or queue it was opened from). */
-    fun loadPickerFor(track: Track, preferred: AccountId? = null) =
-        loadPickerFor(MediaRef.parse(track.ref.value), preferred)
+    /** Loads the picker's list for [track] in [account], the surface's it was opened from. */
+    fun loadPickerFor(track: Track, account: AccountId) = loadPickerFor(MediaRef.parse(track.ref.value), account)
 
-    /** Loads the picker's list for the account of [ref] (a track, album or artist), and keeps it current. */
-    fun loadPickerFor(ref: MediaRef?, preferred: AccountId? = null) {
+    /** Loads [account]'s playlists for the picker of [ref] (a track, album or artist), and keeps them current. */
+    fun loadPickerFor(ref: MediaRef?, account: AccountId) {
         pickerJob?.cancel()
-        val account = accountFor(ref, preferred)
-        val provider = account?.let(accounts::provider)
+        val provider = accounts.provider(account)?.takeIf { ref == null || ref.fitsQueueOf(account) }
         // The context list is already here: no empty picker while it loads
-        _pickerPlaylists.value = if (account != null && isContextYandex(account)) repository.currentEntries().map { it.playlist } else null
+        _pickerPlaylists.value = if (provider != null && isContextYandex(account)) repository.currentEntries().map { it.playlist } else null
         val library = provider?.library
         if (provider == null || library == null) {
             _pickerPlaylists.value = emptyList()
@@ -339,20 +310,15 @@ class PlaylistsViewModel internal constructor(
 
     private class Target(val account: AccountId, val editor: PlaylistEdit)
 
-    private fun target(ref: MediaRef?, preferred: AccountId?): Target? {
-        val account = accountFor(ref, preferred)
-        val editor = account?.let(accounts::provider)?.playlistEdit
-        if (account == null || editor == null) {
-            Log.w(TAG, "No playlist editor for $ref (preferred $preferred)")
+    private fun target(ref: MediaRef?, account: AccountId): Target? {
+        val editor = accounts.provider(account)?.takeIf { ref == null || ref.fitsQueueOf(account) }?.playlistEdit
+        if (editor == null) {
+            Log.w(TAG, "No playlist editor for $ref")
             _messages.tryEmit(resources.getString(R.string.playlist_msg_failed))
             return null
         }
         return Target(account, editor)
     }
-
-    /** [account], else the opened playlist's own account when [playlist] is the one open. */
-    private fun accountOf(playlist: Playlist, account: AccountId?): AccountId? =
-        account ?: openedAccount?.takeIf { _opened.value?.playlist?.ref == playlist.ref }
 
     /**
      * The value of a successful call; a failure is said to the user by its kind ([playlistErrorMessage]) and, for an
@@ -369,11 +335,11 @@ class PlaylistsViewModel internal constructor(
     }
 
     /** Creates a playlist; with [thenAdd] the track goes straight into it. */
-    fun create(title: String, thenAdd: Track? = null, account: AccountId? = null) =
+    fun create(title: String, account: AccountId, thenAdd: Track? = null) =
         createWith(title, listOfNotNull(thenAdd), account)
 
     /** A new playlist holding [tracks] (only those of the account's provider go in), private on every provider. */
-    fun createWith(title: String, tracks: List<Track>, account: AccountId? = null) = launchEdit {
+    fun createWith(title: String, tracks: List<Track>, account: AccountId) = launchEdit {
         val target = target(tracks.firstOrNull()?.let { MediaRef.parse(it.ref.value) }, account) ?: return@launchEdit
         val created = target.editor.create(title, tracks).orSay() ?: return@launchEdit
         val shownTitle = created.title.ifEmpty { title }
@@ -408,29 +374,29 @@ class PlaylistsViewModel internal constructor(
         }
     }
 
-    fun rename(playlist: Playlist, title: String, account: AccountId? = null) = launchEdit {
-        val target = target(playlist.ref, accountOf(playlist, account)) ?: return@launchEdit
+    fun rename(playlist: Playlist, title: String, account: AccountId) = launchEdit {
+        val target = target(playlist.ref, account) ?: return@launchEdit
         target.editor.rename(playlist.ref, title).orSay(playlist) ?: return@launchEdit
         say(R.string.playlist_msg_renamed, title.trim())
     }
 
-    fun delete(playlist: Playlist, account: AccountId? = null) = launchEdit {
-        val target = target(playlist.ref, accountOf(playlist, account)) ?: return@launchEdit
+    fun delete(playlist: Playlist, account: AccountId) = launchEdit {
+        val target = target(playlist.ref, account) ?: return@launchEdit
         target.editor.delete(playlist.ref).orSay(playlist) ?: return@launchEdit
         if (_opened.value?.playlist?.ref == playlist.ref) close()
         say(R.string.playlist_msg_deleted, playlist.title)
     }
 
-    fun setPublic(playlist: Playlist, public: Boolean, account: AccountId? = null) = launchEdit {
-        val target = target(playlist.ref, accountOf(playlist, account)) ?: return@launchEdit
+    fun setPublic(playlist: Playlist, public: Boolean, account: AccountId) = launchEdit {
+        val target = target(playlist.ref, account) ?: return@launchEdit
         target.editor.setPublic(playlist.ref, public).orSay(playlist) ?: return@launchEdit
         say(if (public) R.string.playlist_msg_public else R.string.playlist_msg_private, playlist.title)
     }
 
-    /** Adds [tracks] (one track, an album, an artist's selection) to [playlist] of [account] (null: found from the playlist). */
-    fun addTracks(playlist: Playlist, tracks: List<Track>, account: AccountId? = null) = launchEdit {
+    /** Adds [tracks] (one track, an album, an artist's selection) to [playlist] of [account]. */
+    fun addTracks(playlist: Playlist, tracks: List<Track>, account: AccountId) = launchEdit {
         if (tracks.isEmpty()) return@launchEdit
-        val target = target(playlist.ref, accountOf(playlist, account)) ?: return@launchEdit
+        val target = target(playlist.ref, account) ?: return@launchEdit
         val added = target.editor.add(playlist.ref, tracks).orSay() ?: return@launchEdit
         when {
             added == 0 -> say(R.string.playlist_msg_already, playlist.title)
@@ -443,8 +409,8 @@ class PlaylistsViewModel internal constructor(
      * Removes [trackId] from [playlist]: the entry at [index] (the row's position in the shown list) or, without
      * one, every entry of that track.
      */
-    fun removeTrack(playlist: Playlist, trackId: String, index: Int? = null, account: AccountId? = null) = launchEdit {
-        val target = target(playlist.ref, accountOf(playlist, account)) ?: return@launchEdit
+    fun removeTrack(playlist: Playlist, trackId: String, account: AccountId, index: Int? = null) = launchEdit {
+        val target = target(playlist.ref, account) ?: return@launchEdit
         val shown = shownTracks(playlist, target) ?: return@launchEdit
         val at = (index?.let(::listOf) ?: shown.indices.toList())
             .filter { shown.getOrNull(it)?.id == trackId }
@@ -465,10 +431,10 @@ class PlaylistsViewModel internal constructor(
      * Saves a new track order of the opened [playlist] as the fewest moves ([planMoves]); when the playlist changed
      * elsewhere meanwhile, says so and reloads it instead.
      */
-    fun reorder(playlist: Playlist, shownOrder: List<String>, newOrder: List<String>, account: AccountId? = null) {
+    fun reorder(playlist: Playlist, shownOrder: List<String>, newOrder: List<String>, account: AccountId) {
         if (shownOrder == newOrder) return
         launchEdit {
-            val target = target(playlist.ref, accountOf(playlist, account)) ?: return@launchEdit
+            val target = target(playlist.ref, account) ?: return@launchEdit
             val shown = _opened.value?.takeIf { it.playlist.ref == playlist.ref }?.tracks.orEmpty()
             val moves = planMoves(shownOrder, newOrder)
             if (moves == null || shown.map { it.id } != shownOrder) {

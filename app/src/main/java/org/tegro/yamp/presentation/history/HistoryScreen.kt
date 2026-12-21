@@ -24,7 +24,6 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,7 +53,6 @@ import org.tegro.yamp.presentation.hifi.HiFiSectionHeader
 import org.tegro.yamp.presentation.hifi.HiFiSkeletonRows
 import org.tegro.yamp.presentation.hifi.HiFiType
 import org.tegro.yamp.presentation.hifi.HiFiWellButton
-import org.tegro.yamp.presentation.main.components.LocalTrackAccount
 import org.tegro.yamp.presentation.main.components.TrackItem
 import java.time.format.DateTimeFormatter
 
@@ -68,19 +66,17 @@ fun HistoryScreen(
     state: HistoryUiState,
     currentTrackId: String?,
     isPlaying: Boolean,
-    /** The context account's liked ids: for a row without an account of its own. */
-    likedTrackIds: Set<String>,
     downloadedTrackIds: Set<String>,
     contentBottom: Dp,
     onBack: () -> Unit,
     onOpened: () -> Unit,
     onSelectFilter: (Long?) -> Unit,
-    onTrackClick: (Track, AccountId?) -> Unit,
-    onToggleLike: (Track, AccountId?) -> Unit,
+    onTrackClick: (Track, AccountId) -> Unit,
+    onToggleLike: (Track, AccountId) -> Unit,
     onClear: () -> Unit,
-    modifier: Modifier = Modifier,
     /** Each account's liked ids by key: a row's heart is its account's (5a-5). */
-    likedIdsByAccount: Map<String, Set<String>> = emptyMap()
+    likedIdsByAccount: Map<String, Set<String>>,
+    modifier: Modifier = Modifier
 ) {
     LaunchedEffect(Unit) { onOpened() }
     val isLandscape = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
@@ -130,11 +126,8 @@ fun HistoryScreen(
                     HiFiSectionHeader(dayLabel(section.day), Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 6.dp))
                 }
                 rows(section, isLandscape) { row ->
-                    val liked = org.tegro.yamp.presentation.main.likedIdsIn(row.account, likedIdsByAccount, likedTrackIds)
-                    // The row's menu acts on the account it played under
-                    CompositionLocalProvider(LocalTrackAccount provides row.account) {
-                        HistoryTrack(row, currentTrackId, isPlaying, liked, downloadedTrackIds, allQueues, onToggleLike, onTrackClick)
-                    }
+                    val liked = row.account?.let { org.tegro.yamp.presentation.main.likedIdsIn(it, likedIdsByAccount) }.orEmpty()
+                    HistoryTrack(row, currentTrackId, isPlaying, liked, downloadedTrackIds, allQueues, onToggleLike, onTrackClick)
                 }
             }
         }
@@ -175,22 +168,23 @@ private fun HistoryTrack(
     likedTrackIds: Set<String>,
     downloadedTrackIds: Set<String>,
     showQueue: Boolean,
-    onToggleLike: (Track, AccountId?) -> Unit,
-    onTrackClick: (Track, AccountId?) -> Unit
+    onToggleLike: (Track, AccountId) -> Unit,
+    onTrackClick: (Track, AccountId) -> Unit
 ) {
     val track = row.track
     val artist = track.artists.joinToString { it.name }.ifEmpty { stringResource(R.string.player_unknown_artist) }
     TrackItem(
         track = track,
+        account = row.account,
         isPlaying = isPlaying && track.id == currentTrackId,
         isLiked = track.id in likedTrackIds,
         isDownloaded = track.id in downloadedTrackIds,
         // In "All" every row says where it played
         subtitle = if (showQueue && !row.queueName.isNullOrBlank()) "$artist · ${row.queueName}" else null,
-        onToggleLike = { onToggleLike(track, row.account) },
-        onClick = { onTrackClick(track, row.account) },
-        // The heart of the account the row played under (5b): its provider's favourites decide
-        showLike = org.tegro.yamp.presentation.main.components.LocalTrackHearts.current.canHeart(track, row.account)
+        onToggleLike = { row.account?.let { onToggleLike(track, it) } },
+        onClick = { row.account?.let { onTrackClick(track, it) } },
+        // The heart of the row's account (5b): its provider's favourites decide
+        showLike = row.account?.let { org.tegro.yamp.presentation.main.components.LocalTrackHearts.current.canHeart(track, it) } == true
     )
 }
 

@@ -35,11 +35,8 @@ class SearchViewModel @Inject constructor(
     val query: StateFlow<String> = _query.asStateFlow()
 
     private val _found = MutableStateFlow(ComposedSearch())
-    /** Artists and albums matching the query (tracks are in [results]). */
+    /** What matches the query, each item with the account that found it (D115). */
     val found: StateFlow<ComposedSearch> = _found.asStateFlow()
-
-    private val _results = MutableStateFlow<List<Track>>(emptyList())
-    val results: StateFlow<List<Track>> = _results.asStateFlow()
 
     private val _isSearching = MutableStateFlow(false)
     val isSearching: StateFlow<Boolean> = _isSearching.asStateFlow()
@@ -68,10 +65,7 @@ class SearchViewModel @Inject constructor(
                     delay(300L) // typing pause
                     _isSearching.value = true
                     when (val found = composition.search(trimmed)) {
-                        is Outcome.Ok -> {
-                            _found.value = found.value
-                            _results.value = found.value.tracks.map { it.item }
-                        }
+                        is Outcome.Ok -> _found.value = found.value
                         is Outcome.Err -> Log.e("SearchViewModel", "Search error: ${found.error}")
                     }
                 } catch (e: CancellationException) {
@@ -84,7 +78,6 @@ class SearchViewModel @Inject constructor(
             }
         } else {
             _found.value = ComposedSearch()
-            _results.value = emptyList()
             _isSearching.value = false
         }
     }

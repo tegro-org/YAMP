@@ -169,7 +169,7 @@ class OnePageViewModelsTest {
     // region Row 4: what plays, and its label
 
     @Test
-    fun theContextsLikedPagePlaysAsItsOwnPageDid() = runBlocking {
+    fun theContextsLikedPagePlaysInItsAccountsQueueLikeAnyOther() = runBlocking {
         f.liked[f.a.uid] = listOf("1", "4")
         f.synced()
         val vm = catalog()
@@ -177,10 +177,15 @@ class OnePageViewModelsTest {
         val tracks = vm.top().tracks!!
 
         vm.play(tracks)
-        vm.play(tracks, shuffle = true)
         vm.play(tracks, "4")
+        vm.play(tracks, shuffle = true)
 
-        assertEquals(listOf("all liked, shuffle false", "all liked, shuffle true", "context: 1, 4 from 4 · LIBRARY"), played.toList())
+        assertEquals(
+            listOf("in ${f.idA.value}: 1, 4 from 1 · LIBRARY", "in ${f.idA.value}: 1, 4 from 4 · LIBRARY"),
+            played.take(2)
+        )
+        // Shuffle plays what the page shows, from the first of the new order
+        assertTrue(played[2], played[2] in listOf("in ${f.idA.value}: 1, 4 from 1 · LIBRARY", "in ${f.idA.value}: 4, 1 from 4 · LIBRARY"))
     }
 
     @Test
@@ -217,8 +222,8 @@ class OnePageViewModelsTest {
 
         assertEquals(
             listOf(
-                "context: 1, 4, 5 from 4 · LIBRARY",
-                "context: 4 from 4 · LIBRARY",
+                "in ${f.idA.value}: 1, 4, 5 from 4 · LIBRARY",
+                "in ${f.idA.value}: 4 from 4 · LIBRARY",
                 "in ${f.idB.value}: 2, 6 from 6 · LIBRARY",
                 "in ${f.idB.value}: 6 from 6 · LIBRARY"
             ),
@@ -241,7 +246,7 @@ class OnePageViewModelsTest {
 
         assertEquals(
             listOf(
-                "context: 7 from 7 · LIBRARY",
+                "in ${f.idA.value}: 7 from 7 · LIBRARY",
                 "in ${f.idB.value}: 8 from 8 · LIBRARY",
                 // Not the library's label: as Jellyfin lists always did
                 "in ${f.sam.id.value}: 9 from 9"
@@ -469,7 +474,6 @@ class OnePageViewModelsTest {
         context.resources, YandexPlaylists(f.playlists),
         object : PlaylistAccounts {
             override fun provider(account: AccountId) = f.registry.provider(account)
-            override fun signedIn() = f.registry.all()
             override fun context() = f.playlists.contextAccount()
         }
     )
@@ -541,7 +545,7 @@ class OnePageViewModelsTest {
             vm.playSection(listOf(track("6"), track("7")), "7")
             vm.playSection(listOf(track("6"), track("7")), null, shuffle = false)
 
-            val where = if (account == f.accountContext.current()) "context" else "in ${account.value}"
+            val where = "in ${account.value}"
             assertEquals(
                 listOf("$where: 6, 7 from 7 · LIBRARY", "$where: 6, 7 from 6 · LIBRARY"),
                 played.toList()

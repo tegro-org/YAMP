@@ -46,7 +46,6 @@ import org.tegro.yamp.presentation.catalog.BrowseGroups
 import org.tegro.yamp.presentation.catalog.BrowseItem
 import org.tegro.yamp.presentation.catalog.BrowseKind
 import org.tegro.yamp.presentation.catalog.BrowseList
-import org.tegro.yamp.presentation.catalog.CatalogActions
 import org.tegro.yamp.presentation.catalog.CatalogPage
 import org.tegro.yamp.presentation.catalog.CatalogPageScreen
 import org.tegro.yamp.presentation.catalog.CatalogPageState
@@ -116,8 +115,8 @@ class LinkBannerScreenshotsTest {
     // ── A page, the full player closed: the banner above the tab bar ──────────────
     private val jellyfin = AccountId.jellyfin("srv1", "u1")
     private val server = "jellyfin@srv1"
-    private val actions = CatalogActions(
-        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> }
+    private val actions = testCatalogActions(
+        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> }
     )
 
     private fun album(id: String, title: String, artist: String) =
@@ -202,6 +201,7 @@ class LinkBannerScreenshotsTest {
     private fun Player(state: LinkBannerState) {
         Box(Modifier.fillMaxSize()) {
             FullScreenPlayer(
+                account = null,
                 track = tracks[0], isPlaying = true, isLiked = false, progress = { 106_000L }, queue = tracks,
                 onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},
                 onTrackSelect = {}, onRemoveFromQueue = {}, onCollapse = {}, onCloseAndClear = {}, onDislikeClick = {},

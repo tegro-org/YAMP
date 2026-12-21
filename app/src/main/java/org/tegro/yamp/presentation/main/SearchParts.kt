@@ -1,6 +1,5 @@
 package org.tegro.yamp.presentation.main
 
-import org.tegro.yamp.domain.account.Provider
 import org.tegro.yamp.domain.queue.service
 import org.tegro.yamp.presentation.common.ProviderBadge
 import androidx.compose.foundation.lazy.LazyListState
@@ -63,12 +62,11 @@ import androidx.compose.ui.unit.sp
 import org.tegro.yamp.presentation.hifi.hifiSoftShadow
 import org.tegro.yamp.R
 import org.tegro.yamp.domain.account.AccountId
-import org.tegro.yamp.presentation.main.components.LocalTrackAccount
 import org.tegro.yamp.presentation.main.components.LocalTrackHearts
-import androidx.compose.runtime.CompositionLocalProvider
 import org.tegro.yamp.domain.media.Album
 import org.tegro.yamp.domain.media.Artist
 import org.tegro.yamp.domain.media.Track
+import org.tegro.yamp.data.provider.Sourced
 import org.tegro.yamp.presentation.common.coverUri
 import org.tegro.yamp.presentation.common.id
 import org.tegro.yamp.presentation.catalog.Cover
@@ -185,7 +183,7 @@ internal fun DiscoverList(
 }
 
 /** The filters worth offering for these results; nothing found, nothing to filter. */
-internal fun availableFilters(results: List<Track>, artists: List<Artist>, albums: List<Album>): List<SearchFilter> =
+internal fun availableFilters(results: List<*>, artists: List<*>, albums: List<*>): List<SearchFilter> =
     if (results.isEmpty() && artists.isEmpty() && albums.isEmpty()) {
         emptyList()
     } else {
@@ -231,24 +229,22 @@ internal fun SearchFilterRow(
 internal fun ResultsList(
     top: Dp,
     filter: SearchFilter,
-    results: List<Track>,
-    artists: List<Artist>,
-    albums: List<Album>,
+    results: List<Sourced<Track>>,
+    artists: List<Sourced<Artist>>,
+    albums: List<Sourced<Album>>,
     contentStart: Dp,
     contentBottom: Dp,
     isLandscape: Boolean,
     currentTrackId: String?,
     isPlaying: Boolean,
-    likedTrackIds: Set<String>,
-    onTrackClick: (String, List<Track>, AccountId?) -> Unit,
-    onToggleLike: (Track) -> Unit,
-    onArtistClick: (Artist, AccountId?) -> Unit,
-    onAlbumClick: (Album, AccountId?) -> Unit,
+    onTrackClick: (String, List<Track>, AccountId) -> Unit,
+    onToggleLike: (Track, AccountId) -> Unit,
+    onArtistClick: (Artist, AccountId) -> Unit,
+    onAlbumClick: (Album, AccountId) -> Unit,
     /** The results mix providers (D21, D75): each row leads its second line with a provider badge. */
     badges: Boolean = false,
-    accounts: SearchAccounts = SearchAccounts(),
-    /** Every account's liked ids (5b): another provider's result shows its own account's hearts, a Yandex one the context's. */
-    likedIdsByAccount: Map<String, Set<String>> = emptyMap()
+    /** Every account's liked ids (5b): a result shows its own account's hearts. */
+    likedIdsByAccount: Map<String, Set<String>>
 ) {
     val hearts = LocalTrackHearts.current
     if (results.isEmpty() && artists.isEmpty() && albums.isEmpty()) {
@@ -266,18 +262,27 @@ internal fun ResultsList(
     val mediaMenu = org.tegro.yamp.presentation.media.LocalMediaMenu.current
     val albumWord = stringResource(R.string.media_album_word)
     val artistWord = stringResource(R.string.media_artist_word)
-    // Menus name an account only for another service's result: a Yandex one is the context's, as its heart is (D56)
-    fun ownOf(account: AccountId?): AccountId? = account?.takeIf { it.provider != Provider.YANDEX }
-    val holdArtist: (Int, Artist) -> (() -> Unit)? = { index, artist ->
-        mediaMenu?.let { m -> { m.open(org.tegro.yamp.presentation.media.MediaTarget.of(artist, artistWord, ownOf(accounts.artists.getOrNull(index)))) } }
+    val holdArtist: (Sourced<Artist>) -> (() -> Unit)? = { found ->
+        mediaMenu?.let { m -> { m.open(org.tegro.yamp.presentation.media.MediaTarget.of(found.item, artistWord, found.account)) } }
     }
-    val holdAlbum: (Int, Album) -> (() -> Unit)? = { index, album ->
-        mediaMenu?.let { m -> { m.open(org.tegro.yamp.presentation.media.MediaTarget.of(album, albumWord, ownOf(accounts.albums.getOrNull(index)))) } }
+    val holdAlbum: (Sourced<Album>) -> (() -> Unit)? = { found ->
+        mediaMenu?.let { m -> { m.open(org.tegro.yamp.presentation.media.MediaTarget.of(found.item, albumWord, found.account)) } }
     }
-    val openArtist: (Int, Artist) -> Unit = { index, artist -> onArtistClick(artist, accounts.artists.getOrNull(index)) }
-    val tapTrack: (Int, Track) -> Unit = { index, track -> onTrackClick(track.id, results, accounts.tracks.getOrNull(index)) }
+    val openArtist: (Sourced<Artist>) -> Unit = { found -> onArtistClick(found.item, found.account) }
+    // A tap queues the account's own results: two users on one server find the same refs
+    val tapTrack: (Sourced<Track>) -> Unit = { found ->
+        onTrackClick(found.item.id, results.filter { it.account == found.account }.map { it.item }, found.account)
+    }
     // Two users on one server find the same items: the account keeps the keys apart
-    fun keyOf(owners: List<AccountId>, index: Int, ref: String) = owners.getOrNull(index)?.value.orEmpty() + "|" + ref
+    fun keyOf(owner: AccountId, ref: String) = owner.value + "|" + ref
+    val resultRow: @Composable (Sourced<Track>) -> Unit = { found ->
+        val track = found.item
+        TrackItem(
+            track = track, account = found.account, isPlaying = isPlaying && track.id == currentTrackId,
+            isLiked = track.id in likedIdsIn(found.account, likedIdsByAccount), onToggleLike = { onToggleLike(track, found.account) },
+            onClick = { tapTrack(found) }, showLike = hearts.canHeart(track, found.account), badge = track.ref.service.takeIf { badges }
+        )
+    }
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(top = top, bottom = contentBottom)) {
         if (filter == SearchFilter.ALL) {
             item(key = "best_title") {
@@ -288,15 +293,15 @@ internal fun ResultsList(
                     val artist = artists.firstOrNull()
                     val track = results.firstOrNull()
                     if (artist != null) {
-                        BestResultCard(title = artist.name, subtitle = stringResource(R.string.search_artist_single), coverUri = artist.cover?.key, round = true, onClick = { openArtist(0, artist) }, onPlay = null, onLongClick = holdArtist(0, artist))
+                        BestResultCard(title = artist.item.name, subtitle = stringResource(R.string.search_artist_single), coverUri = artist.item.cover?.key, round = true, onClick = { openArtist(artist) }, onPlay = null, onLongClick = holdArtist(artist))
                     } else if (track != null) {
                         BestResultCard(
-                            title = track.title,
-                            subtitle = track.artists.joinToString { it.name },
-                            coverUri = track.coverUri,
+                            title = track.item.title,
+                            subtitle = track.item.artists.joinToString { it.name },
+                            coverUri = track.item.coverUri,
                             round = false,
-                            onClick = { tapTrack(0, track) },
-                            onPlay = { tapTrack(0, track) }
+                            onClick = { tapTrack(track) },
+                            onPlay = { tapTrack(track) }
                         )
                     }
                 }
@@ -308,9 +313,10 @@ internal fun ResultsList(
             }
             item(key = "artists") {
                 LazyRow(contentPadding = PaddingValues(start = contentStart, end = 20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    itemsIndexed(artists, key = { i, artist -> keyOf(accounts.artists, i, artist.ref.value) }) { index, artist ->
+                    items(artists, key = { keyOf(it.account, it.item.ref.value) }) { found ->
+                        val artist = found.item
                         Column(
-                            Modifier.width(96.dp).hifiPress({ openArtist(index, artist) }, onLongClick = holdArtist(index, artist)),
+                            Modifier.width(96.dp).hifiPress({ openArtist(found) }, onLongClick = holdArtist(found)),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Box(Modifier.hifiSoftShadow(CircleShape, 14.dp)) { Cover(artist.cover?.key, Icons.Rounded.Person, CircleShape, 88.dp) }
@@ -336,27 +342,19 @@ internal fun ResultsList(
             val shown = if (filter == SearchFilter.ALL) results.take(6) else results
             if (isLandscape) {
                 items(
-                    shown.withIndex().chunked(2),
-                    key = { row -> "t_" + row.joinToString("|") { keyOf(accounts.tracks, it.index, it.value.id) } },
+                    shown.chunked(2),
+                    key = { row -> "t_" + row.joinToString("|") { keyOf(it.account, it.item.id) } },
                     contentType = { "track_row" }
                 ) { row ->
                     Row(Modifier.fillMaxWidth().padding(start = contentStart - 8.dp, end = 12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        row.forEach { (index, track) ->
-                            Box(Modifier.weight(1f)) {
-                                CompositionLocalProvider(LocalTrackAccount provides ownOf(accounts.tracks.getOrNull(index))) {
-                                    TrackItem(track = track, isPlaying = isPlaying && track.id == currentTrackId, isLiked = likedIdsIn(ownOf(accounts.tracks.getOrNull(index)), likedIdsByAccount, likedTrackIds).contains(track.id), onToggleLike = { onToggleLike(track) }, onClick = { tapTrack(index, track) }, showLike = hearts.canHeart(track, ownOf(accounts.tracks.getOrNull(index))), badge = track.ref.service.takeIf { badges })
-                                }
-                            }
-                        }
+                        row.forEach { found -> Box(Modifier.weight(1f)) { resultRow(found) } }
                         if (row.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
             } else {
-                itemsIndexed(shown, key = { i, t -> "t_" + keyOf(accounts.tracks, i, t.id) }, contentType = { _, _ -> "track" }) { index, track ->
-                    Box(Modifier.padding(start = contentStart - 12.dp, end = 8.dp).appearOnce(appearance, track.id, index)) {
-                        CompositionLocalProvider(LocalTrackAccount provides ownOf(accounts.tracks.getOrNull(index))) {
-                            TrackItem(track = track, isPlaying = isPlaying && track.id == currentTrackId, isLiked = likedIdsIn(ownOf(accounts.tracks.getOrNull(index)), likedIdsByAccount, likedTrackIds).contains(track.id), onToggleLike = { onToggleLike(track) }, onClick = { tapTrack(index, track) }, showLike = hearts.canHeart(track, ownOf(accounts.tracks.getOrNull(index))), badge = track.ref.service.takeIf { badges })
-                        }
+                itemsIndexed(shown, key = { _, found -> "t_" + keyOf(found.account, found.item.id) }, contentType = { _, _ -> "track" }) { index, found ->
+                    Box(Modifier.padding(start = contentStart - 12.dp, end = 8.dp).appearOnce(appearance, found.item.id, index)) {
+                        resultRow(found)
                     }
                 }
             }
@@ -367,8 +365,9 @@ internal fun ResultsList(
             }
             item(key = "albums") {
                 LazyRow(contentPadding = PaddingValues(start = contentStart, end = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    itemsIndexed(albums, key = { i, album -> keyOf(accounts.albums, i, album.ref.value) }) { index, album ->
-                        Column(Modifier.width(150.dp).hifiPress({ onAlbumClick(album, accounts.albums.getOrNull(index)) }, onLongClick = holdAlbum(index, album))) {
+                    items(albums, key = { keyOf(it.account, it.item.ref.value) }) { found ->
+                        val album = found.item
+                        Column(Modifier.width(150.dp).hifiPress({ onAlbumClick(album, found.account) }, onLongClick = holdAlbum(found))) {
                             Box(Modifier.hifiSoftShadow(RoundedCornerShape(16.dp), 18.dp)) { Cover(album.cover?.key, Icons.Rounded.Album, RoundedCornerShape(16.dp), 150.dp) }
                             Spacer(Modifier.height(9.dp))
                             Text(album.title, style = HiFiType.CardTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)

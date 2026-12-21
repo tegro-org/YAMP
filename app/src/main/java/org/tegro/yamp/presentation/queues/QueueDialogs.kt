@@ -77,7 +77,7 @@ internal fun QueueNameDialog(
     hint: String? = null,
     /** "New queue" with more than one account: the account selector under the name (D57, D58). */
     accounts: List<AccountTag> = emptyList(),
-    selectedAccount: String? = null,
+    selectedAccount: String?,
     onAccount: (String) -> Unit = {},
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit

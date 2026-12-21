@@ -144,12 +144,9 @@ fun MainScreen(
     val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
     val isBuffering by viewModel.isBuffering.collectAsStateWithLifecycle()
     val currentSource by viewModel.currentSource.collectAsStateWithLifecycle()
-    val likedTrackIds by viewModel.likedTrackIds.collectAsStateWithLifecycle()
     val likedByAccount by viewModel.likedIdsByAccount.collectAsStateWithLifecycle()
-    // The hearts of a page or a row's menu are its account's (5a-5); without one, the context's
-    val likedIn: (org.tegro.yamp.domain.account.AccountId?) -> Set<String> = { account ->
-        likedIdsIn(account, likedByAccount, likedTrackIds)
-    }
+    // The hearts of a page or a row's menu are its account's (5a-5)
+    val likedIn: (org.tegro.yamp.domain.account.AccountId) -> Set<String> = { account -> likedIdsIn(account, likedByAccount) }
     val favoriteStationIds by radioVm.favoriteStationIds.collectAsStateWithLifecycle()
     val streamQuality by viewModel.streamQuality.collectAsStateWithLifecycle()
     val linkState by viewModel.linkState.collectAsStateWithLifecycle()
@@ -189,7 +186,7 @@ fun MainScreen(
     // The heart of the playing track is the playing entry's account's: what a press writes to
     val playingAccount by viewModel.playingAccount.collectAsStateWithLifecycle()
     val trackLiked = playingLiked(currentTrack, playingAccount, likedByAccount)
-    val now = NowPlaying(currentTrack, isPlaying, isBuffering, currentSource, likedTrackIds, playingAccount, trackLiked)
+    val now = NowPlaying(currentTrack, isPlaying, isBuffering, currentSource, playingAccount, trackLiked)
 
     // The tab chosen in this session; before any choice, the one the settings open on
     var chosenTab by rememberSaveable { mutableStateOf<MainTab?>(null) }
@@ -292,21 +289,20 @@ fun MainScreen(
                 if (fromPlayer) isPlayerExpanded = true
             },
             onRetry = { catalogVm.retry() },
-            onOpenArtist = { id, name -> catalogVm.openArtist(id, name) },
-            onOpenAlbum = { id, title -> catalogVm.openAlbum(id, title) },
             onPlay = { tracks, trackId, shuffle -> catalogVm.play(tracks, trackId, shuffle) },
-            onPlaySection = { tracks, trackId, shuffle -> catalogVm.playSection(tracks, trackId, shuffle) },
             onOpen = { catalogVm.open(it) },
             onLoadMore = { catalogVm.loadMore() },
             onToggleLike = { track, account -> viewModel.toggleLike(track, account) },
             onSetGroupFolded = { account, kind, group, folded -> viewModel.setGroupFolded(account.value, kind, group, folded) },
             onAddToEnd = viewModel::addToEnd,
+            fitsActiveQueue = viewModel::fitsActiveQueue,
             playlistOps = playlistsVm::supports,
             playlistEditable = playlistsVm::canEdit,
             playlistReason = playlistsVm::unavailableReason,
             onCreatePlaylist = { account, title -> playlistsVm.create(title, account = account) },
             onDownloadLikes = downloadsVm::downloadLikes,
-            onCancelDownload = downloadsVm::cancelLikes
+            onCancelDownload = downloadsVm::cancelLikes,
+            onPlaySection = { tracks, trackId, shuffle -> catalogVm.playSection(tracks, trackId, shuffle) }
         )
     }
     val folderActions = remember(catalogVm) {
@@ -559,24 +555,23 @@ fun MainScreen(
                                 isPlayerExpanded = false
                                 chosenTab = MainTab.SEARCH
                             },
-                            onAddToPlaylist = { trackMenu = TrackMenuRequest(track, null, pickPlaylist = true) },
-                            // The ⋮ menu's "Add to playlist": whenever the track's account can take it (This device too)
-                            canAddToPlaylist = playlistsVm.canAddToPlaylist(
-                                track, activeQueue?.queue?.account?.let { org.tegro.yamp.domain.account.AccountId(it) }
-                            ),
+                            // The playing entry's account (D115): an offline mix entry's can differ from the queue's
+                            onAddToPlaylist = { now.account?.let { trackMenu = TrackMenuRequest(track, null, pickPlaylist = true, account = it) } },
+                            // The ⋮ menu's "Add to playlist": whenever that account can take it (This device too)
+                            canAddToPlaylist = now.account?.let { playlistsVm.canAddToPlaylist(track, it) } == true,
                             onQualityClick = { qualityDetails = viewModel.qualityDetails() },
                             onAccountQuality = { accountQualityFor = it },
                             coverModifier = Modifier.sharedCover(sharedScope, this, enabled = !lite && !track.isRadio),
                             onOpenAlbum = {
                                 val depth = catalogVm.stack.value.size
-                                // The playing queue's account (5a-5; two users on one server share refs)
-                                catalogVm.openTrackAlbum(track, activeQueue?.queue?.account?.let { org.tegro.yamp.domain.account.AccountId(it) })
+                                // The playing entry's account (two users on one server share refs)
+                                now.account?.let { catalogVm.openTrackAlbum(track, it) }
                                 // Only a page that really opened takes the player's place
                                 if (catalogVm.stack.value.size > depth) isPlayerExpanded = false
                             },
                             onOpenArtist = {
                                 val depth = catalogVm.stack.value.size
-                                catalogVm.openTrackArtist(track, activeQueue?.queue?.account?.let { org.tegro.yamp.domain.account.AccountId(it) })
+                                now.account?.let { catalogVm.openTrackArtist(track, it) }
                                 if (catalogVm.stack.value.size > depth) isPlayerExpanded = false
                             },
                             shown = transition.targetState == androidx.compose.animation.EnterExitState.Visible
@@ -669,7 +664,7 @@ fun MainScreen(
                 qualityDetails?.let { details -> QualityDetailsDialog(details) { qualityDetails = null } }
                 trackMenu?.let { request ->
                     TrackMenuHost(
-                        request, viewModel, playlistsVm, catalogVm, likedIn(request.account ?: viewModel.trackHearts.otherAccountOf(request.track)), snackbar,
+                        request, viewModel, playlistsVm, catalogVm, likedIn(request.account), snackbar,
                         onDismiss = { trackMenu = null },
                         onLeavePlayer = { isPlayerExpanded = false }
                     )
@@ -809,6 +804,7 @@ private fun PlayerHost(
         onPrevClick = { viewModel.playPrev() },
         onSeekTo = { viewModel.seekTo(it) },
         onTrackSelect = { id -> viewModel.playTrack(id, queue) },
+        account = now.account,
         onRemoveFromQueue = { viewModel.removeFromQueue(it) },
         onRemoveEntry = viewModel::removeEntry,
         onMoveInQueue = { id, target -> viewModel.moveInQueue(id, target) },
@@ -820,7 +816,7 @@ private fun PlayerHost(
         onDislikeClick = { viewModel.dislikePlaying(track, now.account) },
         onTrackWave = {
             viewModel.waveOrRadio(track) {
-                queueSwitcher?.open(org.tegro.yamp.presentation.queues.QueueSwitcherRequest.StartRadio.of(track, account = now.account?.value))
+                now.account?.let { queueSwitcher?.open(org.tegro.yamp.presentation.queues.QueueSwitcherRequest.StartRadio.of(track, it)) }
             }
         },
         waveActive = waveActive,

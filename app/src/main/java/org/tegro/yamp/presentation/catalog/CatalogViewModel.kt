@@ -61,16 +61,15 @@ import javax.inject.Inject
 
 /**
  * A page of the catalog stack; [title] is shown while the page loads. [account] is whose page it is: it loads, plays,
- * likes and adds there (5a-5). A Yandex artist or album page opened without one gets the account in context when it
- * opens ([CatalogViewModel.open]).
+ * likes and adds there (5a-5). Every place that opens a page names it (Phase 11, D115).
  */
 sealed interface CatalogPage {
     val id: String
     val title: String
-    val account: AccountId? get() = null
+    val account: AccountId
 
-    data class Artist(override val id: String, override val title: String, override val account: AccountId? = null) : CatalogPage
-    data class Album(override val id: String, override val title: String, override val account: AccountId? = null) : CatalogPage
+    data class Artist(override val id: String, override val title: String, override val account: AccountId) : CatalogPage
+    data class Album(override val id: String, override val title: String, override val account: AccountId) : CatalogPage
 
     /** A Jellyfin playlist with its tracks (Yandex playlists keep their own screen in the Library). */
     data class Playlist(override val id: String, override val title: String, override val account: AccountId) : CatalogPage
@@ -272,13 +271,7 @@ class CatalogViewModel internal constructor(
         savedState: SavedStateHandle
     ) : this(
         repository,
-        object : CatalogPlayer {
-            override fun playInAccount(account: AccountId, tracks: List<Track>, startId: String?, source: PlaylistSource) =
-                playbackController.playInAccount(account, tracks, startId, source)
-            override fun playTrack(trackId: String, tracks: List<Track>, source: PlaylistSource) =
-                playbackController.playTrack(trackId, tracks, source)
-            override fun playAllLiked(shuffle: Boolean) = playbackController.playAllLikedTracks(shuffle)
-        },
+        CatalogPlayer { account, tracks, startId, source -> playbackController.playInAccount(account, tracks, startId, source) },
         playRequests, registry, jellyfinAccounts, folderPins, AppCatalogDownloads(downloadManager, itemDownloads, downloadedLibrary),
         accountContext, networkMonitor.isConnectedFlow,
         authRepository.allAccounts.map { list -> list.filter { it.plusMissing }.map { it.accountId().value }.toSet() },
@@ -336,7 +329,7 @@ class CatalogViewModel internal constructor(
         pruneWatchers()
         if (tab == library && _stack.value.isEmpty()) {
             // An account signed out meanwhile has no pages any more
-            val kept = _parked.value.takeWhile { state -> state.page.account?.let(registry::provider) != null }
+            val kept = _parked.value.takeWhile { state -> registry.provider(state.page.account) != null }
             _parked.value = emptyList()
             _stack.value = kept
             kept.forEach { load(it.page) }
@@ -358,45 +351,37 @@ class CatalogViewModel internal constructor(
 
     private var retryJob: Job? = null
 
-    fun openArtist(id: String, name: String) = open(CatalogPage.Artist(id, name))
-
-    fun openAlbum(id: String, title: String) = open(CatalogPage.Album(id, title))
-
     /**
-     * The album of [track] in its own provider. [from]: the account of the page, row or queue it was opened from, kept
-     * when the track fits it (5a-5); else the one the track's ref names.
+     * The album of [track] in its own provider, in the account of the surface it was opened from ([from]: a page's or
+     * a row's, or the playing entry's). An account that cannot hold the track opens nothing.
      */
-    fun openTrackAlbum(track: Track, from: AccountId? = null) {
+    fun openTrackAlbum(track: Track, from: AccountId) {
         val album = track.album ?: return
         val ref = album.ref ?: return
-        val account = from?.takeIf { track.ref.fitsQueueOf(it) } ?: accountContext.accountOf(track.ref)
-        open(CatalogPage.Album(ref.id, album.title.orEmpty(), account), fromPlayer = true)
+        if (!track.ref.fitsQueueOf(from)) return
+        open(CatalogPage.Album(ref.id, album.title.orEmpty(), from), fromPlayer = true)
     }
 
     /** The first listed artist of [track] that has a ref and a name — the one the track's row names; [from] as above. */
-    fun openTrackArtist(track: Track, from: AccountId? = null) {
+    fun openTrackArtist(track: Track, from: AccountId) {
         val artist = track.artists.firstOrNull { it.ref != null && it.name.isNotBlank() } ?: return
         val ref = artist.ref ?: return
-        val account = from?.takeIf { track.ref.fitsQueueOf(it) } ?: accountContext.accountOf(track.ref)
-        open(CatalogPage.Artist(ref.id, artist.name, account), fromPlayer = true)
+        if (!track.ref.fitsQueueOf(from)) return
+        open(CatalogPage.Artist(ref.id, artist.name, from), fromPlayer = true)
     }
 
-    /** An album's artist (the album menu's "Open artist"): [from] (the album's list) when the ref fits it. */
-    fun openArtist(ref: MediaRef, name: String, from: AccountId? = null) =
-        open(CatalogPage.Artist(ref.id, name, from?.takeIf { ref.fitsQueueOf(it) } ?: accountContext.accountOf(ref)))
+    /** An album's artist (the album menu's "Open artist"), in the album's account. */
+    fun openArtist(ref: MediaRef, name: String, from: AccountId) {
+        if (ref.fitsQueueOf(from)) open(CatalogPage.Artist(ref.id, name, from))
+    }
 
-    /**
-     * A Yandex artist or album page always has an account: its header names it and everything on it acts there. A row
-     * tapped before the accounts were known (the placeholder section) is the account in context's.
-     */
-    private fun withAccount(page: CatalogPage): CatalogPage = when {
-        page is CatalogPage.Browse && page.account == AccountId.yandex("") ->
+    /** A row of the Library's placeholder section, tapped before the accounts were known, is the account in context's. */
+    private fun withAccount(page: CatalogPage): CatalogPage =
+        if (page is CatalogPage.Browse && page.account == AccountId.yandex("")) {
             accountContext.current()?.let { page.copy(account = it) } ?: page
-        page.account != null -> page
-        page is CatalogPage.Artist -> page.copy(account = accountContext.current())
-        page is CatalogPage.Album -> page.copy(account = accountContext.current())
-        else -> page
-    }
+        } else {
+            page
+        }
 
     /** Pushes [page]; [fromPlayer] marks a page the player's ⋮ opened, which Back closes onto the player. */
     fun open(page: CatalogPage, fromPlayer: Boolean = false) = push(withAccount(page), fromPlayer)
@@ -410,9 +395,9 @@ class CatalogViewModel internal constructor(
 
     private fun newState(page: CatalogPage, fromPlayer: Boolean = false) = CatalogPageState(
         page,
-        serverName = page.account?.let(::serverName),
-        accountLabel = page.account?.let(::sharedServerLabel),
-        hearts = isLikes(page) && page.account?.let(registry::provider)?.favorites.heartsTracks(),
+        serverName = serverName(page.account),
+        accountLabel = sharedServerLabel(page.account),
+        hearts = isLikes(page) && registry.provider(page.account)?.favorites.heartsTracks(),
         fromPlayer = fromPlayer
     )
 
@@ -542,26 +527,17 @@ class CatalogViewModel internal constructor(
     /** Liked, Downloaded or a playlist: a list of the account's own library. */
     private fun isLibraryList(page: CatalogPage): Boolean = page is CatalogPage.Playlist || isLikes(page)
 
-    /** Plays [tracks] from [trackId] (or the first one, shuffled if asked). */
+    /**
+     * Plays [tracks] from [trackId] (or the first one, shuffled if asked) in the page account's own queue (D84). A
+     * Liked, Downloaded or playlist page of a Yandex account is "My music" (5a-5, row 4), where a tap on Downloaded
+     * queues all the likes from that track; Play / Shuffle there play what the page shows.
+     */
     fun play(tracks: List<Track>, trackId: String? = null, shuffle: Boolean = false) {
-        val top = _stack.value.lastOrNull()
-        val account = top?.page?.account
-        if (top != null && account?.provider == Provider.YANDEX && isLibraryList(top.page)) {
-            playLibraryList(top, account, tracks, trackId, shuffle)
-            return
-        }
-        val queue = if (shuffle) tracks.shuffled() else tracks
-        val start = trackId ?: queue.firstOrNull()?.id ?: return
-        // A Jellyfin page plays in its account's own queue (step 23, D84), never in another account's; so does a page
-        // of a Yandex account out of context (its Library section)
-        val otherYandex = account != null && account.provider == Provider.YANDEX && account != accountContext.current()
-        if (account != null && (otherYandex || account.provider != Provider.YANDEX)) {
-            playRequests.userStarted()
-            player.playInAccount(account, queue, start, PlaylistSource.SEARCH)
-            return
-        }
-        playRequests.userStarted()
-        player.playTrack(start, queue, PlaylistSource.SEARCH)
+        val top = _stack.value.lastOrNull() ?: return
+        val myMusic = top.page.account.provider == Provider.YANDEX && isLibraryList(top.page)
+        val allLikes = myMusic && trackId != null && (top.page as? CatalogPage.Browse)?.kind?.isDownloaded == true
+        val list = if (allLikes) top.liked ?: tracks else tracks
+        start(top.page.account, list, trackId, shuffle, if (myMusic) PlaylistSource.LIBRARY else PlaylistSource.SEARCH)
     }
 
     /**
@@ -570,29 +546,14 @@ class CatalogViewModel internal constructor(
      */
     fun playSection(tracks: List<Track>, trackId: String? = null, shuffle: Boolean = false) {
         val account = _stack.value.lastOrNull()?.page?.account ?: return
-        val queue = if (shuffle) tracks.shuffled() else tracks
-        val start = trackId ?: queue.firstOrNull()?.id ?: return
-        playRequests.userStarted()
-        if (account.provider == Provider.YANDEX && account == accountContext.current()) player.playTrack(start, queue, PlaylistSource.LIBRARY)
-        else player.playInAccount(account, queue, start, PlaylistSource.LIBRARY)
+        start(account, tracks, trackId, shuffle, PlaylistSource.LIBRARY)
     }
 
-    /**
-     * Liked, Downloaded or a playlist of any Yandex account is "My music" (5a-5, row 4): the account in context is
-     * played as its own pages always did — Play / Shuffle on Liked is "play all liked" — any other in its own queue.
-     * A tap on Downloaded queues all the likes from that track; Play / Shuffle there play what the page shows.
-     */
-    private fun playLibraryList(top: CatalogPageState, account: AccountId, tracks: List<Track>, trackId: String?, shuffle: Boolean) {
-        val kind = (top.page as? CatalogPage.Browse)?.kind
-        val list = if (kind?.isDownloaded == true && trackId != null) top.liked ?: tracks else tracks
-        val queue = if (shuffle) list.shuffled() else list
-        val start = trackId ?: queue.firstOrNull()?.id ?: return
+    private fun start(account: AccountId, tracks: List<Track>, trackId: String?, shuffle: Boolean, source: PlaylistSource) {
+        val queue = if (shuffle) tracks.shuffled() else tracks
+        val startId = trackId ?: queue.firstOrNull()?.id ?: return
         playRequests.userStarted()
-        when {
-            account != accountContext.current() -> player.playInAccount(account, queue, start, PlaylistSource.LIBRARY)
-            kind == BrowseKind.FAVOURITES && trackId == null -> player.playAllLiked(shuffle)
-            else -> player.playTrack(start, queue, PlaylistSource.LIBRARY)
-        }
+        player.playInAccount(account, queue, startId, source)
     }
 
     /**
@@ -644,8 +605,8 @@ class CatalogViewModel internal constructor(
         viewModelScope.launch {
             // Browse lists, folders and an account's playlists come through the account's provider, Yandex too (its liked
             // albums / artists, its playlists)
-            val throughProvider = page is CatalogPage.Browse || page is FolderPage || (page is CatalogPage.Playlist && page.account != null)
-            if (page.account?.provider.let { it == Provider.JELLYFIN || it == Provider.LOCAL } || throughProvider) loadFromProvider(page)
+            val throughProvider = page is CatalogPage.Browse || page is FolderPage || page is CatalogPage.Playlist
+            if (page.account.provider.let { it == Provider.JELLYFIN || it == Provider.LOCAL } || throughProvider) loadFromProvider(page)
             else loadYandex(page)
         }
     }
@@ -676,7 +637,7 @@ class CatalogViewModel internal constructor(
 
     /** A Jellyfin page through its account's provider; a page shown from the cache retries by itself. */
     private suspend fun loadFromProvider(page: CatalogPage) {
-        val provider = page.account?.let(registry::provider)
+        val provider = registry.provider(page.account)
         if (provider == null) {
             replace(page) { it.copy(isLoading = false, failed = true) }
             return
@@ -840,7 +801,7 @@ class CatalogViewModel internal constructor(
      * list. Null when the page is no downloaded item of that account.
      */
     private suspend fun storedPage(page: CatalogPage): ((CatalogPageState) -> CatalogPageState)? {
-        val account = page.account ?: return null
+        val account = page.account
         val kind = when (page) {
             is CatalogPage.Album -> Downloads.ALBUM to "album"
             is CatalogPage.Artist -> Downloads.ARTIST to "artist"
@@ -925,11 +886,11 @@ class CatalogViewModel internal constructor(
     }
 
     private fun isOffline(page: CatalogPage): Boolean =
-        page.account?.let(registry::provider)?.reachable?.value == false
+        registry.provider(page.account)?.reachable?.value == false
 
     /** `jellyfin@<server>` of the page's account; `local` for "This device"; `yandex` for a Yandex account's. */
-    private fun refProvider(page: CatalogPage): String = when (page.account?.provider) {
-        Provider.JELLYFIN -> page.account?.let(jellyfinAccounts::account)?.let { JellyfinRefs(it.serverId).provider }.orEmpty()
+    private fun refProvider(page: CatalogPage): String = when (page.account.provider) {
+        Provider.JELLYFIN -> jellyfinAccounts.account(page.account)?.let { JellyfinRefs(it.serverId).provider }.orEmpty()
         Provider.LOCAL -> org.tegro.yamp.provider.local.LocalRefs.PROVIDER
         null -> ""
         else -> MediaRef.PROVIDER_YANDEX
@@ -972,16 +933,10 @@ class CatalogViewModel internal constructor(
 }
 
 /** What the catalog pages ask the player to do. */
-internal interface CatalogPlayer {
+internal fun interface CatalogPlayer {
     /** [tracks] from [startId] in [account]'s own queue. */
     fun playInAccount(account: AccountId, tracks: List<Track>, startId: String?, source: PlaylistSource)
-
-    /** [trackId] out of [tracks] in the active queue (the account in context). */
-    fun playTrack(trackId: String, tracks: List<Track>, source: PlaylistSource)
-
-    /** The Liked page's Play / Shuffle for the account in context: all its likes. */
-    fun playAllLiked(shuffle: Boolean)
 }
 
 /** The provider of [page] is an account of another service than Yandex — Jellyfin or "This device": no likes, no radio. */
-val CatalogPage.isOtherService: Boolean get() = account?.provider.let { it == Provider.JELLYFIN || it == Provider.LOCAL }
+val CatalogPage.isOtherService: Boolean get() = account.provider.let { it == Provider.JELLYFIN || it == Provider.LOCAL }

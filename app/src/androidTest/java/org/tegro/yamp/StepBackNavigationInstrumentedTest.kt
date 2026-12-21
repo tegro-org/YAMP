@@ -83,7 +83,7 @@ class StepBackNavigationInstrumentedTest {
                 TrackContextMenu(
                     track = track.toTrack(), inPlaylist = null,
                     playlists = listOf(UserPlaylistDto(kind = JsonPrimitive(1003), title = "В дорогу", trackCount = 4, revision = 1)).mapNotNull { it.toPlaylist() },
-                    isLiked = false, startWithPlaylists = false,
+                    isLiked = false, startWithPlaylists = false, canLike = true,
                     onDismiss = { dismissed++ }, onPlayNext = {}, onToggleLike = {}, onAddTo = {},
                     onCreatePlaylist = {}, onRemoveFromPlaylist = {}
                 )

@@ -41,7 +41,6 @@ import org.tegro.yamp.domain.queue.QueueKind
 import org.tegro.yamp.domain.queue.TrackRef
 import org.tegro.yamp.presentation.account.AccountTag
 import org.tegro.yamp.presentation.catalog.AccountLibrary
-import org.tegro.yamp.presentation.catalog.CatalogActions
 import org.tegro.yamp.presentation.catalog.CatalogPageState
 import org.tegro.yamp.presentation.catalog.FolderPage
 import org.tegro.yamp.presentation.catalog.LibraryRow
@@ -129,7 +128,7 @@ class FoldersLibraryCarScreenshotsTest {
         Track(TrackRef.of(server, id), title, listOf(ArtistBrief(null, artist)), null, 250_000L, null, explicit = false)
 
     private val folderActions = FolderActions(onPlay = { _, _, _ -> }, onOpen = {}, onJump = {}, onPlayTracks = { _, _, _ -> })
-    private val actions = CatalogActions(onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> })
+    private val actions = testCatalogActions(onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> })
 
     private fun rootState() = CatalogPageState(page = FolderPage(null, "Folders", account), folder = FolderLevel(rootFolders, emptyList()), isLoading = false)
 
@@ -328,7 +327,7 @@ class FoldersLibraryCarScreenshotsTest {
         )
         show {
             Column(Modifier.statusBarsPadding().padding(top = 70.dp).verticalScroll(rememberScrollState())) {
-                HomeJellyfinGroupView(group, jfTag, header = true, HomeJellyfinActions({}, { _, _, _ -> }, { _, _, _ -> }))
+                HomeJellyfinGroupView(group, jfTag, header = true, HomeJellyfinActions({}, { _, _, _ -> }, { _, _, _ -> }, { _, _ -> }))
             }
         }
         snap("home_jellyfin_group")
@@ -337,7 +336,9 @@ class FoldersLibraryCarScreenshotsTest {
     /** The phone menu's rows keep their order with the new ones: nothing else moved. */
     @Test
     fun menuRowOrderIsStable() {
-        val album = MediaTarget(MediaRef("yandex", "album", "1"), "A", "Album", null, isArtist = false)
+        val album = MediaTarget(
+            MediaRef("yandex", "album", "1"), "A", "Album", null, isArtist = false, account = org.tegro.yamp.domain.account.AccountId.yandex("1001")
+        )
         org.junit.Assert.assertEquals(MediaMenuRow.PLAY_NOW, mediaMenuRows(album, true).first())
     }
 }

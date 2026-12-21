@@ -39,12 +39,11 @@ private object NoDownloadedItems : State<Set<String>> {
 }
 
 /**
- * Whether [account]'s item of origin [type] / [ref] is downloaded whole: its row or card shows the badge. Never for This device or a
- * page with no account (their items have no origin, so the set has none).
+ * Whether [account]'s item of origin [type] / [ref] is downloaded whole: its row or card shows the badge. Never for This device
+ * (its items have no origin, so the set has none).
  */
 @Composable
-fun itemDownloaded(account: AccountId?, type: String, ref: MediaRef): Boolean {
-    if (account == null) return false
+fun itemDownloaded(account: AccountId, type: String, ref: MediaRef): Boolean {
     return completeItemKey(account.value, type, ref.value) in LocalDownloadedItems.current.value
 }
 

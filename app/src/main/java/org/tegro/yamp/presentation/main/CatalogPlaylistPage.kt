@@ -1,7 +1,6 @@
 package org.tegro.yamp.presentation.main
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -13,7 +12,6 @@ import org.tegro.yamp.domain.account.Provider
 import org.tegro.yamp.presentation.catalog.CatalogActions
 import org.tegro.yamp.presentation.catalog.CatalogPage
 import org.tegro.yamp.presentation.catalog.CatalogPageState
-import org.tegro.yamp.presentation.main.components.LocalTrackAccount
 
 /**
  * A playlist of any account opened from its Playlists page (5a-4; the one playlist screen since 5a-5), with the ⋮ menu
@@ -75,10 +73,11 @@ internal fun CatalogPlaylistPage(
     val downloadMenu = org.tegro.yamp.presentation.media.itemDownloadMenu(target, page.account, downloadStates)
     // The playlist's own account's favourite (5b): a heart and a menu row where that account can favourite playlists
     val favourite = org.tegro.yamp.presentation.media.rememberItemFavourite(page.account, org.tegro.yamp.domain.provider.FavKind.PLAYLIST, playlist.ref)
-    // The rows' menus act on the page's account (5a-5)
-    CompositionLocalProvider(LocalTrackAccount provides page.account) {
     PlaylistScreen(
         opened = view,
+        // The rows and the header's menu act on the page's account (5a-5)
+        account = page.account,
+        fitsActiveQueue = actions.fitsActiveQueue,
         currentTrackId = currentTrackId,
         isPlaying = isPlaying,
         likedTrackIds = likedTrackIds,
@@ -107,5 +106,4 @@ internal fun CatalogPlaylistPage(
                 ?.origin?.let(downloadsVm::askRemove)
         }
     )
-    }
 }

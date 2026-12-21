@@ -2069,7 +2069,7 @@ class PlaybackControllerTest {
     }
 
     @Test
-    fun aHistoryRowWhoseAccountHasOnlyMyWaveIsInsertedIntoIt() {
+    fun aHistoryRowWhoseAccountHasOnlyMyWaveGetsAQueueOfItsOwn() {
         val (controller, home, jellyfinTracks) = jellyfinSetup("controller_history_wave_only")
         controller.ensureWaveQueue(anna)
         controller.playInAccount(home.id, jellyfinTracks, "j1")
@@ -2079,11 +2079,171 @@ class PlaybackControllerTest {
         controller.playNowKeepQueue(playlist("9").single(), anna)
         controller.settle()
 
-        assertEquals(wave, controller.activeQueue.value?.queue?.id)
-        assertEquals(listOf("9"), controller.contentsOf(wave))
-        assertEquals(PlaylistSource.VIBE, controller.currentSource.value)
+        val own = controller.activeQueue.value!!.queue
+        assertEquals(QueueKind.STATIC, own.kind)
+        assertEquals(anna.value, own.account)
+        assertEquals(listOf("9"), controller.contentsOf(own.id))
+        assertEquals("the wave is the app's", emptyList<String>(), controller.contentsOf(wave))
         assertEquals(resolver.url("9"), engine.played.last().url)
     }
+
+    // region A start in an account takes only an ordinary queue of the user's: never its wave, a radio or its offline mix
+
+    /** A queue's `updatedAt` is in milliseconds: what is written next is later. */
+    private fun tick() = Thread.sleep(5)
+
+    /** [account]'s offline mix holding [tracks], made active and the latest updated. */
+    private fun mixQueue(manager: QueueManager, account: String, tracks: List<Track>): Long = await {
+        val queue = manager.create("Offline mix", account = account)
+        manager.switchTo(queue.id, null)
+        manager.replaceActive(tracks, PlaybackController.OFFLINE_MIX_ORIGIN, null, "x", account)
+        queue.id
+    }
+
+    @Test
+    fun aPageOfAnAccountWithOnlyMyWaveGetsAQueueOfItsOwnAndTheWaveStays() {
+        val manager = manager()
+        val controller = controller(queueManager = manager)
+        val passenger = org.tegro.yamp.domain.account.AccountId(signInPassenger())
+        val wave = await { manager.waveQueue(passenger.value, "My Wave").id }
+        controller.addToQueue(wave, playlist("7", "8"))
+        controller.settle()
+
+        controller.playInAccount(passenger, playlist("1", "2"), "1")
+        controller.settle()
+
+        val own = controller.activeQueue.value!!.queue
+        assertNotEquals(wave, own.id)
+        assertEquals(QueueKind.STATIC, own.kind)
+        assertEquals(passenger.value, own.account)
+        assertEquals(listOf("1", "2"), controller.contentsOf(own.id))
+        assertEquals(listOf("7", "8"), controller.contentsOf(wave))
+    }
+
+    @Test
+    fun aPageNeverReplacesTheRadioThatPlaysOrIsTheAccountsOnlyQueue() {
+        val manager = manager()
+        val controller = controller(queueManager = manager)
+        val passenger = org.tegro.yamp.domain.account.AccountId(signInPassenger())
+        val seed = playlist("7")
+        val radio = await {
+            manager.startRadio(RadioTarget.New, "yandex:track:7", "Radio", false, seed, account = passenger.value)
+                .also { manager.switchTo(it.id, null) }.id
+        }
+
+        controller.playInAccount(passenger, playlist("1", "2"), "1")
+        controller.settle()
+
+        assertNotEquals(radio, controller.activeQueue.value!!.queue.id)
+        assertEquals(QueueKind.STATIC, controller.activeQueue.value!!.queue.kind)
+        assertEquals(listOf("7"), controller.contentsOf(radio))
+    }
+
+    @Test
+    fun aPageNeverReplacesAnOfflineMixWhetherItPlaysOrIsTheLatestQueue() {
+        val manager = manager()
+        val controller = controller(queueManager = manager)
+        val passenger = org.tegro.yamp.domain.account.AccountId(signInPassenger())
+        val own = controller.queueWith(manager, anna.value, playlist("1", "2"))
+        tick()
+        val mix = mixQueue(manager, anna.value, playlist("5", "6"))
+
+        // The mix is what plays
+        controller.playInAccount(anna, playlist("3", "4"), "3")
+        controller.settle()
+        assertEquals(own, controller.activeQueue.value!!.queue.id)
+        assertEquals(listOf("3", "4"), controller.contentsOf(own))
+        assertEquals(listOf("5", "6"), controller.contentsOf(mix))
+
+        // Another account's queue plays and the mix is the latest of this one
+        controller.queueWith(manager, passenger.value, playlist("8")).also { controller.switchedTo(it) }
+        tick()
+        await { manager.rename(mix, "Offline mix") }
+        controller.playInAccount(anna, playlist("9"), "9")
+        controller.settle()
+        assertEquals(own, controller.activeQueue.value!!.queue.id)
+        assertEquals(listOf("5", "6"), controller.contentsOf(mix))
+    }
+
+    @Test
+    fun anAccountWithOnlyAnOfflineMixGetsAQueueOfItsOwn() {
+        val manager = manager()
+        val controller = controller(queueManager = manager)
+        val mix = mixQueue(manager, anna.value, playlist("5", "6"))
+
+        controller.playInAccount(anna, playlist("1", "2"), "1")
+        controller.settle()
+
+        assertNotEquals(mix, controller.activeQueue.value!!.queue.id)
+        assertEquals(listOf("5", "6"), controller.contentsOf(mix))
+        assertEquals(listOf("1", "2"), controller.contentsOf(controller.activeQueue.value!!.queue.id))
+    }
+
+    @Test
+    fun aHistoryTapNeverAddsIntoAnOfflineMix() {
+        val manager = manager()
+        val passenger = org.tegro.yamp.domain.account.AccountId(signInPassenger())
+        val (controller, home, jellyfinTracks) = jellyfinSetup("controller_history_mix")
+        val own = controller.queueWith(manager(), anna.value, playlist("1", "2"))
+        tick()
+        val mix = mixQueue(manager(), anna.value, playlist("5", "6"))
+        val passengersMix = mixQueue(manager(), passenger.value, playlist("7"))
+        controller.playInAccount(home.id, jellyfinTracks, "j1")
+        controller.settle()
+
+        controller.playNowKeepQueue(playlist("9").single(), anna)
+        controller.settle()
+
+        assertEquals(own, controller.activeQueue.value!!.queue.id)
+        assertEquals(listOf("9", "1", "2"), controller.contentsOf(own))
+        assertEquals(listOf("5", "6"), controller.contentsOf(mix))
+
+        // An account whose only queue is its mix: a new queue gets the track
+        controller.playInAccount(home.id, jellyfinTracks, "j1")
+        controller.settle()
+        controller.playNowKeepQueue(playlist("3").single(), passenger)
+        controller.settle()
+
+        assertEquals(passenger.value, controller.activeQueue.value!!.queue.account)
+        assertEquals(listOf("3"), controller.contentsOf(controller.activeQueue.value!!.queue.id))
+        assertEquals(listOf("7"), controller.contentsOf(passengersMix))
+    }
+
+    @Test
+    fun aListThatLeavesTheWaveNeverLandsOnAnOfflineMix() {
+        val manager = manager()
+        val controller = controller(queueManager = manager)
+        val own = controller.queueWith(manager, anna.value, playlist("1"))
+        tick()
+        val mix = mixQueue(manager, anna.value, playlist("5", "6"))
+        val wave = await { manager.waveQueue(anna.value, "My Wave").id }
+        controller.switchedTo(wave)
+
+        controller.playTrack("2", playlist("2", "3"), PlaylistSource.SEARCH)
+        controller.settle()
+
+        assertEquals(own, controller.activeQueue.value!!.queue.id)
+        assertEquals(listOf("5", "6"), controller.contentsOf(mix))
+    }
+
+    @Test
+    fun aSecondTapInTheSameListMovesTheCursorAndKeepsTheQueue() {
+        val controller = controller()
+        controller.playInAccount(anna, playlist("1", "2", "3"), "1", PlaylistSource.LIBRARY)
+        controller.settle()
+        val before = controller.activeQueue.value!!
+
+        controller.playInAccount(anna, playlist("1", "2", "3"), "3", PlaylistSource.SEARCH)
+        controller.settle()
+
+        val after = controller.activeQueue.value!!
+        assertEquals("the same entries, not written again", before.entries.map { it.entryId }, after.entries.map { it.entryId })
+        assertEquals("and the source it had", before.queue.origin, after.queue.origin)
+        assertEquals("3", controller.currentTrack.value?.idString)
+        assertEquals("3", engine.played.last().trackId)
+    }
+
+    // endregion
 
     @Test
     fun aHistoryRowNoSignedInAccountCanTakeStartsNothing() {
@@ -3424,8 +3584,6 @@ class PlaybackControllerTest {
         { favourites[it] },
         { auth.getActiveAccount()?.accountId() },
         null,
-        // As AccountContext.accountOf: a server's ref names its first user, never the second
-        { ref -> favourites.keys.firstOrNull { ref.providerType == it.provider?.key } },
         org.tegro.yamp.data.favourites.likedIdsOfAccounts(
             kotlinx.coroutines.flow.flowOf(
                 favourites.keys.map { org.tegro.yamp.domain.account.ProviderAccount(checkNotNull(it.provider), it, it.id, null, false) }
@@ -3641,7 +3799,7 @@ class PlaybackControllerTest {
             plusGate,
             OfflineMixAccounts({ emptyList() }, cache, downloaded, { false }, { false }, { false }, { emptySet() })
         )
-        picker.open(org.tegro.yamp.presentation.queues.QueueSwitcherRequest.StartRadio(radioSeed("2")))
+        picker.open(org.tegro.yamp.presentation.queues.QueueSwitcherRequest.StartRadio(radioSeed("2"), account = anna))
         picker.reseedRadio(radioId, keepHistory = false)
         controller.settle()
     }

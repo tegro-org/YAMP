@@ -136,8 +136,9 @@ class PromoScreenshots {
     fun search() = shoot("search") {
         SearchScreen(
             query = "", onQueryChange = {}, results = emptyList(), weeklyHits = tracks.drop(2).take(6).map { it.toTrack() }, trendTracks = tracks.drop(4).map { it.toTrack() },
-            isSearching = false, currentTrackId = nowPlaying.idString, isPlaying = true, likedTrackIds = liked,
-            onTrackClick = { _, _, _ -> }, onToggleLike = {}, hasActiveTrack = true
+            isSearching = false, currentTrackId = nowPlaying.idString, isPlaying = true,
+            onResultClick = { _, _, _ -> }, onChartClick = { _, _ -> }, onToggleLike = { _, _ -> },
+            onArtistClick = { _, _ -> }, onAlbumClick = { _, _ -> }, likedIdsByAccount = emptyMap(), hasActiveTrack = true
         )
         BottomChrome(MainTab.SEARCH, mini = true)
     }
@@ -208,6 +209,7 @@ class PromoScreenshots {
             CompositionLocalProvider(LocalCarClock provides { noon }) {
                 // The player's Car layout (the car screen is retired)
                 FullScreenPlayer(
+                    account = null,
                     track = nowPlaying.toTrack(), isPlaying = true, isLiked = nowPlaying.id.toString() in liked,
                     progress = { 82_000L }, queue = tracks.map { it.toTrack() },
                     onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},
@@ -222,6 +224,7 @@ class PromoScreenshots {
     @Composable
     private fun Player(queueOpen: Boolean) {
         FullScreenPlayer(
+            account = null,
             track = nowPlaying.toTrack(), isPlaying = true, isLiked = true, progress = { 82_000L }, queue = tracks.map { it.toTrack() },
             onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},
             onTrackSelect = {}, onRemoveFromQueue = {}, onCollapse = {}, onCloseAndClear = {}, onDislikeClick = {},

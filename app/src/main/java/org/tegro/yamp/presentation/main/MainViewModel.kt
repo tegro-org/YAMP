@@ -94,7 +94,6 @@ class MainViewModel @Inject constructor(
     // Library and charts live in the process-wide LibraryRepository (single-flight, incremental sync)
     val tracks: StateFlow<List<Track>> = libraryRepository.likedTracks.map { list -> list.map { it.toTrack() } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, libraryRepository.likedTracks.value.map { it.toTrack() })
-    val likedTrackIds: StateFlow<Set<String>> = libraryRepository.likedIds
     /**
      * Every account's liked ids by key, for the accounts that have favourites: a library page and a History row show
      * their own account's hearts (5a-5).
@@ -240,12 +239,9 @@ class MainViewModel @Inject constructor(
 
     /**
      * The heart of a page, a row or a track menu, in that surface's [account]; a provider without favourites for tracks has
-     * nothing to write and ignores it. A surface that has none of its own yet passes null and acts as before
-     * ([org.tegro.yamp.data.player.TrackReactions.accountOfUnnamedSurface]). What plays has [togglePlayingLike].
+     * nothing to write and ignores it. What plays has [togglePlayingLike].
      */
-    fun toggleLike(track: Track, account: org.tegro.yamp.domain.account.AccountId?) {
-        reactions.pressHeart(track, account ?: reactions.accountOfUnnamedSurface(track))
-    }
+    fun toggleLike(track: Track, account: org.tegro.yamp.domain.account.AccountId) = reactions.pressHeart(track, account)
 
     /** The playing entry's account, live: what the player, its ⋮ and Home act on and show the heart of. */
     val playingAccount: StateFlow<org.tegro.yamp.domain.account.AccountId?> = playbackController.playingAccountFlow
@@ -325,25 +321,29 @@ class MainViewModel @Inject constructor(
     }
 
     /**
+     * A track of a list that names no account of its own (the queue's rows, the shelf, the starter charts, the Library's
+     * recent): the queue in force decides.
+     *
      * @param byUser the user chose this track (a list, a card); false when the app moves on by itself.
-     * @param account the account the list's track was listed under (a search result), where the queue in force
-     * cannot take it.
      */
-    fun playTrack(
-        trackId: String,
-        playlist: List<Track>,
-        source: PlaylistSource? = null,
-        byUser: Boolean = true,
-        account: org.tegro.yamp.domain.account.AccountId? = null
-    ) {
+    fun playTrack(trackId: String, playlist: List<Track>, source: PlaylistSource? = null, byUser: Boolean = true) {
         if (byUser) playRequests.userStarted()
+        playbackController.playTrack(trackId, playlist, source)
+    }
+
+    /**
+     * A search result, found by [account]: where the queue in force cannot take it, it starts in that account's own
+     * queue ([ownAccountToPlay]).
+     */
+    fun playResult(trackId: String, playlist: List<Track>, account: org.tegro.yamp.domain.account.AccountId) {
+        playRequests.userStarted()
         val tapped = playlist.firstOrNull { it.id == trackId }
         val own = tapped?.let { ownAccountToPlay(it.ref, account, activeQueue.value) }
         if (tapped != null && own != null) {
             playbackController.playInAccount(own, playlist.filter { it.ref.provider == tapped.ref.provider }, trackId)
             return
         }
-        playbackController.playTrack(trackId, playlist, source)
+        playbackController.playTrack(trackId, playlist, PlaylistSource.SEARCH)
     }
 
     // region My Wave: tuning and a wave by a track
@@ -464,11 +464,14 @@ class MainViewModel @Inject constructor(
     /** "Add to end of queue" for a track or a whole list. */
     fun addToEnd(tracks: List<Track>) = playbackController.addToEnd(tracks)
 
+    /** Whether the active queue can take all of [tracks] (D84): a list header's "Add to end" shows only then. */
+    fun fitsActiveQueue(tracks: List<Track>): Boolean = queueTakes(activeQueue.value, tracks)
+
     /**
      * History's row: the track plays now, right after the cursor; the queue goes on after it and none is replaced (D35).
-     * [account] is the row's: where a track the active queue cannot take goes (D84); null when the row recorded none.
+     * [account] is the row's: where a track the active queue cannot take goes (D84).
      */
-    fun playNowKeepQueue(track: Track, account: org.tegro.yamp.domain.account.AccountId?) {
+    fun playNowKeepQueue(track: Track, account: org.tegro.yamp.domain.account.AccountId) {
         playRequests.userStarted()
         playbackController.playNowKeepQueue(track, account)
     }
@@ -494,18 +497,28 @@ class MainViewModel @Inject constructor(
 }
 
 /**
- * Where a tapped track must start itself: [listed] (the account its row was listed under) when it is a Jellyfin
- * account — two users on one server share refs, so the ref alone picks the first of them — and [active] cannot take the
- * track. Null: the player's own rule applies. Pure; unit-tested.
+ * Where a tapped search result must start itself: [listed] (the account that found it) when [active] cannot take the
+ * track — another service's queue, another Jellyfin user's (two users on one server share refs, so the ref alone would
+ * pick one) or none. Null: the player's own rule applies — any Yandex account's queue takes a Yandex track (D57).
+ * Pure; unit-tested.
  */
 internal fun ownAccountToPlay(
     track: org.tegro.yamp.domain.queue.TrackRef,
-    listed: org.tegro.yamp.domain.account.AccountId?,
+    listed: org.tegro.yamp.domain.account.AccountId,
     active: org.tegro.yamp.data.queue.ActiveQueue?
 ): org.tegro.yamp.domain.account.AccountId? {
-    if (listed?.provider != org.tegro.yamp.domain.account.Provider.JELLYFIN || !track.fitsQueueOf(listed)) return null
-    val queueFits = active != null && track.fitsQueueOf(active.queue.account?.let { org.tegro.yamp.domain.account.AccountId(it) })
-    return if (queueFits) null else listed
+    if (!track.fitsQueueOf(listed)) return null
+    val account = active?.queue?.account?.let { org.tegro.yamp.domain.account.AccountId(it) }
+    val queueTakes = active != null && track.fitsQueueOf(account) &&
+        (listed.provider != org.tegro.yamp.domain.account.Provider.JELLYFIN || account == listed)
+    return listed.takeUnless { queueTakes }
+}
+
+/** Whether [active] can take all of [tracks] (D84); any of them while there is no queue. Pure; unit-tested. */
+internal fun queueTakes(active: org.tegro.yamp.data.queue.ActiveQueue?, tracks: List<Track>): Boolean {
+    if (active == null) return true
+    val account = active.queue.account?.let { org.tegro.yamp.domain.account.AccountId(it) }
+    return tracks.all { it.ref.fitsQueueOf(account) }
 }
 
 /** The liked ids of every account of [accounts] that has favourites, by account key. */
@@ -516,14 +529,10 @@ internal fun likedIdsByAccount(
 
 /**
  * The hearts of [account]'s rows: its own liked ids — none until they are read, never another account's, whatever its
- * provider (5b). Without an account (null) the [context]'s. Pure; unit-tested.
+ * provider (5b). Pure; unit-tested.
  */
-internal fun likedIdsIn(
-    account: org.tegro.yamp.domain.account.AccountId?,
-    byAccount: Map<String, Set<String>>,
-    context: Set<String>
-): Set<String> =
-    if (account != null) byAccount[account.value].orEmpty() else context
+internal fun likedIdsIn(account: org.tegro.yamp.domain.account.AccountId, byAccount: Map<String, Set<String>>): Set<String> =
+    byAccount[account.value].orEmpty()
 
 /** Whether the playing [track]'s heart is filled: in the likes of the account a press writes to, [account]. Pure; unit-tested. */
 internal fun playingLiked(track: Track?, account: org.tegro.yamp.domain.account.AccountId?, byAccount: Map<String, Set<String>>): Boolean =

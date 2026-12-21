@@ -105,6 +105,7 @@ class QueuePreviousTest {
     @Composable
     private fun Player(cursor: Int, list: List<Track> = queue, ids: List<Long> = entries, source: String = "With family") {
         FullScreenPlayer(
+            account = null,
             track = list[cursor], isPlaying = true, isLiked = true, progress = { 82_000L }, queue = list,
             onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},
             onTrackSelect = {}, onRemoveFromQueue = {}, onCollapse = {}, onCloseAndClear = {}, onDislikeClick = {},

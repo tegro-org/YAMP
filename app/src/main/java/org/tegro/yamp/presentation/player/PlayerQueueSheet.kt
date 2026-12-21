@@ -188,6 +188,8 @@ fun rememberQueueSheetState(initiallyOpen: Boolean = false): QueueSheetState =
 @Composable
 internal fun QueueSheet(
     state: QueueSheetState,
+    /** The playing entry's account: the rows' offline mark is read in it; null when nothing plays under one. */
+    playingAccount: org.tegro.yamp.domain.account.AccountId?,
     split: QueueSplit,
     isPlaying: Boolean,
     sourceLabel: String,
@@ -219,6 +221,7 @@ internal fun QueueSheet(
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         QueueSheetContent(
             state = state,
+            playingAccount = playingAccount,
             split = split,
             isPlaying = isPlaying,
             sourceLabel = sourceLabel,
@@ -252,6 +255,7 @@ internal object QueueSheetHeight {
 @Composable
 private fun QueueSheetContent(
     state: QueueSheetState,
+    playingAccount: org.tegro.yamp.domain.account.AccountId?,
     split: QueueSplit,
     isPlaying: Boolean,
     sourceLabel: String,
@@ -387,6 +391,7 @@ private fun QueueSheetContent(
                     val entryId = split.previousEntryIds.getOrNull(index)
                     QueueRow(
                         item = item,
+                        playingAccount = playingAccount,
                         modifier = Modifier.animateItem(placementSpec = HiFiMotion.spring()),
                         moveUp = null,
                         moveDown = null,
@@ -424,6 +429,7 @@ private fun QueueSheetContent(
                 val dragged = reorder.draggedKey == key
                 QueueRow(
                     item = item,
+                    playingAccount = playingAccount,
                     modifier = Modifier
                         // Neighbours glide into their new places; the dragged row follows the finger instead
                         .animateItem(placementSpec = if (dragged) null else HiFiMotion.spring())
@@ -676,6 +682,7 @@ private fun NowPlayingRow(track: Track, isPlaying: Boolean) {
 @Composable
 private fun QueueRow(
     item: Track,
+    playingAccount: org.tegro.yamp.domain.account.AccountId?,
     modifier: Modifier,
     moveUp: (() -> Unit)?,
     moveDown: (() -> Unit)?,
@@ -685,7 +692,7 @@ private fun QueueRow(
     dimmed: Boolean = false
 ) {
     val absent = org.tegro.yamp.presentation.sources.absentVolumeOf(item.ref, org.tegro.yamp.presentation.sources.LocalAbsentVolumes.current)
-    val mark = org.tegro.yamp.presentation.main.components.rememberTrackMark(item, null)
+    val mark = org.tegro.yamp.presentation.main.components.rememberTrackMark(item, playingAccount)
     // Swipe left to remove: a red "Убрать" plate shows under the row
     val swipe = rememberSwipeToDismissBoxState()
     val remove by rememberUpdatedState(onRemove)

@@ -237,7 +237,7 @@ class JellyfinFavoritesTest {
         for (v in listOf("10.8.13", "10.9.0", "12.4.0")) {
             version = v
             assertEquals(v, FavKind.entries.toSet(), favorites.supports)
-            assertTrue(v, hearts(favorites).canHeart(track("t1")))
+            assertTrue(v, hearts(favorites).canHeartByRef(track("t1")))
             assertTrue(v, hearts(favorites).canHeart(track("t1"), account))
             assertTrue(v, hearts(favorites).canHeartIn(account))
         }
@@ -253,7 +253,6 @@ class JellyfinFavoritesTest {
     /** A provider whose only capability is this account's favourites, in the registry the rows ask. */
     private fun hearts(fav: Favorites) = ProviderTrackHearts(
         favoritesOf = { if (it == account) fav else null },
-        contextAccount = { null },
         accountOfRef = { if (it.providerType == "jellyfin") account else null }
     )
 

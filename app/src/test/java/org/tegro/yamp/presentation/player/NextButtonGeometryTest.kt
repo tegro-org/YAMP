@@ -82,6 +82,7 @@ class NextButtonGeometryTest {
 
     @Composable
     private fun Phone() = FullScreenPlayer(
+        account = null,
         track = tracks[0], isPlaying = true, isLiked = true, progress = { 82_000L }, queue = tracks,
         onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},
         onTrackSelect = {}, onRemoveFromQueue = {}, onCollapse = {}, onCloseAndClear = {}, onDislikeClick = {}

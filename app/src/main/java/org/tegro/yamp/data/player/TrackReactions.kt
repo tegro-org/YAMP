@@ -7,12 +7,9 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.launchIn
 import org.tegro.yamp.data.download.DownloadTriggers
 import org.tegro.yamp.data.download.LikedDownloads
-import org.tegro.yamp.data.account.AccountContext
 import org.tegro.yamp.data.account.SignedInAccounts
 import org.tegro.yamp.data.favourites.FavouriteSyncs
-import org.tegro.yamp.data.favourites.ProviderTrackHearts
 import org.tegro.yamp.data.favourites.canHeartPlaying
-import org.tegro.yamp.data.favourites.heartAccountOf
 import org.tegro.yamp.data.favourites.heartsTracks
 import org.tegro.yamp.data.favourites.likedIdsOfAccounts
 import org.tegro.yamp.domain.account.Provider
@@ -71,8 +68,6 @@ class TrackReactions internal constructor(
     private val contextAccount: () -> AccountId?,
     /** The favourites of the accounts that keep them in the shared queue (5b); null in a test that has none. */
     private val favouriteSyncs: FavouriteSyncs? = null,
-    /** The signed-in account a non-Yandex ref belongs to (its server's / This device); none in a test that has none. */
-    private val accountOfRef: (MediaRef) -> AccountId? = { null },
     /** Every signed-in account's liked ids by account key, of all providers; none in a test that has none. */
     accountLiked: Flow<Map<String, Set<String>>> = flowOf(emptyMap())
 ) {
@@ -87,7 +82,6 @@ class TrackReactions internal constructor(
         registry: ProviderRegistry,
         authRepository: AuthRepository,
         favouriteSyncs: FavouriteSyncs,
-        accountContext: AccountContext,
         signedInAccounts: SignedInAccounts
     ) : this(
         libraryRepository, radioRepository, playbackController.linkState,
@@ -107,14 +101,10 @@ class TrackReactions internal constructor(
         { registry.provider(it)?.favorites },
         { authRepository.getActiveAccount()?.accountId() },
         favouriteSyncs,
-        { ref -> accountContext.accountOf(ref) },
         likedIdsOfAccounts(signedInAccounts.accounts) { registry.provider(it)?.favorites }
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-
-    /** What decides, by the track's own account's capability, whether a track has a heart (the same rule as the screens'). */
-    private val hearts = ProviderTrackHearts(favoritesOf, contextAccount, accountOfRef)
 
     init {
         // What was liked and disliked without a connection goes out as soon as there is one, for every account
@@ -160,7 +150,7 @@ class TrackReactions internal constructor(
      * favourite, not decided here. In memory only (map lookups).
      */
     fun canHeart(track: Track, account: AccountId): Boolean =
-        track.ref.service == Provider.YANDEX || hearts.canHeart(track, account)
+        track.ref.service == Provider.YANDEX || favoritesOf(account).heartsTracks()
 
     /** [isLiked] for a surface that may have no account (nothing plays under one): only a station's heart is filled then. */
     fun heartFilled(track: Track, account: AccountId?): Boolean =
@@ -181,13 +171,6 @@ class TrackReactions internal constructor(
     fun pressDislike(track: Track, account: AccountId?) {
         if (track.isRadio) removeStation(track) else account?.let { dislike(track, it) }
     }
-
-    /**
-     * What a heart of a page, a row or a menu that has no account of its own acts on, as before Phase 11: the context's for
-     * a Yandex track, the signed-in account its ref names for any other. Goes when those surfaces name theirs (step 2, B).
-     */
-    fun accountOfUnnamedSurface(track: Track): AccountId? =
-        heartAccountOf(MediaRef.parse(track.ref.value), null, contextAccount, accountOfRef)
 
     /**
      * A press of the notification's, the lock screen's or the car's custom [action] on the playing [track] under [account],

@@ -5,6 +5,7 @@ import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.account.accountId
 import org.tegro.yamp.domain.account.toProviderAccount
 import org.tegro.yamp.domain.model.UserAccount
+import org.tegro.yamp.domain.queue.fitsQueueOf
 import org.tegro.yamp.domain.repository.AuthRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -64,6 +65,16 @@ class AccountContext @Inject constructor(
         if (ref.providerType != org.tegro.yamp.domain.account.Provider.JELLYFIN.key) return null
         return jellyfin?.accounts?.value?.firstOrNull { it.serverId == ref.instance }?.id
     }
+
+    /**
+     * The account a History row stands for (Phase 11 step 0, D84): the one it [recorded] while that is signed in and
+     * can hold [track], else the track's own provider account, else — a Yandex track — the last used one. Null: no
+     * signed-in account can take the track. The row's heart and menu and a tap on it use the same answer.
+     */
+    fun standInFor(track: org.tegro.yamp.domain.queue.TrackRef, recorded: AccountId?): AccountId? =
+        recorded?.takeIf { signedInAnyProvider(it.value) && track.fitsQueueOf(it) }
+            ?: accountOf(track)
+            ?: current()?.takeIf { track.fitsQueueOf(it) }
 
     /**
      * The signed-in accounts of the other services — Jellyfin's in sign-in order, then "This device" — with the name

@@ -26,10 +26,10 @@ sealed interface QueueSwitcherRequest {
     data class Switch(val car: Boolean = false, val side: PanelSide = PanelSide.RIGHT) : QueueSwitcherRequest
 
     /**
-     * "Add to queue…" for [tracks]; [subtitle] names what is being added (a track, an album). [account]: the page or
-     * row it came from, the default of a new queue; null: the active queue's.
+     * "Add to queue…" for [tracks]; [subtitle] names what is being added (a track, an album). [account]: the surface it
+     * came from, the default of a new queue.
      */
-    data class AddTo(val tracks: List<Track>, val subtitle: String, val account: String? = null) : QueueSwitcherRequest {
+    data class AddTo(val tracks: List<Track>, val subtitle: String, val account: org.tegro.yamp.domain.account.AccountId) : QueueSwitcherRequest {
         /** Whether a queue of [account] may hold every one of [tracks] (D84: a queue holds its own account's tracks). */
         fun fits(account: String?): Boolean =
             tracks.all { it.ref.fitsQueueOf(account?.let { org.tegro.yamp.domain.account.AccountId(it) }) }
@@ -41,16 +41,16 @@ sealed interface QueueSwitcherRequest {
      */
     data class StartRadio(
         val seed: RadioSeed,
+        /** The surface it came from: preselected for a new radio, the chips still change it. */
+        val account: org.tegro.yamp.domain.account.AccountId,
         val track: Track? = null,
         val car: Boolean = false,
-        val side: PanelSide = PanelSide.RIGHT,
-        /** The page or row it came from: preselected for a new radio, the chips still change it; null: the active queue's. */
-        val account: String? = null
+        val side: PanelSide = PanelSide.RIGHT
     ) : QueueSwitcherRequest {
         companion object {
-            fun of(track: Track, car: Boolean = false, side: PanelSide = PanelSide.RIGHT, account: String? = null) = StartRadio(
+            fun of(track: Track, account: org.tegro.yamp.domain.account.AccountId, car: Boolean = false, side: PanelSide = PanelSide.RIGHT) = StartRadio(
                 RadioSeed(MediaRef(MediaRef.PROVIDER_YANDEX, MediaRef.KIND_TRACK, track.id), track.title),
-                track, car, side, account
+                account, track, car, side
             )
         }
     }
@@ -64,18 +64,18 @@ fun interface QueueSwitcherLauncher {
 val LocalQueueSwitcher = staticCompositionLocalOf<QueueSwitcherLauncher?> { null }
 
 /**
- * The account a new queue or radio starts on: the request's own (a library page's, 5a-5; the player's) while it is signed
- * in and fits — one whose queues can hold the tracks for "Add to queue…" (D84) —, else the active queue's, else the first
- * that fits. A radio chooses among the accounts that can start one only ([QueueSwitcherUiState.radioAccounts]), so it is
+ * The account a new queue or radio starts on: the request's own (the surface's) while it is signed in and fits — one
+ * whose queues can hold the tracks for "Add to queue…" (D84) —, else the active queue's, else the first that fits. A radio chooses among the accounts that can start one only ([QueueSwitcherUiState.radioAccounts]), so it is
  * null without any. Pure; unit-tested.
  */
 internal fun defaultNewAccount(state: QueueSwitcherUiState, request: QueueSwitcherRequest): String? {
     if (request is QueueSwitcherRequest.StartRadio) {
         val offered = state.radioAccounts.map { it.key }
-        return request.account?.takeIf { it in offered } ?: state.contextAccount?.takeIf { it in offered } ?: offered.firstOrNull()
+        val own = request.account.value
+        return own.takeIf { it in offered } ?: state.contextAccount?.takeIf { it in offered } ?: offered.firstOrNull()
     }
     val adding = request as? QueueSwitcherRequest.AddTo
-    val usable = adding?.account?.takeIf { key -> state.tagOf(key) != null && adding.fits(key) }
+    val usable = adding?.account?.value?.takeIf { key -> state.tagOf(key) != null && adding.fits(key) }
     return usable ?: state.contextAccount?.takeIf { adding == null || adding.fits(it) }
         ?: state.addAccounts.firstOrNull()?.key ?: state.contextAccount
 }
@@ -153,7 +153,7 @@ fun QueueSwitcherHost(viewModel: QueueSwitcherViewModel, snackbar: SnackbarHostS
                     viewModel.close()
                 }
                 // In the car nothing is typed (D32): the queue is named on the spot and renamed on the phone
-                car -> viewModel.create(defaultName)
+                car -> chosenAccount?.let { viewModel.create(defaultName, org.tegro.yamp.domain.account.AccountId(it)) }
                 else -> dialog = QueueDialog.New
             }
         }
@@ -169,14 +169,15 @@ fun QueueSwitcherHost(viewModel: QueueSwitcherViewModel, snackbar: SnackbarHostS
             selectedAccount = chosenAccount,
             onAccount = { newAccount = it },
             onConfirm = { name ->
-                // A Jellyfin track's new queue always names its account, even with one account per service
-                val account = chosenAccount.takeIf { state.multiAccount || adding?.fits(null) == false }
-                if (adding != null) {
-                    viewModel.createAndAdd(name, account)
-                    addedTo(name)
-                    viewModel.close()
-                } else {
-                    viewModel.create(name, account)
+                chosenAccount?.let { key ->
+                    val account = org.tegro.yamp.domain.account.AccountId(key)
+                    if (adding != null) {
+                        viewModel.createAndAdd(name, account)
+                        addedTo(name)
+                        viewModel.close()
+                    } else {
+                        viewModel.create(name, account)
+                    }
                 }
                 dialog = null
             },
@@ -185,7 +186,7 @@ fun QueueSwitcherHost(viewModel: QueueSwitcherViewModel, snackbar: SnackbarHostS
         is QueueDialog.Menu -> {
             val copyName = stringResource(R.string.queue_duplicate_name, open.row.name)
             // The queue's owner account must be able to create playlists, else no row (a read-only Jellyfin server)
-            val owner = (open.row.account ?: state.contextAccount)?.let { org.tegro.yamp.domain.account.AccountId(it) }
+            val owner = open.row.account?.let { org.tegro.yamp.domain.account.AccountId(it) }
             val canSave = !open.removed && owner != null && org.tegro.yamp.domain.provider.PlaylistOp.CREATE in playlistsVm.supports(owner)
             QueueMenuSheet(
                 // The live row, so the Keep switch follows its own taps
@@ -225,6 +226,7 @@ fun QueueSwitcherHost(viewModel: QueueSwitcherViewModel, snackbar: SnackbarHostS
             title = stringResource(R.string.queue_rename),
             confirmLabel = stringResource(R.string.queue_rename),
             initialName = open.row.name,
+            selectedAccount = null, // a rename picks no account
             onConfirm = { name ->
                 viewModel.rename(open.row.id, name)
                 dialog = null

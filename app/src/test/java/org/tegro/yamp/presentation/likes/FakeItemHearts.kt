@@ -21,17 +21,17 @@ class FakeItemHearts(
     val toggled = mutableListOf<Triple<AccountId?, MediaRef, FavKind>>()
     val removed = mutableListOf<Triple<AccountId?, MediaRef, FavKind>>()
 
-    override fun canHeart(account: AccountId?, kind: FavKind) = kind in kinds && (only == null || account in only)
+    override fun canHeart(account: AccountId, kind: FavKind) = kind in kinds && (only == null || account in only)
 
-    override fun favouriteIds(account: AccountId?, kind: FavKind): Flow<Set<MediaRef>> =
+    override fun favouriteIds(account: AccountId, kind: FavKind): Flow<Set<MediaRef>> =
         if (canHeart(account, kind)) favourites else emptyFlow()
 
-    override fun toggle(account: AccountId?, item: MediaRef, kind: FavKind) {
+    override fun toggle(account: AccountId, item: MediaRef, kind: FavKind) {
         toggled += Triple(account, item, kind)
         favourites.value = if (item in favourites.value) favourites.value - item else favourites.value + item
     }
 
-    override fun remove(account: AccountId?, item: MediaRef, kind: FavKind) {
+    override fun remove(account: AccountId, item: MediaRef, kind: FavKind) {
         removed += Triple(account, item, kind)
         favourites.value = favourites.value - item
     }

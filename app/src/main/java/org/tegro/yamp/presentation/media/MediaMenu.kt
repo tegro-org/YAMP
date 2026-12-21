@@ -93,12 +93,12 @@ fun MediaMenuHost(
     scope: kotlinx.coroutines.CoroutineScope,
     onDismiss: () -> Unit,
     /** The album's artist page (the album menu's "Open artist"), in the account the album was held in. */
-    onOpenArtist: (org.tegro.yamp.domain.queue.MediaRef, String, org.tegro.yamp.domain.account.AccountId?) -> Unit = { _, _, _ -> }
+    onOpenArtist: (org.tegro.yamp.domain.queue.MediaRef, String, org.tegro.yamp.domain.account.AccountId) -> Unit
 ) {
     val vm: MediaActionsViewModel = hiltViewModel()
     val downloadsVm: org.tegro.yamp.presentation.download.DownloadsViewModel = hiltViewModel()
     val downloadStates by downloadsVm.states.collectAsStateWithLifecycle()
-    val account = vm.accountOf(target)
+    val account = target.account
     val downloadMenu = itemDownloadMenu(target, account, downloadStates)
     // 5b: the favourite row follows the item's own account's capability for its kind (hidden where it has none)
     val favKind = target.favKind()
@@ -111,7 +111,7 @@ fun MediaMenuHost(
     val failed = stringResource(R.string.media_load_failed)
     val say: (String) -> Unit = { text -> scope.launch { snackbar.showSnackbar(text) } }
     val onAddTo: (List<org.tegro.yamp.domain.media.Track>, String) -> Unit = { tracks, title ->
-        switcher?.open(QueueSwitcherRequest.AddTo(tracks, title, target.account?.value))
+        switcher?.open(QueueSwitcherRequest.AddTo(tracks, title, account))
     }
     val onDone: (Int) -> Unit = { count ->
         val counted = resources.getQuantityTextOrPlural(count)
@@ -199,7 +199,7 @@ fun MediaMenuHost(
                         onDismiss()
                     }
                     MediaMenuRow.START_RADIO -> {
-                        switcher?.open(QueueSwitcherRequest.StartRadio(RadioSeed(target.ref, target.title), account = target.account?.value))
+                        switcher?.open(QueueSwitcherRequest.StartRadio(RadioSeed(target.ref, target.title), account = account))
                         onDismiss()
                     }
                     MediaMenuRow.PIN, MediaMenuRow.UNPIN -> {
@@ -209,7 +209,7 @@ fun MediaMenuHost(
                     MediaMenuRow.DOWNLOAD -> {
                         if (target.isArtist) vm.chooseArtist(target, MediaAction.DOWNLOAD)
                         else {
-                            account?.let { downloadsVm.downloadItem(downloadSpec(target, it, null)) }
+                            downloadsVm.downloadItem(downloadSpec(target, account, null))
                             onDismiss()
                         }
                     }
@@ -218,7 +218,7 @@ fun MediaMenuHost(
                         onDismiss()
                     }
                     MediaMenuRow.REMOVE_DOWNLOAD -> {
-                        val origin = downloadStates.firstOrNull { it.origin.account == account?.value && it.origin.type == target.downloadType() && it.origin.itemRef == target.ref.value }?.origin
+                        val origin = downloadStates.firstOrNull { it.origin.account == account.value && it.origin.type == target.downloadType() && it.origin.itemRef == target.ref.value }?.origin
                         origin?.let(downloadsVm::askRemove)
                         onDismiss()
                     }
@@ -262,7 +262,7 @@ fun MediaMenuHost(
                         extras -> org.tegro.yamp.data.cache.Downloads.EXPAND_EXTRAS
                         else -> org.tegro.yamp.data.cache.Downloads.EXPAND_ALBUMS
                     }
-                    account?.let { downloadsVm.downloadItem(downloadSpec(state.target, it, expand)) }
+                    downloadsVm.downloadItem(downloadSpec(state.target, account, expand))
                     onDismiss()
                 } else if (state.action == MediaAction.ADD_TO_PLAYLIST) {
                     vm.artistAction(choice, extras, onAddTo, onDone, { onFailed(it); onDismiss() }, onAddToPlaylist)
@@ -286,7 +286,7 @@ fun MediaMenuHost(
  */
 @Composable
 fun rememberPlaylistHold(
-    account: org.tegro.yamp.domain.account.AccountId?,
+    account: org.tegro.yamp.domain.account.AccountId,
     ops: Set<org.tegro.yamp.domain.provider.PlaylistOp>,
     /** False for a playlist the account cannot edit (another user's, which it liked): its menu keeps the rows that are not edits. */
     editable: (org.tegro.yamp.domain.media.Playlist) -> Boolean = { true }

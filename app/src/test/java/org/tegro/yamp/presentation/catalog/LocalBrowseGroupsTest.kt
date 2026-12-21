@@ -176,7 +176,7 @@ class LocalBrowseGroupsTest {
             { null }
         )
         val hearts = org.tegro.yamp.data.favourites.ProviderItemHearts(
-            { registry.provider(it)?.favorites }, { null }, { account, item, kind -> reactions.toggleFavourite(item, kind, account) },
+            { registry.provider(it)?.favorites }, { account, item, kind -> reactions.toggleFavourite(item, kind, account) },
             { account, item, kind -> reactions.setFavourite(item, kind, account, on = false) }
         )
         val vm = catalog()

@@ -93,8 +93,9 @@ class ScreenInsetsInstrumentedTest {
         show {
             SearchScreen(
                 query = "", onQueryChange = {}, results = emptyList(), weeklyHits = tracks.map { it.toTrack() }, trendTracks = tracks.map { it.toTrack() },
-                isSearching = false, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(),
-                onTrackClick = { _, _, _ -> }, onToggleLike = {}
+                isSearching = false, currentTrackId = null, isPlaying = false,
+                onResultClick = { _, _, _ -> }, onChartClick = { _, _ -> }, onToggleLike = { _, _ -> },
+                onArtistClick = { _, _ -> }, onAlbumClick = { _, _ -> }, likedIdsByAccount = emptyMap()
             )
         }
         assertBelowStatusBar("Search")
@@ -131,6 +132,7 @@ class ScreenInsetsInstrumentedTest {
         show {
             // The player's Car layout (the car screen is retired)
             FullScreenPlayer(
+                account = null,
                 track = tracks[0].toTrack(), isPlaying = true, isLiked = false, progress = { 60_000L }, queue = tracks.map { it.toTrack() },
                 onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},
                 onTrackSelect = {}, onRemoveFromQueue = {}, onCollapse = {}, onCloseAndClear = {}, onDislikeClick = {},

@@ -108,13 +108,6 @@ class SessionHeartReactionsTest {
             favoritesOf,
             { f.auth.getActiveAccount()?.accountId() },
             FavouriteSyncs(),
-            { ref ->
-                when {
-                    ref.providerType == "jellyfin" -> jellyfinAccount
-                    ref.providerType == "local" -> deviceAccount
-                    else -> null
-                }
-            },
             likedIdsOfAccounts(flowOf(accounts)) { favoritesOf(it) }
         )
     }

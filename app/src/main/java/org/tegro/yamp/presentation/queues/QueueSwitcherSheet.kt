@@ -104,7 +104,7 @@ internal fun QueueSwitcherSheet(
     keepHistory: Boolean = false,
     onKeepHistory: (Boolean) -> Unit = {},
     /** "New radio"'s account (the radio picker's selector, only with more than one account — D57, D58). */
-    newAccount: String? = null,
+    newAccount: String?,
     onNewAccount: (String) -> Unit = {},
     /** A tap on a removed account's queue (D62): it opens, its tracks unavailable (canvas `ac-removed-open`). */
     onRemoved: (QueueRowState) -> Unit = {},

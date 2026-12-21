@@ -278,6 +278,7 @@ class Screenshots112Test {
     private fun Player() {
         CompositionLocalProvider(org.tegro.yamp.utils.LocalStreamQuality provides "MP3 · 320 кбит/с") {
             FullScreenPlayer(
+                account = null,
                 track = tracks[1].toTrack(), isPlaying = true, isLiked = true, progress = { 82_000L }, queue = tracks.map { it.toTrack() },
                 onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},
                 onTrackSelect = {}, onRemoveFromQueue = {}, onCollapse = {}, onCloseAndClear = {}, onDislikeClick = {},
@@ -317,6 +318,7 @@ class Screenshots112Test {
     fun trackMenuWithTrackWave() {
         show {
             TrackContextMenu(
+                canLike = true,
                 track = tracks[0].copy(
                     artists = listOf(ArtistDto(id = JsonPrimitive(7), name = "Группа")),
                     albums = listOf(org.tegro.yamp.data.dto.TrackAlbumDto(id = JsonPrimitive(2), title = "Группа крови"))
@@ -333,6 +335,7 @@ class Screenshots112Test {
     fun trackMenuWithStartRadioOnMyWave() {
         show {
             TrackContextMenu(
+                canLike = true,
                 track = shown[0], inPlaylist = null, playlists = playlists, isLiked = false,
                 startWithPlaylists = false, onDismiss = {}, onPlayNext = {}, onToggleLike = {}, onAddTo = {},
                 onCreatePlaylist = {}, onRemoveFromPlaylist = {}, onTrackWave = {}, waveActive = true, onStartRadio = {}
@@ -346,6 +349,7 @@ class Screenshots112Test {
     fun trackMenuWithStartRadioOnAnotherQueue() {
         show {
             TrackContextMenu(
+                canLike = true,
                 track = shown[0], inPlaylist = null, playlists = playlists, isLiked = false,
                 startWithPlaylists = false, onDismiss = {}, onPlayNext = {}, onToggleLike = {}, onAddTo = {},
                 onCreatePlaylist = {}, onRemoveFromPlaylist = {}, onTrackWave = {}, waveActive = false, onStartRadio = {}

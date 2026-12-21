@@ -301,6 +301,7 @@ fun BrowsePageScreen(
                                     Box(Modifier.weight(1f)) {
                                         org.tegro.yamp.presentation.main.components.TrackItem(
                                             track = track,
+                                            account = page.account,
                                             isPlaying = isPlaying && track.ref.id == currentTrackId,
                                             isLiked = state.hearts && track.ref.id in likedTrackIds,
                                             isDownloaded = badges && track.ref.id in downloadedTrackIds,

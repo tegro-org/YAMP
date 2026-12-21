@@ -27,7 +27,6 @@ import org.tegro.yamp.data.dto.ArtistBriefDto
 import org.tegro.yamp.data.dto.ArtistDto
 import org.tegro.yamp.data.dto.TrackDetailsDto
 import org.tegro.yamp.data.dto.UserPlaylistDto
-import org.tegro.yamp.presentation.catalog.CatalogActions
 import org.tegro.yamp.presentation.catalog.CatalogPage
 import org.tegro.yamp.presentation.catalog.CatalogPageScreen
 import org.tegro.yamp.presentation.catalog.CatalogPageState
@@ -63,7 +62,7 @@ class LandscapeDockTest {
     private val shownTracks = tracks.map { it.toTrack() }
     private val last = "Песня 30"
 
-    private val actions = CatalogActions({}, {}, { _, _ -> }, { _, _ -> }, { _, _, _ -> }, { _, _ -> }, { _, _, _, _ -> })
+    private val actions = testCatalogActions()
 
     private fun docked(page: @Composable () -> Unit) {
         compose.setContent {
@@ -85,7 +84,7 @@ class LandscapeDockTest {
     private fun artistPage() = docked {
         CatalogPageScreen(
             state = CatalogPageState(
-                CatalogPage.Artist("7", "Кино"),
+                CatalogPage.Artist("7", "Кино", org.tegro.yamp.domain.account.AccountId.yandex("1001")),
                 artist = ArtistBriefDto(ArtistDto(id = JsonPrimitive(7), name = "Кино"), tracks, emptyList()).toArtistParts().toArtistPage(),
                 isLoading = false
             ),
@@ -98,6 +97,7 @@ class LandscapeDockTest {
             opened = OpenedPlaylist(UserPlaylistDto(kind = JsonPrimitive(1003), title = "Избранное", trackCount = 30, revision = 2).toPlaylist()!!, shownTracks, isLoading = false),
             currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(), downloadedTrackIds = emptySet(),
             contentBottom = DockClearance, onBack = {}, onPlay = {}, onTrackClick = {}, onToggleLike = {}, onRetry = {},
+            account = org.tegro.yamp.domain.account.AccountId.yandex("1001"), fitsActiveQueue = { true }, onAddToEnd = {},
             onRename = {}, onDelete = {}
         )
     }

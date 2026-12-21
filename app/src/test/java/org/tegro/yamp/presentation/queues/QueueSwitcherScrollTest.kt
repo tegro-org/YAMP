@@ -38,6 +38,7 @@ class QueueSwitcherScrollTest {
         compose.setContent {
             YandexMusicTheme {
                 QueueSwitcherSheet(
+                    newAccount = null,
                     state = state, car = false, side = PanelSide.RIGHT,
                     onDismiss = {}, onSelect = {}, onLongPress = {}, onNew = {}
                 )

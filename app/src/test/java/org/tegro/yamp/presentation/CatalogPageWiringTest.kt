@@ -37,7 +37,6 @@ import org.tegro.yamp.presentation.catalog.BrowseGroups
 import org.tegro.yamp.presentation.catalog.BrowseItem
 import org.tegro.yamp.presentation.catalog.BrowseKind
 import org.tegro.yamp.presentation.catalog.BrowseList
-import org.tegro.yamp.presentation.catalog.CatalogActions
 import org.tegro.yamp.presentation.catalog.CatalogPage
 import org.tegro.yamp.presentation.catalog.CatalogPageScreen
 import org.tegro.yamp.presentation.catalog.CatalogPageState
@@ -86,8 +85,8 @@ class CatalogPageWiringTest {
 
     private fun badges() = compose.onAllNodes(hasContentDescription(downloadedLabel)).fetchSemanticsNodes().size
 
-    private fun actions(onSetGroupFolded: (AccountId, String, String, Boolean) -> Unit) = CatalogActions(
-        onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> },
+    private fun actions(onSetGroupFolded: (AccountId, String, String, Boolean) -> Unit) = testCatalogActions(
+        onBack = {}, onRetry = {}, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> },
         onSetGroupFolded = onSetGroupFolded
     )
 

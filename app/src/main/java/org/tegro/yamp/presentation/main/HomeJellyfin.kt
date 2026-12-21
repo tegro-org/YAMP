@@ -170,7 +170,7 @@ class HomeJellyfinActions(
     val onPlayFolder: (AccountId, String, Boolean) -> Unit,
     val onPlayFavourites: (AccountId, Boolean, Track?) -> Unit,
     /** The heart of a favourites row, on the group's account (5b). */
-    val onToggleLike: (Track, AccountId) -> Unit = { _, _ -> }
+    val onToggleLike: (Track, AccountId) -> Unit
 )
 
 /** How much of the first Jellyfin group shows above the tab bar on the first screen (canvas `hj-home-c`). */
@@ -196,7 +196,7 @@ internal fun HomeWithGroups(
     actions: HomeJellyfinActions,
     onHeroHidden: (Boolean) -> Unit,
     /** Every account's liked ids by account key, for the hearts of the favourites rows (5b). */
-    likedIdsByAccount: Map<String, Set<String>> = emptyMap(),
+    likedIdsByAccount: Map<String, Set<String>>,
     scroll: ScrollState = rememberScrollState(),
     hero: @Composable (bottom: Dp) -> Unit
 ) {
@@ -209,15 +209,10 @@ internal fun HomeWithGroups(
         Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
             Box(Modifier.fillMaxWidth().height(heroHeight)) { hero(0.dp) }
             groups.forEach { group ->
-                // The group's rows and menus are its account's (two users on one server share refs)
-                androidx.compose.runtime.CompositionLocalProvider(
-                    org.tegro.yamp.presentation.main.components.LocalTrackAccount provides group.account
-                ) {
-                    HomeJellyfinGroupView(
-                        group, tags.firstOrNull { it.key == group.account.value }, headers, actions,
-                        liked = likedIdsIn(group.account, likedIdsByAccount, emptySet())
-                    )
-                }
+                HomeJellyfinGroupView(
+                    group, tags.firstOrNull { it.key == group.account.value }, headers, actions,
+                    liked = likedIdsIn(group.account, likedIdsByAccount)
+                )
                 Spacer(Modifier.height(18.dp))
             }
             Spacer(Modifier.height(contentBottom))
@@ -326,7 +321,8 @@ internal fun HomeJellyfinGroupView(
             ) {
                 group.favourites.forEach { track ->
                     TrackItem(
-                        track = track, isPlaying = false, isLiked = track.ref.id in liked,
+                        track = track,
+                        account = group.account, isPlaying = false, isLiked = track.ref.id in liked,
                         onToggleLike = { actions.onToggleLike(track, group.account) },
                         onClick = { actions.onPlayFavourites(group.account, false, track) },
                         showLike = org.tegro.yamp.presentation.main.components.LocalTrackHearts.current.canHeart(track, group.account)

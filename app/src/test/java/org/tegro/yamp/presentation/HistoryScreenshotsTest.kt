@@ -104,8 +104,10 @@ class HistoryScreenshotsTest {
     private fun track(id: String, title: String, artist: String) =
         TrackDetailsDto(id = JsonPrimitive(id), title = title, artists = listOf(ArtistDto(name = artist)), durationMs = 215_000)
 
+    private val anna = org.tegro.yamp.domain.account.AccountId.yandex("1001")
+
     private fun row(id: Long, title: String, artist: String, queue: String = "With family") =
-        HistoryRow(id, track(id.toString(), title, artist).toTrack(), queue)
+        HistoryRow(id, track(id.toString(), title, artist).toTrack(), queue, anna)
 
     /** The canvas `useQueues()`: the active queue first, the others, one that lives on only here, "All". */
     private val filters = listOf(
@@ -147,7 +149,7 @@ class HistoryScreenshotsTest {
     @Composable
     private fun History(modifier: Modifier = Modifier, state: HistoryUiState = this.state, contentBottom: Dp = 100.dp) {
         HistoryScreen(
-            state = state, currentTrackId = "1", isPlaying = true, likedTrackIds = setOf("1", "4"), downloadedTrackIds = setOf("2"),
+            state = state, currentTrackId = "1", isPlaying = true, likedIdsByAccount = mapOf(anna.value to setOf("1", "4")), downloadedTrackIds = setOf("2"),
             contentBottom = contentBottom, onBack = {}, onOpened = {}, onSelectFilter = {}, onTrackClick = { _, _ -> }, onToggleLike = { _, _ -> }, onClear = {},
             modifier = modifier
         )

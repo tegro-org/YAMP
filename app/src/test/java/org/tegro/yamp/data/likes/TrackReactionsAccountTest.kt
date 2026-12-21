@@ -305,8 +305,8 @@ class TrackReactionsAccountTest {
         TrackRef.of("jellyfin@reactions-srv", id), "Track $id", emptyList(), album = null, durationMs = null, cover = null, explicit = false
     )
 
-    /** Reactions whose provider of [jellyfinAccount] is [favourites] (null: none); its ref names that account unless [named] says no. */
-    private fun reactionsWith(favourites: FakeFavorites?, named: Boolean = true) = TrackReactions(
+    /** Reactions whose provider of [jellyfinAccount] is [favourites] (null: none). */
+    private fun reactionsWith(favourites: FakeFavorites?) = TrackReactions(
         f.library, RadioRepository(context), link,
         object : DislikeQueue {
             override fun onTrackDisliked(trackId: String) = DislikeUndo(trackId)
@@ -322,8 +322,7 @@ class TrackReactionsAccountTest {
         },
         { if (it == jellyfinAccount) favourites else f.registry.provider(it)?.favorites },
         { f.auth.getActiveAccount()?.accountId() },
-        syncs,
-        { ref -> jellyfinAccount.takeIf { named && ref.providerType == "jellyfin" } }
+        syncs
     )
 
     @Test
@@ -344,7 +343,7 @@ class TrackReactionsAccountTest {
     @Test
     fun aHeartOnAJellyfinPageNamesItsAccount() {
         val favourites = FakeFavorites(setOf(FavKind.TRACK))
-        reactionsWith(favourites, named = false).toggleLike(jellyfinTrack("8"), jellyfinAccount)
+        reactionsWith(favourites).toggleLike(jellyfinTrack("8"), jellyfinAccount)
         assertEquals(listOf("8 true"), favourites.calls.toList())
         assertTrue(f.writes().isEmpty())
     }
@@ -360,14 +359,13 @@ class TrackReactionsAccountTest {
     }
 
     @Test
-    fun aTrackOfAnAccountThatIsNotSignedInIsNotLikedInTheContext() {
+    fun aTrackOfAnotherServiceIsNeverLikedInAYandexAccount() {
         val favourites = FakeFavorites(setOf(FavKind.TRACK))
-        val unnamed = reactionsWith(favourites, named = false)
-        assertEquals("a surface without an account finds none for it", null, unnamed.accountOfUnnamedSurface(jellyfinTrack("7")))
-        unnamed.pressHeart(jellyfinTrack("7"), unnamed.accountOfUnnamedSurface(jellyfinTrack("7")))
+        val reactions = reactionsWith(favourites)
+        reactions.pressHeart(jellyfinTrack("7"), null)
         // and a Yandex account never takes another service's track
-        unnamed.toggleLike(jellyfinTrack("7"), f.idA)
-        unnamed.toggleLike(jellyfinTrack("7"), f.idB)
+        reactions.toggleLike(jellyfinTrack("7"), f.idA)
+        reactions.toggleLike(jellyfinTrack("7"), f.idB)
         assertTrue(favourites.calls.isEmpty())
         assertTrue(f.writes().isEmpty())
         assertEquals(setOf("1"), f.library.likedIds.value)
@@ -399,8 +397,7 @@ class TrackReactionsAccountTest {
         },
         { if (it == deviceAccount) favourites else f.registry.provider(it)?.favorites },
         { f.auth.getActiveAccount()?.accountId() },
-        syncs,
-        { ref -> deviceAccount.takeIf { ref.providerType == "local" } }
+        syncs
     )
 
     @Test
@@ -730,8 +727,7 @@ class TrackReactionsAccountTest {
         },
         { if (it == jellyfinAccount) favourites else f.registry.provider(it)?.favorites },
         { f.auth.getActiveAccount()?.accountId() },
-        syncs,
-        { ref -> jellyfinAccount.takeIf { ref.providerType == "jellyfin" } }
+        syncs
     )
 
     // endregion

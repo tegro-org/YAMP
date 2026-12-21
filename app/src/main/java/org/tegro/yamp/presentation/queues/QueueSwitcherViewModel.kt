@@ -172,7 +172,7 @@ class QueueSwitcherViewModel @Inject constructor(
 
     fun switchTo(queueId: Long) = playbackController.switchQueue(queueId)
 
-    fun create(name: String, account: String? = null) = playbackController.createQueue(name, account)
+    fun create(name: String, account: org.tegro.yamp.domain.account.AccountId) = playbackController.createQueue(name, account.value)
 
     fun rename(queueId: Long, name: String) = playbackController.renameQueue(queueId, name)
 
@@ -220,9 +220,9 @@ class QueueSwitcherViewModel @Inject constructor(
     }
 
     /** The picker's "New queue": created and filled in one go. */
-    fun createAndAdd(name: String, account: String? = null) {
+    fun createAndAdd(name: String, account: org.tegro.yamp.domain.account.AccountId) {
         val tracks = (mode.value as? QueueSwitcherRequest.AddTo)?.tracks ?: return
-        playbackController.createQueueWith(name, tracks, account)
+        playbackController.createQueueWith(name, tracks, account.value)
     }
 
     private fun QueueSummary.toRow(): QueueRowState {

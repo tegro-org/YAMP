@@ -281,11 +281,14 @@ class JellyfinScreenshotsTest {
             org.tegro.yamp.domain.media.Artist(org.tegro.yamp.domain.queue.MediaRef("yandex", "artist", "7"), "Кино", null),
             org.tegro.yamp.domain.media.Artist(org.tegro.yamp.domain.queue.MediaRef("jellyfin@srv1", "artist", "a1"), "Кино", null)
         )
+        // The rows show provider badges, not accounts: one account stands for every result here
+        val found = org.tegro.yamp.domain.account.AccountId.yandex("1001")
         show {
             org.tegro.yamp.presentation.main.SearchScreen(
-                query = "кино", onQueryChange = {}, results = results, weeklyHits = emptyList(), trendTracks = emptyList(),
-                isSearching = false, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(),
-                onTrackClick = { _, _, _ -> }, onToggleLike = {}, artists = artists, badges = true
+                query = "кино", onQueryChange = {}, results = results.foundBy(found), weeklyHits = emptyList(), trendTracks = emptyList(),
+                isSearching = false, currentTrackId = null, isPlaying = false,
+                onResultClick = { _, _, _ -> }, onChartClick = { _, _ -> }, onToggleLike = { _, _ -> }, artists = artists.foundBy(found), badges = true,
+                onArtistClick = { _, _ -> }, onAlbumClick = { _, _ -> }, likedIdsByAccount = emptyMap()
             )
         }
         snap("jellyfin_search_merged")

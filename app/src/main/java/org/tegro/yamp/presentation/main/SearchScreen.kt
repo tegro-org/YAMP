@@ -81,6 +81,7 @@ import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.media.Album
 import org.tegro.yamp.domain.media.Artist
 import org.tegro.yamp.domain.media.Track
+import org.tegro.yamp.data.provider.Sourced
 import org.tegro.yamp.presentation.catalog.Cover
 import org.tegro.yamp.presentation.hifi.GlassCircleButton
 import org.tegro.yamp.presentation.hifi.HiFi
@@ -92,13 +93,6 @@ import org.tegro.yamp.presentation.hifi.hifiRecessed
 
 internal enum class SearchFilter { ALL, TRACKS, ARTISTS, ALBUMS }
 
-/** Whose each search result is (D21), index for index with the result lists; empty: not known. */
-data class SearchAccounts(
-    val tracks: List<AccountId> = emptyList(),
-    val artists: List<AccountId> = emptyList(),
-    val albums: List<AccountId> = emptyList()
-)
-
 /**
  * Search: the field is a well cut into the page with the history button in its edge (recent queries pop
  * out of it on demand). The header stays in place, the title gives way to the field when the page
@@ -108,24 +102,26 @@ data class SearchAccounts(
 fun SearchScreen(
     query: String,
     onQueryChange: (String) -> Unit,
-    results: List<Track>,
+    /** Every result with the account that found it: its heart, menu, pages and tap act in that one (D115). */
+    results: List<Sourced<Track>>,
     weeklyHits: List<Track>,
     trendTracks: List<Track>,
     isSearching: Boolean,
     currentTrackId: String?,
     isPlaying: Boolean,
-    likedTrackIds: Set<String>,
-    /** A tap on a track of a list; the account is the result's (null: the starter charts, the context's). */
-    onTrackClick: (String, List<Track>, AccountId?) -> Unit,
-    onToggleLike: (Track) -> Unit,
+    /** A tap on a result: the track, its account's results and that account. */
+    onResultClick: (String, List<Track>, AccountId) -> Unit,
+    /** A tap on a starter chart's card: no account of its own, the queue in force decides. */
+    onChartClick: (String, List<Track>) -> Unit,
+    onToggleLike: (Track, AccountId) -> Unit,
     onLoadMoreHits: () -> Unit = {},
     onLoadMoreTrends: () -> Unit = {},
     hasActiveTrack: Boolean = false,
-    artists: List<Artist> = emptyList(),
-    albums: List<Album> = emptyList(),
+    artists: List<Sourced<Artist>> = emptyList(),
+    albums: List<Sourced<Album>> = emptyList(),
     history: List<String> = emptyList(),
-    onArtistClick: (Artist, AccountId?) -> Unit = { _, _ -> },
-    onAlbumClick: (Album, AccountId?) -> Unit = { _, _ -> },
+    onArtistClick: (Artist, AccountId) -> Unit,
+    onAlbumClick: (Album, AccountId) -> Unit,
     onRemoveFromHistory: (String) -> Unit = {},
     onClearHistory: () -> Unit = {},
     onSubmit: () -> Unit = {},
@@ -134,10 +130,8 @@ fun SearchScreen(
     badges: Boolean = false,
     /** A Yandex account is signed in: the starter charts come from it; without one a hint shows instead. */
     yandex: Boolean = true,
-    /** Whose each result is. */
-    accounts: SearchAccounts = SearchAccounts(),
-    /** Every account's liked ids by account key, for the hearts of another provider's results (5b). */
-    likedIdsByAccount: Map<String, Set<String>> = emptyMap()
+    /** Every account's liked ids by account key: a result's heart is its account's (5b). */
+    likedIdsByAccount: Map<String, Set<String>>
 ) {
     val isLandscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
         android.content.res.Configuration.ORIENTATION_LANDSCAPE
@@ -185,7 +179,7 @@ fun SearchScreen(
                     contentStart = contentStart,
                     contentBottom = contentBottom,
                     columns = if (isLandscape) landscapeColumns(org.tegro.yamp.utils.currentWindowSizeDp().widthDp) else 2,
-                    onTrackClick = { id, list -> onTrackClick(id, list, null) },
+                    onTrackClick = onChartClick,
                     onLoadMoreHits = onLoadMoreHits,
                     onLoadMoreTrends = onLoadMoreTrends,
                     yandex = yandex
@@ -202,13 +196,11 @@ fun SearchScreen(
                     isLandscape = isLandscape,
                     currentTrackId = currentTrackId,
                     isPlaying = isPlaying,
-                    likedTrackIds = likedTrackIds,
-                    onTrackClick = onTrackClick,
+                    onTrackClick = onResultClick,
                     onToggleLike = onToggleLike,
                     onArtistClick = onArtistClick,
                     onAlbumClick = onAlbumClick,
                     badges = badges,
-                    accounts = accounts,
                     likedIdsByAccount = likedIdsByAccount
                 )
             }

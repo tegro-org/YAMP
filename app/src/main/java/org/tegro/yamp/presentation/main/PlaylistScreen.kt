@@ -134,6 +134,10 @@ internal fun PlaylistCover(playlist: Playlist, modifier: Modifier) {
 @Composable
 fun PlaylistScreen(
     opened: OpenedPlaylist,
+    /** Whose playlist it is: its rows' menus and the header's "Add to queue…" act there. */
+    account: org.tegro.yamp.domain.account.AccountId,
+    /** Whether the active queue can take these tracks (D84): "Add to end" is hidden when it cannot. */
+    fitsActiveQueue: (List<org.tegro.yamp.domain.media.Track>) -> Boolean,
     currentTrackId: String?,
     isPlaying: Boolean,
     likedTrackIds: Set<String>,
@@ -148,7 +152,7 @@ fun PlaylistScreen(
     onDelete: () -> Unit,
     onReorder: (shownOrder: List<String>, newOrder: List<String>) -> Unit = { _, _ -> },
     onSetPublic: (Boolean) -> Unit = {},
-    onAddToEnd: (List<org.tegro.yamp.domain.media.Track>) -> Unit = {},
+    onAddToEnd: (List<org.tegro.yamp.domain.media.Track>) -> Unit,
     /** The account the playlist plays under, named in the header. */
     accountName: String? = null,
     /** What the playlist's account supports (its `PlaylistEdit.supports`): the ⋮ menu offers only that. */
@@ -233,8 +237,7 @@ fun PlaylistScreen(
         org.tegro.yamp.presentation.hifi.AppScale(appDensity) {
                     if (opened.tracks.isNotEmpty()) {
                         val queueSwitcher = org.tegro.yamp.presentation.queues.LocalQueueSwitcher.current
-                        val account = org.tegro.yamp.presentation.main.components.LocalTrackAccount.current?.value
-                        DropdownMenuItem(
+                        if (fitsActiveQueue(opened.tracks)) DropdownMenuItem(
                             text = { Text(stringResource(R.string.track_menu_add_to_end)) },
                             leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, contentDescription = null) },
                             onClick = { showMenu = false; onAddToEnd(opened.tracks) }
@@ -457,6 +460,7 @@ fun PlaylistScreen(
                                     Box(Modifier.weight(1f)) {
                                         TrackItem(
                                             track = track,
+                                            account = account,
                                             isPlaying = isPlaying && track.id == currentTrackId,
                                             isLiked = likedTrackIds.contains(track.id),
                                             isDownloaded = downloadedTrackIds.contains(track.id),
@@ -474,6 +478,7 @@ fun PlaylistScreen(
                             Box(Modifier.appearOnce(appearance, track.id, index)) {
                                 TrackItem(
                                     track = track,
+                                    account = account,
                                     isPlaying = isPlaying && track.id == currentTrackId,
                                     isLiked = likedTrackIds.contains(track.id),
                                     isDownloaded = downloadedTrackIds.contains(track.id),

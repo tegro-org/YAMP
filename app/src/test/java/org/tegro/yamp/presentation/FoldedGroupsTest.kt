@@ -37,7 +37,6 @@ import org.tegro.yamp.presentation.catalog.BrowseGroups
 import org.tegro.yamp.presentation.catalog.BrowseItem
 import org.tegro.yamp.presentation.catalog.BrowseKind
 import org.tegro.yamp.presentation.catalog.BrowseList
-import org.tegro.yamp.presentation.catalog.CatalogActions
 import org.tegro.yamp.presentation.catalog.CatalogPage
 import org.tegro.yamp.presentation.catalog.CatalogPageScreen
 import org.tegro.yamp.presentation.catalog.CatalogPageState
@@ -95,8 +94,8 @@ class FoldedGroupsTest {
     private fun androidx.compose.ui.test.SemanticsNodeInteractionCollection.assertCountEquals(n: Int) =
         assertEquals(n, fetchSemanticsNodes().size)
 
-    private fun actions(taps: Taps = Taps()) = CatalogActions(
-        onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> },
+    private fun actions(taps: Taps = Taps()) = testCatalogActions(
+        onBack = {}, onRetry = {}, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> },
         onSetGroupFolded = { account, kind, group, folded -> taps.calls += listOf(account, kind, group, folded) }
     )
 
@@ -119,8 +118,8 @@ class FoldedGroupsTest {
             YandexMusicTheme {
                 CatalogPageScreen(
                     state(BrowseGroups(2, 3)), null, false, emptySet(), 0.dp,
-                    CatalogActions(
-                        onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> },
+                    testCatalogActions(
+                        onBack = {}, onRetry = {}, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> },
                         onSetGroupFolded = { account, kind, group, f ->
                             val key = SettingsRepository.groupFoldKey(account.value, kind, group)
                             folded = if (f) folded + key else folded - key

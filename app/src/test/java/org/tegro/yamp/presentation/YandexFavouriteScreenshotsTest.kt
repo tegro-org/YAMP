@@ -41,7 +41,6 @@ import org.tegro.yamp.domain.provider.FavKind
 import org.tegro.yamp.domain.queue.MediaRef
 import org.tegro.yamp.domain.queue.TrackRef
 import org.tegro.yamp.presentation.catalog.ArtistPage
-import org.tegro.yamp.presentation.catalog.CatalogActions
 import org.tegro.yamp.presentation.catalog.CatalogPage
 import org.tegro.yamp.presentation.catalog.CatalogPageScreen
 import org.tegro.yamp.presentation.catalog.CatalogPageState
@@ -105,8 +104,9 @@ class YandexFavouriteScreenshotsTest {
 
     /** A Yandex account's track hearts, as in the app. */
     private val rowHearts = object : TrackHearts {
-        override fun canHeart(track: Track, account: AccountId?) = true
-        override fun canHeartIn(account: AccountId?) = true
+        override fun canHeart(track: Track, account: AccountId) = true
+        override fun canHeartIn(account: AccountId) = true
+        override fun canHeartByRef(track: Track) = true
     }
 
     private val account = AccountId.yandex("1001")
@@ -120,8 +120,8 @@ class YandexFavouriteScreenshotsTest {
         }
     )
     private val liked = setOf(album.tracks[0].id)
-    private val actions = CatalogActions(
-        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> }
+    private val actions = testCatalogActions(
+        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> }
     )
 
     private val artistRef = MediaRef("yandex", "artist", "7")
@@ -161,6 +161,7 @@ class YandexFavouriteScreenshotsTest {
             CompositionLocalProvider(LocalItemHearts provides hearts(on = setOf(likedPlaylistRef))) {
                 val favourite = rememberItemFavourite(account, FavKind.PLAYLIST, likedPlaylistRef)
                 PlaylistScreen(
+                    account = account, fitsActiveQueue = { true }, onAddToEnd = {},
                     opened = OpenedPlaylist(likedPlaylist, album.tracks, isLoading = false),
                     currentTrackId = null, isPlaying = false, likedTrackIds = liked, downloadedTrackIds = emptySet(), contentBottom = 0.dp,
                     onBack = {}, onPlay = {}, onTrackClick = {}, onToggleLike = {}, onRetry = {}, onRename = {}, onDelete = {},
@@ -174,14 +175,14 @@ class YandexFavouriteScreenshotsTest {
     /** Hearts as the Yandex provider decides them: an album or an artist always, a playlist unless the account owns it. */
     private class YandexRuleHearts(private val owner: String) : ItemHearts {
         val flipped = mutableListOf<MediaRef>()
-        override fun canHeart(account: AccountId?, kind: FavKind) = true
-        override fun canHeart(account: AccountId?, kind: FavKind, item: MediaRef) =
+        override fun canHeart(account: AccountId, kind: FavKind) = true
+        override fun canHeart(account: AccountId, kind: FavKind, item: MediaRef) =
             kind != FavKind.PLAYLIST || item.id.substringBefore(':') != owner
-        override fun favouriteIds(account: AccountId?, kind: FavKind): Flow<Set<MediaRef>> = emptyFlow()
-        override fun toggle(account: AccountId?, item: MediaRef, kind: FavKind) {
+        override fun favouriteIds(account: AccountId, kind: FavKind): Flow<Set<MediaRef>> = emptyFlow()
+        override fun toggle(account: AccountId, item: MediaRef, kind: FavKind) {
             flipped += item
         }
-        override fun remove(account: AccountId?, item: MediaRef, kind: FavKind) {
+        override fun remove(account: AccountId, item: MediaRef, kind: FavKind) {
             flipped += item
         }
     }
@@ -190,6 +191,7 @@ class YandexFavouriteScreenshotsTest {
         CompositionLocalProvider(LocalItemHearts provides hearts) {
             val favourite = rememberItemFavourite(account, FavKind.PLAYLIST, ref)
             PlaylistScreen(
+                account = account, fitsActiveQueue = { true }, onAddToEnd = {},
                 opened = OpenedPlaylist(Playlist(ref, "Mine", 5, null, false), album.tracks, isLoading = false),
                 currentTrackId = null, isPlaying = false, likedTrackIds = liked, downloadedTrackIds = emptySet(), contentBottom = 0.dp,
                 onBack = {}, onPlay = {}, onTrackClick = {}, onToggleLike = {}, onRetry = {}, onRename = {}, onDelete = {},

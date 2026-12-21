@@ -32,10 +32,8 @@ import org.tegro.yamp.data.favourites.ItemHearts
 import org.tegro.yamp.data.favourites.NoItemHearts
 import kotlinx.coroutines.flow.emptyFlow
 import org.tegro.yamp.domain.account.AccountId
-import org.tegro.yamp.domain.account.Provider
 import org.tegro.yamp.domain.provider.FavKind
 import org.tegro.yamp.domain.queue.MediaRef
-import org.tegro.yamp.domain.queue.service
 import org.tegro.yamp.presentation.hifi.GlassCircleButton
 import org.tegro.yamp.presentation.hifi.HiFi
 
@@ -58,15 +56,13 @@ internal fun MediaTarget.favKind(): FavKind? = when {
 }
 
 /**
- * [ref]'s heart on a page or menu of [account] (null: the Yandex context's, for a Yandex item only — another provider's item with
- * no account has none, never the context's): null where the account cannot favourite [kind] or the item is not known yet — then
- * nothing is drawn. The state is the account's own set, collected once for the page.
+ * [ref]'s heart on a page or menu of [account]: null where the account cannot favourite [kind] or the item is not known
+ * yet — then nothing is drawn. The state is the account's own set, collected once for the page.
  */
 @Composable
-fun rememberItemFavourite(account: AccountId?, kind: FavKind, ref: MediaRef?): ItemFavourite? {
+fun rememberItemFavourite(account: AccountId, kind: FavKind, ref: MediaRef?): ItemFavourite? {
     val hearts = LocalItemHearts.current
-    val named = account != null || ref?.service == Provider.YANDEX
-    val can = ref != null && named && hearts.canHeart(account, kind, ref)
+    val can = ref != null && hearts.canHeart(account, kind, ref)
     val ids by remember(hearts, account, kind, can) { if (can) hearts.favouriteIds(account, kind) else emptyFlow() }
         .collectAsStateWithLifecycle(emptySet())
     if (ref == null || !can) return null

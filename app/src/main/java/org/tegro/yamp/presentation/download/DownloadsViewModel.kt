@@ -34,7 +34,6 @@ import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.account.Provider
 import org.tegro.yamp.domain.media.Track
 import org.tegro.yamp.domain.queue.MediaRef
-import org.tegro.yamp.domain.queue.service
 import javax.inject.Inject
 
 /** What the screens say about a download that did not start. */
@@ -66,8 +65,7 @@ class DownloadsViewModel @Inject constructor(
     private val planner: DownloadPlanner,
     private val likes: LikedDownloads,
     private val plusGate: PlusGate,
-    private val accounts: SignedInAccounts,
-    private val context: org.tegro.yamp.data.account.AccountContext
+    private val accounts: SignedInAccounts
 ) : ViewModel() {
     /** Every item with its counts and phase, for the menus that name their download. */
     val states: StateFlow<List<ItemState>> = items.items
@@ -93,10 +91,6 @@ class DownloadsViewModel @Inject constructor(
             if (live.none { it.cancelAsks }) _ask.value = null
         }.launchIn(viewModelScope)
     }
-
-    /** The account a track's menu acts for: the row's or page's, else the one its ref names (Yandex: the context's). */
-    fun accountFor(track: Track, given: AccountId?): AccountId? = given
-        ?: if (track.ref.service == Provider.YANDEX) context.current() else context.accountOf(track.ref)
 
     /** The name an account goes by in the dialogs. */
     fun accountName(account: AccountId): String = accounts.current().firstOrNull { it.id == account }?.displayName ?: account.id

@@ -47,7 +47,6 @@ import org.tegro.yamp.data.dto.TrackDetailsDto
 import org.tegro.yamp.data.dto.UserPlaylistDto
 import org.tegro.yamp.data.repository.RadioRepository
 import org.tegro.yamp.domain.model.RadioCategory
-import org.tegro.yamp.presentation.catalog.CatalogActions
 import org.tegro.yamp.presentation.catalog.CatalogPage
 import org.tegro.yamp.presentation.catalog.CatalogPageScreen
 import org.tegro.yamp.presentation.catalog.CatalogPageState
@@ -181,11 +180,11 @@ class ScreenshotTest {
     fun trackItems() {
         show {
             Column(Modifier.padding(8.dp)) {
-                TrackItem(track = shown[0], isPlaying = false, onClick = {})
-                TrackItem(track = shown[1], isPlaying = true, isLiked = true, isDownloaded = true, onClick = {})
+                TrackItem(account = pageAccount, track = shown[0], isPlaying = false, onClick = {})
+                TrackItem(account = pageAccount, track = shown[1], isPlaying = true, isLiked = true, isDownloaded = true, onClick = {})
                 // With a track menu, every row gets the "⋮" button
                 CompositionLocalProvider(LocalTrackMenu provides TrackMenuLauncher { _, _, _ -> }) {
-                    TrackItem(track = shown[2], isPlaying = false, isLiked = true, onClick = {})
+                    TrackItem(account = pageAccount, track = shown[2], isPlaying = false, isLiked = true, onClick = {})
                 }
             }
         }
@@ -303,6 +302,7 @@ class ScreenshotTest {
                 opened = OpenedPlaylist(playlists[0], shown, isLoading = false),
                 currentTrackId = null, isPlaying = false, likedTrackIds = setOf("1"), downloadedTrackIds = emptySet(),
                 contentBottom = 0.dp, onBack = {}, onPlay = {}, onTrackClick = {}, onToggleLike = {}, onRetry = {},
+                account = pageAccount, fitsActiveQueue = { true }, onAddToEnd = {},
                 onRename = {}, onDelete = {}
             )
         }
@@ -312,6 +312,7 @@ class ScreenshotTest {
     /** 5a-6, boards `p5-dl-menu-track`, `p5-dl-track-song`, `p5-dl-track-held`, `p5-dl-track-held-likes`: the track menu's download rows. */
     private fun trackMenuWith(download: org.tegro.yamp.presentation.main.components.TrackDownloadMenu, liked: Boolean = false) = show {
         TrackContextMenu(
+            canLike = true,
             track = shown[0], inPlaylist = null, playlists = playlists, isLiked = liked,
             startWithPlaylists = false, onDismiss = {}, onPlayNext = {}, onToggleLike = {}, onAddTo = {},
             onCreatePlaylist = {}, onRemoveFromPlaylist = {}, onOpenArtist = {}, onOpenAlbum = {}, download = download
@@ -340,6 +341,7 @@ class ScreenshotTest {
     fun trackMenu() {
         show {
             TrackContextMenu(
+                canLike = true,
                 track = shown[0], inPlaylist = playlists[0], playlists = playlists, isLiked = false,
                 startWithPlaylists = false, onDismiss = {}, onPlayNext = {}, onToggleLike = {}, onAddTo = {},
                 onCreatePlaylist = {}, onRemoveFromPlaylist = {}, onOpenArtist = {}, onOpenAlbum = {}
@@ -352,6 +354,7 @@ class ScreenshotTest {
     fun playlistPicker() {
         show {
             TrackContextMenu(
+                canLike = true,
                 track = shown[0], inPlaylist = null, playlists = playlists, isLiked = true,
                 startWithPlaylists = true, onDismiss = {}, onPlayNext = {}, onToggleLike = {}, onAddTo = {},
                 onCreatePlaylist = {}, onRemoveFromPlaylist = {}
@@ -685,6 +688,7 @@ class ScreenshotTest {
     ) {
         CompositionLocalProvider(org.tegro.yamp.utils.LocalStreamQuality provides quality) {
             FullScreenPlayer(
+                account = null,
                 track = track.toTrack(), isPlaying = isPlaying, isLiked = true, progress = { 82_000L }, queue = tracks.map { it.toTrack() },
                 onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},
                 onTrackSelect = {}, onRemoveFromQueue = {}, onCollapse = {}, onCloseAndClear = {}, onDislikeClick = {},
@@ -758,8 +762,9 @@ class ScreenshotTest {
         show {
             SearchScreen(
                 query = "", onQueryChange = {}, results = emptyList(), weeklyHits = shown, trendTracks = shown,
-                isSearching = false, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(),
-                onTrackClick = { _, _, _ -> }, onToggleLike = {}, history = listOf("кино")
+                isSearching = false, currentTrackId = null, isPlaying = false,
+                onResultClick = { _, _, _ -> }, onChartClick = { _, _ -> }, onToggleLike = { _, _ -> },
+                onArtistClick = { _, _ -> }, onAlbumClick = { _, _ -> }, likedIdsByAccount = emptyMap(), history = listOf("кино")
             )
         }
         scrollBy(500f)
@@ -855,7 +860,7 @@ class ScreenshotTest {
             Docked("library") {
                 CatalogPageScreen(
                     state = CatalogPageState(
-                        CatalogPage.Artist("7", "Кино"),
+                        CatalogPage.Artist("7", "Кино", pageAccount),
                         artist = ArtistBriefDto(ArtistDto(id = JsonPrimitive(7), name = "Кино"), longList, listOf(album)).toArtistParts().toArtistPage(),
                         isLoading = false
                     ),
@@ -885,6 +890,7 @@ class ScreenshotTest {
                     opened = opened,
                     currentTrackId = null, isPlaying = false, likedTrackIds = setOf("1"), downloadedTrackIds = emptySet(),
                     contentBottom = DockClearance, onBack = {}, onPlay = {}, onTrackClick = {}, onToggleLike = {}, onRetry = {},
+                    account = pageAccount, fitsActiveQueue = { true }, onAddToEnd = {},
                     onRename = {}, onDelete = {}
                 )
             }
@@ -948,8 +954,9 @@ class ScreenshotTest {
             Docked("search") {
                 SearchScreen(
                     query = "", onQueryChange = {}, results = emptyList(), weeklyHits = longList.map { it.toTrack() }, trendTracks = longList.map { it.toTrack() },
-                    isSearching = false, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(),
-                    onTrackClick = { _, _, _ -> }, onToggleLike = {}, history = listOf("кино")
+                    isSearching = false, currentTrackId = null, isPlaying = false,
+                    onResultClick = { _, _, _ -> }, onChartClick = { _, _ -> }, onToggleLike = { _, _ -> },
+                    onArtistClick = { _, _ -> }, onAlbumClick = { _, _ -> }, likedIdsByAccount = emptyMap(), history = listOf("кино")
                 )
             }
         }
@@ -1010,11 +1017,12 @@ class ScreenshotTest {
     fun searchWithArtistsAndAlbums() {
         show {
             SearchScreen(
-                query = "кино", onQueryChange = {}, results = shown, weeklyHits = emptyList(), trendTracks = emptyList(),
-                isSearching = false, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(),
-                onTrackClick = { _, _, _ -> }, onToggleLike = {},
-                artists = listOf(ArtistDto(id = JsonPrimitive(7), name = "Кино"), ArtistDto(id = JsonPrimitive(8), name = "Кино и немцы")).mapNotNull { it.toArtist() },
-                albums = listOf(album).mapNotNull { it.toAlbum() }
+                query = "кино", onQueryChange = {}, results = shown.foundBy(pageAccount), weeklyHits = emptyList(), trendTracks = emptyList(),
+                isSearching = false, currentTrackId = null, isPlaying = false,
+                onResultClick = { _, _, _ -> }, onChartClick = { _, _ -> }, onToggleLike = { _, _ -> },
+                onArtistClick = { _, _ -> }, onAlbumClick = { _, _ -> }, likedIdsByAccount = emptyMap(),
+                artists = listOf(ArtistDto(id = JsonPrimitive(7), name = "Кино"), ArtistDto(id = JsonPrimitive(8), name = "Кино и немцы")).mapNotNull { it.toArtist() }.foundBy(pageAccount),
+                albums = listOf(album).mapNotNull { it.toAlbum() }.foundBy(pageAccount)
             )
         }
         snap("search_results")
@@ -1025,8 +1033,9 @@ class ScreenshotTest {
         show {
             SearchScreen(
                 query = "", onQueryChange = {}, results = emptyList(), weeklyHits = shown, trendTracks = shown,
-                isSearching = false, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(),
-                onTrackClick = { _, _, _ -> }, onToggleLike = {}, history = listOf("кино", "ария", "radio record")
+                isSearching = false, currentTrackId = null, isPlaying = false,
+                onResultClick = { _, _, _ -> }, onChartClick = { _, _ -> }, onToggleLike = { _, _ -> },
+                onArtistClick = { _, _ -> }, onAlbumClick = { _, _ -> }, likedIdsByAccount = emptyMap(), history = listOf("кино", "ария", "radio record")
             )
         }
         snap("search_history")
@@ -1037,8 +1046,9 @@ class ScreenshotTest {
         show {
             SearchScreen(
                 query = "", onQueryChange = {}, results = emptyList(), weeklyHits = shown, trendTracks = shown,
-                isSearching = false, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(),
-                onTrackClick = { _, _, _ -> }, onToggleLike = {}, history = listOf("кино", "ария", "radio record"),
+                isSearching = false, currentTrackId = null, isPlaying = false,
+                onResultClick = { _, _, _ -> }, onChartClick = { _, _ -> }, onToggleLike = { _, _ -> },
+                onArtistClick = { _, _ -> }, onAlbumClick = { _, _ -> }, likedIdsByAccount = emptyMap(), history = listOf("кино", "ария", "radio record"),
                 initiallyShowHistory = true
             )
         }
@@ -1156,7 +1166,7 @@ class ScreenshotTest {
         snap("next_car_split_loading")
     }
 
-    private val catalogActions = CatalogActions({}, {}, { _, _ -> }, { _, _ -> }, { _, _, _ -> }, { _, _ -> }, { _, _, _, _ -> })
+    private val catalogActions = testCatalogActions()
 
     @Test
     fun carPortrait() {
@@ -1237,8 +1247,8 @@ class ScreenshotTest {
     private val plLists = listOf("Road trip" to 42, "Evening at home" to 28, "Discover weekly" to 30, "Long drives" to 64, "Focus" to 51, "Workout" to 35, "Sunday morning" to 18, "Rainy days" to 22)
         .mapIndexed { i, (title, n) -> org.tegro.yamp.domain.media.Playlist(org.tegro.yamp.domain.queue.MediaRef(plServer, "playlist", "p$i"), title, n, cover = null, isPublic = i == 2) }
 
-    private fun plActions(ops: Set<org.tegro.yamp.domain.provider.PlaylistOp>, reason: org.tegro.yamp.domain.provider.PlaylistUnavailableReason? = null) = CatalogActions(
-        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> },
+    private fun plActions(ops: Set<org.tegro.yamp.domain.provider.PlaylistOp>, reason: org.tegro.yamp.domain.provider.PlaylistUnavailableReason? = null) = testCatalogActions(
+        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> },
         playlistOps = { ops }, playlistReason = { reason }
     )
 
@@ -1335,6 +1345,7 @@ class ScreenshotTest {
                 opened = OpenedPlaylist(playlists[0], shown, isLoading = false),
                 currentTrackId = null, isPlaying = false, likedTrackIds = setOf("1"), downloadedTrackIds = emptySet(),
                 contentBottom = 0.dp, onBack = {}, onPlay = {}, onTrackClick = {}, onToggleLike = {}, onRetry = {},
+                account = pageAccount, fitsActiveQueue = { true }, onAddToEnd = {},
                 onRename = {}, onDelete = {}, ops = ops, download = download
             )
         }
@@ -1388,6 +1399,7 @@ class ScreenshotTest {
     fun playlistPickerEmpty() {
         show {
             TrackContextMenu(
+                canLike = true,
                 track = shown[0], inPlaylist = null, playlists = emptyList(), isLiked = true,
                 startWithPlaylists = true, onDismiss = {}, onPlayNext = {}, onToggleLike = {}, onAddTo = {},
                 onCreatePlaylist = {}, onRemoveFromPlaylist = {}

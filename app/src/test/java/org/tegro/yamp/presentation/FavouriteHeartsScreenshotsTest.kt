@@ -44,7 +44,6 @@ import org.tegro.yamp.domain.provider.PlaylistOp
 import org.tegro.yamp.domain.queue.MediaRef
 import org.tegro.yamp.domain.queue.TrackRef
 import org.tegro.yamp.presentation.catalog.ArtistPage
-import org.tegro.yamp.presentation.catalog.CatalogActions
 import org.tegro.yamp.presentation.catalog.CatalogPage
 import org.tegro.yamp.presentation.catalog.CatalogPageScreen
 import org.tegro.yamp.presentation.catalog.CatalogPageState
@@ -113,15 +112,16 @@ class FavouriteHeartsScreenshotsTest {
 
     /** The track rows of a Jellyfin account that can favourite tracks (the hearts of step 3a), so the page looks as the board does. */
     private val rowHearts = object : TrackHearts {
-        override fun canHeart(track: Track, account: AccountId?) = true
-        override fun canHeartIn(account: AccountId?) = true
+        override fun canHeart(track: Track, account: AccountId) = true
+        override fun canHeartIn(account: AccountId) = true
+        override fun canHeartByRef(track: Track) = true
     }
 
     private val account = AccountId.jellyfin("srv1", "u1")
     private val server = "jellyfin@srv1"
     private val lumen = ArtistBrief(MediaRef(server, "artist", "ar1"), "Lumen Lane")
-    private val actions = CatalogActions(
-        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> }
+    private val actions = testCatalogActions(
+        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> }
     )
 
     private val albumRef = MediaRef(server, "album", "a1")
@@ -216,6 +216,7 @@ class FavouriteHeartsScreenshotsTest {
         CompositionLocalProvider(LocalItemHearts provides h) {
             val favourite = rememberItemFavourite(account, FavKind.PLAYLIST, playlistRef)
             PlaylistScreen(
+                account = account, fitsActiveQueue = { true }, onAddToEnd = {},
                 opened = OpenedPlaylist(playlist, nightDrive.tracks, isLoading = false),
                 currentTrackId = null, isPlaying = false, likedTrackIds = liked, downloadedTrackIds = emptySet(), contentBottom = 0.dp,
                 onBack = {}, onPlay = {}, onTrackClick = {}, onToggleLike = {}, onRetry = {}, onRename = {}, onDelete = {},

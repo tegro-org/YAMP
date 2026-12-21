@@ -38,6 +38,7 @@ import org.tegro.yamp.data.provider.yandex.queue.RotorStationSource
 import org.tegro.yamp.data.provider.yandex.queue.RotorStations
 import org.tegro.yamp.data.provider.radio.FmRadio
 import org.tegro.yamp.domain.model.RadioStation
+import org.tegro.yamp.domain.queue.PlayQueue
 import org.tegro.yamp.domain.queue.QueueKind
 import org.tegro.yamp.domain.queue.QueuePolicy
 import org.tegro.yamp.domain.queue.QueuePolicy.Advance
@@ -820,30 +821,45 @@ class PlaybackController @Inject internal constructor(
     }
 
     /**
-     * Plays [tracks] of [account] (a Jellyfin page, step 23) from [startId] in that account's own queue (D84): the
-     * active queue when it is the account's, else its latest own queue, else its default one. Never another
-     * account's queue, so the tracks resolve through their own provider. [source] labels the queue's music (5a-5: a
-     * library list of an account is "My music", like the context's).
+     * Plays [tracks] of [account] (a library page of any account, a search result) from [startId] in that account's
+     * own queue (D84, [ownQueueOf]). Never another account's queue, so the tracks resolve through their own provider,
+     * and never its My Wave, a radio or its offline mix. A queue that already holds this very list only moves its
+     * cursor. [source] labels the queue's music (5a-5: a library list of an account is "My music").
      */
     fun playInAccount(account: AccountId, tracks: List<Track>, startId: String?, source: PlaylistSource = PlaylistSource.SEARCH) {
         if (tracks.isEmpty()) return
         returnPoint = null
         val start = tracks.firstOrNull { it.idString == startId } ?: tracks.first()
+        dropFailedNextLink(start.idString)
         pickOp(start.title) {
             if (plusRefuses(account, start.title)) return@pickOp
-            val key = account.value
-            val current = active?.queue
-            val target = current?.takeIf { it.account == key && it.kind == QueueKind.STATIC }?.id
-                ?: queueManager.queues.value.map { it.queue }
-                    .filter { it.account == key && it.kind == QueueKind.STATIC }
-                    .maxByOrNull { it.updatedAt }?.id
-                ?: queueManager.defaultQueue(key, mainName).id
-            if (current?.id != target) queueManager.switchTo(target, progress.value.takeIf { liveStation.value == null })
-            val queue = queueManager.replaceActive(tracks, source.name, start.ref, nameIfNew = mainName, accountIfNew = key)
-            val entry = queue.cursorEntry ?: return@pickOp
-            startEntry(entry.entryId, crossfade = true, startPositionMs = 0L)
+            val target = ownQueueOf(account)
+            // The list that is already the queue's (a second tap on a page): the queue stays as it is
+            val same = active?.takeIf { q -> q.queue.id == target && q.tracks.map { it.idString } == tracks.map { it.idString } }
+            val entry = if (same != null) {
+                same.entries.firstOrNull { it.ref.id == start.idString }
+            } else {
+                if (active?.queue?.id != target) queueManager.switchTo(target, progress.value.takeIf { liveStation.value == null })
+                queueManager.replaceActive(tracks, source.name, start.ref, nameIfNew = mainName, accountIfNew = account.value).cursorEntry
+            }
+            startEntry(entry?.entryId ?: return@pickOp, crossfade = true, startPositionMs = 0L)
         }
     }
+
+    /**
+     * The queue of the user's own that a start in [account] takes: the active one, else its latest, else a new one.
+     * Only an ordinary queue ([isOrdinary]).
+     */
+    private suspend fun ownQueueOf(account: AccountId): Long {
+        val key = account.value
+        active?.queue?.takeIf { it.account == key && isOrdinary(it) }?.let { return it.id }
+        return queueManager.stored().filter { it.account == key && isOrdinary(it) }.maxByOrNull { it.updatedAt }?.id
+            // A Jellyfin account's and "This device"'s own queue is named after it (D83)
+            ?: queueManager.create(accountContext.otherAccounts().firstOrNull { it.first == account }?.second ?: mainName, account = key).id
+    }
+
+    /** A queue of the user's own lists: not My Wave, a radio or an offline mix, whose content the app owns. */
+    private fun isOrdinary(queue: PlayQueue): Boolean = queue.kind == QueueKind.STATIC && queue.origin != OFFLINE_MIX_ORIGIN
 
     /** Moves the cursor to [entryId] of the active queue and plays it: the queue sheet's row, duplicates included. */
     fun playEntry(entryId: Long) {
@@ -871,31 +887,20 @@ class PlaybackController @Inject internal constructor(
     }
 
     /**
-     * Makes active the queue a History tap goes to when the playing one cannot take [track] (D84): [rowAccount]'s while
-     * it is signed in and the track fits it, else the track's own provider account (Jellyfin, "This device"), else, for
-     * a Yandex track, the last used Yandex account. Its latest own queue, else its default one; nothing in it changes
+     * Makes active the queue a History tap goes to when the playing one cannot take [track] (D84): that of the account
+     * the row stands for ([AccountContext.standInFor]), chosen as a start's is ([ownQueueOf]); nothing in it changes
      * here. False: there is no such account, or the Plus gate refuses it — then nothing is switched.
      */
     private suspend fun enterQueueFor(track: Track, rowAccount: AccountId?): Boolean {
-        val account = rowAccount?.takeIf { accountContext.signedInAnyProvider(it.value) && fits(track, it.value) }
-            ?: accountContext.accountOf(track.ref)
-            ?: contextAccount?.takeIf { fits(track, it.value) }
+        val account = accountContext.standInFor(track.ref, rowAccount)
         if (account == null) {
             journal.record(PlaybackJournal.Kind.STOP, track.title, "no-account")
             return false
         }
         plusGate.awaitReady()
         if (plusRefuses(account, track.title)) return false
-        val key = account.value
-        val target = queueManager.queues.value.map { it.queue }
-            .filter { it.account == key && it.kind == QueueKind.STATIC }
-            .maxByOrNull { it.updatedAt }?.id
-            // A Jellyfin account's and "This device"'s default queue is named after it (D83)
-            ?: queueManager.defaultQueue(key, accountContext.otherAccounts().firstOrNull { it.first == account }?.second ?: mainName).id
-        queueManager.switchTo(target, progress.value.takeIf { liveStation.value == null })
+        queueManager.switchTo(ownQueueOf(account), progress.value.takeIf { liveStation.value == null })
         leaveStation()
-        // The default queue of a Yandex account without an own queue may be its My Wave
-        active?.let { followWaveStation(it) }
         return true
     }
 
@@ -1978,7 +1983,7 @@ class PlaybackController @Inject internal constructor(
         if (moves) {
             // The wave is not editable: the list goes to the user's latest own queue, or a new one
             val target = queueManager.queues.value
-                .filter { it.queue.kind == QueueKind.STATIC && it.queue.account == accountForNew }
+                .filter { isOrdinary(it.queue) && it.queue.account == accountForNew }
                 .maxByOrNull { it.queue.updatedAt }?.queue?.id
                 ?: queueManager.create(mainName, account = accountForNew).id
             queueManager.switchTo(target, progress.value.takeIf { liveStation.value == null })

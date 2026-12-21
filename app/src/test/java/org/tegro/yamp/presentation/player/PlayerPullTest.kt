@@ -67,6 +67,7 @@ class PlayerPullTest {
         compose.setContent {
             YandexMusicTheme {
                 FullScreenPlayer(
+                    account = null,
                     track = current, isPlaying = true, isLiked = true, progress = { 82_000L }, queue = tracks,
                     onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},
                     onTrackSelect = {}, onRemoveFromQueue = {}, onCollapse = { closes++ }, onCloseAndClear = {},

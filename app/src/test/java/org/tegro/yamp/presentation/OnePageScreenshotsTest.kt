@@ -44,7 +44,6 @@ import org.tegro.yamp.presentation.account.AccountTag
 import org.tegro.yamp.presentation.catalog.BrowseItem
 import org.tegro.yamp.presentation.catalog.BrowseKind
 import org.tegro.yamp.presentation.catalog.BrowseList
-import org.tegro.yamp.presentation.catalog.CatalogActions
 import org.tegro.yamp.presentation.catalog.CatalogPage
 import org.tegro.yamp.presentation.catalog.CatalogPageScreen
 import org.tegro.yamp.presentation.catalog.CatalogPageState
@@ -95,8 +94,8 @@ class OnePageScreenshotsTest {
     private val liked = tracks.map { it.ref.id }.toSet()
     private val saved = setOf("0", "1", "2", "5")
 
-    private val actions = CatalogActions(
-        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> }
+    private val actions = testCatalogActions(
+        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> }
     )
 
     private fun page(kind: BrowseKind, title: String, account: AccountId) = CatalogPage.Browse(kind, title, account)

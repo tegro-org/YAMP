@@ -13,6 +13,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -37,9 +38,11 @@ import org.tegro.yamp.presentation.catalog.BrowseKind
 import org.tegro.yamp.presentation.catalog.CatalogPage
 import org.tegro.yamp.presentation.catalog.CatalogPlayer
 import org.tegro.yamp.presentation.catalog.CatalogViewModel
+import org.tegro.yamp.presentation.history.historyRowOf
 import org.tegro.yamp.presentation.main.likedIdsByAccount
 import org.tegro.yamp.presentation.main.likedIdsIn
 import org.tegro.yamp.presentation.main.ownAccountToPlay
+import org.tegro.yamp.presentation.main.queueTakes
 import org.tegro.yamp.presentation.media.MediaAccounts
 import org.tegro.yamp.presentation.media.MediaAction
 import org.tegro.yamp.presentation.media.MediaActionsViewModel
@@ -117,19 +120,19 @@ class PageAccountViewModelsTest {
     }
 
     @Test
-    fun aYandexPageOpenedWithoutAnAccountIsTheContexts() {
+    fun anAccountThatCannotHoldTheTrackOpensNoPage() {
         val vm = catalog()
-        vm.openAlbum("5", "Record")
-        assertEquals(f.idA, vm.top().page.account)
-        vm.openArtist("7", "Band")
-        assertEquals(f.idA, vm.top().page.account)
-        // From a menu or the player with no account of its own
-        vm.openTrackAlbum(yandexTrack)
-        assertEquals(f.idA, vm.top().page.account)
-        // A Jellyfin queue's account never owns a Yandex page
         f.twoJellyfinUsers()
-        vm.closeAll()
         vm.openTrackArtist(yandexTrack, f.sam.id)
+        vm.openTrackAlbum(yandexTrack, f.sam.id)
+        vm.openArtist(MediaRef(MediaRef.PROVIDER_YANDEX, "artist", "7"), "Band", f.sam.id)
+        assertTrue("never the context's instead", vm.stack.value.isEmpty())
+    }
+
+    @Test
+    fun aRowOfTheLibrarysPlaceholderSectionIsTheContexts() {
+        val vm = catalog()
+        vm.open(liked(AccountId.yandex("")))
         assertEquals(f.idA, vm.top().page.account)
     }
 
@@ -148,7 +151,7 @@ class PageAccountViewModelsTest {
         vm.open(CatalogPage.Album("5", "Record", f.idA))
         f.await("album of A") { vm.top().album != null }
         vm.play(vm.top().album!!.tracks)
-        assertEquals("the context's page plays as before", "context: 50 from 50", played.single())
+        assertEquals("the context's page starts in its own queue too", "in ${f.idA.value}: 50 from 50", played.single())
     }
 
     @Test
@@ -170,9 +173,6 @@ class PageAccountViewModelsTest {
         assertEquals(f.sam.id, vm.top().page.account)
         vm.openArtist(MediaRef("jellyfin@${f.alex.serverId}", "artist", "x"), "X", f.sam.id)
         assertEquals(f.sam.id, vm.top().page.account)
-        // Without one, the ref names only the server: its first user, as before
-        vm.openTrackAlbum(jellyfinTrack)
-        assertEquals(f.alex.id, vm.top().page.account)
     }
 
     // endregion
@@ -236,20 +236,13 @@ class PageAccountViewModelsTest {
 
     private val mediaCalls = java.util.concurrent.CopyOnWriteArrayList<String>()
 
-    private fun media(contextAccount: AccountId = f.idA) = MediaActionsViewModel(
-        object : MediaAccounts {
-            override fun provider(account: AccountId) = f.registry.provider(account)
-            override fun context() = contextAccount
-            override fun ofRef(ref: MediaRef) = f.accountContext.accountOf(ref)
-        },
+    private fun media(queueAccount: AccountId = f.idA) = MediaActionsViewModel(
+        MediaAccounts { f.registry.provider(it) },
         object : MediaPlayer {
-            override fun activeAccount() = contextAccount
+            override fun activeAccount() = queueAccount
             override fun hasQueue() = true
             override fun playInAccount(account: AccountId, tracks: List<Track>) {
                 mediaCalls += "in ${account.value}: ${tracks.joinToString { it.ref.id }}"
-            }
-            override fun playFrom(tracks: List<Track>) {
-                mediaCalls += "context: ${tracks.joinToString { it.ref.id }}"
             }
             override fun playNextTracks(tracks: List<Track>) = Unit
             override fun addToEnd(tracks: List<Track>) = Unit
@@ -258,7 +251,7 @@ class PageAccountViewModelsTest {
         FolderPins { context.getSharedPreferences("pages_pins", Context.MODE_PRIVATE) }
     )
 
-    private fun albumTarget(account: AccountId?, ref: MediaRef = MediaRef(MediaRef.PROVIDER_YANDEX, "album", "5")) =
+    private fun albumTarget(account: AccountId, ref: MediaRef = MediaRef(MediaRef.PROVIDER_YANDEX, "album", "5")) =
         MediaTarget.of(Album(ref, "Record", emptyList(), cover = null, year = null, trackCount = 1), "Album", account)
 
     private fun MediaActionsViewModel.run(target: MediaTarget, action: MediaAction = MediaAction.PLAY_NOW, failed: (ProviderError?) -> Unit = {}) =
@@ -273,12 +266,12 @@ class PageAccountViewModelsTest {
     }
 
     @Test
-    fun theContextsAlbumPlaysAsBefore() {
-        for (account in listOf(f.idA, null)) {
+    fun everyAccountsAlbumStartsInItsOwnQueueTheContextsToo() {
+        for (account in listOf(f.idA, f.idB)) {
             mediaCalls.clear()
             media().run(albumTarget(account))
             f.await("played") { mediaCalls.isNotEmpty() }
-            assertEquals("context: 50", mediaCalls.single())
+            assertEquals("in ${account.value}: 50", mediaCalls.single())
         }
     }
 
@@ -301,11 +294,6 @@ class PageAccountViewModelsTest {
         f.await("asked") { f.requests.isNotEmpty() && said.isNotEmpty() }
         assertTrue(f.requests.toString(), f.requests.all { it.contains("/Users/sam/") })
 
-        f.requests.clear()
-        said.clear()
-        media().run(albumTarget(null, ref)) { said += it }
-        f.await("asked") { f.requests.isNotEmpty() && said.isNotEmpty() }
-        assertTrue("without an account: the first user on the server", f.requests.all { it.contains("/Users/alex/") })
     }
 
     // endregion
@@ -319,21 +307,19 @@ class PageAccountViewModelsTest {
 
     @Test
     fun theRadioPickerPreselectsThePagesAccount() {
-        val plain = QueueSwitcherRequest.StartRadio.of(yandexTrack)
-        assertEquals("without a page: as before", f.idA.value, defaultNewAccount(switcher(plain, listOf(f.idA, f.idB)), plain))
-        val fromB = QueueSwitcherRequest.StartRadio.of(yandexTrack, account = f.idB.value)
+        val fromB = QueueSwitcherRequest.StartRadio.of(yandexTrack, f.idB)
         assertEquals(f.idB.value, defaultNewAccount(switcher(fromB, listOf(f.idA, f.idB)), fromB))
-        val signedOut = QueueSwitcherRequest.StartRadio.of(yandexTrack, account = "yandex:999")
+        val signedOut = QueueSwitcherRequest.StartRadio.of(yandexTrack, AccountId.yandex("999"))
         assertEquals(f.idA.value, defaultNewAccount(switcher(signedOut, listOf(f.idA, f.idB)), signedOut))
         f.twoJellyfinUsers()
-        val fromJellyfin = QueueSwitcherRequest.StartRadio.of(yandexTrack, account = f.sam.id.value)
+        val fromJellyfin = QueueSwitcherRequest.StartRadio.of(yandexTrack, f.sam.id)
         assertEquals("a radio is Yandex's", f.idA.value, defaultNewAccount(switcher(fromJellyfin, listOf(f.idA, f.sam.id)), fromJellyfin))
     }
 
     @Test
     fun theRadioPickerOffersOnlyTheAccountsThatCanStartARadio() {
         f.twoJellyfinUsers()
-        val plain = QueueSwitcherRequest.StartRadio.of(yandexTrack)
+        val plain = QueueSwitcherRequest.StartRadio.of(yandexTrack, f.alex.id)
         val mixed = switcher(plain, listOf(f.alex.id, f.idA, AccountId.local(), f.idB))
         assertEquals(listOf(f.idA.value, f.idB.value), mixed.radioAccounts.map { it.key })
         assertEquals("never a Jellyfin account put in front", f.idA.value, defaultNewAccount(mixed, plain))
@@ -354,31 +340,67 @@ class PageAccountViewModelsTest {
     @Test
     fun addToQueueDefaultsANewQueueToThePagesAccount() {
         f.twoJellyfinUsers()
-        val from = QueueSwitcherRequest.AddTo(listOf(jellyfinTrack), "x", f.sam.id.value)
+        val from = QueueSwitcherRequest.AddTo(listOf(jellyfinTrack), "x", f.sam.id)
         assertEquals(f.sam.id.value, defaultNewAccount(switcher(from, listOf(f.idA, f.alex.id, f.sam.id)), from))
-        val without = QueueSwitcherRequest.AddTo(listOf(jellyfinTrack), "x")
-        assertEquals(f.alex.id.value, defaultNewAccount(switcher(without, listOf(f.idA, f.alex.id, f.sam.id)), without))
+        val gone = QueueSwitcherRequest.AddTo(listOf(jellyfinTrack), "x", AccountId.jellyfin("gone", "bob"))
+        assertEquals("a signed-out account: the first that fits", f.alex.id.value, defaultNewAccount(switcher(gone, listOf(f.idA, f.alex.id, f.sam.id)), gone))
     }
 
     // endregion
 
     // region A tap on a result or a History row; the hearts of each account
 
+    private fun queueOf(account: AccountId) = org.tegro.yamp.data.queue.ActiveQueue(
+        org.tegro.yamp.domain.queue.PlayQueue(1L, "Q", org.tegro.yamp.domain.queue.QueueKind.STATIC, account = account.value),
+        emptyList(), emptyList(), -1
+    )
+
     @Test
-    fun aTapNoQueueCanTakeStartsInTheListedJellyfinUsersAccount() {
+    fun aResultNoQueueCanTakeStartsInTheAccountThatFoundIt() {
         f.twoJellyfinUsers()
         val ref = jellyfinTrack.ref
         assertEquals(f.sam.id, ownAccountToPlay(ref, f.sam.id, null))
-        assertEquals("Yandex keeps the player's rule", null, ownAccountToPlay(yandexTrack.ref, f.idB, null))
-        assertEquals(null, ownAccountToPlay(ref, null, null))
+        assertEquals("a Yandex account's queue on a Jellyfin queue", f.idB, ownAccountToPlay(yandexTrack.ref, f.idB, queueOf(f.sam.id)))
+        assertEquals("any Yandex account's queue takes a Yandex track (D57)", null, ownAccountToPlay(yandexTrack.ref, f.idB, queueOf(f.idA)))
+        assertEquals("another user of the same server: refs alone never pick one", f.sam.id, ownAccountToPlay(ref, f.sam.id, queueOf(f.alex.id)))
+        assertEquals(null, ownAccountToPlay(ref, f.sam.id, queueOf(f.sam.id)))
+    }
+
+    @Test
+    fun aListHeadersAddToEndNeedsAQueueThatTakesEveryTrack() {
+        f.twoJellyfinUsers()
+        assertTrue("no queue: it is made", queueTakes(null, listOf(yandexTrack)))
+        assertTrue(queueTakes(queueOf(f.idB), listOf(yandexTrack)))
+        assertTrue(queueTakes(queueOf(f.sam.id), listOf(jellyfinTrack)))
+        assertFalse(queueTakes(queueOf(f.sam.id), listOf(yandexTrack)))
+        assertFalse(queueTakes(queueOf(f.idA), listOf(yandexTrack, jellyfinTrack)))
+    }
+
+    @Test
+    fun aHistoryRowStandsForItsAccountWhileThatIsSignedInElseForOneThatCanTakeTheTrack() {
+        f.twoJellyfinUsers()
+        val standIn = f.accountContext::standInFor
+        assertEquals("the recorded one", f.idB, standIn(yandexTrack.ref, f.idB))
+        assertEquals(f.sam.id, standIn(jellyfinTrack.ref, f.sam.id))
+        assertEquals("signed out: the last used Yandex account", f.idA, standIn(yandexTrack.ref, AccountId.yandex("999")))
+        assertEquals("none recorded", f.idA, standIn(yandexTrack.ref, null))
+        assertEquals("a Jellyfin track: its server's first user", f.alex.id, standIn(jellyfinTrack.ref, null))
+        assertEquals("a recorded account that cannot hold the track", f.alex.id, standIn(jellyfinTrack.ref, f.idB))
+        assertEquals("its server signed out", null, standIn(TrackRef.of("jellyfin@gone", "t1"), null))
+        // The History page's own row builder, from what the history stored
+        val track = f.track("5")
+        val item = org.tegro.yamp.data.history.HistoryItem(
+            org.tegro.yamp.data.history.HistoryEntity(id = 1, ref = track.ref.value, trackId = "5", title = "Song", artist = "Band", startedAt = 0, account = f.idB.value),
+            track
+        )
+        assertEquals(f.idB, historyRowOf(item, standIn).account)
     }
 
     @Test
     fun rowsShowTheirAccountsHeartsNeverAnothers() {
         val byAccount = mapOf(f.idA.value to setOf("1"), f.idB.value to setOf("2"))
-        assertEquals(setOf("2"), likedIdsIn(f.idB, byAccount, setOf("1")))
-        assertEquals("not read yet: no hearts, not the context's", emptySet<String>(), likedIdsIn(AccountId.yandex("999"), byAccount, setOf("1")))
-        assertEquals(setOf("1"), likedIdsIn(null, byAccount, setOf("1")))
+        assertEquals(setOf("2"), likedIdsIn(f.idB, byAccount))
+        assertEquals("not read yet: no hearts, never another account's", emptySet<String>(), likedIdsIn(AccountId.yandex("999"), byAccount))
     }
 
     @Test

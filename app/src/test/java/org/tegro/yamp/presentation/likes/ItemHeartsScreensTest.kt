@@ -1,5 +1,6 @@
 package org.tegro.yamp.presentation.likes
 
+import org.tegro.yamp.presentation.testCatalogActions
 import org.tegro.yamp.presentation.NoDownloadedItems
 import android.app.Application
 import android.content.Context
@@ -30,7 +31,6 @@ import org.tegro.yamp.domain.provider.FavKind
 import org.tegro.yamp.domain.queue.MediaRef
 import org.tegro.yamp.domain.queue.TrackRef
 import org.tegro.yamp.presentation.catalog.ArtistPage
-import org.tegro.yamp.presentation.catalog.CatalogActions
 import org.tegro.yamp.presentation.catalog.CatalogPage
 import org.tegro.yamp.presentation.catalog.CatalogPageScreen
 import org.tegro.yamp.presentation.catalog.CatalogPageState
@@ -63,8 +63,8 @@ class ItemHeartsScreensTest {
     private val playlistRef = MediaRef("jellyfin@srv", "playlist", "pl")
     private val song = Track(TrackRef.of("jellyfin@srv", "t1"), "Song", emptyList(), album = null, durationMs = null, cover = null, explicit = false)
     private val album = Album(albumRef, "Record", emptyList(), cover = null, year = null, trackCount = 1, tracks = listOf(song))
-    private val actions = CatalogActions(
-        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> }
+    private val actions = testCatalogActions(
+        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> }
     )
 
     private val add get() = context.getString(R.string.fav_add)
@@ -77,7 +77,7 @@ class ItemHeartsScreensTest {
         compose.setContent { CompositionLocalProvider(LocalItemHearts provides hearts) { content() } }
     }
 
-    private fun albumPage(account: AccountId? = jellyfin, ref: MediaRef = albumRef) = @Composable {
+    private fun albumPage(account: AccountId = jellyfin, ref: MediaRef = albumRef) = @Composable {
         CatalogPageScreen(
             CatalogPageState(CatalogPage.Album(ref.id, "Record", account), album = album.copy(ref = ref), isLoading = false),
             null, false, emptySet(), 0.dp, actions, downloadedItems = NoDownloadedItems, foldedGroups = emptySet()
@@ -123,22 +123,6 @@ class ItemHeartsScreensTest {
     }
 
     @Test
-    fun aYandexPageWithoutAnAccountIsTheContextsAndTakesTheHeartWhenItCan() {
-        val hearts = FakeItemHearts(setOf(FavKind.ALBUM))
-        val ref = MediaRef("yandex", "album", "5")
-        show(hearts, albumPage(account = null, ref = ref))
-        assertEquals(1, heartsAdd())
-        compose.onNodeWithContentDescription(add).performClick()
-        assertEquals(listOf(Triple<AccountId?, MediaRef, FavKind>(null, ref, FavKind.ALBUM)), hearts.toggled)
-    }
-
-    @Test
-    fun anotherProvidersPageWithoutAnAccountNeverBorrowsTheContext() {
-        show(FakeItemHearts(setOf(FavKind.ALBUM)), albumPage(account = null))
-        assertEquals(0, heartsAdd() + heartsRemove())
-    }
-
-    @Test
     fun anArtistPageHasTheArtistKindsHeart() {
         val hearts = FakeItemHearts(setOf(FavKind.ARTIST))
         val artist = ArtistPage(artist = Artist(artistRef, "Lumen Lane", null), popularTracks = listOf(song), albums = emptyList())
@@ -155,7 +139,8 @@ class ItemHeartsScreensTest {
         PlaylistScreen(
             opened = OpenedPlaylist(Playlist(playlistRef, "Road trip", 1, null, false), listOf(song), isLoading = false),
             currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(), downloadedTrackIds = emptySet(), contentBottom = 0.dp,
-            onBack = {}, onPlay = {}, onTrackClick = {}, onToggleLike = {}, onRetry = {}, onRename = {}, onDelete = {}, favourite = favourite
+            onBack = {}, onPlay = {}, onTrackClick = {}, onToggleLike = {}, onRetry = {}, onRename = {}, onDelete = {}, favourite = favourite,
+            account = jellyfin, fitsActiveQueue = { true }, onAddToEnd = {}
         )
         onShown()
     }

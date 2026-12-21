@@ -58,6 +58,7 @@ class FullPlayerInstrumentedTest {
         compose.setContent {
             YandexMusicTheme {
                 FullScreenPlayer(
+                    account = null,
                     track = queue[0].toTrack(), isPlaying = false, isLiked = true, progress = { position.longValue }, queue = queue.map { it.toTrack() },
                     onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {},
                     onSeekTo = { sought = it }, onTrackSelect = {}, onRemoveFromQueue = { removed = it },
@@ -110,6 +111,7 @@ class FullPlayerInstrumentedTest {
         compose.setContent {
             YandexMusicTheme {
                 FullScreenPlayer(
+                    account = null,
                     track = queue[0].toTrack(), isPlaying = false, isLiked = false, progress = { 0L }, queue = queue.map { it.toTrack() },
                     onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {},
                     onSeekTo = {}, onTrackSelect = {}, onRemoveFromQueue = {},
