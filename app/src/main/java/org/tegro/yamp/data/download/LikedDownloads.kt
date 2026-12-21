@@ -35,7 +35,7 @@ data class DownloadRequest(
     val auto: Boolean = false,
     /** Re-download saved tracks the server now offers in a better quality. */
     val upgrade: Boolean = false,
-    /** One liked track of [account] (a new like); null account: the context's. */
+    /** One liked track of [account] (a new like); null account: of every account that likes it. */
     val trackId: String? = null,
     /** The run's number, against which an account's "Cancel" of an older build is read ([DownloadActivity]). */
     val sequence: Long = 0L
@@ -121,8 +121,9 @@ class LikedDownloads internal constructor(
         // A cold process reads the developer option before the Plus gate is asked
         plusGate.awaitReady()
         if (request.upgrade) return upgradeAll(onFile)
-        // One liked track (an older build's work for a new like) is the context's unless an account is named
-        val named = request.account?.let(::listOf) ?: if (request.trackId != null) listOfNotNull(context.current()) else signedIn()
+        // One liked track (an older build's work for a new like) is the likes of whoever of the accounts has it liked, unless one is named
+        val named = request.account?.let(::listOf)
+            ?: if (request.trackId != null) signedIn().filter { account -> likedOf(account)?.any { it.trackId == request.trackId } == true } else signedIn()
         for (account in named) {
             if (activity.isCancelled(account, request.sequence)) continue
             syncLikes(account, if (request.auto) LikesTrigger.CHANGED else LikesTrigger.USER, only = request.trackId)

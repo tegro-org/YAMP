@@ -15,41 +15,38 @@ import javax.inject.Singleton
 data class PlaylistEntry(val playlist: Playlist, val revision: Int)
 
 /**
- * The context account's playlists by ref (docs/phase-3-providers.md step 17): the screens hold neutral
- * [Playlist]s and open them by [MediaRef]; the service's own objects stay here. It only reads: every edit goes through
- * the account's `PlaylistEdit` capability (docs/playlist-editing.md).
+ * A Yandex account's playlists by ref (docs/phase-3-providers.md step 17): the screens hold neutral [Playlist]s and open
+ * them by [MediaRef]; the service's own objects stay here. Every call names its account (Phase 11, D115); there is no
+ * "current" one. It only reads: every edit goes through the account's `PlaylistEdit` capability (docs/playlist-editing.md).
  */
 @Singleton
 class YandexPlaylists @Inject constructor(private val repository: UserPlaylistsRepository) {
 
-    /** The playlist last opened: it stays reachable while it is not in the list (another account's link). */
-    private val ctx: AccountId get() = repository.contextAccount()
+    /** The playlist last opened, with its account: it stays reachable while it is not in the account's list (another user's link). */
+    @Volatile private var lastOpened: Pair<AccountId, UserPlaylistDto>? = null
 
-    @Volatile private var lastOpened: UserPlaylistDto? = null
+    /** [account]'s playlists, live. */
+    fun entries(account: AccountId): Flow<List<PlaylistEntry>> = repository.playlistsFlow(account).map { list -> list.mapNotNull { it.toEntry() } }
 
-    val entries: Flow<List<PlaylistEntry>> = repository.playlists.map { list -> list.mapNotNull { it.toEntry() } }
+    /** [account]'s playlists as held in memory now; null until they are read. */
+    fun currentEntries(account: AccountId): List<PlaylistEntry>? = repository.heldPlaylists(account)?.mapNotNull { it.toEntry() }
 
-    /** The account context, whose list [entries] is. */
-    fun contextAccount(): AccountId = ctx
+    fun entry(account: AccountId, ref: MediaRef): PlaylistEntry? = serviceOf(account, ref)?.toEntry()
 
-    fun currentEntries(): List<PlaylistEntry> = repository.playlists.value.mapNotNull { it.toEntry() }
-
-    fun entry(ref: MediaRef): PlaylistEntry? = serviceOf(ref)?.toEntry()
-
-    /** [ref]'s tracks in playlist order; throws on a failed load (the screen says why). Null when it is gone. */
-    suspend fun tracks(ref: MediaRef): List<Track>? {
-        val service = serviceOf(ref) ?: return null
-        lastOpened = service
-        return repository.tracks(service).map { it.toTrack() }
+    /** [ref]'s tracks of [account] in playlist order; throws on a failed load (the screen says why). Null when it is gone. */
+    suspend fun tracks(account: AccountId, ref: MediaRef): List<Track>? {
+        val service = serviceOf(account, ref) ?: return null
+        lastOpened = account to service
+        return repository.tracks(service, account).map { it.toTrack() }
     }
 
-    suspend fun refresh() {
-        repository.refresh()
+    suspend fun refresh(account: AccountId) {
+        repository.refresh(account)
     }
 
-    private fun serviceOf(ref: MediaRef): UserPlaylistDto? =
-        repository.playlists.value.firstOrNull { it.toPlaylist()?.ref == ref }
-            ?: lastOpened?.takeIf { it.toPlaylist()?.ref == ref }
+    private fun serviceOf(account: AccountId, ref: MediaRef): UserPlaylistDto? =
+        repository.heldPlaylists(account).orEmpty().firstOrNull { it.toPlaylist()?.ref == ref }
+            ?: lastOpened?.takeIf { it.first == account && it.second.toPlaylist()?.ref == ref }?.second
 
     private fun UserPlaylistDto.toEntry(): PlaylistEntry? = toPlaylist()?.let { PlaylistEntry(it, revision) }
 }

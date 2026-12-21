@@ -170,7 +170,7 @@ class YandexFavouritesTest {
     private val clients = FixedYandexClients(api)
     private val cache = PlaylistCacheManager(context, json)
     private val library = LibraryRepository(clients, auth, cache)
-    private val playlists = UserPlaylistsRepository(clients, auth, library, cache)
+    private val playlists = UserPlaylistsRepository(clients, library, cache)
     private val items = YandexFavouriteItems(clients, library)
     private lateinit var store: FavouriteStore
     private val syncs = FavouriteSyncs()
@@ -488,7 +488,7 @@ class YandexFavouritesTest {
 
     @Test
     fun aTrackLikeGoesThroughTheLikesCacheAndNeverThroughTheItemSync() = runBlocking {
-        library.loadCached()
+        library.loadCached(one)
         library.syncLikes(one)
         server.requests.clear()
 
@@ -507,7 +507,7 @@ class YandexFavouritesTest {
 
     @Test
     fun anOfflineTrackLikeWaitsInTheSharedQueueAndOnlyTheLikesPathSendsIt() = runBlocking {
-        library.loadCached()
+        library.loadCached(one)
         library.syncLikes(one)
         server.down = true
         assertEquals(Outcome.Ok(Unit), favorites.set(track("9"), true))
@@ -527,7 +527,7 @@ class YandexFavouritesTest {
 
     @Test
     fun aDislikeIsAnUnlikeThenADislikeAsBefore() = runBlocking {
-        library.loadCached()
+        library.loadCached(one)
         library.syncLikes(one)
         server.requests.clear()
 
@@ -543,7 +543,7 @@ class YandexFavouritesTest {
 
     @Test
     fun aRefusedTrackLikeGoesBackAsA451UnavailableAsBefore() = runBlocking {
-        library.loadCached()
+        library.loadCached(one)
         library.syncLikes(one)
         server.trackStatus = 451
 

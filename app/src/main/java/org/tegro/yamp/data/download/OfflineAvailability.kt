@@ -32,8 +32,6 @@ class OfflineAvailability internal constructor(
     private val cached: (ref: TrackRef, account: AccountId?) -> Boolean,
     /** The signed-in account a track belongs to (a Jellyfin server's, This device); null for Yandex. */
     private val accountOf: (ref: TrackRef) -> AccountId?,
-    /** The account a Yandex track plays under: the context's. */
-    private val contextAccount: () -> AccountId?,
     /** Ticks when the downloaded set or the cache's complete set moves: a verdict is asked again. */
     private val changes: Flow<*>
 ) {
@@ -49,20 +47,22 @@ class OfflineAvailability internal constructor(
         silentCopy = { id, account -> sound.compatibleFor(account) && downloads.downloadedQuality(id)?.isLossless == true },
         cached = marks::inCache,
         accountOf = context::accountOf,
-        contextAccount = context::current,
         changes = combine(marks.downloaded, marks.cacheTick) { _, tick -> tick }
     )
 
     /** Emits when an answer of [isAvailable] may have changed. */
     val moved: Flow<*> get() = changes
 
-    /** Whether [track] plays with no network. Memory only; may wait a moment for the first read of the download index: not for the main thread. */
-    fun isAvailable(track: Track): Boolean {
+    /**
+     * Whether [track] plays with no network under [playing], the playing entry's account (the track's own account decides for another
+     * service's). Memory only; may wait a moment for the first read of the download index: not for the main thread.
+     */
+    fun isAvailable(track: Track, playing: AccountId?): Boolean {
         val ref = track.ref
         val service = ref.service
         if (service == Provider.LOCAL) return true
         val own = accountOf(ref)
-        val account = own ?: contextAccount()
+        val account = own ?: playing
         val id = ref.id
         val saved = downloaded(id) &&
             (service != Provider.JELLYFIN || (own != null && JellyfinOnDevice.sameServer(ownersOf(id), own))) &&

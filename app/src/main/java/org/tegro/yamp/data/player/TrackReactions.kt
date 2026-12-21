@@ -18,14 +18,12 @@ import org.tegro.yamp.domain.queue.service
 import org.tegro.yamp.data.provider.ProviderRegistry
 import org.tegro.yamp.data.provider.yandex.editErrorOf
 import org.tegro.yamp.domain.account.AccountId
-import org.tegro.yamp.domain.account.accountId
 import org.tegro.yamp.domain.queue.fitsQueueOf
 import org.tegro.yamp.domain.provider.FavKind
 import org.tegro.yamp.domain.provider.Favorites
 import org.tegro.yamp.domain.provider.can
 import org.tegro.yamp.domain.provider.Outcome
 import org.tegro.yamp.domain.provider.ProviderError
-import org.tegro.yamp.domain.repository.AuthRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.first
@@ -53,7 +51,7 @@ import javax.inject.Singleton
  *
  * Every call names its account (Phase 11, D115): a page's or row's own, and for what plays the playing entry's
  * (`PlaybackController.playingAccount`). A press with no account acts on nothing but a station's heart, which is the app's.
- * The account in context only picks the path inside: its likes are the library's published set, another account's its own.
+ * Every account's likes are its own set; none is "the current one" (Phase 11).
  */
 @Singleton
 class TrackReactions internal constructor(
@@ -64,8 +62,6 @@ class TrackReactions internal constructor(
     private val downloads: ReactionDownloads,
     /** The account's favourites; null for an account that is not signed in or has none. */
     private val favoritesOf: (AccountId) -> Favorites?,
-    /** The Yandex account in context, whose likes are the library's published set. */
-    private val contextAccount: () -> AccountId?,
     /** The favourites of the accounts that keep them in the shared queue (5b); null in a test that has none. */
     private val favouriteSyncs: FavouriteSyncs? = null,
     /** Every signed-in account's liked ids by account key, of all providers; none in a test that has none. */
@@ -80,7 +76,6 @@ class TrackReactions internal constructor(
         likedDownloads: LikedDownloads,
         downloadTriggers: DownloadTriggers,
         registry: ProviderRegistry,
-        authRepository: AuthRepository,
         favouriteSyncs: FavouriteSyncs,
         signedInAccounts: SignedInAccounts
     ) : this(
@@ -99,7 +94,6 @@ class TrackReactions internal constructor(
             }
         },
         { registry.provider(it)?.favorites },
-        { authRepository.getActiveAccount()?.accountId() },
         favouriteSyncs,
         likedIdsOfAccounts(signedInAccounts.accounts) { registry.provider(it)?.favorites }
     )
@@ -115,12 +109,10 @@ class TrackReactions internal constructor(
         favouriteSyncs?.refusals?.onEach { _refusals.tryEmit(it) }?.launchIn(scope)
     }
 
-    val likedTrackIds: StateFlow<Set<String>> = libraryRepository.likedIds
-
     /**
-     * Every account's liked ids by account key: what the heart of a playing track shows in the notification, the car and the
-     * widgets when its account is not the one in context (an offline-mix entry, Jellyfin, This device). An in-memory set, so
-     * reading it between tracks costs nothing; empty until the providers have read theirs.
+     * Every account's liked ids by account key, of all providers: what the notification, the car and the widgets redraw on when a
+     * heart changes (the playing track's own is [isLiked]). An in-memory set, so reading it between tracks costs nothing; empty
+     * until the providers have read theirs.
      */
     val likedByAccount: StateFlow<Map<String, Set<String>>> = accountLiked.stateIn(scope, SharingStarted.Eagerly, emptyMap())
     val favoriteStationIds: StateFlow<Set<String>> = radioRepository.favoriteStationIds
@@ -131,8 +123,8 @@ class TrackReactions internal constructor(
     /** A like or unlike the service refused (the heart went back): the screens say why. */
     val refusals: SharedFlow<ProviderError> = _refusals.asSharedFlow()
 
-    /** The cached likes of the account in context, for a process that starts without a screen (a widget); no network. */
-    suspend fun loadCachedLikes() = libraryRepository.loadCached()
+    /** The cached likes of every signed-in Yandex account, for a process that starts without a screen (a widget); no network. */
+    suspend fun loadCachedLikes() = libraryRepository.loadCachedAll()
 
     /**
      * Whether the heart of [track] is filled for [account]: a favourite station, else a track in that account's likes — the
@@ -140,7 +132,8 @@ class TrackReactions internal constructor(
      */
     fun isLiked(track: Track, account: AccountId): Boolean = when {
         track.isRadio -> isFavouriteStation(track)
-        account == contextAccount() -> track.idString in likedTrackIds.value
+        account.provider == Provider.YANDEX ->
+            track.idString in (libraryRepository.heldLikedIds(account) ?: likedByAccount.value[account.value].orEmpty())
         else -> track.ref.id in likedByAccount.value[account.value].orEmpty()
     }
 
@@ -202,12 +195,14 @@ class TrackReactions internal constructor(
         }
         // An account only takes its own service's tracks (D84)
         if (!track.ref.fitsQueueOf(account)) return
-        if (account != contextAccount()) {
+        // A Yandex account whose likes are in memory flips its heart at once; any other way is read from the account's own favourites
+        val held = if (account.provider == Provider.YANDEX) libraryRepository.heldLikedIds(account) else null
+        if (held == null) {
             toggleIn(track, account)
             return
         }
         val trackId = track.idString
-        val like = trackId !in likedTrackIds.value
+        val like = trackId !in held
         libraryRepository.changeLike(track.toYandexTrack(), like, account) { failure ->
             if (failure != null) {
                 _refusals.tryEmit(editErrorOf(failure))

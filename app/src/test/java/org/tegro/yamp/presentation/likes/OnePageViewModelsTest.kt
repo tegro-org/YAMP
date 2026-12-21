@@ -467,14 +467,15 @@ class OnePageViewModelsTest {
         f.cache.saveUserPlaylists(f.idA.value, listOf(dto))
         f.cache.savePlaylistTracks(f.idA.value, "1003", 5, listOf(trackDto("1")))
         f.playlists.resetForAccountChange()
-        f.playlists.loadCached()
+        f.playlists.loadCached(f.idA)
     }
 
     private fun playlistsViewModel() = PlaylistsViewModel(
         context.resources, YandexPlaylists(f.playlists),
         object : PlaylistAccounts {
             override fun provider(account: AccountId) = f.registry.provider(account)
-            override fun context() = f.playlists.contextAccount()
+            override val rootAccount: kotlinx.coroutines.flow.Flow<AccountId?> = kotlinx.coroutines.flow.flowOf(f.idA)
+            override fun rootAccountNow(): AccountId? = f.idA
         }
     )
 
@@ -495,7 +496,7 @@ class OnePageViewModelsTest {
     }
 
     @Test
-    fun theOpenedPlaylistStaysWhenTheContextMovesToAnotherAccount() = runBlocking {
+    fun theOpenedPlaylistStaysWhenTheActiveAccountMovesToAnotherOne() = runBlocking {
         seedPlaylist()
         f.offline = true
         val playlists = playlistsViewModel()
@@ -504,7 +505,7 @@ class OnePageViewModelsTest {
         f.await("tracks") { playlists.opened.value?.tracks?.size == 1 }
 
         f.auth.switchAccount(f.b.uid)
-        f.playlists.loadCached()
+        f.playlists.loadCached(f.idB)
 
         f.await("still open") { playlists.opened.value?.let { !it.isLoading && it.tracks.size == 1 } == true }
         assertNotNull(playlists.opened.value)

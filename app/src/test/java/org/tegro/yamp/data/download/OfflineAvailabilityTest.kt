@@ -31,58 +31,57 @@ class OfflineAvailabilityTest {
         silentCopy = { id, _ -> id in silent },
         cached = { ref, _ -> ref.id in cached },
         accountOf = { ref -> jellyfinAccount.takeIf { ref.value.startsWith("jellyfin@") } },
-        contextAccount = { yandexAccount },
         changes = emptyFlow<Unit>()
     )
 
     @Test
     fun neitherDownloadedNorCachedIsNotAvailable() {
         val a = availability()
-        assertFalse(a.isAvailable(yandex))
-        assertFalse(a.isAvailable(jellyfin))
+        assertFalse(a.isAvailable(yandex, yandexAccount))
+        assertFalse(a.isAvailable(jellyfin, yandexAccount))
     }
 
     @Test
     fun aDownloadedYandexTrackIsAvailable() {
         downloaded = setOf("y1")
-        assertTrue(availability().isAvailable(yandex))
+        assertTrue(availability().isAvailable(yandex, yandexAccount))
     }
 
     @Test
     fun aCachedTrackIsAvailable() {
         cached = setOf("y1", "j1")
         val a = availability()
-        assertTrue(a.isAvailable(yandex))
-        assertTrue(a.isAvailable(jellyfin))
+        assertTrue(a.isAvailable(yandex, yandexAccount))
+        assertTrue(a.isAvailable(jellyfin, yandexAccount))
     }
 
     @Test
     fun aJellyfinDownloadCountsForTheServersAccountsOnly() {
         downloaded = setOf("j1")
         owners = mapOf("j1" to setOf(home.value))
-        assertTrue(availability(home).isAvailable(jellyfin))
+        assertTrue(availability(home).isAvailable(jellyfin, yandexAccount))
         // Another user of the same server: the item is the same file
-        assertTrue(availability(homeToo).isAvailable(jellyfin))
+        assertTrue(availability(homeToo).isAvailable(jellyfin, yandexAccount))
         // A file saved for another server's account is another file
         owners = mapOf("j1" to setOf(elsewhere.value))
-        assertFalse(availability(home).isAvailable(jellyfin))
+        assertFalse(availability(home).isAvailable(jellyfin, yandexAccount))
         // No account of that server is signed in
         owners = mapOf("j1" to setOf(home.value))
-        assertFalse(availability(null).isAvailable(jellyfin))
+        assertFalse(availability(null).isAvailable(jellyfin, yandexAccount))
     }
 
     @Test
     fun aLosslessCopyInCompatibleSoundIsSilentAndDoesNotCount() {
         downloaded = setOf("y1")
         silent = setOf("y1")
-        assertFalse(availability().isAvailable(yandex))
+        assertFalse(availability().isAvailable(yandex, yandexAccount))
         // ...unless a playable copy is in the cache
         cached = setOf("y1")
-        assertTrue(availability().isAvailable(yandex))
+        assertTrue(availability().isAvailable(yandex, yandexAccount))
     }
 
     @Test
     fun thisDeviceIsAlwaysAvailable() {
-        assertTrue(availability().isAvailable(local))
+        assertTrue(availability().isAvailable(local, yandexAccount))
     }
 }

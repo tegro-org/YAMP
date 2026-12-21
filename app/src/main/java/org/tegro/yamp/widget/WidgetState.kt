@@ -48,7 +48,6 @@ import org.tegro.yamp.data.player.PlaybackController
 import org.tegro.yamp.data.player.PlaylistSource
 import org.tegro.yamp.data.player.TrackReactions
 import org.tegro.yamp.domain.media.Track
-import org.tegro.yamp.domain.repository.AuthRepository
 import org.tegro.yamp.presentation.common.coverUri
 import org.tegro.yamp.utils.CoverSize
 import org.tegro.yamp.utils.toCoverUrl
@@ -202,7 +201,6 @@ class WidgetStateHub @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val controller: PlaybackController,
     private val reactions: TrackReactions,
-    authRepository: AuthRepository,
     signedInAccounts: SignedInAccounts
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -235,7 +233,7 @@ class WidgetStateHub @Inject constructor(
     /** The track the widgets draw, with its cover and the account it played under when it was taken. */
     private class Shown(val track: Track?, val art: WidgetArt, val account: AccountId?)
     private class Playing(val shown: Shown, val playing: Boolean, val source: PlaylistSource, val positionMs: Long)
-    private class Library(val liked: Set<String>, val stations: Set<String>, val yandex: Boolean, val anyAccount: Boolean)
+    private class Library(val stations: Set<String>, val yandex: Boolean, val anyAccount: Boolean)
 
     // A new track is shown together with its cover (the cover's wait is bounded), so the widgets draw once, not twice.
     // A track that goes away is not shown as "nothing playing" at once: a queue that is being switched has a gap.
@@ -267,7 +265,9 @@ class WidgetStateHub @Inject constructor(
         }
     }
 
-    private val yandex = authRepository.isAuthorized().stateIn(scope, SharingStarted.Eagerly, authRepository.getToken() != null)
+    /** A Yandex account is signed in: the wave is offered. */
+    private val yandex = signedInAccounts.accounts.map { list -> list.any { it.id.provider == org.tegro.yamp.domain.account.Provider.YANDEX } }
+        .stateIn(scope, SharingStarted.Eagerly, signedInAccounts.accounts.value.any { it.id.provider == org.tegro.yamp.domain.account.Provider.YANDEX })
 
     // The player's position lags a change of track by a moment: the first draw of a new track starts at zero
     private var positionOf: String? = null
@@ -279,8 +279,8 @@ class WidgetStateHub @Inject constructor(
         Playing(shown, playing, source, position)
     }
     // The other providers' favourites are part of what a widget follows, so the heart of a playing Jellyfin / This device track is redrawn
-    private val library = combine(reactions.likedTrackIds, reactions.favoriteStationIds, yandex, signedInAccounts.accounts, reactions.likedByAccount) { liked, stations, yandex, accounts, _ ->
-        Library(liked, stations, yandex, accounts.isNotEmpty())
+    private val library = combine(reactions.favoriteStationIds, yandex, signedInAccounts.accounts, reactions.likedByAccount) { stations, yandex, accounts, _ ->
+        Library(stations, yandex, accounts.isNotEmpty())
     }
 
     val now: StateFlow<WidgetNow> = combine(player, library, ::build).stateIn(
@@ -288,7 +288,7 @@ class WidgetStateHub @Inject constructor(
         SharingStarted.Eagerly,
         build(
             Playing(Shown(controller.currentTrack.value, WidgetArt.None, controller.playingAccount), controller.isPlaying.value, controller.currentSource.value, controller.progress.value),
-            Library(reactions.likedTrackIds.value, reactions.favoriteStationIds.value, yandex.value, signedInAccounts.accounts.value.isNotEmpty())
+            Library(reactions.favoriteStationIds.value, yandex.value, signedInAccounts.accounts.value.isNotEmpty())
         )
     )
 
@@ -296,7 +296,8 @@ class WidgetStateHub @Inject constructor(
         track = player.shown.track,
         playing = player.playing,
         playlistSource = player.source,
-        likedIds = library.liked,
+        // The heart's state is the playing entry's account's: passed whole below, so no set of ids is read here
+        likedIds = emptySet(),
         stationIds = library.stations,
         positionMs = player.positionMs,
         liveLabel = context.getString(R.string.widget_live),

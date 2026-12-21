@@ -17,6 +17,13 @@ interface AuthRepository {
     fun saveOrUpdateAccount(account: UserAccount)
 
     /**
+     * The server has named an account that was stored under a provisional uid: [resolved] replaces that record (the one with
+     * the same token). Unlike [saveOrUpdateAccount] it does not make the account the active one — it stays active only if the
+     * provisional record was (a fresh sign-in), and no other account's last-used time is touched.
+     */
+    fun adoptUid(resolved: UserAccount) = Unit
+
+    /**
      * The server's clear answer about Plus for [uid], kept when it is not older than the one known — and nothing else
      * touched: unlike [saveOrUpdateAccount] it does not make the account the active one (D101).
      */

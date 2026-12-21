@@ -935,8 +935,8 @@ internal fun pressSessionButton(controller: PlaybackController, reactions: Track
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal fun sessionButtons(context: android.content.Context, controller: PlaybackController, reactions: TrackReactions) =
     combine(
-        controller.currentTrack, controller.playingAccountFlow, reactions.likedTrackIds, reactions.favoriteStationIds, reactions.likedByAccount
-    ) { track, account, _, _, _ ->
+        controller.currentTrack, controller.playingAccountFlow, reactions.favoriteStationIds, reactions.likedByAccount
+    ) { track, account, _, _ ->
         SessionButtons.buttonsFor(
             context, track, track != null && reactions.heartFilled(track, account), track != null && reactions.heartOffered(track, account)
         )

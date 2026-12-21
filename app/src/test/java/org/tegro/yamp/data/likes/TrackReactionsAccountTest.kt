@@ -80,7 +80,6 @@ class TrackReactionsAccountTest {
                 }
             },
             { f.registry.provider(it)?.favorites },
-            { f.auth.getActiveAccount()?.accountId() },
             syncs
         )
     }
@@ -101,7 +100,7 @@ class TrackReactionsAccountTest {
         f.await("like") { f.writes().isNotEmpty() }
         assertEquals(listOf("9", "2"), likedOf(f.idB))
         assertEquals(listOf("POST /users/302/likes/tracks/add-multiple · token-b"), f.writes())
-        assertEquals("the context's likes are untouched", setOf("1"), f.library.likedIds.value)
+        assertEquals("A's likes are untouched", setOf("1"), f.library.heldLikedIds(f.idA))
 
         reactions.toggleLike(f.track("9"), f.idB)
         f.await("unlike") { f.writes().size == 2 }
@@ -119,21 +118,21 @@ class TrackReactionsAccountTest {
         reactions.toggleLike(f.track("1"), f.idB)
         f.await("unlike") { f.writes().isNotEmpty() }
         assertEquals(listOf("POST /users/302/likes/tracks/remove · token-b"), f.writes())
-        assertEquals(setOf("1"), f.library.likedIds.value)
+        assertEquals("A's like stays", setOf("1"), f.library.heldLikedIds(f.idA))
         // Whether the file stays is the downloads' decision, which knows who else likes it (LikedDownloadsTest)
         f.await("files") { files.isNotEmpty() }
         assertEquals(listOf("remove 1 by ${f.idB.value}"), files.toList())
     }
 
     @Test
-    fun theContextAccountsHeartWorksThroughThePublishedSet() {
+    fun aHeartOfAnAccountWhoseLikesAreInMemoryFlipsAtOnce() {
         reactions.toggleLike(f.track("9"), f.idA)
         f.await("like") { files.contains("download 9 for ${f.idA.value}") }
-        assertEquals(setOf("9", "1"), f.library.likedIds.value)
+        assertEquals(setOf("9", "1"), f.library.heldLikedIds(f.idA))
 
         reactions.toggleLike(f.track("9"), f.idA)
         f.await("unlike") { files.contains("remove 9 by ${f.idA.value}") }
-        assertEquals(setOf("1"), f.library.likedIds.value)
+        assertEquals(setOf("1"), f.library.heldLikedIds(f.idA))
         assertEquals(
             listOf("POST /users/301/likes/tracks/add-multiple · token-a", "POST /users/301/likes/tracks/remove · token-a"),
             f.writes()
@@ -156,7 +155,7 @@ class TrackReactionsAccountTest {
 
         assertEquals(List(2) { ProviderError.Unavailable("refused by the service") }, said.toList())
         assertEquals(listOf("2"), likedOf(f.idB))
-        assertEquals(setOf("1"), f.library.likedIds.value)
+        assertEquals(setOf("1"), f.library.heldLikedIds(f.idA))
         assertTrue(files.isEmpty())
         scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
     }
@@ -261,9 +260,8 @@ class TrackReactionsAccountTest {
         reactions.dislike(f.track("1"), f.idA)
         f.await("disliked") { f.writes().any { "/dislikes/tracks/add-multiple" in it } }
 
-        // The user switches to a queue of B: B is the context now
+        // The user switches to a queue of B: nothing of A's changes
         f.auth.switchAccount(f.b.uid)
-        runBlocking { f.library.loadCached() }
         f.requests.clear()
         files.clear()
 
@@ -275,7 +273,7 @@ class TrackReactionsAccountTest {
             f.writes()
         )
         assertEquals(listOf("1"), likedOf(f.idA))
-        assertEquals("B's likes are B's", setOf("2"), f.library.likedIds.value)
+        assertEquals("B's likes are B's", setOf("2"), f.library.heldLikedIds(f.idB))
         f.await("files") { files.isNotEmpty() }
         assertEquals("row 18: A's liked track comes back for A", listOf("download 1 for ${f.idA.value}"), files.toList())
         assertEquals(listOf("disliked 1", "back 1"), queueCalls)
@@ -321,7 +319,6 @@ class TrackReactionsAccountTest {
             }
         },
         { if (it == jellyfinAccount) favourites else f.registry.provider(it)?.favorites },
-        { f.auth.getActiveAccount()?.accountId() },
         syncs
     )
 
@@ -335,7 +332,7 @@ class TrackReactionsAccountTest {
         jf.toggleLike(jellyfinTrack("7"), jellyfinAccount)
         assertEquals("the state is the provider's own set: the second tap unlikes", listOf("7 true", "7 false"), favourites.calls.toList())
         assertTrue("nothing went to Yandex", f.writes().isEmpty())
-        assertEquals(setOf("1"), f.library.likedIds.value)
+        assertEquals(setOf("1"), f.library.heldLikedIds(f.idA))
         f.await("files") { files.size == 2 }
         assertEquals(listOf("download 7 for ${jellyfinAccount.value}", "remove 7 by ${jellyfinAccount.value}"), files.toList())
     }
@@ -368,7 +365,7 @@ class TrackReactionsAccountTest {
         reactions.toggleLike(jellyfinTrack("7"), f.idB)
         assertTrue(favourites.calls.isEmpty())
         assertTrue(f.writes().isEmpty())
-        assertEquals(setOf("1"), f.library.likedIds.value)
+        assertEquals(setOf("1"), f.library.heldLikedIds(f.idA))
     }
 
     // endregion
@@ -396,7 +393,6 @@ class TrackReactionsAccountTest {
             }
         },
         { if (it == deviceAccount) favourites else f.registry.provider(it)?.favorites },
-        { f.auth.getActiveAccount()?.accountId() },
         syncs
     )
 
@@ -412,7 +408,7 @@ class TrackReactionsAccountTest {
         Thread.sleep(SETTLE_MS)
         assertTrue("This device has no downloads: nothing to fetch or release", files.isEmpty())
         assertTrue("nothing went to Yandex", f.writes().isEmpty())
-        assertEquals(setOf("1"), f.library.likedIds.value)
+        assertEquals(setOf("1"), f.library.heldLikedIds(f.idA))
     }
 
     @Test
@@ -726,7 +722,6 @@ class TrackReactionsAccountTest {
             }
         },
         { if (it == jellyfinAccount) favourites else f.registry.provider(it)?.favorites },
-        { f.auth.getActiveAccount()?.accountId() },
         syncs
     )
 

@@ -233,26 +233,48 @@ class AuthRepositoryImpl @Inject constructor(
     @Synchronized
     override fun saveOrUpdateAccount(account: UserAccount) {
         if (account.token.isBlank()) return
+        val stored = store(account, touch = true)
+        activate(stored.account)
+    }
+
+    @Synchronized
+    override fun adoptUid(resolved: UserAccount) {
+        if (resolved.token.isBlank()) return
+        val activeUid = _activeAccount.value?.uid
+        val stored = store(resolved, touch = false)
+        // Only an account that already was the active one stays so (the provisional record of a sign-in); another account's uid
+        // being named never makes it the active one
+        val wasActive = activeUid != null && (stored.replacedUid == activeUid || stored.account.uid == activeUid)
+        if (wasActive) activate(stored.account)
+    }
+
+    private class Stored(val account: UserAccount, val replacedUid: String?)
+
+    /** Writes [account] into the list (replacing a provisional record with the same token) and persists the list; the active pointer is not touched. */
+    private fun store(account: UserAccount, touch: Boolean): Stored {
         val currentAccounts = _allAccounts.value.toMutableList()
+        val now = System.currentTimeMillis()
 
         // Remove any provisional account that carried the same token
+        val provisional = currentAccounts.firstOrNull { it.token == account.token && it.uid != account.uid && !it.hasRealUid }
         currentAccounts.removeAll { it.token == account.token && it.uid != account.uid && !it.hasRealUid }
 
         val existingIndex = currentAccounts.indexOfFirst { it.uid == account.uid }
         val updated = if (existingIndex >= 0) {
-            currentAccounts[existingIndex].copy(
-                login = account.login.ifBlank { currentAccounts[existingIndex].login },
-                displayName = account.displayName.ifBlank { currentAccounts[existingIndex].displayName },
-                token = account.token.ifBlank { currentAccounts[existingIndex].token },
-                avatarUrl = account.avatarUrl ?: currentAccounts[existingIndex].avatarUrl,
-                lastActiveTimestamp = System.currentTimeMillis(),
+            val old = currentAccounts[existingIndex]
+            old.copy(
+                login = account.login.ifBlank { old.login },
+                displayName = account.displayName.ifBlank { old.displayName },
+                token = account.token.ifBlank { old.token },
+                avatarUrl = account.avatarUrl ?: old.avatarUrl,
+                lastActiveTimestamp = if (touch) now else old.lastActiveTimestamp,
                 // The fresher word about Plus wins: an expired Plus clears, and a save that knows nothing
                 // about Plus (a new token) does not take back what the server said
-                hasPlus = if (account.plusCheckedAt >= currentAccounts[existingIndex].plusCheckedAt) account.hasPlus else currentAccounts[existingIndex].hasPlus,
-                plusCheckedAt = maxOf(account.plusCheckedAt, currentAccounts[existingIndex].plusCheckedAt)
+                hasPlus = if (account.plusCheckedAt >= old.plusCheckedAt) account.hasPlus else old.hasPlus,
+                plusCheckedAt = maxOf(account.plusCheckedAt, old.plusCheckedAt)
             )
         } else {
-            account.copy(lastActiveTimestamp = System.currentTimeMillis())
+            account.copy(lastActiveTimestamp = if (touch) now else provisional?.lastActiveTimestamp ?: account.lastActiveTimestamp)
         }
 
         if (existingIndex >= 0) {
@@ -261,14 +283,17 @@ class AuthRepositoryImpl @Inject constructor(
             currentAccounts.add(updated)
         }
 
-        sharedPreferences.edit {
-            putString(KEY_ACTIVE_UID, updated.uid)
-            putString(KEY_LEGACY_TOKEN, updated.token)
-        }
         persistAccounts(currentAccounts)
-
         publish(currentAccounts)
-        _activeAccount.value = updated
+        return Stored(updated, provisional?.uid)
+    }
+
+    private fun activate(account: UserAccount) {
+        sharedPreferences.edit {
+            putString(KEY_ACTIVE_UID, account.uid)
+            putString(KEY_LEGACY_TOKEN, account.token)
+        }
+        _activeAccount.value = account
         _isAuthorized.value = true
     }
 

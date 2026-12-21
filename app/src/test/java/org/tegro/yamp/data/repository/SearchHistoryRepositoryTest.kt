@@ -1,12 +1,11 @@
 package org.tegro.yamp.data.repository
 
 import android.app.Application
+import android.content.Context
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.test.core.app.ApplicationProvider
-import org.tegro.yamp.domain.model.UserAccount
-import org.tegro.yamp.domain.repository.AuthRepository
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -14,17 +13,26 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
+/** The shared search history (Phase 11, D116): one list for the app, and the one-time merge of the per-account lists of 0.11.0. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class SearchHistoryRepositoryTest {
+    private val context: Context = ApplicationProvider.getApplicationContext()
+    private val repository = SearchHistoryRepository(context)
 
-    private val anna = UserAccount(uid = "1", login = "anna", token = "t")
-    private val boris = UserAccount(uid = "2", login = "boris", token = "t")
-    private val auth = FakeAuth(anna)
-    private val repository = SearchHistoryRepository(ApplicationProvider.getApplicationContext(), auth)
+    private val separator = "\u001F"
+
+    /** The store as 0.11.0 left it: nothing but each account's list under its own key, and no sign of the merge. */
+    private suspend fun seedOldLists(vararg lists: Pair<String, List<String>>) {
+        context.searchHistoryStore.edit { prefs ->
+            prefs.clear()
+            lists.forEach { (account, texts) -> prefs[stringPreferencesKey("history_$account")] = texts.joinToString(separator) }
+        }
+    }
 
     @Test
     fun newestFirstWithoutRepeatsAndAtMostTen() = runBlocking {
+        seedOldLists()
         repository.clear()
         for (q in listOf("кино", "ария", "  Кино ", "a")) repository.add(q) // "a" is too short to be a search
         assertEquals(listOf("Кино", "ария"), repository.history.first())
@@ -39,29 +47,44 @@ class SearchHistoryRepositoryTest {
     }
 
     @Test
-    fun everyAccountHasItsOwnHistory() = runBlocking {
-        repository.clear()
-        repository.add("кино")
-        auth.activeAccount.value = boris
-        repository.clear()
-        repository.add("ария")
-        assertEquals(listOf("ария"), repository.history.first())
-        auth.activeAccount.value = anna
-        assertEquals(listOf("кино"), repository.history.first())
+    fun theListsOfTheAccountsAreMergedOnceByPositionWithoutRepeats() = runBlocking {
+        seedOldLists(
+            "yandex:1" to listOf("кино", "ария", "рок"),
+            "yandex:2" to listOf("Кино", "джаз"),
+            "jellyfin:srv:alex" to listOf("блюз")
+        )
+
+        // Every list's newest first (the lists in the order of their keys), then every list's second…; "Кино" is "кино" again
+        assertEquals(listOf("блюз", "кино", "ария", "джаз", "рок"), repository.history.first())
+
+        // It is the one list now: a new search goes on top of it, whatever account was used
+        repository.add("поп")
+        assertEquals(listOf("поп", "блюз", "кино", "ария", "джаз", "рок"), repository.history.first())
     }
 
-    private class FakeAuth(account: UserAccount) : AuthRepository {
-        override val activeAccount = MutableStateFlow<UserAccount?>(account)
-        override val allAccounts = MutableStateFlow(listOf(account))
-        override fun getActiveAccount() = activeAccount.value
-        override fun getAllAccounts() = allAccounts.value
-        override fun getToken() = activeAccount.value?.token
-        override fun isAuthorized() = flowOf(true)
-        override fun saveToken(token: String) = Unit
-        override fun clearToken() = Unit
-        override fun saveOrUpdateAccount(account: UserAccount) = Unit
-        override fun switchAccount(uid: String) = false
-        override fun removeAccount(uid: String): UserAccount? = null
-        override fun clearAllAccounts() = Unit
+    @Test
+    fun theMergeRunsOnceAndTheOldKeysAreNotReadAgain() = runBlocking {
+        seedOldLists("yandex:1" to listOf("кино"))
+        assertEquals(listOf("кино"), repository.history.first())
+
+        // A list written under an old key afterwards (a downgrade, then an upgrade) is not merged a second time
+        context.searchHistoryStore.edit { it[stringPreferencesKey("history_yandex:2")] = "ария" }
+        assertEquals(listOf("кино"), SearchHistoryRepository(context).history.first())
+    }
+
+    @Test
+    fun theMergeKeepsTenAndDropsTheRest() = runBlocking {
+        seedOldLists(
+            "yandex:1" to List(8) { "a$it" },
+            "yandex:2" to List(8) { "b$it" }
+        )
+        assertEquals(listOf("a0", "b0", "a1", "b1", "a2", "b2", "a3", "b3", "a4", "b4"), repository.history.first())
+    }
+
+    @Test
+    fun mergingByPositionPutsEveryListsNewestFirst() {
+        assertEquals(listOf("x", "p", "y", "z", "q"), mergeHistories(listOf(listOf("x", "y", "z"), listOf("p", "X", "q"))))
+        assertEquals(emptyList<String>(), mergeHistories(emptyList()))
+        assertEquals(listOf("a"), mergeHistories(listOf(listOf("a"), emptyList())))
     }
 }

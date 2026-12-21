@@ -22,6 +22,14 @@ class FakeAuthRepository(
     override fun saveOrUpdateAccount(account: UserAccount) {
         activeAccount.value = account
     }
+    /** As the real store: the record with the same token and a provisional uid is replaced, and the active account stays as it is. */
+    override fun adoptUid(resolved: UserAccount) {
+        val provisional = allAccounts.value.firstOrNull { it.token == resolved.token && it.uid != resolved.uid && !it.hasRealUid }
+        allAccounts.value = allAccounts.value.filterNot { it === provisional }.let { rest ->
+            if (rest.any { it.uid == resolved.uid }) rest.map { if (it.uid == resolved.uid) resolved else it } else rest + resolved
+        }
+        if (provisional != null && activeAccount.value?.uid == provisional.uid) activeAccount.value = resolved
+    }
     override fun updatePlus(uid: String, hasPlus: Boolean, checkedAt: Long) {
         allAccounts.value = allAccounts.value.map { if (it.uid == uid) it.copy(hasPlus = hasPlus, plusCheckedAt = checkedAt) else it }
         activeAccount.value = activeAccount.value?.let { active -> allAccounts.value.firstOrNull { it.uid == active.uid } ?: active }

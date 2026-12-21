@@ -18,6 +18,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
@@ -45,21 +47,28 @@ import org.tegro.yamp.domain.queue.fitsQueueOf
 import org.tegro.yamp.presentation.common.id
 import javax.inject.Inject
 
-/** Which accounts are signed in, and whose list is the published one: all the playlist screens need to know about accounts. */
+/** Which accounts are signed in: all the playlist screens need to know about accounts. */
 internal interface PlaylistAccounts {
     /** [account]'s provider; null when it is not signed in. */
     fun provider(account: AccountId): MusicProvider?
 
-    /** The account context (the Yandex one whose list is published, read and cached); may name no signed-in account. */
-    fun context(): AccountId
+    /**
+     * The account of the Library root's playlist count, a surface that has no account of its own until Phase 11 step 5 gives it
+     * one: today the account context, live. Nothing else here reads it.
+     */
+    val rootAccount: Flow<AccountId?>
+
+    /** [rootAccount]'s current value. */
+    fun rootAccountNow(): AccountId?
 }
 
 private class RegistryAccounts(
     private val registry: ProviderRegistry,
-    private val repository: YandexPlaylists
+    private val accountContext: org.tegro.yamp.data.account.AccountContext
 ) : PlaylistAccounts {
     override fun provider(account: AccountId): MusicProvider? = registry.provider(account)
-    override fun context(): AccountId = repository.contextAccount()
+    override val rootAccount: Flow<AccountId?> get() = accountContext.currentAccount
+    override fun rootAccountNow(): AccountId? = accountContext.current()
 }
 
 /** What [PlaylistsViewModel.saveQueueAsPlaylist] did; a failure has already been said to the user. */
@@ -74,11 +83,12 @@ sealed interface SaveAsPlaylistResult {
 /**
  * The playlists of every account: the opened one, and every edit (create, rename, delete, add, remove, move, make
  * public) through the account's [PlaylistEdit] capability (docs/playlist-editing.md) — nothing here knows which
- * provider an account is. Every call names its account, the surface's (D115); nothing here picks one. The context
- * Yandex account keeps its revision-based reload and offline cache (via
- * [YandexPlaylists]); every other account is read through its provider and reloads on its `changes` signal. Playing
- * the opened playlist is the catalog page's (5a-5).
+ * provider an account is. Every call names its account, the surface's (D115); nothing here picks one. A Yandex
+ * account's playlist keeps its revision-based reload and offline cache (via [YandexPlaylists]) whichever account it is;
+ * every other account is read through its provider and reloads on its `changes` signal. Playing the opened playlist is the
+ * catalog page's (5a-5).
  */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class PlaylistsViewModel internal constructor(
     private val resources: Resources,
@@ -90,13 +100,18 @@ class PlaylistsViewModel internal constructor(
     constructor(
         @ApplicationContext context: Context,
         repository: YandexPlaylists,
-        providers: ProviderRegistry
-    ) : this(context.resources, repository, RegistryAccounts(providers, repository))
+        providers: ProviderRegistry,
+        accountContext: org.tegro.yamp.data.account.AccountContext
+    ) : this(context.resources, repository, RegistryAccounts(providers, accountContext))
 
-    /** The context Yandex account's playlists: the count on its Library row, live. */
-    val playlists: StateFlow<List<Playlist>> = repository.entries
+    /** The playlists of the Library root's account ([PlaylistAccounts.rootAccount]): the count on its Library row, live. */
+    val playlists: StateFlow<List<Playlist>> = accounts.rootAccount
+        .flatMapLatest { account -> account?.let { repository.entries(it) } ?: flowOf(emptyList()) }
         .map { list -> list.map { it.playlist } }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, repository.currentEntries().map { it.playlist })
+        .stateIn(
+            viewModelScope, SharingStarted.Eagerly,
+            accounts.rootAccountNow()?.let { repository.currentEntries(it) }.orEmpty().map { it.playlist }
+        )
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val messages: SharedFlow<String> = _messages
@@ -135,9 +150,6 @@ class PlaylistsViewModel internal constructor(
     /** [account]'s change signal (ticks after a successful write); pages and pickers reload on it. */
     fun changesOf(account: AccountId): Flow<Int> = accounts.provider(account)?.changes ?: emptyFlow()
 
-    private fun isContextYandex(account: AccountId) =
-        account.provider == Provider.YANDEX && account == accounts.context()
-
     // endregion
 
     // region Opened playlist
@@ -147,23 +159,26 @@ class PlaylistsViewModel internal constructor(
     private var openJob: Job? = null
 
     /** The account the opened playlist belongs to. */
-    private var openedAccount: AccountId? = null
+    private val openedAccountState = MutableStateFlow<AccountId?>(null)
+    private var openedAccount: AccountId?
+        get() = openedAccountState.value
+        set(value) {
+            openedAccountState.value = value
+        }
 
-    /** The opened context-Yandex playlist as the service has it: its revision says when to reload; null for any other. */
+    /** The opened Yandex playlist as the service has it: its revision says when to reload; null for any other. */
     private var openedEntry: PlaylistEntry? = null
 
     init {
-        // Edits (here or in Android Auto's list), server refreshes and account changes of the context's list
-        repository.entries.onEach { list ->
+        // Edits (here or in Android Auto's list) and server refreshes of the opened playlist's own account's list
+        openedAccountState.flatMapLatest { account -> account?.let { repository.entries(it) } ?: emptyFlow() }.onEach { list ->
             val opened = _opened.value ?: return@onEach
             val shown = openedEntry ?: return@onEach
+            val owner = openedAccount ?: return@onEach
             val now = list.firstOrNull { it.playlist.ref == shown.playlist.ref }
-            val owner = openedAccount
             when {
-                // The list is another account's now (the context moved): the playlist stays open as its own account's
-                now == null && owner != null && !isContextYandex(owner) -> openRemote(opened.playlist, owner, keepShownTracks = true)
                 now == null -> close() // deleted
-                now.revision != shown.revision -> openEntry(now, keepShownTracks = true)
+                now.revision != shown.revision -> openEntry(owner, now, keepShownTracks = true)
                 now != shown -> {
                     openedEntry = now
                     _opened.value = opened.copy(playlist = now.playlist)
@@ -176,14 +191,14 @@ class PlaylistsViewModel internal constructor(
     fun open(playlist: Playlist, account: AccountId) {
         if (accounts.provider(account) == null || !playlist.ref.fitsQueueOf(account)) return
         openedAccount = account
-        if (isContextYandex(account)) {
-            repository.entry(playlist.ref)?.let { openEntry(it); return }
+        if (account.provider == Provider.YANDEX) {
+            repository.entry(account, playlist.ref)?.let { openEntry(account, it); return }
         }
         openRemote(playlist, account)
     }
 
     /** @param keepShownTracks reload in place (after an edit) instead of showing the spinner. */
-    private fun openEntry(entry: PlaylistEntry, keepShownTracks: Boolean = false) {
+    private fun openEntry(account: AccountId, entry: PlaylistEntry, keepShownTracks: Boolean = false) {
         val playlist = entry.playlist
         openJob?.cancel()
         val shown = _opened.value?.takeIf { keepShownTracks && it.playlist.ref == playlist.ref }?.tracks.orEmpty()
@@ -191,7 +206,7 @@ class PlaylistsViewModel internal constructor(
         _opened.value = OpenedPlaylist(playlist, shown, isLoading = shown.isEmpty())
         openJob = viewModelScope.launch {
             val loaded = try {
-                OpenedPlaylist(playlist, repository.tracks(playlist.ref).orEmpty(), isLoading = false)
+                OpenedPlaylist(playlist, repository.tracks(account, playlist.ref).orEmpty(), isLoading = false)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -262,8 +277,8 @@ class PlaylistsViewModel internal constructor(
         val entry = openedEntry
         if (entry != null) {
             viewModelScope.launch {
-                repository.refresh()
-                openEntry(repository.entry(playlist.ref) ?: entry, keepShownTracks = !hard)
+                repository.refresh(owner)
+                openEntry(owner, repository.entry(owner, playlist.ref) ?: entry, keepShownTracks = !hard)
             }
         } else {
             openRemote(_opened.value?.playlist ?: playlist, owner, keepShownTracks = !hard)
@@ -287,8 +302,8 @@ class PlaylistsViewModel internal constructor(
     fun loadPickerFor(ref: MediaRef?, account: AccountId) {
         pickerJob?.cancel()
         val provider = accounts.provider(account)?.takeIf { ref == null || ref.fitsQueueOf(account) }
-        // The context list is already here: no empty picker while it loads
-        _pickerPlaylists.value = if (provider != null && isContextYandex(account)) repository.currentEntries().map { it.playlist } else null
+        // A Yandex account's list that is already here: no empty picker while it loads
+        _pickerPlaylists.value = if (provider != null && account.provider == Provider.YANDEX) repository.currentEntries(account)?.map { it.playlist } else null
         val library = provider?.library
         if (provider == null || library == null) {
             _pickerPlaylists.value = emptyList()

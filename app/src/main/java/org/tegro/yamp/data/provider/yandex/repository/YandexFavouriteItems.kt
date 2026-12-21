@@ -30,7 +30,7 @@ class YandexFavouriteItems @Inject constructor(
      */
     suspend fun likedAlbumIds(account: AccountId): List<String> {
         val api = apiOf(account)
-        val uid = library.resolveUid(account.value)
+        val uid = library.resolveUid(account)
         val short = api.getLikedAlbums(uid, rich = false).result.orEmpty()
         val ids = short.mapNotNull { it.idString }
         if (ids.size == short.size) return ids.distinct()
@@ -42,7 +42,7 @@ class YandexFavouriteItems @Inject constructor(
 
     /** The other users' playlists the account liked, newest first (without tracks); an entry that names no playlist is left out. */
     suspend fun likedPlaylists(account: AccountId): List<UserPlaylistDto> =
-        apiOf(account).getLikedPlaylists(library.resolveUid(account.value)).result.orEmpty().mapNotNull { it.playlist }
+        apiOf(account).getLikedPlaylists(library.resolveUid(account)).result.orEmpty().mapNotNull { it.playlist }
 
     /**
      * Likes or unlikes one item of [kind] for [account]; [id] is the album's or artist's id, a playlist's `owner:kind`. Throws what
@@ -50,7 +50,7 @@ class YandexFavouriteItems @Inject constructor(
      */
     suspend fun set(account: AccountId, kind: FavKind, id: String, on: Boolean) {
         val api = apiOf(account)
-        val uid = library.resolveUid(account.value)
+        val uid = library.resolveUid(account)
         when (kind) {
             FavKind.ALBUM -> if (on) api.likeAlbum(uid, id) else api.unlikeAlbum(uid, id)
             FavKind.ARTIST -> if (on) api.likeArtist(uid, id) else api.unlikeArtist(uid, id)

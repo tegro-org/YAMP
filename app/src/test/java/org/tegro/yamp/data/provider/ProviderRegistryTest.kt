@@ -95,7 +95,7 @@ class ProviderRegistryTest {
         auth,
         YandexStreamResolver.Factory(NoLinks, dispatchers) { null },
         library,
-        UserPlaylistsRepository(clients, auth, library, cache),
+        UserPlaylistsRepository(clients, library, cache),
         SearchRepository(clients),
         CatalogRepository(clients),
         jellyfinStore, jellyfinClients, jellyfinDatabases, soundMode
@@ -196,7 +196,7 @@ class ProviderRegistryTest {
         val nobody = FakeAuthRepository(null)
         val composition = ProviderComposition(
             ProviderRegistry(nobody, YandexStreamResolver.Factory(NoLinks, dispatchers) { null }, library,
-                UserPlaylistsRepository(clients, nobody, library, cache), SearchRepository(clients), CatalogRepository(clients),
+                UserPlaylistsRepository(clients, library, cache), SearchRepository(clients), CatalogRepository(clients),
                 jellyfinStore, jellyfinClients, jellyfinDatabases, soundMode),
             AccountContext(nobody)
         )
@@ -220,7 +220,7 @@ class ProviderRegistryTest {
             val present = context.getSharedPreferences("registry_local", Context.MODE_PRIVATE)
             val store = org.tegro.yamp.data.provider.local.LocalAccountStore({ present }, { "This device" })
             val withLocal = ProviderRegistry(
-                auth, YandexStreamResolver.Factory(NoLinks, dispatchers) { null }, library, UserPlaylistsRepository(clients, auth, library, cache),
+                auth, YandexStreamResolver.Factory(NoLinks, dispatchers) { null }, library, UserPlaylistsRepository(clients, library, cache),
                 SearchRepository(clients), CatalogRepository(clients), jellyfinStore, jellyfinClients, jellyfinDatabases, soundMode,
                 local = local, localAccount = store
             )

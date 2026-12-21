@@ -35,7 +35,7 @@ import org.tegro.yamp.domain.model.UserAccount
 import org.tegro.yamp.domain.queue.TrackRef
 
 /**
- * Two signed-in Yandex accounts — [a] in context, [b] not — and two users on one Jellyfin server, over one fake
+ * Two signed-in Yandex accounts — [a] the active one, [b] not; each is read by its own account — and two users on one Jellyfin server, over one fake
  * service that keeps each account's likes apart and notes every request with the token that made it (5a-5).
  */
 class TwoAccountsFixture(prefix: String) {
@@ -99,6 +99,15 @@ class TwoAccountsFixture(prefix: String) {
                 200 to changed()
             }
             owner != null && path.contains("/dislikes/tracks/") -> 200 to changed()
+            // An account the server has not named yet (a provisional sign-in) is named 303
+            path == "/account/status" -> 200 to """{"result":{"account":{"uid":303,"login":"named"},"plus":{"hasPlus":true}}}"""
+            // Each account's own playlists: "Anna's list" is kind 3011, "Boris's list" kind 3021
+            owner != null && path.endsWith("/playlists/list") ->
+                200 to """{"result":[{"kind":${owner.uid}1,"title":"${owner.displayName}'s list","trackCount":0,"revision":1}]}"""
+            // The catalogue as the account that asks sees it: the answer names the token (what the cache must not hand to another)
+            path == "/albums/77/with-tracks" -> 200 to """{"result":{"id":77,"title":"Album of $token","volumes":[]}}"""
+            path == "/artists/9/brief-info" ->
+                200 to """{"result":{"artist":{"id":"9","name":"Artist of $token","counts":{"directAlbums":0,"alsoAlbums":0}}}}"""
             path.startsWith("/albums/") -> 200 to
                 """{"result":{"id":5,"title":"Album","volumes":[[{"id":"50","title":"On the album","albums":[{"id":5}]}]]}}"""
             else -> 404 to """{"error":{"name":"not-found"}}"""
@@ -121,7 +130,7 @@ class TwoAccountsFixture(prefix: String) {
     val clients = YandexClientsImpl(http, json, auth, accountContext, context)
     val cache = PlaylistCacheManager(context, json)
     val library = newLibrary()
-    val playlists = UserPlaylistsRepository(clients, auth, library, cache)
+    val playlists = UserPlaylistsRepository(clients, library, cache)
     val catalog = CatalogRepository(clients)
     private val dispatchers = object : DispatcherProvider {
         override val main get() = Dispatchers.Unconfined
@@ -156,9 +165,9 @@ class TwoAccountsFixture(prefix: String) {
         jellyfin.accounts.value.forEach { jellyfin.remove(it.id) }
     }
 
-    /** Both accounts' likes read, the screens showing [a]'s. */
+    /** Both accounts' likes read. */
     suspend fun synced() {
-        library.loadCached()
+        library.loadCachedAll()
         library.syncLikes(idA)
         library.syncLikes(idB)
         requests.clear()

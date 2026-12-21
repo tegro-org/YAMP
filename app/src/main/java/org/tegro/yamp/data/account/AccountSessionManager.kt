@@ -16,7 +16,6 @@ import org.tegro.yamp.data.provider.yandex.cache.PlaylistCacheManager
 import org.tegro.yamp.data.download.DownloadTriggers
 import org.tegro.yamp.data.download.DownloadCleanup
 import org.tegro.yamp.data.network.YandexClients
-import org.tegro.yamp.data.provider.yandex.network.YandexMusicApi
 import org.tegro.yamp.data.player.PlaybackController
 import org.tegro.yamp.data.player.PlaybackJournal
 import org.tegro.yamp.data.provider.yandex.repository.LibraryRepository
@@ -57,9 +56,6 @@ class AccountSessionManager @Inject constructor(
     private val providers: dagger.Lazy<org.tegro.yamp.data.provider.ProviderRegistry>,
     private val favouriteTriggers: dagger.Lazy<org.tegro.yamp.data.favourites.FavouriteTriggers>
 ) {
-    /** The account context's API; calls name their own account from Phase 2a step 4 on. */
-    private val api: YandexMusicApi get() = clients.current()
-
     /** Syncs outlive any screen. */
     private val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, e -> Log.e(TAG, "Session job failed", e) }
@@ -121,10 +117,10 @@ class AccountSessionManager @Inject constructor(
         scope.launch { action() }
     }
 
-    /** Cached library and playlists, shown before any network. */
+    /** Every signed-in Yandex account's cached likes and playlists (and the charts'), held before any network. */
     suspend fun loadCached() {
-        libraryRepository.loadCached()
-        playlistsRepository.loadCached()
+        libraryRepository.loadCachedAll()
+        authRepository.getAllAccounts().forEach { playlistsRepository.loadCached(it.accountId()) }
     }
 
     /** Likes, charts, playlists and the My Wave queue. Concurrent calls join the requests already running. */
@@ -134,8 +130,11 @@ class AccountSessionManager @Inject constructor(
         scope.launch { syncLikes(othersMaxAgeMs = OTHER_LIKES_TTL_MS) }
         scope.launch { libraryRepository.refreshCharts() }
         scope.launch {
-            playlistsRepository.loadCached()
-            playlistsRepository.refresh()
+            // The account the session was entered with; any other account's list is refreshed by its first read
+            authRepository.getActiveAccount()?.accountId()?.let { account ->
+                playlistsRepository.loadCached(account)
+                playlistsRepository.refresh(account)
+            }
         }
         // A signed-in account whose favourites no mirror has read yet gets them read (cheap: nothing read twice)
         favouriteTriggers.get().onAccountsChanged()
@@ -148,8 +147,8 @@ class AccountSessionManager @Inject constructor(
      * [othersMaxAgeMs].
      */
     suspend fun syncLikes(othersMaxAgeMs: Long = 0L) {
-        libraryRepository.loadCached()
-        libraryRepository.syncLikes()
+        libraryRepository.loadCachedAll()
+        authRepository.getActiveAccount()?.accountId()?.let { libraryRepository.syncLikes(it) }
         scope.launch { syncOtherLikes(othersMaxAgeMs) }
     }
 
@@ -331,15 +330,15 @@ class AccountSessionManager @Inject constructor(
         authRepository.removeAccount(account.uid)
         // The signed-out account's lists leave memory with it; the others' are read again from the cache
         resetUserData()
-        if (authRepository.getActiveAccount() != null) launch { loadCached() }
+        launch { loadCached() }
     }
 
     /**
-     * Drops the active user's cached lists (Settings → Developer, «Clear cached library lists») and reloads. Downloads are not
-     * touched: «Remove all» in Settings → Storage → Downloads is their own removal (docs/downloads.md, 5a-6).
+     * Drops every signed-in account's cached lists (Settings → Developer, «Clear cached library lists») and reloads. Downloads
+     * are not touched: «Remove all» in Settings → Storage → Downloads is their own removal (docs/downloads.md, 5a-6).
      */
     suspend fun clearMusicCache() {
-        withContext(Dispatchers.IO) { cacheManager.clearUserCache(activeFolder) }
+        withContext(Dispatchers.IO) { authRepository.getAllAccounts().forEach { cacheManager.clearUserCache(it.accountId().value) } }
         reloadAfterCacheClear()
     }
 
@@ -359,9 +358,6 @@ class AccountSessionManager @Inject constructor(
         // Also closes an opened playlist: it is no longer in the list
         playlistsRepository.resetForAccountChange()
     }
-
-    private val activeFolder: String
-        get() = authRepository.getActiveAccount()?.accountId()?.value ?: "default"
 
     private companion object {
         const val TAG = "AccountSession"

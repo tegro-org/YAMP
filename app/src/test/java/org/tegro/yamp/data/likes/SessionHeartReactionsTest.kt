@@ -106,7 +106,6 @@ class SessionHeartReactionsTest {
                 override suspend fun download(trackId: String, account: AccountId) = Unit
             },
             favoritesOf,
-            { f.auth.getActiveAccount()?.accountId() },
             FavouriteSyncs(),
             likedIdsOfAccounts(flowOf(accounts)) { favoritesOf(it) }
         )

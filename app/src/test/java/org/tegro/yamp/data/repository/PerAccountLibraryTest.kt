@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -31,9 +32,8 @@ import org.tegro.yamp.data.provider.yandex.repository.LibraryRepository
 import org.tegro.yamp.data.provider.yandex.repository.UserPlaylistsRepository
 
 /**
- * Phase 2a step 4 (docs/phase-2a-accounts.md §4): likes and playlists are kept per account. A change of account
- * shows the other account's without dropping or reloading anything, and a call made for one account goes out
- * with that account's token whatever account the screens show.
+ * Phase 2a step 4 (docs/phase-2a-accounts.md §4), Phase 11 step 3: likes and playlists are kept per account. Which account
+ * is the active one changes nothing of them, and a call made for one account goes out with that account's token.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
@@ -99,7 +99,7 @@ class PerAccountLibraryTest {
     )
     private val cache = PlaylistCacheManager(context, json)
     private val library = LibraryRepository(clients, auth, cache)
-    private val playlists = UserPlaylistsRepository(clients, auth, library, cache)
+    private val playlists = UserPlaylistsRepository(clients, library, cache)
 
     @org.junit.Before
     fun startClean() = runBlocking {
@@ -107,45 +107,40 @@ class PerAccountLibraryTest {
         listOf(first, second).forEach { cache.clearUserCache(it.accountId().value) }
     }
 
-    private suspend fun showAccount(account: UserAccount) {
+    /** Which account is the active one decides nothing here: every call below names its own. */
+    private fun makeActive(account: UserAccount) {
         auth.switchAccount(account.uid)
-        library.loadCached()
-        playlists.loadCached()
     }
 
     @Test
-    fun switchingBackShowsTheFirstAccountsLikesWithoutAskingTheServer() = runBlocking {
-        showAccount(first)
-        assertTrue(library.syncLikes())
-        assertEquals(setOf("1"), library.likedIds.value)
-
-        showAccount(second)
-        assertTrue(library.syncLikes())
-        assertEquals(setOf("2"), library.likedIds.value)
+    fun switchingTheActiveAccountChangesNothingAndAsksNothing() = runBlocking {
+        assertTrue(library.syncLikes(first.accountId()))
+        assertTrue(library.syncLikes(second.accountId()))
+        assertEquals(setOf("1"), library.heldLikedIds(first.accountId()))
+        assertEquals(setOf("2"), library.heldLikedIds(second.accountId()))
 
         val asked = requests.size
-        showAccount(first)
-        assertEquals(setOf("1"), library.likedIds.value)
-        assertEquals("a switch only shows what is held", asked, requests.size)
+        makeActive(second)
+        makeActive(first)
+        assertEquals(setOf("1"), library.heldLikedIds(first.accountId()))
+        assertEquals(setOf("2"), library.heldLikedIds(second.accountId()))
+        assertEquals("a switch of the active account asks nothing", asked, requests.size)
     }
 
     @Test
-    fun aSyncForAnotherAccountUsesItsTokenAndLeavesTheShownLikesAlone() = runBlocking {
-        showAccount(first)
-        library.syncLikes()
+    fun aSyncForAnAccountUsesItsTokenAndLeavesTheOthersAlone() = runBlocking {
+        library.syncLikes(first.accountId())
 
         assertTrue(library.syncLikes(second.accountId()))
 
         assertTrue(requests.contains("GET /users/202/likes/tracks · token-second"))
-        assertEquals("the screens still show the first account's", setOf("1"), library.likedIds.value)
-        showAccount(second)
-        assertEquals(setOf("2"), library.likedIds.value)
+        assertEquals(setOf("1"), library.heldLikedIds(first.accountId()))
+        assertEquals(setOf("2"), library.heldLikedIds(second.accountId()))
     }
 
     @Test
-    fun aLikeForAnotherAccountGoesToThatAccountOnly() = runBlocking {
-        showAccount(first)
-        library.syncLikes()
+    fun aLikeForAnAccountGoesToThatAccountOnly() = runBlocking {
+        library.syncLikes(first.accountId())
         library.syncLikes(second.accountId())
 
         val done = kotlinx.coroutines.CompletableDeferred<Boolean>()
@@ -154,23 +149,21 @@ class PerAccountLibraryTest {
 
         assertTrue(requests.contains("POST /users/202/likes/tracks/add-multiple · token-second"))
         assertTrue(requests.none { it.startsWith("POST /users/101/") })
-        assertEquals(setOf("1"), library.likedIds.value)
-        showAccount(second)
-        assertEquals(setOf("9", "2"), library.likedIds.value)
+        assertEquals(setOf("1"), library.heldLikedIds(first.accountId()))
+        assertEquals(setOf("9", "2"), library.heldLikedIds(second.accountId()))
     }
 
     @Test
     fun undoingADislikeOfALikedTrackTakesItOffTheDislikesAndLikesItAgain() = runBlocking {
-        showAccount(first)
-        library.syncLikes()
+        library.syncLikes(first.accountId())
         val track = TrackDetailsDto(id = kotlinx.serialization.json.JsonPrimitive("1"))
 
-        val wasLiked = library.dislike(track)
+        val wasLiked = library.dislike(track, first.accountId())
         assertTrue(wasLiked)
-        assertEquals(emptySet<String>(), library.likedIds.value)
+        assertEquals(emptySet<String>(), library.heldLikedIds(first.accountId()))
 
-        library.undoDislike(track, wasLiked)
-        assertEquals("liked again at once", setOf("1"), library.likedIds.value)
+        library.undoDislike(track, wasLiked, first.accountId())
+        assertEquals("liked again at once", setOf("1"), library.heldLikedIds(first.accountId()))
         // The server calls go out in order: the dislike first, its removal after
         val deadline = System.currentTimeMillis() + 5_000
         while (requests.none { it.startsWith("POST /users/101/dislikes/tracks/remove") } && System.currentTimeMillis() < deadline) Thread.sleep(20)
@@ -181,21 +174,41 @@ class PerAccountLibraryTest {
     }
 
     @Test
-    fun eachAccountKeepsItsOwnPlaylists() = runBlocking {
-        showAccount(first)
-        assertTrue(playlists.refresh())
-        showAccount(second)
-        assertTrue(playlists.refresh())
-        assertEquals(listOf("22"), playlists.playlists.value.map { it.kindString })
+    fun eachAccountKeepsItsOwnPlaylistsWhicheverIsActive() = runBlocking {
+        assertTrue(playlists.refresh(first.accountId()))
+        assertTrue(playlists.refresh(second.accountId()))
+        assertEquals(listOf("22"), playlists.playlistsFor(second.accountId()).map { it.kindString })
+        assertEquals(listOf("11"), playlists.playlistsFor(first.accountId()).map { it.kindString })
 
         val asked = requests.size
-        showAccount(first)
-        assertEquals(listOf("11"), playlists.playlists.value.map { it.kindString })
+        makeActive(second)
+        makeActive(first)
+        assertEquals(listOf("11"), playlists.playlistsFlow(first.accountId()).first().map { it.kindString })
+        assertEquals(listOf("22"), playlists.playlistsFlow(second.accountId()).first().map { it.kindString })
         assertEquals(asked, requests.size)
         assertTrue(requests.contains("GET /users/202/playlists/list · token-second"))
     }
 
-    /** Two signed-in accounts; [switchAccount] changes which one the screens show, nothing else. */
+    @Test
+    fun theSameRefreshRuleHoldsForEveryAccount() = runBlocking {
+        var clock = 1_000_000L
+        playlists.now = { clock }
+        val ids = listOf(first.accountId(), second.accountId())
+        fun listRequests() = requests.count { it.contains("/playlists/list") }
+
+        // Neither account has been read: each read asks once; a second read within the window asks nothing
+        ids.forEach { playlists.playlistsForRead(it) }
+        ids.forEach { playlists.playlistsForRead(it) }
+        assertEquals(2, listRequests())
+
+        // Whichever account is active, an old read asks again
+        makeActive(second)
+        clock += 60_000L
+        ids.forEach { playlists.playlistsForRead(it) }
+        assertEquals(4, listRequests())
+    }
+
+    /** Two signed-in accounts; [switchAccount] changes which one is the active one, nothing else. */
     private class TwoAccounts(vararg accounts: UserAccount) : AuthRepository {
         override val allAccounts = MutableStateFlow(accounts.toList())
         override val activeAccount = MutableStateFlow<UserAccount?>(accounts.first())
@@ -217,7 +230,6 @@ class PerAccountLibraryTest {
     /** The downloads' keep rule reads these likes: a failure must never be stored as "no likes" (docs/downloads.md, step 1). */
     @Test
     fun anEmptyLikesAnswerWhoseFallbackFailsIsAFailedSyncAndTheSavedLikesStay() = runBlocking {
-        showAccount(first)
         val id = first.accountId()
         assertTrue(library.syncLikes(id))
         assertEquals(setOf("1"), library.likedIdsOrNull(id))

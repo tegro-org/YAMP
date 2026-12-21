@@ -95,7 +95,7 @@ class YandexLikedPlaylistTest {
     private val clients = FixedYandexClients(api)
     private val cache = PlaylistCacheManager(context, json)
     private val library = LibraryRepository(clients, auth, cache)
-    private val playlists = UserPlaylistsRepository(clients, auth, library, cache)
+    private val playlists = UserPlaylistsRepository(clients, library, cache)
 
     private val provider = YandexProvider(account, NoStreams, library, playlists, SearchRepository(clients), CatalogRepository(clients))
     private val libraryOf get() = provider.library!!

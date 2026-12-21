@@ -14,7 +14,6 @@ import org.tegro.yamp.data.cache.CacheKeyMigration
 import org.tegro.yamp.data.cache.ValueEntity
 import org.tegro.yamp.data.queue.QueueEntity
 import org.tegro.yamp.data.queue.RoomQueueStore
-import org.tegro.yamp.data.repository.SearchHistoryRepository
 import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.account.accountId
 import org.tegro.yamp.domain.model.UserAccount
@@ -32,15 +31,13 @@ import javax.inject.Singleton
 class AccountKeyMigration internal constructor(
     private val context: Context,
     private val authRepository: AuthRepository,
-    private val searchHistory: SearchHistoryRepository,
     databaseProvider: () -> CacheDatabase
 ) : CacheKeyMigration {
     @Inject
     constructor(
         @ApplicationContext context: Context,
-        authRepository: AuthRepository,
-        searchHistory: SearchHistoryRepository
-    ) : this(context, authRepository, searchHistory, { CacheDatabase.get(context) })
+        authRepository: AuthRepository
+    ) : this(context, authRepository, { CacheDatabase.get(context) })
 
     private val database by lazy(databaseProvider)
     private val mutex = Mutex()
@@ -89,7 +86,6 @@ class AccountKeyMigration internal constructor(
                 database.historyDao().rebindAccount(from, to)
                 keepOneWave(to, prefer = before)
             }
-            searchHistory.renameKeys(mapOf(from to to))
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
@@ -111,7 +107,6 @@ class AccountKeyMigration internal constructor(
         val folderKeys = AccountKeyPlan.folderKeys(accounts, defaultKey)
         val accountKeys = accounts.map { it.accountId().value }.toSet()
 
-        searchHistory.renameKeys(folderKeys)
         database.withTransaction {
             dao.owners().forEach { owner ->
                 if (owner == CacheDatabase.SHARED || owner == NO_ACCOUNT || owner in accountKeys) return@forEach

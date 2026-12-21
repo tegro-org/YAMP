@@ -9,6 +9,8 @@ import org.tegro.yamp.domain.queue.fitsQueueOf
 import org.tegro.yamp.domain.repository.AuthRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOf
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -39,6 +41,12 @@ class AccountContext @Inject constructor(
         authRepository.allAccounts,
         authRepository.activeAccount
     ) { active, accounts, fallback -> contextUser(active?.queue?.account, accounts, fallback) }
+
+    /**
+     * [current] as a live value, for a surface that has no account of its own yet (the Library root's counts and Play, Home's
+     * charts): Phase 11 step 5 gives each of them one and deletes this with the rest of the context.
+     */
+    val currentAccount: Flow<AccountId?> = user.map { it?.accountId() }.distinctUntilChanged()
 
     fun currentUser(): UserAccount? =
         contextUser(queues?.active?.value?.queue?.account, authRepository.getAllAccounts(), authRepository.getActiveAccount())

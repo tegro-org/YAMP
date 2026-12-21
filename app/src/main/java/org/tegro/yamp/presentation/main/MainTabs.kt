@@ -130,7 +130,7 @@ internal fun HomeTab(
     }
     val groups by homeVm.groups.collectAsStateWithLifecycle()
     val shownGroups = remember(groups) { groups.filterNot { it.isEmpty } }
-    val yandex by viewModel.isAuthorized.collectAsStateWithLifecycle()
+    val yandex by viewModel.hasYandex.collectAsStateWithLifecycle()
     val homeBottom = if (pagePlays && !isLandscape) 100.dp else contentBottom
     val screen: @Composable (Dp) -> Unit = { bottom -> HomeScreen(
         waveTrack = remember(now.track, pagePlays) { if (pagePlays) now.track else null },
@@ -250,7 +250,7 @@ internal fun SearchTab(
         },
         badges = found.showBadges,
         likedIdsByAccount = viewModel.likedIdsByAccount.collectAsStateWithLifecycle().value,
-        yandex = viewModel.isAuthorized.collectAsStateWithLifecycle().value,
+        yandex = viewModel.hasYandex.collectAsStateWithLifecycle().value,
         onRemoveFromHistory = { searchVm.removeFromHistory(it) },
         onClearHistory = { searchVm.clearHistory() },
         onSubmit = { searchVm.rememberQuery() }
@@ -398,7 +398,7 @@ internal fun LibraryTab(
         },
         sections = sections,
         accountTags = accountTags,
-        yandex = viewModel.isAuthorized.collectAsStateWithLifecycle().value,
+        yandex = viewModel.hasYandex.collectAsStateWithLifecycle().value,
         onOpenPage = onOpenPage,
         onPlayFavourites = jellyfinVm::playFavourites
     )

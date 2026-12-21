@@ -5,6 +5,10 @@ import org.tegro.yamp.domain.queue.fitsQueueOf
 import org.tegro.yamp.domain.queue.service
 import org.tegro.yamp.domain.model.WaveTuning
 import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.merge
+import org.tegro.yamp.domain.account.Provider
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.Flow
@@ -48,6 +52,8 @@ import javax.inject.Inject
 class MainViewModel @Inject constructor(
     authRepository: AuthRepository,
     private val signedInAccounts: org.tegro.yamp.data.account.SignedInAccounts,
+    /** The Library root's account, a surface with no account of its own until Phase 11 step 5 (see [rootAccount]). */
+    accountContext: org.tegro.yamp.data.account.AccountContext,
     private val session: AccountSessionManager,
     private val playbackController: PlaybackController,
     private val settingsRepository: SettingsRepository,
@@ -79,21 +85,35 @@ class MainViewModel @Inject constructor(
     val plusNotice: StateFlow<String?> = session.plusNotice
     fun dismissPlusNotice() = session.dismissPlusNotice()
 
-    val isAuthorized = authRepository.isAuthorized()
-        .stateIn(viewModelScope, SharingStarted.Eagerly, authRepository.getToken() != null)
+    /** A Yandex account is signed in (the wave, the Library's Play / Shuffle of its likes). */
+    val hasYandex: StateFlow<Boolean> = signedInAccounts.accounts.map { list -> list.any { it.id.provider == Provider.YANDEX } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, signedInAccounts.current().any { it.id.provider == Provider.YANDEX })
 
     /**
      * Any account of any provider is signed in: what decides between the app and the first-start chooser. Yandex
-     * isn't required — with Jellyfin only the app runs on its queues ([isAuthorized] stays Yandex's).
+     * isn't required — with Jellyfin only the app runs on its queues ([hasYandex] stays Yandex's).
      */
     val hasAnyAccount: StateFlow<Boolean> = signedInAccounts.accounts.map { it.isNotEmpty() }
         .stateIn(viewModelScope, SharingStarted.Eagerly, signedInAccounts.current().isNotEmpty())
 
     // region Library
 
+    /**
+     * The account the Library root's own list, Play / Shuffle and loading state are for: that root has no account of its own until
+     * step 5 of Phase 11 (a section per account), so it is the account context, live. Nothing else in this class uses it.
+     */
+    private val rootAccount: StateFlow<org.tegro.yamp.domain.account.AccountId?> = accountContext.currentAccount
+        .stateIn(viewModelScope, SharingStarted.Eagerly, accountContext.current())
+
+    /** Per account of [rootAccount], from the account's own state in the library (single-flight, incremental sync). */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private fun <T> ofRootAccount(none: T, of: (org.tegro.yamp.domain.account.AccountId) -> Flow<T>): Flow<T> =
+        rootAccount.flatMapLatest { account -> account?.let(of) ?: kotlinx.coroutines.flow.flowOf(none) }
+
     // Library and charts live in the process-wide LibraryRepository (single-flight, incremental sync)
-    val tracks: StateFlow<List<Track>> = libraryRepository.likedTracks.map { list -> list.map { it.toTrack() } }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, libraryRepository.likedTracks.value.map { it.toTrack() })
+    val tracks: StateFlow<List<Track>> = ofRootAccount(emptyList(), libraryRepository::likedTracksFlow)
+        .map { list -> list.map { it.toTrack() } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     /**
      * Every account's liked ids by key, for the accounts that have favourites: a library page and a History row show
      * their own account's hearts (5a-5).
@@ -104,14 +124,14 @@ class MainViewModel @Inject constructor(
     val likeRefusals: SharedFlow<org.tegro.yamp.domain.provider.ProviderError> get() = reactions.refusals
     val popularTracks: StateFlow<List<Track>> = libraryRepository.popularTracks.map { list -> list.map { it.toTrack() } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, libraryRepository.popularTracks.value.map { it.toTrack() })
-    val isLoading: StateFlow<Boolean> = libraryRepository.isSyncingLikes
+    val isLoading: StateFlow<Boolean> = ofRootAccount(false, libraryRepository::isSyncingLikes).stateIn(viewModelScope, SharingStarted.Eagerly, false)
     /** The likes could not be loaded; they are retried by themselves as soon as the network is back. */
-    val libraryLoadFailed: StateFlow<Boolean> = libraryRepository.likesSyncFailed
+    val libraryLoadFailed: StateFlow<Boolean> = ofRootAccount(false, libraryRepository::likesSyncFailed).stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     init {
         networkMonitor.isConnectedFlow
             .onEach { online ->
-                if (online && (libraryRepository.likesSyncFailed.value || libraryRepository.likesWaitForNetwork())) loadLikedTracks()
+                if (online && (libraryLoadFailed.value || libraryRepository.likesWaitForNetwork())) loadLikedTracks()
             }
             .launchIn(viewModelScope)
         // Once music has sounded, the wave knob's play is a resume (see waveKnob)
@@ -160,7 +180,7 @@ class MainViewModel @Inject constructor(
      */
     private val linkBannerModel = LinkBannerModel(
         viewModelScope, playbackController.linkProblem, playbackController.currentTrack, playbackController.activeQueue,
-        networkMonitor.isConnectedFlow, offlineAvailability::isAvailable, offlineAvailability.moved
+        networkMonitor.isConnectedFlow, { track -> offlineAvailability.isAvailable(track, playbackController.playingAccount) }, offlineAvailability.moved
     )
     val linkBanner: StateFlow<LinkBannerState> get() = linkBannerModel.state
 
@@ -205,8 +225,13 @@ class MainViewModel @Inject constructor(
     // endregion
 
     init {
-        // The controller outlives this ViewModel; give it the library for "play liked" fallbacks.
-        libraryRepository.likedTracks.onEach { playbackController.updateLibrary(it.map { track -> track.toTrack() }) }.launchIn(viewModelScope)
+        // The controller outlives this ViewModel; give it every Yandex account's likes for "play liked" fallbacks.
+        signedInAccounts.accounts.map { list -> list.map { it.id }.filter { it.provider == Provider.YANDEX } }.distinctUntilChanged()
+            .flatMapLatest { ids ->
+                ids.map { id -> libraryRepository.likedTracksFlow(id).map { list -> id to list.map { it.toTrack() } } }.merge()
+            }
+            .onEach { (account, list) -> playbackController.updateLibrary(account, list) }
+            .launchIn(viewModelScope)
 
         viewModelScope.launch { session.refreshProfileIfIncomplete() }
 

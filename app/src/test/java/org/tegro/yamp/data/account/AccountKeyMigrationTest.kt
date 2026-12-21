@@ -18,7 +18,6 @@ import org.tegro.yamp.data.cache.ValueEntity
 import org.tegro.yamp.data.player.fakes.FakeAuthRepository
 import org.tegro.yamp.data.queue.QueueEntity
 import org.tegro.yamp.data.queue.RoomQueueStore
-import org.tegro.yamp.data.repository.SearchHistoryRepository
 import org.tegro.yamp.domain.model.UserAccount
 
 /** Phase 2a step 3 (D59): per-account data moves from the login-based folder name to `yandex:<uid>`. */
@@ -31,7 +30,7 @@ class AccountKeyMigrationTest {
     private val boris = UserAccount(uid = "2", login = "boris", token = "b")
     private val auth = FakeAuthRepository(anna)
 
-    private fun migration() = AccountKeyMigration(context, auth, SearchHistoryRepository(context, auth)) { db }
+    private fun migration() = AccountKeyMigration(context, auth) { db }
 
     @After
     fun close() = db.close()

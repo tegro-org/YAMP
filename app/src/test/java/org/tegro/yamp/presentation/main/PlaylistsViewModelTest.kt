@@ -68,7 +68,8 @@ class PlaylistsViewModelTest {
 
     private val accounts = object : PlaylistAccounts {
         override fun provider(account: AccountId) = signedIn.firstOrNull { it.account == account }
-        override fun context() = contextAccount
+        override val rootAccount: kotlinx.coroutines.flow.Flow<AccountId?> = kotlinx.coroutines.flow.flowOf(contextAccount)
+        override fun rootAccountNow(): AccountId? = contextAccount
     }
 
     private fun viewModel(): PlaylistsViewModel {
@@ -79,7 +80,7 @@ class PlaylistsViewModelTest {
             .build().create(YandexMusicApi::class.java)
         val auth = FakeAuthRepository()
         val cache = PlaylistCacheManager(context, json)
-        val repository = UserPlaylistsRepository(FixedYandexClients(api), auth, LibraryRepository(FixedYandexClients(api), auth, cache), cache)
+        val repository = UserPlaylistsRepository(FixedYandexClients(api), LibraryRepository(FixedYandexClients(api), auth, cache), cache)
         return PlaylistsViewModel(context.resources, YandexPlaylists(repository), accounts)
     }
 

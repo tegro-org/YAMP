@@ -3582,7 +3582,6 @@ class PlaybackControllerTest {
             override suspend fun download(trackId: String, account: org.tegro.yamp.domain.account.AccountId) = Unit
         },
         { favourites[it] },
-        { auth.getActiveAccount()?.accountId() },
         null,
         org.tegro.yamp.data.favourites.likedIdsOfAccounts(
             kotlinx.coroutines.flow.flowOf(
@@ -3676,7 +3675,7 @@ class PlaybackControllerTest {
         val sam = AccountFavorites()
         val reactions = reactionsOver(controller, linkedMapOf(users.alex to alex, users.sam to sam))
         val hub = WidgetStateHub(
-            context, controller, reactions, auth,
+            context, controller, reactions,
             org.tegro.yamp.data.account.SignedInAccounts(auth, noJellyfin(), accountOrder, null)
         )
         controller.playInAccount(users.alex, users.songs, "j1")

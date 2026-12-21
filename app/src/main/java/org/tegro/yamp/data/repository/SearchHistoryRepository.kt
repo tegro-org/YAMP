@@ -1,34 +1,36 @@
 package org.tegro.yamp.data.repository
 
 import android.content.Context
-import org.tegro.yamp.domain.account.accountId
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
-import org.tegro.yamp.domain.repository.AuthRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private val Context.searchHistoryStore: DataStore<Preferences> by preferencesDataStore(name = "search_history")
+internal val Context.searchHistoryStore: DataStore<Preferences> by preferencesDataStore(name = "search_history")
 
-/** The last searches of each account, newest first; kept on the device only. */
+/**
+ * The last searches, newest first, one list for the whole app (Phase 11, D116): what was typed, with no account and no ids,
+ * so an account that is removed leaves nothing to clean up. Kept on the device only.
+ *
+ * Before Phase 11 each account had a list of its own (`history_<account key>`). The first time the list is read or changed
+ * those lists are merged into the shared one, once ([mergeHistories]); the old keys are read only there, and left as they are.
+ */
 @Singleton
 class SearchHistoryRepository @Inject constructor(
-    @param:ApplicationContext private val context: Context,
-    private val authRepository: AuthRepository
+    @param:ApplicationContext private val context: Context
 ) {
-    private fun key(folder: String?) = stringPreferencesKey("history_" + (folder ?: "default"))
-
-    @OptIn(ExperimentalCoroutinesApi::class)
-    val history: Flow<List<String>> = authRepository.activeAccount.flatMapLatest { account ->
-        context.searchHistoryStore.data.map { prefs -> decode(prefs[key(account?.accountId()?.value)]) }
+    val history: Flow<List<String>> = flow {
+        mergeOldLists()
+        emitAll(context.searchHistoryStore.data.map { prefs -> decode(prefs[SHARED]) })
     }
 
     suspend fun add(query: String) {
@@ -41,22 +43,18 @@ class SearchHistoryRepository @Inject constructor(
     suspend fun clear() = update { emptyList() }
 
     private suspend fun update(change: (List<String>) -> List<String>) {
-        val k = key(authRepository.getActiveAccount()?.accountId()?.value)
-        context.searchHistoryStore.edit { prefs -> prefs[k] = encode(change(decode(prefs[k]))) }
+        mergeOldLists()
+        context.searchHistoryStore.edit { prefs -> prefs[SHARED] = encode(change(decode(prefs[SHARED]))) }
     }
 
-    /** Phase 2a: moves each old key's history to its new account key; a history the new key already has wins. */
-    suspend fun renameKeys(oldToNew: Map<String, String>) {
-        if (oldToNew.isEmpty()) return
+    /** The one-time merge of the per-account lists of an older version into the shared one (a flag in the same store says it ran). */
+    private suspend fun mergeOldLists() {
         context.searchHistoryStore.edit { prefs ->
-            oldToNew.forEach { (old, new) ->
-                if (old == new) return@forEach
-                val from = key(old)
-                val moved = prefs[from] ?: return@forEach
-                val to = key(new)
-                if (prefs[to] == null) prefs[to] = moved
-                prefs.remove(from)
-            }
+            if (prefs[MERGED] == true) return@edit
+            val old = prefs.asMap().keys.map { it.name }.filter { it.startsWith(OLD_PREFIX) }.sorted()
+                .map { name -> decode(prefs[stringPreferencesKey(name)]) }
+            prefs[SHARED] = encode(mergeHistories(listOf(decode(prefs[SHARED])) + old))
+            prefs[MERGED] = true
         }
     }
 
@@ -66,5 +64,23 @@ class SearchHistoryRepository @Inject constructor(
     private companion object {
         const val MAX = 10
         const val SEPARATOR = "\u001F" // unit separator: never typed into a search box
+        const val OLD_PREFIX = "history_"
+        val SHARED = stringPreferencesKey("shared_history")
+        val MERGED = booleanPreferencesKey("shared_history_merged")
     }
+}
+
+/**
+ * One list out of several, each newest first: the lists are read side by side, position by position (every list's newest, then
+ * every list's second…), a text already taken (ignoring case) is skipped, and the first [limit] are kept. Pure.
+ */
+internal fun mergeHistories(lists: List<List<String>>, limit: Int = 10): List<String> {
+    val merged = LinkedHashMap<String, String>()
+    for (position in 0 until (lists.maxOfOrNull { it.size } ?: 0)) {
+        for (list in lists) {
+            val text = list.getOrNull(position) ?: continue
+            merged.putIfAbsent(text.lowercase(), text)
+        }
+    }
+    return merged.values.take(limit)
 }

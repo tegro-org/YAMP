@@ -2,17 +2,18 @@ package org.tegro.yamp.data.provider.yandex.repository
 
 import android.util.Log
 import org.tegro.yamp.domain.account.AccountId
-import org.tegro.yamp.domain.account.accountId
 import org.tegro.yamp.data.provider.yandex.cache.PlaylistCacheManager
 import org.tegro.yamp.data.dto.TrackDetailsDto
 import org.tegro.yamp.data.provider.yandex.toYandexTrack
 import org.tegro.yamp.data.dto.UserPlaylistDto
 import org.tegro.yamp.data.network.YandexClients
 import org.tegro.yamp.data.provider.yandex.network.YandexMusicApi
-import org.tegro.yamp.domain.repository.AuthRepository
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -28,29 +29,17 @@ import org.tegro.yamp.data.repository.PlaylistDiff
 @Singleton
 class UserPlaylistsRepository @Inject constructor(
     private val clients: YandexClients,
-    private val authRepository: AuthRepository,
     private val libraryRepository: LibraryRepository,
     private val cacheManager: PlaylistCacheManager
 ) {
     /** [folder]'s API: an edit is made for the account whose playlist it is (docs/phase-2a-accounts.md §4). */
-    private fun apiOf(folder: String): YandexMusicApi = clients.api(folder.takeIf { it != NO_ACCOUNT }?.let(::AccountId))
-
-    private val _playlists = MutableStateFlow<List<UserPlaylistDto>>(emptyList())
-    val playlists: StateFlow<List<UserPlaylistDto>> = _playlists.asStateFlow()
+    private fun apiOf(folder: String): YandexMusicApi = clients.api(AccountId(folder))
 
     /** Serializes server refreshes and edits, so a refresh never overwrites a list mid-edit. */
     private val mutex = Mutex()
-    private var loadedFolder: String? = null
 
-    /** Every account's list, side by side; [playlists] shows the account context's (docs/phase-2a-accounts.md §4). */
-    private val playlistsByAccount = java.util.concurrent.ConcurrentHashMap<String, List<UserPlaylistDto>>()
-
-    /** The account context: whose playlists the screens show. */
-    private val activeFolder: String
-        get() = authRepository.getActiveAccount()?.accountId()?.value ?: NO_ACCOUNT
-
-    /** The account context as an [AccountId], for the callers that edit the context's list (the screens). */
-    fun contextAccount(): AccountId = AccountId(activeFolder)
+    /** Every account's list, side by side, each observable on its own ([playlistsFlow]); there is no published "current" list (Phase 11). */
+    private val playlistsByAccount = MutableStateFlow<Map<String, List<UserPlaylistDto>>>(emptyMap())
 
     private val changeSignals = java.util.concurrent.ConcurrentHashMap<String, MutableStateFlow<Int>>()
 
@@ -63,60 +52,61 @@ class UserPlaylistsRepository @Inject constructor(
     fun changesOf(account: AccountId): StateFlow<Int> = signalOf(account.value).asStateFlow()
 
     /** [folder]'s list: held in memory, else read from its cache once. */
-    private suspend fun playlistsOf(folder: String): List<UserPlaylistDto> = playlistsByAccount[folder]
-        ?: cacheManager.loadUserPlaylists(folder).let { playlistsByAccount.putIfAbsent(folder, it) ?: it }
+    private suspend fun playlistsOf(folder: String): List<UserPlaylistDto> =
+        playlistsByAccount.value[folder] ?: cacheManager.loadUserPlaylists(folder).let { loaded ->
+            playlistsByAccount.update { if (folder in it) it else it + (folder to loaded) }
+            playlistsByAccount.value[folder] ?: loaded
+        }
 
-    /** [account]'s list from memory or its cache, whichever account the context is (a provider's own, step 10). */
+    /** [account]'s list from memory or its cache (a provider's own, step 10). */
     suspend fun playlistsFor(account: AccountId): List<UserPlaylistDto> = playlistsOf(account.value)
 
-    /** Whether [account] is the account context (the one the screens and the car show). */
-    fun isContext(account: AccountId): Boolean = account.value == activeFolder
+    /** [account]'s list, live; its cache is read on the first collect. */
+    fun playlistsFlow(account: AccountId): Flow<List<UserPlaylistDto>> =
+        playlistsByAccount.map { held -> held[account.value] ?: playlistsOf(account.value) }.distinctUntilChanged()
+
+    /** [account]'s list as held in memory right now (no cache read); null while it is not held. */
+    fun heldPlaylists(account: AccountId): List<UserPlaylistDto>? = playlistsByAccount.value[account.value]
 
     /** Clock of the read refresh below; a test moves it. */
     internal var now: () -> Long = System::currentTimeMillis
     private val readRefreshedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     /**
-     * [account]'s list for a read through its provider. The account context's list is kept fresh by the session
-     * (sync at start and after every edit), so it is returned as held. Any other account's list would only be what
-     * its cache held, so it is refreshed from the server first, at most once per [READ_FRESH_MS] per account (a page
-     * and the playlists opened from it share one request); offline or on an error the held copy is returned.
+     * [account]'s list for a read through its provider: refreshed from the server first, at most once per [READ_FRESH_MS] per
+     * account (a page and the playlists opened from it share one request; a session's own refresh counts as one) — the same rule for
+     * every account. Offline or on an error the held copy is returned.
      */
     suspend fun playlistsForRead(account: AccountId): List<UserPlaylistDto> {
-        if (!isContext(account)) {
-            val last = readRefreshedAt[account.value]
-            if (last == null || now() - last >= READ_FRESH_MS) {
-                readRefreshedAt[account.value] = now()
-                refresh(account)
-            }
+        val last = readRefreshedAt[account.value]
+        if (last == null || now() - last >= READ_FRESH_MS) {
+            readRefreshedAt[account.value] = now()
+            refresh(account)
         }
         return playlistsOf(account.value)
     }
 
-    /** Shows the account context's list from memory or its cache; a change of context switches the view only. */
-    suspend fun loadCached() {
-        val folder = activeFolder
-        if (loadedFolder == folder) return
-        val list = playlistsOf(folder)
-        loadedFolder = folder
-        _playlists.value = list
+    /** Reads [account]'s list from memory or its cache (no network). Safe to call repeatedly. */
+    suspend fun loadCached(account: AccountId) {
+        playlistsOf(account.value)
     }
 
     /** [folder]'s playlists as the server has them now (without "Liked"). Throws on a failed request. */
     private suspend fun fetchLists(folder: String): List<UserPlaylistDto> =
-        apiOf(folder).getUserPlaylists(libraryRepository.resolveUid(folder)).result.orEmpty()
+        apiOf(folder).getUserPlaylists(libraryRepository.resolveUid(AccountId(folder))).result.orEmpty()
             .filter { it.kindString.isNotEmpty() && it.kindString != LIKED_KIND }
 
     /** Accounts whose list came from the server at least once since the in-memory lists were last reset. */
     private val listedFromServer: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
     /** @return true when the list was updated from the server. */
-    suspend fun refresh(account: AccountId? = null): Boolean = mutex.withLock {
-        val folder = account?.value ?: activeFolder
+    suspend fun refresh(account: AccountId): Boolean = mutex.withLock {
+        val folder = account.value
+        readRefreshedAt[folder] = now()
         try {
             val list = fetchLists(folder)
-            // Kept for its own account even when the context moved on meanwhile. Open pages follow a change made
-            // elsewhere (5a-5); an unchanged list is silent, so a page that refreshes on reload comes to rest
+            // Open pages follow a change made elsewhere (5a-5); an unchanged list is silent, so a page that refreshes on reload
+            // comes to rest
             publish(folder, list, changed = list != playlistsOf(folder))
             listedFromServer += folder
             true
@@ -132,13 +122,13 @@ class UserPlaylistsRepository @Inject constructor(
      * Tracks in playlist order. When the server fails, the copy saved last, even of an older revision;
      * throws only when nothing was ever saved for this playlist.
      */
-    suspend fun tracks(playlist: UserPlaylistDto, account: AccountId? = null): List<TrackDetailsDto> {
-        val folder = account?.value ?: activeFolder
+    suspend fun tracks(playlist: UserPlaylistDto, account: AccountId): List<TrackDetailsDto> {
+        val folder = account.value
         val kind = playlist.kindString
         cacheManager.loadPlaylistTracks(folder, kind, playlist.revision).takeIf { it.isNotEmpty() }?.let { return it }
 
         return try {
-            val full = apiOf(folder).getUserPlaylist(playlist.ownerUid ?: libraryRepository.resolveUid(folder), kind).result
+            val full = apiOf(folder).getUserPlaylist(playlist.ownerUid ?: libraryRepository.resolveUid(account), kind).result
                 ?: return emptyList()
             val tracks = resolveTracks(folder, full)
             if (tracks.isNotEmpty()) cacheManager.savePlaylistTracks(folder, kind, full.revision, tracks)
@@ -163,7 +153,7 @@ class UserPlaylistsRepository @Inject constructor(
         val folder = account.value
         val whose = owner ?: run {
             val known = fetchLists(folder).firstOrNull { it.kindString == kind } ?: return null
-            known.ownerUid ?: libraryRepository.resolveUid(folder)
+            known.ownerUid ?: libraryRepository.resolveUid(account)
         }
         val full = apiOf(folder).getUserPlaylist(whose, kind).result ?: error("Empty playlist $kind")
         check(full.tracks.all { it.trackId != null }) { "Playlist $kind: an entry names no track" }
@@ -209,20 +199,20 @@ class UserPlaylistsRepository @Inject constructor(
     /** A new playlist, private (the visibility is sent, not left to the API's default). */
     suspend fun create(account: AccountId, title: String): UserPlaylistDto = mutex.withLock {
         val folder = account.value
-        val created = apiOf(folder).createPlaylist(libraryRepository.resolveUid(folder), title.trim(), PRIVATE).result
+        val created = apiOf(folder).createPlaylist(libraryRepository.resolveUid(account), title.trim(), PRIVATE).result
             ?: error("Empty create response")
         publish(folder, listOf(created.copy(tracks = emptyList())) + knownListOf(folder))
         created
     }
 
     /**
-     * [folder]'s list to put a new playlist on. An account other than the context whose list was never loaded (nothing
-     * cached, never read from the server) would be left with the new playlist alone, so the list is fetched first; when
-     * that fails too, the account is marked stale instead (the next read refreshes it whatever the throttle says).
+     * [folder]'s list to put a new playlist on. An account whose list was never loaded (nothing cached, never read from the
+     * server) would be left with the new playlist alone, so the list is fetched first; when that fails too, the account is
+     * marked stale instead (the next read refreshes it whatever the throttle says).
      */
     private suspend fun knownListOf(folder: String): List<UserPlaylistDto> {
         val held = playlistsOf(folder)
-        if (held.isNotEmpty() || folder == activeFolder || folder in listedFromServer) return held
+        if (held.isNotEmpty() || folder in listedFromServer) return held
         return try {
             fetchLists(folder).also { listedFromServer += folder }
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -237,7 +227,7 @@ class UserPlaylistsRepository @Inject constructor(
     suspend fun rename(account: AccountId, playlist: UserPlaylistDto, title: String): Unit = mutex.withLock {
         val folder = account.value
         val kind = playlist.kindString
-        val renamed = apiOf(folder).renamePlaylist(libraryRepository.resolveUid(folder), kind, title.trim()).result
+        val renamed = apiOf(folder).renamePlaylist(libraryRepository.resolveUid(account), kind, title.trim()).result
         val current = playlistsOf(folder).firstOrNull { it.kindString == kind } ?: playlist
         val updated = current.copy(
             title = renamed?.title ?: title.trim(),
@@ -254,7 +244,7 @@ class UserPlaylistsRepository @Inject constructor(
     suspend fun delete(account: AccountId, playlist: UserPlaylistDto): Unit = mutex.withLock {
         val folder = account.value
         val kind = playlist.kindString
-        apiOf(folder).deletePlaylist(libraryRepository.resolveUid(folder), kind)
+        apiOf(folder).deletePlaylist(libraryRepository.resolveUid(account), kind)
         publish(folder, playlistsOf(folder).filterNot { it.kindString == kind })
         cacheManager.deletePlaylistTracks(folder, kind)
     }
@@ -267,7 +257,7 @@ class UserPlaylistsRepository @Inject constructor(
     suspend fun addTrack(account: AccountId, playlist: UserPlaylistDto, track: TrackDetailsDto): AddTrackResult = mutex.withLock {
         val folder = account.value
         val api = apiOf(folder)
-        val uid = libraryRepository.resolveUid(folder)
+        val uid = libraryRepository.resolveUid(account)
         val kind = playlist.kindString
         // The current server version: exact positions and revision, so an edit from another device is not lost
         val fresh = api.getUserPlaylist(uid, kind).result ?: error("Empty playlist response")
@@ -288,7 +278,7 @@ class UserPlaylistsRepository @Inject constructor(
     suspend fun addTracks(account: AccountId, playlist: UserPlaylistDto, tracks: List<org.tegro.yamp.domain.media.Track>): Int = mutex.withLock {
         val folder = account.value
         val api = apiOf(folder)
-        val uid = libraryRepository.resolveUid(folder)
+        val uid = libraryRepository.resolveUid(account)
         val kind = playlist.kindString
         val fresh = api.getUserPlaylist(uid, kind).result ?: error("Empty playlist response")
         val present = fresh.tracks.map { it.trackId }.toSet()
@@ -310,7 +300,7 @@ class UserPlaylistsRepository @Inject constructor(
     suspend fun removeTrack(account: AccountId, playlist: UserPlaylistDto, trackId: String): Unit = mutex.withLock {
         val folder = account.value
         val api = apiOf(folder)
-        val uid = libraryRepository.resolveUid(folder)
+        val uid = libraryRepository.resolveUid(account)
         val kind = playlist.kindString
         val fresh = api.getUserPlaylist(uid, kind).result ?: error("Empty playlist response")
         val positions = fresh.tracks.indices.filter { fresh.tracks[it].trackId == trackId }
@@ -329,7 +319,7 @@ class UserPlaylistsRepository @Inject constructor(
         if (slots.isEmpty()) return@withLock
         val folder = account.value
         val api = apiOf(folder)
-        val uid = libraryRepository.resolveUid(folder)
+        val uid = libraryRepository.resolveUid(account)
         val kind = playlist.kindString
         val fresh = api.getUserPlaylist(uid, kind).result ?: error("Empty playlist response")
         if (slots.any { (index, id) -> fresh.tracks.getOrNull(index)?.trackId != id }) throw PlaylistChangedException()
@@ -347,7 +337,7 @@ class UserPlaylistsRepository @Inject constructor(
     suspend fun move(account: AccountId, playlist: UserPlaylistDto, from: Int, trackId: String, to: Int): Unit = mutex.withLock {
         val folder = account.value
         val api = apiOf(folder)
-        val uid = libraryRepository.resolveUid(folder)
+        val uid = libraryRepository.resolveUid(account)
         val kind = playlist.kindString
         val fresh = api.getUserPlaylist(uid, kind).result ?: error("Empty playlist response")
         val freshIds = fresh.tracks.mapNotNull { it.trackId }
@@ -379,7 +369,7 @@ class UserPlaylistsRepository @Inject constructor(
         require(newOrder.sorted() == shownOrder.sorted()) { "A new order must keep the same tracks" }
         val folder = account.value
         val api = apiOf(folder)
-        val uid = libraryRepository.resolveUid(folder)
+        val uid = libraryRepository.resolveUid(account)
         val kind = playlist.kindString
         val fresh = api.getUserPlaylist(uid, kind).result ?: error("Empty playlist response")
         val freshIds = fresh.tracks.mapNotNull { it.trackId }
@@ -396,7 +386,7 @@ class UserPlaylistsRepository @Inject constructor(
     suspend fun setPublic(account: AccountId, playlist: UserPlaylistDto, public: Boolean): Unit = mutex.withLock {
         val folder = account.value
         val kind = playlist.kindString
-        val updated = apiOf(folder).setPlaylistVisibility(libraryRepository.resolveUid(folder), kind, if (public) "public" else PRIVATE).result
+        val updated = apiOf(folder).setPlaylistVisibility(libraryRepository.resolveUid(account), kind, if (public) "public" else PRIVATE).result
         val current = playlistsOf(folder).firstOrNull { it.kindString == kind } ?: playlist
         val revision = updated?.revision?.takeIf { it > 0 } ?: current.revision
         if (revision != current.revision) {
@@ -429,15 +419,11 @@ class UserPlaylistsRepository @Inject constructor(
     }
 
     /**
-     * Keeps [folder]'s list and shows it when that account is the context. [changed]: an edit, or a refresh that found
+     * Keeps [folder]'s list; whoever observes the account sees it. [changed]: an edit, or a refresh that found
      * another list, so the account's change signal ticks.
      */
     private suspend fun publish(folder: String, list: List<UserPlaylistDto>, changed: Boolean = true) {
-        playlistsByAccount[folder] = list
-        if (folder == activeFolder) {
-            _playlists.value = list
-            loadedFolder = folder
-        }
+        playlistsByAccount.update { it + (folder to list) }
         cacheManager.saveUserPlaylists(folder, list)
         if (changed) signalOf(folder).update { it + 1 }
     }
@@ -446,11 +432,9 @@ class UserPlaylistsRepository @Inject constructor(
 
     /** Logout or "clear cache": forget every account's in-memory lists; they are read again from the cache. */
     fun resetForAccountChange() {
-        playlistsByAccount.clear()
+        playlistsByAccount.value = emptyMap()
         readRefreshedAt.clear()
         listedFromServer.clear()
-        loadedFolder = null
-        _playlists.value = emptyList()
     }
 
     enum class AddTrackResult { ADDED, ALREADY_THERE }
@@ -468,8 +452,6 @@ class UserPlaylistsRepository @Inject constructor(
 
         /** "Liked" is shown separately as the library itself. */
         const val LIKED_KIND = "3"
-        /** The cache key when nobody is signed in (as before Phase 2a). */
-        const val NO_ACCOUNT = "default"
         const val PRIVATE = "private"
         /** How long another account's list read through its provider counts as fresh. */
         const val READ_FRESH_MS = 20_000L

@@ -76,7 +76,7 @@ class JellyfinLibraryViewModelTest {
         auth,
         YandexStreamResolver.Factory(NoLinks, dispatchers) { null },
         library,
-        UserPlaylistsRepository(clients, auth, library, cache),
+        UserPlaylistsRepository(clients, library, cache),
         SearchRepository(clients),
         CatalogRepository(clients),
         jellyfinStore, JellyfinClients(http, jellyfinStore, context), JellyfinDatabases(context),

@@ -77,7 +77,7 @@ class PlaylistOpeningTest {
     private val cache = PlaylistCacheManager(ApplicationProvider.getApplicationContext(), json)
 
     private fun repositoryFor(auth: AuthRepository) =
-        UserPlaylistsRepository(FixedYandexClients(api), auth, LibraryRepository(FixedYandexClients(api), auth, cache), cache)
+        UserPlaylistsRepository(FixedYandexClients(api), LibraryRepository(FixedYandexClients(api), auth, cache), cache)
 
     private val cachedPlaylist = UserPlaylistDto(kind = JsonPrimitive(1003), title = "Избранное", trackCount = 1, revision = 8)
 
@@ -85,7 +85,7 @@ class PlaylistOpeningTest {
     fun anAccountWithAProvisionalIdOpensItsPlaylistsAndLearnsItsRealId() = runBlocking {
         val auth = FakeAuth(UserAccount(uid = "temp_1793921349367", login = "provisional", token = "token"))
 
-        val tracks = repositoryFor(auth).tracks(cachedPlaylist)
+        val tracks = repositoryFor(auth).tracks(cachedPlaylist, auth.getActiveAccount()!!.accountId())
 
         assertEquals(listOf("111"), tracks.map { it.idString })
         assertEquals(REAL_UID, auth.getActiveAccount()?.uid)
@@ -96,7 +96,7 @@ class PlaylistOpeningTest {
     fun aRealIdIsNotAskedFor() = runBlocking {
         val auth = FakeAuth(UserAccount(uid = REAL_UID, login = "real", token = "token"))
 
-        repositoryFor(auth).tracks(cachedPlaylist)
+        repositoryFor(auth).tracks(cachedPlaylist, auth.getActiveAccount()!!.accountId())
 
         assertFalse(requested.contains("/account/status"))
         assertEquals(listOf("/users/$REAL_UID/playlists/1003"), requested)
@@ -106,7 +106,7 @@ class PlaylistOpeningTest {
     fun theOwnerFromTheListGoesFirst() = runBlocking {
         val auth = FakeAuth(UserAccount(uid = "temp_1", login = "owner_first", token = "token"))
 
-        repositoryFor(auth).tracks(cachedPlaylist.copy(uid = JsonPrimitive(REAL_UID.toLong())))
+        repositoryFor(auth).tracks(cachedPlaylist.copy(uid = JsonPrimitive(REAL_UID.toLong())), auth.getActiveAccount()!!.accountId())
 
         assertEquals(listOf("/users/$REAL_UID/playlists/1003"), requested)
     }
@@ -125,7 +125,7 @@ class PlaylistOpeningTest {
         cache.savePlaylistTracks(auth.getActiveAccount()!!.accountId().value, "1003", 5, saved)
         serverDown = true
 
-        val tracks = repositoryFor(auth).tracks(cachedPlaylist)
+        val tracks = repositoryFor(auth).tracks(cachedPlaylist, auth.getActiveAccount()!!.accountId())
 
         assertEquals(listOf("777"), tracks.map { it.idString })
     }
@@ -136,7 +136,7 @@ class PlaylistOpeningTest {
         serverDown = true
 
         try {
-            repositoryFor(auth).tracks(cachedPlaylist)
+            repositoryFor(auth).tracks(cachedPlaylist, auth.getActiveAccount()!!.accountId())
             fail("nothing saved, so the failure must come through")
         } catch (e: Exception) {
             assertEquals("HTTP 503 unavailable", failureReason(e))
@@ -162,6 +162,10 @@ class PlaylistOpeningTest {
         override fun clearToken() = Unit
         override fun saveOrUpdateAccount(account: UserAccount) {
             activeAccount.value = account
+        }
+        override fun adoptUid(resolved: UserAccount) {
+            allAccounts.value = listOf(resolved)
+            activeAccount.value = resolved
         }
         override fun switchAccount(uid: String) = false
         override fun removeAccount(uid: String): UserAccount? = null

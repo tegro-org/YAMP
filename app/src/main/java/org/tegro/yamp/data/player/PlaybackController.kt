@@ -356,7 +356,10 @@ class PlaybackController @Inject internal constructor(
     /** What the wave will play when it is started; shown on the wave page while the wave is not playing. */
     val wavePreview: StateFlow<List<Track>> = wave.preview.map { list -> list.map { it.toTrack() } }
         .stateIn(scope, SharingStarted.Eagerly, wave.preview.value.map { it.toTrack() })
-    private var libraryTracks: List<Track> = emptyList()
+    /** Every Yandex account's liked tracks, kept current by the Library's view model; "play all liked" plays the context account's. */
+    @Volatile
+    private var libraryTracksByAccount: Map<String, List<Track>> = emptyMap()
+    private val libraryTracks: List<Track> get() = contextAccount?.value?.let(libraryTracksByAccount::get).orEmpty()
 
     private val link = LinkTracker(android.os.SystemClock::elapsedRealtime)
     /** The track that has been heard: only its waits count, not the wait before a track first sounds. */
@@ -770,8 +773,8 @@ class PlaybackController @Inject internal constructor(
 
     // region Public API
 
-    fun updateLibrary(tracks: List<Track>) {
-        libraryTracks = tracks
+    fun updateLibrary(account: AccountId, tracks: List<Track>) {
+        libraryTracksByAccount = libraryTracksByAccount + (account.value to tracks)
     }
 
     /**
@@ -1464,7 +1467,6 @@ class PlaybackController @Inject internal constructor(
         wave.switchTo(WaveQueue.MY_WAVE)
         setWaveSeed(null)
         _waveTuning.value = WaveTuning()
-        libraryTracks = emptyList()
         queueOp {
             loadUserState(target.value, restoreSession = false)
             active?.let { followWaveStation(it) }
@@ -1495,7 +1497,7 @@ class PlaybackController @Inject internal constructor(
         wave.switchTo(WaveQueue.MY_WAVE)
         setWaveSeed(null)
         _waveTuning.value = WaveTuning()
-        libraryTracks = emptyList()
+        libraryTracksByAccount = libraryTracksByAccount - account.value
         enterFallback(account, position)
     }
 

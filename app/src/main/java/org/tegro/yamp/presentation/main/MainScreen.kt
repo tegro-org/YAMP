@@ -165,7 +165,7 @@ fun MainScreen(
     val parkedPages by catalogVm.parked.collectAsStateWithLifecycle()
     val musicViewMode by viewModel.musicViewMode.collectAsStateWithLifecycle()
     // A Yandex account is signed in: the first tab is My Wave, else a plain Home (Jellyfin only)
-    val isAuthorizedYandex by viewModel.isAuthorized.collectAsStateWithLifecycle()
+    val isAuthorizedYandex by viewModel.hasYandex.collectAsStateWithLifecycle()
     val radioStations by radioVm.stations.collectAsStateWithLifecycle()
     // Progress ticks 10× a second: the State is handed out as `{ progressState.value }` and read only where
     // it is drawn, so nothing here recomposes on a tick

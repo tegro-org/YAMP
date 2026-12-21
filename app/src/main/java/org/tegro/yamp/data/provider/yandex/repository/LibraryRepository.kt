@@ -57,31 +57,15 @@ class LibraryRepository @Inject constructor(
     /** Re-keys a provisional account's data once its uid is known (Phase 2a); tests pass none. */
     private val accountKeys: org.tegro.yamp.data.cache.CacheKeyMigration = org.tegro.yamp.data.cache.CacheKeyMigration.None
 ) {
-    /** [folder]'s API: every call is made for the account whose data it changes (docs/phase-2a-accounts.md §4). */
-    private fun apiOf(folder: String): YandexMusicApi = clients.api(folder.takeIf { it != NO_ACCOUNT }?.let(::AccountId))
-
-    /** The account context's API, for what belongs to nobody in particular (charts). */
+    /** The account context's API, for what belongs to nobody in particular (charts: a surface with no account, step 5). */
     private val api: YandexMusicApi get() = clients.current()
 
     private val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, e -> Log.e(TAG, "Library job failed", e) }
     )
 
-    private val _likedTracks = MutableStateFlow<List<TrackDetailsDto>>(emptyList())
-    val likedTracks: StateFlow<List<TrackDetailsDto>> = _likedTracks.asStateFlow()
-
-    private val _likedIds = MutableStateFlow<Set<String>>(emptySet())
-    val likedIds: StateFlow<Set<String>> = _likedIds.asStateFlow()
-
-    private val _isSyncingLikes = MutableStateFlow(false)
-    /** The sync of the shown (context) account's likes is running. */
-    val isSyncingLikes: StateFlow<Boolean> = _isSyncingLikes.asStateFlow()
-    private val _likesSyncFailed = MutableStateFlow(false)
-    /** The last sync of the shown account's likes failed (no network, server error); cleared by its next successful one. */
-    val likesSyncFailed: StateFlow<Boolean> = _likesSyncFailed.asStateFlow()
-
     private val _likesChanged = MutableSharedFlow<AccountId>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
-    /** An account whose likes a sync found changed, whichever account the context is: their files follow. */
+    /** An account whose likes a sync found changed: their files follow. */
     val likesChanged: SharedFlow<AccountId> = _likesChanged.asSharedFlow()
 
     private val _weeklyHits = MutableStateFlow<List<TrackDetailsDto>>(emptyList())
@@ -94,16 +78,15 @@ class LibraryRepository @Inject constructor(
     val popularTracks: StateFlow<List<TrackDetailsDto>> = _popularTracks.asStateFlow()
 
     /**
-     * Every account's likes, kept side by side: the flows above show the account context's, and a change of
-     * context only shows another entry — nothing is dropped or reloaded (docs/phase-2a-accounts.md §4). Each
-     * account's are observable on their own ([likedIdsFlow]).
+     * Every account's likes, kept side by side. Each account's are observable on their own ([likedIdsFlow],
+     * [likedTracksFlow]); there is no published "current" set (Phase 11, D115).
      */
     private class Likes(val tracks: List<TrackDetailsDto>, val ids: Set<String>)
     private val likesByAccount = MutableStateFlow<Map<String, Likes>>(emptyMap())
 
     /** The state of one account's sync (5a-5): each account loads, fails and retries on its own. */
     private data class SyncState(val syncing: Boolean = false, val failure: Throwable? = null, val syncedAtNanos: Long? = null)
-    private val syncStates = java.util.concurrent.ConcurrentHashMap<String, SyncState>()
+    private val syncStates = MutableStateFlow<Map<String, SyncState>>(emptyMap())
 
     private class SyncResult(val changed: Boolean, val failure: Throwable? = null)
 
@@ -112,18 +95,10 @@ class LibraryRepository @Inject constructor(
     private val likesSyncs = java.util.concurrent.ConcurrentHashMap<String, Deferred<SyncResult>>()
     private var chartsLoad: Deferred<Unit>? = null
     private var chartsLoadedThisSession = false
-    @Volatile
-    private var loadedFolder: String? = null
     private var hitsPage = 1
     private var trendsPage = 1
     private val loadingMoreHits = java.util.concurrent.atomic.AtomicBoolean(false)
     private val loadingMoreTrends = java.util.concurrent.atomic.AtomicBoolean(false)
-
-    /** The account context: whose likes the screens show. */
-    private val activeFolder: String
-        get() = authRepository.getActiveAccount()?.accountId()?.value ?: NO_ACCOUNT
-
-    private fun folderOf(account: AccountId?): String = account?.value ?: activeFolder
 
     /**
      * [folder]'s likes: held in memory, else read from its cache once. Null when the cache could not be read: a storage error
@@ -149,56 +124,58 @@ class LibraryRepository @Inject constructor(
         return cacheManager.loadLikedIdsOrNull(account.value)?.let { LinkedHashSet(it) }
     }
 
-    /** [account]'s liked tracks from memory or its cache, whichever account the context is (step 10). */
+    /** [account]'s liked tracks from memory or its cache. */
     suspend fun likedTracksOf(account: AccountId): List<TrackDetailsDto> = likesOf(account.value).tracks
 
-    /** [account]'s liked ids, live, whichever account the context is; its cache is read on the first collect. */
+    /** [account]'s liked ids, live; its cache is read on the first collect. */
     fun likedIdsFlow(account: AccountId): Flow<Set<String>> =
         likesByAccount.map { held -> (held[account.value] ?: likesOf(account.value)).ids }.distinctUntilChanged()
 
-    /** [account]'s liked tracks, live, whichever account the context is; its cache is read on the first collect. */
+    /** [account]'s liked tracks, live; its cache is read on the first collect. */
     fun likedTracksFlow(account: AccountId): Flow<List<TrackDetailsDto>> =
         likesByAccount.map { held -> (held[account.value] ?: likesOf(account.value)).tracks }.distinctUntilChanged()
 
+    /**
+     * [account]'s liked ids as held in memory right now (no cache read, no suspension), for a heart that must answer at once;
+     * null while they are not held (not read yet). Every signed-in account's are read at start ([loadCachedAll]).
+     */
+    fun heldLikedIds(account: AccountId): Set<String>? = likesByAccount.value[account.value]?.ids
+
+    /** [account]'s likes are being synced now. */
+    fun isSyncingLikes(account: AccountId): Flow<Boolean> =
+        syncStates.map { it[account.value]?.syncing == true }.distinctUntilChanged()
+
+    /** The last sync of [account]'s likes failed (no network, server error); cleared by its next successful one. */
+    fun likesSyncFailed(account: AccountId): Flow<Boolean> =
+        syncStates.map { it[account.value]?.failure != null }.distinctUntilChanged()
+
     /** The account's liked albums, newest first (gap (e): Library and the car's Albums tab). Throws on a network error. */
-    suspend fun likedAlbumsOf(account: AccountId): List<org.tegro.yamp.data.dto.AlbumDto> {
-        val folder = folderOf(account)
-        return apiOf(folder).getLikedAlbums(resolveUid(folder)).result.orEmpty().mapNotNull { it.album }
-            .also { likedAlbumsByAccount[folder] = it }
-    }
+    suspend fun likedAlbumsOf(account: AccountId): List<org.tegro.yamp.data.dto.AlbumDto> =
+        clients.api(account).getLikedAlbums(resolveUid(account)).result.orEmpty().mapNotNull { it.album }
+            .also { likedAlbumsByAccount[account.value] = it }
 
     /** What [likedAlbumsOf] last answered for the account, without a request. */
-    fun knownLikedAlbums(account: AccountId): List<org.tegro.yamp.data.dto.AlbumDto>? = likedAlbumsByAccount[folderOf(account)]
+    fun knownLikedAlbums(account: AccountId): List<org.tegro.yamp.data.dto.AlbumDto>? = likedAlbumsByAccount[account.value]
 
     /** The account's liked artists. Throws on a network error. */
-    suspend fun likedArtistsOf(account: AccountId): List<org.tegro.yamp.data.dto.ArtistDto> {
-        val folder = folderOf(account)
-        return apiOf(folder).getLikedArtists(resolveUid(folder)).result.orEmpty()
-    }
+    suspend fun likedArtistsOf(account: AccountId): List<org.tegro.yamp.data.dto.ArtistDto> =
+        clients.api(account).getLikedArtists(resolveUid(account)).result.orEmpty()
 
     private val likedAlbumsByAccount = java.util.concurrent.ConcurrentHashMap<String, List<org.tegro.yamp.data.dto.AlbumDto>>()
 
-    /** Keeps [folder]'s likes and shows them when it is the account context. */
+    /** Keeps [folder]'s likes; whoever observes the account sees the change. */
     private fun putLikes(folder: String, tracks: List<TrackDetailsDto>, ids: Set<String> = tracks.map { it.idString }.toSet()) {
         likesByAccount.update { it + (folder to Likes(tracks, ids)) }
-        if (folder == loadedFolder) {
-            _likedTracks.value = tracks
-            _likedIds.value = ids
-        }
     }
 
-    /**
-     * Shows the account context's likes, from memory or its cache (no network). Safe to call repeatedly; a
-     * change of context switches the view only.
-     */
-    suspend fun loadCached() {
-        val folder = activeFolder
-        if (loadedFolder == folder) return
-        val likes = likesOf(folder)
-        loadedFolder = folder
-        _likedTracks.value = likes.tracks
-        _likedIds.value = likes.ids
-        publishSyncState()
+    /** Reads [account]'s likes from its cache into memory (no network). Safe to call repeatedly. */
+    suspend fun loadCached(account: AccountId) {
+        likesOf(account.value)
+    }
+
+    /** [loadCached] for every signed-in Yandex account, and the charts' cache (the Search screen's). */
+    suspend fun loadCachedAll() {
+        authRepository.getAllAccounts().forEach { loadCached(it.accountId()) }
         if (_weeklyHits.value.isEmpty()) _weeklyHits.value = cacheManager.loadWeeklyHits()
         if (_trendTracks.value.isEmpty()) _trendTracks.value = cacheManager.loadTrendTracks()
         if (_popularTracks.value.isEmpty()) _popularTracks.value = cacheManager.loadPopularTracks()
@@ -208,7 +185,7 @@ class LibraryRepository @Inject constructor(
      * Brings the likes up to date. Joins a sync already in progress.
      * @return true when the liked list changed.
      */
-    suspend fun syncLikes(account: AccountId? = null): Boolean = runSync(folderOf(account)).changed
+    suspend fun syncLikes(account: AccountId): Boolean = runSync(account.value).changed
 
     /**
      * [syncLikes] for [account] unless its likes were read within [maxAgeMs]; true when the list changed. Throws what
@@ -224,13 +201,13 @@ class LibraryRepository @Inject constructor(
 
     /** Whether [account]'s likes were ever read from the service. */
     suspend fun likesLoaded(account: AccountId): Boolean =
-        syncStates[account.value]?.syncedAtNanos != null || cacheManager.loadLikesRevision(account.value) != null
+        syncStates.value[account.value]?.syncedAtNanos != null || cacheManager.loadLikesRevision(account.value) != null
 
     /** Some account's last sync failed for want of a connection: worth another try when the network is back. */
-    fun likesWaitForNetwork(): Boolean = syncStates.values.any { it.failure is java.io.IOException }
+    fun likesWaitForNetwork(): Boolean = syncStates.value.values.any { it.failure is java.io.IOException }
 
     private fun isFresh(folder: String, maxAgeMs: Long): Boolean {
-        val state = syncStates[folder] ?: return false
+        val state = syncStates.value[folder] ?: return false
         val at = state.syncedAtNanos ?: return false
         return state.failure == null && System.nanoTime() - at < maxAgeMs * NANOS_PER_MS
     }
@@ -243,29 +220,21 @@ class LibraryRepository @Inject constructor(
     }
 
     private fun changeSyncState(folder: String, change: (SyncState) -> SyncState) {
-        syncStates[folder] = change(syncStates[folder] ?: SyncState())
-        publishSyncState()
-    }
-
-    /** The two flows above follow the shown account. */
-    private fun publishSyncState() {
-        val state = loadedFolder?.let { syncStates[it] }
-        _isSyncingLikes.value = state?.syncing == true
-        _likesSyncFailed.value = state?.failure != null
+        syncStates.update { it + (folder to change(it[folder] ?: SyncState())) }
     }
 
     private fun synced(folder: String) =
         changeSyncState(folder) { it.copy(failure = null, syncedAtNanos = System.nanoTime()) }
 
     private suspend fun doSyncLikes(folder: String): SyncResult {
-        if (folder == NO_ACCOUNT || tokenOf(folder).isNullOrEmpty()) return SyncResult(false)
-        val api = apiOf(folder)
+        val account = AccountId(folder)
+        if (tokenOf(account).isNullOrEmpty()) return SyncResult(false)
+        val api = clients.api(account)
         changeSyncState(folder) { it.copy(syncing = true) }
         try {
-            loadCached()
             // First what was done without a connection, or the sync would take it back
-            flushPendingReactions(AccountId(folder))
-            val uid = resolveUid(folder)
+            flushPendingReactions(account)
+            val uid = resolveUid(account)
             val response = try {
                 api.getLikedTracks(uid, richTracks = false)
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -335,7 +304,7 @@ class LibraryRepository @Inject constructor(
             changeSyncState(folder) { it.copy(failure = e) }
             return SyncResult(false, e)
         } finally {
-            if (syncStates[folder]?.syncing == true) changeSyncState(folder) { it.copy(syncing = false) }
+            if (syncStates.value[folder]?.syncing == true) changeSyncState(folder) { it.copy(syncing = false) }
         }
     }
 
@@ -344,13 +313,12 @@ class LibraryRepository @Inject constructor(
         changeSyncState(folder) { it.copy(failure = failure) }
     }
 
-    private fun accountOf(folder: String): UserAccount? =
-        authRepository.getAllAccounts().firstOrNull { it.accountId().value == folder }
-            ?: authRepository.getActiveAccount()?.takeIf { it.accountId().value == folder }
+    private fun accountOf(account: AccountId): UserAccount? =
+        authRepository.getAllAccounts().firstOrNull { it.accountId() == account }
 
-    private fun tokenOf(folder: String): String? = accountOf(folder)?.let { authRepository.token(it.accountId()) }
+    private fun tokenOf(account: AccountId): String? = accountOf(account)?.let { authRepository.token(account) }
 
-    internal suspend fun fetchMetadata(ids: List<String>, api: YandexMusicApi = this.api): List<TrackDetailsDto> {
+    internal suspend fun fetchMetadata(ids: List<String>, api: YandexMusicApi): List<TrackDetailsDto> {
         val out = mutableListOf<TrackDetailsDto>()
         for (chunk in ids.chunked(METADATA_CHUNK)) {
             val meta = runCatching { api.getTracksMetadata(chunk).result.orEmpty() }.getOrDefault(emptyList())
@@ -362,38 +330,39 @@ class LibraryRepository @Inject constructor(
 
     /**
      * The account UID needed by the likes endpoints. Taken from the saved account; asks the server only
-     * once for an account that was saved before its UID was known.
+     * once for an account that was saved before its UID was known. Resolving a uid never changes which account
+     * is the active one (Phase 11): the stored record is replaced where it is.
      */
-    internal suspend fun resolveUid(folder: String = activeFolder): String {
-        val account = accountOf(folder)
-        account?.takeIf { it.hasRealUid }?.let { return it.uid }
-        val api = apiOf(folder)
+    internal suspend fun resolveUid(account: AccountId): String {
+        val stored = accountOf(account)
+        stored?.takeIf { it.hasRealUid }?.let { return it.uid }
+        val api = clients.api(account)
         val status = runCatching { api.getAccountStatus().result }.getOrNull() ?: return "me"
         val uid = status.uidString.takeIf { it.isNotEmpty() } ?: return "me"
-        val token = tokenOf(folder) ?: authRepository.getToken().orEmpty()
+        val token = tokenOf(account).orEmpty()
         if (token.isNotEmpty()) {
             val avatar = status.avatarUrl ?: runCatching { api.getYandexLoginInfo().avatarUrl }.getOrNull()
-            authRepository.saveOrUpdateAccount(
+            authRepository.adoptUid(
                 UserAccount(
                     uid = uid,
                     login = status.account?.login.orEmpty(),
                     displayName = status.displayUserName,
                     token = token,
-                    avatarUrl = avatar ?: account?.avatarUrl,
-                    hasPlus = if (status.plusKnown) status.hasPlus else account?.hasPlus == true,
-                    plusCheckedAt = if (status.plusKnown) System.currentTimeMillis() else account?.plusCheckedAt ?: 0L
+                    avatarUrl = avatar ?: stored?.avatarUrl,
+                    hasPlus = if (status.plusKnown) status.hasPlus else stored?.hasPlus == true,
+                    plusCheckedAt = if (status.plusKnown) System.currentTimeMillis() else stored?.plusCheckedAt ?: 0L
                 )
             )
-            if (account != null && account.uid != uid) accountKeys.adoptRealUid(account, uid)
+            if (stored != null && stored.uid != uid) accountKeys.adoptRealUid(stored, uid)
         }
         return uid
     }
 
     /**
      * Like/unlike with an optimistic update; reverted if the server call fails. [account] = whose like it is
-     * (the playing queue's, from step 5; a library page's, 5a-5); `null` = the account context.
+     * (the playing queue's, from step 5; a library page's, 5a-5).
      */
-    fun setLiked(track: TrackDetailsDto, liked: Boolean, account: AccountId? = null, onDone: (Boolean) -> Unit = {}) =
+    fun setLiked(track: TrackDetailsDto, liked: Boolean, account: AccountId, onDone: (Boolean) -> Unit = {}) =
         changeLike(track, liked, account) { onDone(it == null) }
 
     /**
@@ -401,16 +370,16 @@ class LibraryRepository @Inject constructor(
      * the service refused it with. The heart of an account whose likes are in memory changes before this returns; the
      * likes of another one are read from its cache first.
      */
-    fun changeLike(track: TrackDetailsDto, liked: Boolean, account: AccountId? = null, onResult: (Throwable?) -> Unit) {
+    fun changeLike(track: TrackDetailsDto, liked: Boolean, account: AccountId, onResult: (Throwable?) -> Unit) {
         val id = track.idString
-        val folder = folderOf(account)
+        val folder = account.value
         val before = likesByAccount.value[folder]?.also { applyLike(folder, track, liked) }
-        val api = apiOf(folder)
+        val api = clients.api(account)
         launchReaction reaction@{
             val previous = before ?: likesOf(folder).also { applyLike(folder, track, liked) }
             cacheManager.saveLikedTracks(folder, likesOf(folder).tracks)
             val outcome = runCatching {
-                val uid = resolveUid(folder)
+                val uid = resolveUid(account)
                 if (liked) api.likeTrack(uid, id) else api.unlikeTrack(uid, id)
             }.onFailure { Log.e(TAG, "Like change failed for $id", it) }
             // No connection: the like stands and is sent later. The server refusing it is another matter
@@ -468,30 +437,29 @@ class LibraryRepository @Inject constructor(
      * Undo of [dislike]: the track leaves the account's dislikes and, if [wasLiked], becomes liked again (locally
      * at once, on the server in the background). Without a connection the like is queued like any other.
      */
-    fun undoDislike(track: TrackDetailsDto, wasLiked: Boolean, account: AccountId? = null) {
+    fun undoDislike(track: TrackDetailsDto, wasLiked: Boolean, account: AccountId) {
         val id = track.idString
-        val folder = folderOf(account)
-        val api = apiOf(folder)
+        val api = clients.api(account)
         launchReaction {
-            runCatching { api.removeDislikeTrack(resolveUid(folder), id) }
+            runCatching { api.removeDislikeTrack(resolveUid(account), id) }
                 .onFailure { Log.e(TAG, "Undo of a dislike failed for $id", it) }
         }
         if (wasLiked) setLiked(track, true, account)
     }
 
     /** Dislikes [track] (an existing like goes first); returns whether it was liked, for [undoDislike]. */
-    fun dislike(track: TrackDetailsDto, account: AccountId? = null): Boolean {
+    fun dislike(track: TrackDetailsDto, account: AccountId): Boolean {
         val id = track.idString
-        val folder = folderOf(account)
+        val folder = account.value
         val held = likesByAccount.value[folder]
         val wasLiked = held?.ids?.contains(id) == true
         val tracks = held?.tracks.orEmpty().filter { it.idString != id }
         if (held != null) putLikes(folder, tracks, held.ids - id)
-        val api = apiOf(folder)
+        val api = clients.api(account)
         launchReaction {
             if (held != null) cacheManager.saveLikedTracks(folder, tracks)
             runCatching {
-                val uid = resolveUid(folder)
+                val uid = resolveUid(account)
                 if (wasLiked) api.unlikeTrack(uid, id)
                 api.dislikeTrack(uid, id)
             }.onFailure {
@@ -510,11 +478,9 @@ class LibraryRepository @Inject constructor(
         cacheManager.withFavourites { queue(account, FavKind.TRACK, item, PendingReactions.wantedOf(reaction)) }
     }
 
-    /** [flushPendingReactions] for the account in context and then every other signed-in account (5a-5). */
+    /** [flushPendingReactions] for every signed-in account (5a-5), one after the other. */
     suspend fun flushAllPendingReactions() {
-        val context = activeFolder
-        val others = authRepository.getAllAccounts().filter { it.hasRealUid }.map { it.accountId() }.filter { it.value != context }
-        for (account in listOf<AccountId?>(null) + others) {
+        for (account in authRepository.getAllAccounts().map { it.accountId() }) {
             try {
                 flushPendingReactions(account)
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -526,12 +492,12 @@ class LibraryRepository @Inject constructor(
     }
 
     /** Sends what was liked and disliked without a connection, oldest first; what still cannot go stays. */
-    suspend fun flushPendingReactions(account: AccountId? = null) {
-        val folder = folderOf(account)
-        val api = apiOf(folder)
+    suspend fun flushPendingReactions(account: AccountId) {
+        val folder = account.value
+        val api = clients.api(account)
         val owner = cacheManager.accountKey(folder)
         if (cacheManager.loadPendingReactions(folder).isEmpty()) return
-        val uid = resolveUid(folder)
+        val uid = resolveUid(account)
         cacheManager.withFavourites {
             flush(owner, setOf(FavKind.TRACK)) { change ->
                 val reaction = PendingReactions.of(change) ?: return@flush Outcome.Err(ProviderError.Unknown("not a Yandex track"))
@@ -630,11 +596,7 @@ class LibraryRepository @Inject constructor(
     fun resetForAccountChange() {
         likesSyncs.values.forEach { it.cancel() }
         likesSyncs.clear()
-        syncStates.clear()
-        loadedFolder = null
-        _likedTracks.value = emptyList()
-        _likedIds.value = emptySet()
-        publishSyncState()
+        syncStates.value = emptyMap()
         likesByAccount.value = emptyMap()
     }
 
@@ -669,8 +631,6 @@ class LibraryRepository @Inject constructor(
         const val TAG = "LibraryRepository"
         const val METADATA_CHUNK = 100
         const val NANOS_PER_MS = 1_000_000L
-        /** The cache key when nobody is signed in (as before Phase 2a). */
-        const val NO_ACCOUNT = "default"
         val HITS_QUERIES = listOf("чарт", "топ 100", "главные хиты", "суперхиты")
         val TRENDS_QUERIES = listOf("новинки", "в тренде", "горячие новинки", "премьеры")
     }

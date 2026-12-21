@@ -393,8 +393,7 @@ class LikedDownloadsTest {
                 override suspend fun remove(trackId: String, by: AccountId) = liked.removeUnlessLiked(trackId, by)
                 override suspend fun download(trackId: String, account: AccountId) = Unit
             },
-            { f.registry.provider(it)?.favorites },
-            { f.idA }
+            { f.registry.provider(it)?.favorites }
         )
 
         reactions.toggleLike(f.track("3"), f.idA)
@@ -498,12 +497,12 @@ class LikedDownloadsTest {
     }
 
     @Test
-    fun theOfflineMixStillTakesTheContextsDownloadedLikes() = runBlocking {
+    fun theOfflineMixTakesTheAccountsDownloadedLikes() = runBlocking {
         liked.run(manual())
-        // What the player's offline mix filters: the context's likes (MainViewModel hands them over) that are on disk
-        val mix = f.library.likedTracks.value.map { it.idString }.filter { downloads.isKnownDownloaded(it) }
+        // What the player's offline mix filters: the account's likes that are on disk
+        val mix = f.library.likedTracksOf(f.idA).map { it.idString }.filter { downloads.isKnownDownloaded(it) }
         assertEquals(listOf("1", "3"), mix)
-        assertFalse("2" in f.library.likedIds.value)
+        assertFalse("2" in f.library.likedIdsOrNull(f.idA).orEmpty())
     }
 
     // 5a-6 steps 2 and 3: the downloads are in the index, and an unlike goes through the keep rule

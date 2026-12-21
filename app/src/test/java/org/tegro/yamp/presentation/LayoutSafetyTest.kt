@@ -467,7 +467,7 @@ class LayoutSafetyTest {
         assertFalse("must not call liked playlists fallback", repo.contains("likes/playlists"))
         // Zero likes is a valid state: the (empty) server list replaces the cache instead of being ignored
         assertTrue("likes sync must store whatever list the server returned",
-            repo.contains("_likedTracks.value = tracks") && repo.contains("cacheManager.saveLikedTracks(folder, tracks)"))
+            repo.contains("putLikes(folder, tracks, ids.toSet())") && repo.contains("cacheManager.saveLikedTracks(folder, tracks)"))
     }
 
     @Test

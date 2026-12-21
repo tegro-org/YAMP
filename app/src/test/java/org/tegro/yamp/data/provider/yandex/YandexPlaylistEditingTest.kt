@@ -75,13 +75,13 @@ class YandexPlaylistEditingTest {
     private val one = first.accountId()
     private val two = second.accountId()
 
-    /** The account context is [first]; [second] is signed in beside it. */
+    /** [first] is the active account; [second] is signed in beside it: each is read and edited by its own account. */
     private val auth = FakeAuthRepository(first).apply { allAccounts.value = listOf(first, second) }
     private val server = FakeServer()
     private val clients = FixedYandexClients(server)
     private val cache = PlaylistCacheManager(context, json)
     private val library = LibraryRepository(clients, auth, cache)
-    private val repository = UserPlaylistsRepository(clients, auth, library, cache)
+    private val repository = UserPlaylistsRepository(clients, library, cache)
 
     private fun providerOf(account: AccountId) =
         YandexProvider(account, NoStreams, library, repository, SearchRepository(clients), CatalogRepository(clients))
@@ -103,15 +103,15 @@ class YandexPlaylistEditingTest {
     // region Which account an edit goes to
 
     @Test
-    fun anEditForAnotherAccountChangesThatAccountsListAndNotTheContexts() = runBlocking {
-        val shownBefore = repository.playlists.value
+    fun anEditForAnotherAccountChangesThatAccountsListAndNotTheFirstOnes() = runBlocking {
+        val shownBefore = repository.playlistsFor(one)
         server.writes.clear()
 
         assertEquals(Outcome.Ok(Unit), editTwo.rename(listTwo, "Second, renamed"))
 
         assertEquals("Second, renamed", server.list("202").title)
         assertEquals("Мой плейлист", server.list("101").title)
-        assertEquals("the screens' list is the context's: untouched", shownBefore, repository.playlists.value)
+        assertEquals("the first account's list: untouched", shownBefore, repository.playlistsFor(one))
         assertEquals("Second, renamed", repository.playlistsFor(two).single().title)
         assertEquals("Мой плейлист", repository.playlistsFor(one).single().title)
         assertTrue("only the second account's playlists were written: ${server.writes}", server.writes.all { it.startsWith("202 ") })
@@ -119,7 +119,7 @@ class YandexPlaylistEditingTest {
     }
 
     @Test
-    fun anEditForTheContextAccountLeavesAnotherAccountsListAlone() = runBlocking {
+    fun anEditForTheFirstAccountLeavesAnotherAccountsListAlone() = runBlocking {
         val otherBefore = repository.playlistsFor(two)
         server.writes.clear()
 
@@ -127,7 +127,7 @@ class YandexPlaylistEditingTest {
 
         assertEquals("First, renamed", server.list("101").title)
         assertEquals("Second", server.list("202").title)
-        assertEquals("the context's list is what the screens show", "First, renamed", repository.playlists.value.single().title)
+        assertEquals("the first account's list shows the new title", "First, renamed", repository.playlistsFor(one).single().title)
         assertEquals(otherBefore, repository.playlistsFor(two))
         assertTrue(server.writes.all { it.startsWith("101 ") })
     }
@@ -159,18 +159,18 @@ class YandexPlaylistEditingTest {
         assertEquals(listOf("2003"), repository.playlistsFor(two).map { it.kindString })
 
         assertTrue("nothing of the context account was touched", server.writes.none { it.startsWith("101 ") })
-        assertEquals(listOf("1003"), repository.playlists.value.map { it.kindString })
+        assertEquals(listOf("1003"), repository.playlistsFor(one).map { it.kindString })
     }
 
     @Test
-    fun theRepositoryEditsTheContextAccountItIsGivenAndKeepsTheScreensList() = runBlocking {
+    fun theRepositoryEditsTheAccountItIsGivenAndKeepsEachListApart() = runBlocking {
         val created = repository.create(one, "Via the repository")
         repository.addTrack(one, created, track("7"))
         val createdRef = created.toPlaylist()!!.ref
-        assertEquals("the new playlist is the context's", listOf(created.title, "Мой плейлист"), repository.playlists.value.map { it.title })
+        assertEquals("the new playlist is the first account's", listOf(created.title, "Мой плейлист"), repository.playlistsFor(one).map { it.title })
         assertEquals(listOf("7"), server.list("101", kindOf(createdRef)).trackIds())
 
-        fun listed(ref: MediaRef) = repository.playlists.value.first { it.toPlaylist()?.ref == ref }
+        fun listed(ref: MediaRef) = runBlocking { repository.playlistsFor(one) }.first { it.toPlaylist()?.ref == ref }
         repository.rename(one, listed(listOne), "Renamed on screen")
         repository.setPublic(one, listed(listOne), true)
         assertEquals(UserPlaylistsRepository.AddTrackResult.ADDED, repository.addTrack(one, listed(listOne), track("3")))
@@ -182,7 +182,7 @@ class YandexPlaylistEditingTest {
         repository.delete(one, listed(createdRef))
 
         assertTrue("the second account was never written: ${server.writes}", server.writes.none { it.startsWith("202 ") })
-        assertEquals(listOf("Renamed on screen"), repository.playlists.value.map { it.title })
+        assertEquals(listOf("Renamed on screen"), repository.playlistsFor(one).map { it.title })
         assertEquals(listOf("Second"), repository.playlistsFor(two).map { it.title })
     }
 
@@ -218,7 +218,7 @@ class YandexPlaylistEditingTest {
 
         assertEquals(listOf("1", "2"), server.list("101").trackIds())
         assertEquals("""[{"op":"delete","from":2,"to":3}]""", server.diffs.single())
-        assertEquals(2, repository.playlists.value.single().trackCount)
+        assertEquals(2, repository.playlistsFor(one).single().trackCount)
     }
 
     @Test
@@ -241,8 +241,8 @@ class YandexPlaylistEditingTest {
         assertEquals(Outcome.Ok(Unit), editOne.move(listOne, slot(0, "1"), 2))
         assertEquals(listOf("1", "2", "1"), server.list("101").trackIds())
         assertEquals("the cached copy still opens with the duplicates", listOf("1", "2", "1"),
-            repository.tracks(repository.playlists.value.single()).map { it.idString })
-        assertEquals(3, repository.playlists.value.single().trackCount)
+            repository.tracks(repository.playlistsFor(one).single(), one).map { it.idString })
+        assertEquals(3, repository.playlistsFor(one).single().trackCount)
     }
 
     @Test
@@ -294,7 +294,7 @@ class YandexPlaylistEditingTest {
         assertEquals(Outcome.Err(ProviderError.Forbidden), editOne.rename(listOne, "x"))
 
         assertEquals("after all of it the list is as it was", listOf("1", "2"), server.list("101").trackIds())
-        assertEquals("Мой плейлист", repository.playlists.value.single().title)
+        assertEquals("Мой плейлист", repository.playlistsFor(one).single().title)
     }
 
     @Test
@@ -463,7 +463,7 @@ class YandexPlaylistEditingTest {
             .build()
             .create(YandexMusicApi::class.java)
         val wireClients = FixedYandexClients(api)
-        val wireRepository = UserPlaylistsRepository(wireClients, auth, LibraryRepository(wireClients, auth, cache), cache)
+        val wireRepository = UserPlaylistsRepository(wireClients, LibraryRepository(wireClients, auth, cache), cache)
 
         wireRepository.create(two, "T")
 
@@ -483,6 +483,8 @@ class YandexPlaylistEditingTest {
 
     @Test
     fun anotherAccountsListIsReadFromTheServerAndNotOnlyFromItsCache() = runBlocking {
+        // The set-up's own refresh counted as a read: start as an app that has only its cache
+        repository.resetForAccountChange()
         val clock = Clock().also { repository.now = it::now }
         server.lists += FakeList("202", "2010", "Added elsewhere")
 
@@ -504,7 +506,7 @@ class YandexPlaylistEditingTest {
     fun aCreateForAnAccountNeverLoadedKeepsItsOtherPlaylists() = runBlocking {
         // A repository that has never seen either list: nothing in memory, nothing cached
         listOf(one, two).forEach { cache.clearUserCache(it.value) }
-        val fresh = UserPlaylistsRepository(clients, auth, library, cache)
+        val fresh = UserPlaylistsRepository(clients, library, cache)
         val clock = Clock().also { fresh.now = it::now }
         val provider = YandexProvider(two, NoStreams, library, fresh, SearchRepository(clients), CatalogRepository(clients))
 
@@ -520,7 +522,7 @@ class YandexPlaylistEditingTest {
     @Test
     fun aCreateThatCouldNotLoadTheListMakesTheNextReadRefresh() = runBlocking {
         listOf(one, two).forEach { cache.clearUserCache(it.value) }
-        val fresh = UserPlaylistsRepository(clients, auth, library, cache)
+        val fresh = UserPlaylistsRepository(clients, library, cache)
         val clock = Clock().also { fresh.now = it::now }
         val provider = YandexProvider(two, NoStreams, library, fresh, SearchRepository(clients), CatalogRepository(clients))
         // A read just happened and failed (offline): the throttle is running
