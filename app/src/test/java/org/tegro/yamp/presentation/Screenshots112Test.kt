@@ -318,6 +318,7 @@ class Screenshots112Test {
     fun trackMenuWithTrackWave() {
         show {
             TrackContextMenu(
+                accountTag = null,
                 canLike = true,
                 track = tracks[0].copy(
                     artists = listOf(ArtistDto(id = JsonPrimitive(7), name = "Группа")),
@@ -335,6 +336,7 @@ class Screenshots112Test {
     fun trackMenuWithStartRadioOnMyWave() {
         show {
             TrackContextMenu(
+                accountTag = null,
                 canLike = true,
                 track = shown[0], inPlaylist = null, playlists = playlists, isLiked = false,
                 startWithPlaylists = false, onDismiss = {}, onPlayNext = {}, onToggleLike = {}, onAddTo = {},
@@ -349,6 +351,7 @@ class Screenshots112Test {
     fun trackMenuWithStartRadioOnAnotherQueue() {
         show {
             TrackContextMenu(
+                accountTag = null,
                 canLike = true,
                 track = shown[0], inPlaylist = null, playlists = playlists, isLiked = false,
                 startWithPlaylists = false, onDismiss = {}, onPlayNext = {}, onToggleLike = {}, onAddTo = {},

@@ -1,6 +1,5 @@
 package org.tegro.yamp.presentation.media
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,20 +38,15 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -75,8 +69,14 @@ import org.tegro.yamp.presentation.hifi.HiFi
 import org.tegro.yamp.presentation.hifi.HiFiAlertDialog
 import org.tegro.yamp.presentation.hifi.HiFiDialogAction
 import org.tegro.yamp.presentation.hifi.HiFiDialogActionKind
-import org.tegro.yamp.presentation.hifi.HiFiDialogDefaults
 import org.tegro.yamp.presentation.hifi.HiFiSwitch
+import org.tegro.yamp.presentation.hifi.LocalMenuRowInset
+import org.tegro.yamp.presentation.hifi.MenuLink
+import org.tegro.yamp.presentation.hifi.MenuRows
+import org.tegro.yamp.presentation.hifi.MenuSheet
+import org.tegro.yamp.presentation.hifi.MenuSheetHeader
+import org.tegro.yamp.presentation.hifi.MenuSheetLayout
+import org.tegro.yamp.presentation.account.AccountTag
 import org.tegro.yamp.presentation.queues.LocalQueueSwitcher
 import org.tegro.yamp.presentation.queues.QueueSwitcherRequest
 import org.tegro.yamp.utils.russianQuantityString
@@ -91,8 +91,10 @@ fun MediaMenuHost(
     snackbar: SnackbarHostState,
     /** Outlives the menu: the tracks load after it has closed, and their message shows then. */
     scope: kotlinx.coroutines.CoroutineScope,
+    /** The target's account as a label (mark and name) with two or more accounts; null with one (D58). */
+    accountTag: AccountTag?,
     onDismiss: () -> Unit,
-    /** The album's artist page (the album menu's "Open artist"), in the account the album was held in. */
+    /** The album's artist page (the artist button of the album menu), in the account the album was held in. */
     onOpenArtist: (org.tegro.yamp.domain.queue.MediaRef, String, org.tegro.yamp.domain.account.AccountId) -> Unit
 ) {
     val vm: MediaActionsViewModel = hiltViewModel()
@@ -152,6 +154,7 @@ fun MediaMenuHost(
             title = target.title,
             playlists = pickerPlaylists.orEmpty(),
             canCreate = playlistsVm.canCreatePlaylist(target.ref, target.account),
+            account = accountTag,
             onNew = { naming = true },
             onPick = { picking = false; chosen = it; if (loaded == null) say(resources.getString(R.string.media_loading)) },
             onDismiss = { picking = false; onDismiss() }
@@ -189,6 +192,7 @@ fun MediaMenuHost(
         MediaMenuSheet(
             target = target,
             rows = mediaMenuRows(target, fits, playlistsVm.canAddToPlaylist(target.ref, target.account), downloadMenu, favourite?.on),
+            accountTag = accountTag,
             download = downloadMenu,
             onDismiss = { menuOpen = false; if (dialog == null) onDismiss() },
             onRow = { row ->
@@ -323,58 +327,49 @@ internal fun MediaMenuRow.action(): MediaAction? = when (this) {
 internal fun downloadSpec(target: MediaTarget, account: org.tegro.yamp.domain.account.AccountId, expand: String?) =
     org.tegro.yamp.data.download.ItemSpec(account, target.downloadType(), target.ref.value, target.title, target.subtitle, target.cover, expand)
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun MediaMenuSheet(
     target: MediaTarget,
     rows: List<MediaMenuRow>,
+    accountTag: AccountTag?,
     onDismiss: () -> Unit,
     onRow: (MediaMenuRow) -> Unit,
     download: ItemDownloadMenu = ItemDownloadMenu.Hidden
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val scope = rememberCoroutineScope()
-    val appDensity = androidx.compose.ui.platform.LocalDensity.current
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = HiFiDialogDefaults.Container,
-        dragHandle = { HiFiDialogDefaults.SheetHandle() },
-        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false)
-    ) {
-        org.tegro.yamp.presentation.hifi.AppScale(appDensity) {
-            BackHandler { scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() } }
-            MediaMenuContent(target, rows, download, onRow)
-        }
-    }
+    MenuSheet(onDismiss = onDismiss) { layout -> MediaMenuContent(layout, target, rows, accountTag, download, onRow) }
 }
 
-/** The sheet's content: header, rows, the footnote (canvas `AmMenu`). Separate so the goldens draw it. */
+/**
+ * The sheet's content: header, rows, the footnote (canvas `AmMenu`, section 26). Separate so the goldens draw it. The artist
+ * ([MediaMenuRow.OPEN_ARTIST]) is the header's button, not a row; the album menu has that button only, the artist menu none.
+ */
 @Composable
 internal fun MediaMenuContent(
+    layout: MenuSheetLayout,
     target: MediaTarget,
     rows: List<MediaMenuRow>,
+    accountTag: AccountTag?,
     download: ItemDownloadMenu = ItemDownloadMenu.Hidden,
     onRow: (MediaMenuRow) -> Unit
 ) {
-    // Scrolls when the landscape sheet is shorter than the rows (2026-11-30): a folder's menu has more rows than fit
-    // The bottom padding is inside the scroll: outside it the last row stopped 28 dp short of the sheet's edge
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 28.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 8.dp)) {
-            if (target.isFolder) {
-                org.tegro.yamp.presentation.folders.FolderArt(target.title, target.cover, 56.dp, radius = 12.dp)
-            } else Cover(
-                uri = target.cover,
-                placeholder = if (target.isArtist) Icons.Rounded.Person else if (target.isPlaylist) Icons.AutoMirrored.Rounded.PlaylistPlay else Icons.Rounded.Album,
-                shape = if (target.isArtist) CircleShape else RoundedCornerShape(12.dp),
-                size = 56.dp
-            )
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    target.title.ifEmpty { stringResource(R.string.bez_nazvaniya) },
-                    color = Color.White, fontWeight = FontWeight.Bold, fontSize = 19.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+    // Scrolls when the sheet is shorter than the rows (a folder's menu has more rows than fit a landscape sheet); the padding is
+    // inside the scroll, 8 dp below the last row
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 8.dp)) {
+        MenuSheetHeader(
+            layout = layout,
+            title = target.title.ifEmpty { stringResource(R.string.bez_nazvaniya) },
+            account = accountTag,
+            cover = {
+                if (target.isFolder) {
+                    org.tegro.yamp.presentation.folders.FolderArt(target.title, target.cover, 56.dp, radius = 12.dp)
+                } else Cover(
+                    uri = target.cover,
+                    placeholder = if (target.isArtist) Icons.Rounded.Person else if (target.isPlaylist) Icons.AutoMirrored.Rounded.PlaylistPlay else Icons.Rounded.Album,
+                    shape = if (target.isArtist) CircleShape else RoundedCornerShape(12.dp),
+                    size = 56.dp
                 )
+            },
+            subtitle = {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
                     target.provider?.let {
                         ProviderBadge(it)
@@ -382,37 +377,12 @@ internal fun MediaMenuContent(
                     }
                     Text(target.subtitle, color = HiFi.TextSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-            }
-        }
-        rows.forEach { row ->
-            when (row) {
-                MediaMenuRow.OPEN_ARTIST -> MenuRow(Icons.Rounded.Person, stringResource(R.string.track_menu_artist, target.artistName.orEmpty()).removeSuffix(": ")) { onRow(row) }
-                MediaMenuRow.PLAY_NOW -> MenuRow(Icons.Rounded.PlayArrow, stringResource(R.string.media_play_now), stringResource(R.string.media_play_now_sub)) { onRow(row) }
-                MediaMenuRow.PLAY_NEXT -> MenuRow(Icons.Rounded.SkipNext, stringResource(R.string.track_context_menu_igrat_sleduyuschim)) { onRow(row) }
-                MediaMenuRow.ADD_TO_END -> MenuRow(Icons.AutoMirrored.Rounded.PlaylistPlay, stringResource(R.string.track_menu_add_to_end)) { onRow(row) }
-                MediaMenuRow.ADD_TO_QUEUE -> MenuRow(Icons.Rounded.Layers, stringResource(R.string.track_menu_add_to_queue)) { onRow(row) }
-                MediaMenuRow.ADD_TO_PLAYLIST -> MenuRow(Icons.AutoMirrored.Rounded.PlaylistAdd, stringResource(R.string.track_context_menu_dobavit_v_pleylist)) { onRow(row) }
-                MediaMenuRow.START_RADIO -> MenuRow(Icons.Rounded.Sensors, stringResource(R.string.radio_start)) { onRow(row) }
-                MediaMenuRow.SHUFFLE -> MenuRow(Icons.Rounded.Shuffle, stringResource(R.string.media_shuffle)) { onRow(row) }
-                MediaMenuRow.PIN -> MenuRow(Icons.Rounded.PushPin, stringResource(R.string.folders_pin)) { onRow(row) }
-                MediaMenuRow.UNPIN -> MenuRow(Icons.Outlined.PushPin, stringResource(R.string.folders_unpin)) { onRow(row) }
-                MediaMenuRow.DOWNLOAD -> MenuRow(Icons.Rounded.Download, stringResource(R.string.download_row)) { onRow(row) }
-                MediaMenuRow.DOWNLOAD_ACTIVE -> download.active?.let { state ->
-                    val waiting = state.phase != org.tegro.yamp.data.download.ItemPhase.RUNNING
-                    MenuRow(
-                        if (waiting) Icons.Rounded.HourglassEmpty else Icons.Rounded.Downloading,
-                        stringResource(if (waiting) R.string.download_waiting_turn_title else R.string.download_row_progress, state.done, state.total),
-                        trailing = stringResource(R.string.download_row_cancel),
-                        progress = if (waiting || state.total == 0) null else state.done.toFloat() / state.total
-                    ) { onRow(row) }
-                }
-                MediaMenuRow.FAVOURITE -> MenuRow(Icons.Rounded.FavoriteBorder, stringResource(R.string.fav_add)) { onRow(row) }
-                MediaMenuRow.UNFAVOURITE -> MenuRow(Icons.Rounded.Favorite, stringResource(R.string.fav_remove), iconTint = HiFi.Love) { onRow(row) }
-                MediaMenuRow.REMOVE_DOWNLOAD -> MenuRow(Icons.Rounded.Delete, stringResource(R.string.download_row_remove)) { onRow(row) }
-                MediaMenuRow.RENAME -> MenuRow(Icons.Rounded.Edit, stringResource(R.string.playlist_rename)) { onRow(row) }
-                MediaMenuRow.DELETE -> MenuRow(Icons.Rounded.Delete, stringResource(R.string.playlist_delete_row), danger = true) { onRow(row) }
-            }
-        }
+            },
+            links = if (MediaMenuRow.OPEN_ARTIST in rows) {
+                listOf(MenuLink(Icons.Rounded.Person, target.artistName.orEmpty()) { onRow(MediaMenuRow.OPEN_ARTIST) })
+            } else emptyList()
+        )
+        MenuRows(layout, rows.filter { it != MediaMenuRow.OPEN_ARTIST }.map { row -> @Composable { MediaMenuItem(row, download, onRow) } })
         if (target.isArtist) {
             Text(
                 stringResource(R.string.media_artist_asks),
@@ -420,6 +390,37 @@ internal fun MediaMenuContent(
                 modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 6.dp)
             )
         }
+    }
+}
+
+@Composable
+private fun MediaMenuItem(row: MediaMenuRow, download: ItemDownloadMenu, onRow: (MediaMenuRow) -> Unit) {
+    when (row) {
+        MediaMenuRow.OPEN_ARTIST -> Unit
+        MediaMenuRow.PLAY_NOW -> MenuRow(Icons.Rounded.PlayArrow, stringResource(R.string.media_play_now), stringResource(R.string.media_play_now_sub)) { onRow(row) }
+        MediaMenuRow.PLAY_NEXT -> MenuRow(Icons.Rounded.SkipNext, stringResource(R.string.track_context_menu_igrat_sleduyuschim)) { onRow(row) }
+        MediaMenuRow.ADD_TO_END -> MenuRow(Icons.AutoMirrored.Rounded.PlaylistPlay, stringResource(R.string.track_menu_add_to_end)) { onRow(row) }
+        MediaMenuRow.ADD_TO_QUEUE -> MenuRow(Icons.Rounded.Layers, stringResource(R.string.track_menu_add_to_queue)) { onRow(row) }
+        MediaMenuRow.ADD_TO_PLAYLIST -> MenuRow(Icons.AutoMirrored.Rounded.PlaylistAdd, stringResource(R.string.track_context_menu_dobavit_v_pleylist)) { onRow(row) }
+        MediaMenuRow.START_RADIO -> MenuRow(Icons.Rounded.Sensors, stringResource(R.string.radio_start)) { onRow(row) }
+        MediaMenuRow.SHUFFLE -> MenuRow(Icons.Rounded.Shuffle, stringResource(R.string.media_shuffle)) { onRow(row) }
+        MediaMenuRow.PIN -> MenuRow(Icons.Rounded.PushPin, stringResource(R.string.folders_pin)) { onRow(row) }
+        MediaMenuRow.UNPIN -> MenuRow(Icons.Outlined.PushPin, stringResource(R.string.folders_unpin)) { onRow(row) }
+        MediaMenuRow.DOWNLOAD -> MenuRow(Icons.Rounded.Download, stringResource(R.string.download_row)) { onRow(row) }
+        MediaMenuRow.DOWNLOAD_ACTIVE -> download.active?.let { state ->
+            val waiting = state.phase != org.tegro.yamp.data.download.ItemPhase.RUNNING
+            MenuRow(
+                if (waiting) Icons.Rounded.HourglassEmpty else Icons.Rounded.Downloading,
+                stringResource(if (waiting) R.string.download_waiting_turn_title else R.string.download_row_progress, state.done, state.total),
+                trailing = stringResource(R.string.download_row_cancel),
+                progress = if (waiting || state.total == 0) null else state.done.toFloat() / state.total
+            ) { onRow(row) }
+        }
+        MediaMenuRow.FAVOURITE -> MenuRow(Icons.Rounded.FavoriteBorder, stringResource(R.string.fav_add)) { onRow(row) }
+        MediaMenuRow.UNFAVOURITE -> MenuRow(Icons.Rounded.Favorite, stringResource(R.string.fav_remove), iconTint = HiFi.Love) { onRow(row) }
+        MediaMenuRow.REMOVE_DOWNLOAD -> MenuRow(Icons.Rounded.Delete, stringResource(R.string.download_row_remove)) { onRow(row) }
+        MediaMenuRow.RENAME -> MenuRow(Icons.Rounded.Edit, stringResource(R.string.playlist_rename)) { onRow(row) }
+        MediaMenuRow.DELETE -> MenuRow(Icons.Rounded.Delete, stringResource(R.string.playlist_delete_row), danger = true) { onRow(row) }
     }
 }
 
@@ -441,7 +442,8 @@ private fun MenuRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 24.dp, vertical = if (note != null) 10.dp else 16.dp),
+            // 56 dp for a one-line label; a longer one wraps to a second line (§3.7)
+            .padding(horizontal = LocalMenuRowInset.current, vertical = if (note != null) 10.dp else 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(icon, contentDescription = null, tint = iconTint ?: if (danger) HiFi.Danger else Color.White.copy(alpha = 0.75f))

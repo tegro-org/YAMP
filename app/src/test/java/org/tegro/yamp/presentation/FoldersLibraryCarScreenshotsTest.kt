@@ -200,7 +200,7 @@ class FoldersLibraryCarScreenshotsTest {
     @Test
     fun folderMenu() {
         val target = MediaTarget(MediaRef(server, "folder", "12"), "Мельница & Хелависа - концерты", "Folder · 71 tracks", null, isArtist = false, account = account)
-        show { Column(Modifier.statusBarsPadding().padding(top = 300.dp)) { MediaMenuContent(target, mediaMenuRows(target, fitsActiveQueue = true)) {} } }
+        show { Column(Modifier.statusBarsPadding().padding(top = 300.dp)) { MediaMenuContent(org.tegro.yamp.presentation.hifi.rememberMenuSheetLayout(), target, mediaMenuRows(target, fitsActiveQueue = true), null) {} } }
         snap("folders_menu")
     }
 

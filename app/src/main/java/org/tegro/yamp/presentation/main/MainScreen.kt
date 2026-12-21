@@ -664,14 +664,14 @@ fun MainScreen(
                 qualityDetails?.let { details -> QualityDetailsDialog(details) { qualityDetails = null } }
                 trackMenu?.let { request ->
                     TrackMenuHost(
-                        request, viewModel, playlistsVm, catalogVm, likedIn(request.account), snackbar,
+                        request, viewModel, playlistsVm, catalogVm, likedIn(request.account), viewModel.markOf(allAccountTags, request.account.value), snackbar,
                         onDismiss = { trackMenu = null },
                         onLeavePlayer = { isPlayerExpanded = false }
                     )
                 }
                 mediaMenu?.let { target ->
                     org.tegro.yamp.presentation.media.MediaMenuHost(
-                        target, snackbar, mediaScope, onDismiss = { mediaMenu = null },
+                        target, snackbar, mediaScope, accountTag = viewModel.markOf(allAccountTags, target.account.value), onDismiss = { mediaMenu = null },
                         onOpenArtist = { ref, name, account -> catalogVm.openArtist(ref, name, account) }
                     )
                 }

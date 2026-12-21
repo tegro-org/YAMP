@@ -177,6 +177,7 @@ class HeartsByCapabilityScreensTest {
     fun theTrackMenusLikeRowIsThereWhenItsAccountCanLike() {
         show(says(setOf(jellyfin))) {
             TrackContextMenu(
+                accountTag = null,
                 track = jellyfinSong, inPlaylist = null, playlists = emptyList(), isLiked = false, startWithPlaylists = false,
                 canLike = org.tegro.yamp.presentation.main.components.LocalTrackHearts.current.canHeart(jellyfinSong, jellyfin),
                 onDismiss = {}, onPlayNext = {}, onToggleLike = {}, onAddTo = {}, onCreatePlaylist = {}, onRemoveFromPlaylist = {}
@@ -191,6 +192,7 @@ class HeartsByCapabilityScreensTest {
     fun aYandexTracksMenuKeepsItsLikedWording() {
         show(says(setOf(yandex))) {
             TrackContextMenu(
+                accountTag = null,
                 track = yandexSong, inPlaylist = null, playlists = emptyList(), isLiked = false, startWithPlaylists = false,
                 canLike = org.tegro.yamp.presentation.main.components.LocalTrackHearts.current.canHeart(yandexSong, yandex),
                 onDismiss = {}, onPlayNext = {}, onToggleLike = {}, onAddTo = {}, onCreatePlaylist = {}, onRemoveFromPlaylist = {}
@@ -205,6 +207,7 @@ class HeartsByCapabilityScreensTest {
     fun theTrackMenuHasNoLikeRowWithoutTheCapability() {
         show(says()) {
             TrackContextMenu(
+                accountTag = null,
                 track = yandexSong, inPlaylist = null, playlists = emptyList(), isLiked = false, startWithPlaylists = false,
                 canLike = org.tegro.yamp.presentation.main.components.LocalTrackHearts.current.canHeart(yandexSong, yandex),
                 onDismiss = {}, onPlayNext = {}, onToggleLike = {}, onAddTo = {}, onCreatePlaylist = {}, onRemoveFromPlaylist = {}

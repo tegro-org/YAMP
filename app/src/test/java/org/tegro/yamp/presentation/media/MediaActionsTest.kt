@@ -55,7 +55,7 @@ class MediaActionsTest {
     }
 
     @Test
-    fun `the album whose artist has a page opens it first, on the phone only`() {
+    fun `the album whose artist has a page lists it first, drawn as the header button`() {
         val artist = MediaRef(MediaRef.PROVIDER_YANDEX, "artist", "9")
         val target = yandexAlbum.copy(artistRef = artist, artistName = "Мельница")
         assertEquals(
@@ -96,13 +96,34 @@ class MediaActionsTest {
     }
 
     @Test
-    fun `a Yandex item with the capability has the row after Start radio`() {
+    fun `a Yandex item with the capability has the row before Start radio, all the Add rows together`() {
         assertEquals(
             listOf(
                 MediaMenuRow.PLAY_NOW, MediaMenuRow.PLAY_NEXT, MediaMenuRow.ADD_TO_END, MediaMenuRow.ADD_TO_QUEUE, MediaMenuRow.ADD_TO_PLAYLIST,
-                MediaMenuRow.START_RADIO, MediaMenuRow.FAVOURITE
+                MediaMenuRow.FAVOURITE, MediaMenuRow.START_RADIO
             ),
             mediaMenuRows(yandexAlbum, fitsActiveQueue = true, favourite = false)
+        )
+        // The whole order of an album, the artist button first (it is not a row), Download after Start radio
+        val artist = MediaRef(MediaRef.PROVIDER_YANDEX, "artist", "9")
+        assertEquals(
+            listOf(
+                MediaMenuRow.OPEN_ARTIST, MediaMenuRow.PLAY_NOW, MediaMenuRow.PLAY_NEXT, MediaMenuRow.ADD_TO_END, MediaMenuRow.ADD_TO_QUEUE,
+                MediaMenuRow.ADD_TO_PLAYLIST, MediaMenuRow.UNFAVOURITE, MediaMenuRow.START_RADIO, MediaMenuRow.DOWNLOAD
+            ),
+            mediaMenuRows(yandexAlbum.copy(artistRef = artist, artistName = "A"), fitsActiveQueue = true, download = ItemDownloadMenu(start = true), favourite = true)
+        )
+    }
+
+    @Test
+    fun `Pin is the last row of a folder, after Download`() {
+        val folder = jellyfinAlbum.copy(ref = MediaRef("jellyfin@srv", MediaTarget.KIND_FOLDER, "f1"))
+        assertEquals(
+            listOf(
+                MediaMenuRow.PLAY_NOW, MediaMenuRow.SHUFFLE, MediaMenuRow.PLAY_NEXT, MediaMenuRow.ADD_TO_END, MediaMenuRow.ADD_TO_QUEUE,
+                MediaMenuRow.ADD_TO_PLAYLIST, MediaMenuRow.DOWNLOAD, MediaMenuRow.PIN
+            ),
+            mediaMenuRows(folder, fitsActiveQueue = true, download = ItemDownloadMenu(start = true))
         )
     }
 

@@ -81,6 +81,7 @@ class StepBackNavigationInstrumentedTest {
         compose.setContent {
             YandexMusicTheme {
                 TrackContextMenu(
+                    accountTag = null,
                     track = track.toTrack(), inPlaylist = null,
                     playlists = listOf(UserPlaylistDto(kind = JsonPrimitive(1003), title = "В дорогу", trackCount = 4, revision = 1)).mapNotNull { it.toPlaylist() },
                     isLiked = false, startWithPlaylists = false, canLike = true,

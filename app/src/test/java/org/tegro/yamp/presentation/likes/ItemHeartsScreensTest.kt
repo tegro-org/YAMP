@@ -174,7 +174,7 @@ class ItemHeartsScreensTest {
         val target = MediaTarget(albumRef, "Record", "Album", null, isArtist = false, account = jellyfin)
         val tapped = mutableListOf<MediaMenuRow>()
         compose.setContent {
-            MediaMenuContent(target, mediaMenuRows(target, fitsActiveQueue = true, favourite = true)) { tapped += it }
+            MediaMenuContent(org.tegro.yamp.presentation.hifi.rememberMenuSheetLayout(), target, mediaMenuRows(target, fitsActiveQueue = true, favourite = true), null) { tapped += it }
         }
         compose.onNodeWithText(remove).performClick()
         assertEquals(listOf(MediaMenuRow.UNFAVOURITE), tapped)

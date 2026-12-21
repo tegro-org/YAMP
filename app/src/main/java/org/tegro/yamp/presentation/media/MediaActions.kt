@@ -140,7 +140,8 @@ fun itemDownloadMenu(
 /**
  * The rows for [target]: "Play next" and "Add to end" only when the active queue can take its tracks (D84) — else
  * "Add to queue…" offers its own account's queues; "Add to playlist…" its own account's playlists; "Start radio" only for Yandex (`album:` / `artist:` stations,
- * Jellyfin's Instant Mix is Phase 6). An album whose artist has a page gets "Open artist" first.
+ * Jellyfin's Instant Mix is Phase 6). One order, all «Add…» rows together (§3.7). An album whose artist has a page gets OPEN_ARTIST first:
+ * the header's artist button, not a row.
  */
 fun mediaMenuRows(
     target: MediaTarget,
@@ -177,9 +178,10 @@ fun mediaMenuRows(
         if (PlaylistOp.DELETE in target.playlistOps) add(MediaMenuRow.DELETE)
         return@buildList
     }
+    // OPEN_ARTIST is drawn as the header's artist button, not as a row (§3.7); it stays first in the list
     if (!target.isArtist && target.artistRef != null) add(MediaMenuRow.OPEN_ARTIST)
     add(MediaMenuRow.PLAY_NOW)
-    // A folder (canvas `pf-menu`): the album menu's rows plus Shuffle, and Pin / Unpin last
+    // A folder (canvas `pf-menu`): the album menu's rows plus Shuffle
     if (target.isFolder) add(MediaMenuRow.SHUFFLE)
     if (fitsActiveQueue) {
         add(MediaMenuRow.PLAY_NEXT)
@@ -188,10 +190,11 @@ fun mediaMenuRows(
     add(MediaMenuRow.ADD_TO_QUEUE)
     // The account's own playlists, whichever provider (D84, 5a-4): shown when its capability can add
     if (canAddToPlaylist) add(MediaMenuRow.ADD_TO_PLAYLIST)
-    if (target.provider == Provider.YANDEX) add(MediaMenuRow.START_RADIO)
-    if (target.isFolder) add(if (target.pinned) MediaMenuRow.UNPIN else MediaMenuRow.PIN)
     favouriteRow()
+    if (target.provider == Provider.YANDEX) add(MediaMenuRow.START_RADIO)
     downloadRows()
+    // Pin / Unpin last
+    if (target.isFolder) add(if (target.pinned) MediaMenuRow.UNPIN else MediaMenuRow.PIN)
 }
 
 /**

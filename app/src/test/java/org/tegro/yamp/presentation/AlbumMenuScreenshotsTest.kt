@@ -91,7 +91,7 @@ class AlbumMenuScreenshotsTest {
             Box(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                     .background(HiFiDialogDefaults.Container).padding(top = 20.dp)
-            ) { MediaMenuContent(target, mediaMenuRows(target, fits)) {} }
+            ) { MediaMenuContent(org.tegro.yamp.presentation.hifi.rememberMenuSheetLayout(), target, mediaMenuRows(target, fits), null) {} }
         }
     }
 
@@ -176,7 +176,7 @@ class AlbumMenuScreenshotsTest {
                 Box(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                         .background(HiFiDialogDefaults.Container).padding(top = 20.dp)
-                ) { org.tegro.yamp.presentation.media.MediaPlaylistPickerContent("Дикие травы", lists, {}, {}) }
+                ) { org.tegro.yamp.presentation.media.MediaPlaylistPickerContent(org.tegro.yamp.presentation.hifi.rememberMenuSheetLayout(), "Дикие травы", null, lists, {}, {}) }
             }
         }
         snap("media_add_to_playlist")

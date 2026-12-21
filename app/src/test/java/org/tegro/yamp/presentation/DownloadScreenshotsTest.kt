@@ -95,7 +95,7 @@ class DownloadScreenshotsTest {
             Box(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                     .background(HiFiDialogDefaults.Container).padding(top = 20.dp)
-            ) { MediaMenuContent(target, mediaMenuRows(target, true, download = download), download) {} }
+            ) { MediaMenuContent(org.tegro.yamp.presentation.hifi.rememberMenuSheetLayout(), target, mediaMenuRows(target, true, download = download), null, download) {} }
         }
     }
 

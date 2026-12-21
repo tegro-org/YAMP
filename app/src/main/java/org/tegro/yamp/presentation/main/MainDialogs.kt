@@ -48,6 +48,8 @@ internal fun TrackMenuHost(
     catalogVm: CatalogViewModel,
     /** The liked ids of the request's account. */
     likedTrackIds: Set<String>,
+    /** The request's account as a label with two or more accounts, null with one (D58): the menu says whose actions these are. */
+    accountTag: org.tegro.yamp.presentation.account.AccountTag?,
     snackbar: SnackbarHostState,
     onDismiss: () -> Unit,
     onLeavePlayer: () -> Unit
@@ -90,6 +92,7 @@ internal fun TrackMenuHost(
         onAddTo = { playlistsVm.addTracks(it, listOf(track), account) },
         onCreatePlaylist = { playlistsVm.createWith(it, listOf(track), account) },
         canLike = org.tegro.yamp.presentation.main.components.LocalTrackHearts.current.canHeart(track, account),
+        accountTag = accountTag,
         canAddToPlaylist = playlistsVm.canAddToPlaylist(track, account),
         canCreatePlaylist = playlistsVm.canCreatePlaylist(org.tegro.yamp.domain.queue.MediaRef.parse(track.ref.value), account),
         canRemoveFromPlaylist = request.playlist?.let { org.tegro.yamp.domain.provider.PlaylistOp.REMOVE in playlistsVm.supportsOf(account, it.ref) } ?: false,

@@ -249,7 +249,7 @@ class FavouriteHeartsScreenshotsTest {
             Box(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                     .background(HiFiDialogDefaults.Container).padding(top = 20.dp)
-            ) { MediaMenuContent(target, mediaMenuRows(target, fitsActiveQueue = true, favourite = favourite)) {} }
+            ) { MediaMenuContent(org.tegro.yamp.presentation.hifi.rememberMenuSheetLayout(), target, mediaMenuRows(target, fitsActiveQueue = true, favourite = favourite), null) {} }
         }
     }
 

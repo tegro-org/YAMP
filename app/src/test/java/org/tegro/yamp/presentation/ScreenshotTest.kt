@@ -312,6 +312,7 @@ class ScreenshotTest {
     /** 5a-6, boards `p5-dl-menu-track`, `p5-dl-track-song`, `p5-dl-track-held`, `p5-dl-track-held-likes`: the track menu's download rows. */
     private fun trackMenuWith(download: org.tegro.yamp.presentation.main.components.TrackDownloadMenu, liked: Boolean = false) = show {
         TrackContextMenu(
+            accountTag = null,
             canLike = true,
             track = shown[0], inPlaylist = null, playlists = playlists, isLiked = liked,
             startWithPlaylists = false, onDismiss = {}, onPlayNext = {}, onToggleLike = {}, onAddTo = {},
@@ -341,6 +342,7 @@ class ScreenshotTest {
     fun trackMenu() {
         show {
             TrackContextMenu(
+                accountTag = null,
                 canLike = true,
                 track = shown[0], inPlaylist = playlists[0], playlists = playlists, isLiked = false,
                 startWithPlaylists = false, onDismiss = {}, onPlayNext = {}, onToggleLike = {}, onAddTo = {},
@@ -354,6 +356,7 @@ class ScreenshotTest {
     fun playlistPicker() {
         show {
             TrackContextMenu(
+                accountTag = null,
                 canLike = true,
                 track = shown[0], inPlaylist = null, playlists = playlists, isLiked = true,
                 startWithPlaylists = true, onDismiss = {}, onPlayNext = {}, onToggleLike = {}, onAddTo = {},
@@ -1324,7 +1327,7 @@ class ScreenshotTest {
     private fun playlistRowMenu(name: String, ops: Set<org.tegro.yamp.domain.provider.PlaylistOp>) {
         val target = plTarget(ops)
         show {
-            org.tegro.yamp.presentation.media.MediaMenuSheet(target, org.tegro.yamp.presentation.media.mediaMenuRows(target, fitsActiveQueue = true), {}, {})
+            org.tegro.yamp.presentation.media.MediaMenuSheet(target, org.tegro.yamp.presentation.media.mediaMenuRows(target, fitsActiveQueue = true), null, {}, {})
         }
         snapScreen(name)
     }
@@ -1399,6 +1402,7 @@ class ScreenshotTest {
     fun playlistPickerEmpty() {
         show {
             TrackContextMenu(
+                accountTag = null,
                 canLike = true,
                 track = shown[0], inPlaylist = null, playlists = emptyList(), isLiked = true,
                 startWithPlaylists = true, onDismiss = {}, onPlayNext = {}, onToggleLike = {}, onAddTo = {},
