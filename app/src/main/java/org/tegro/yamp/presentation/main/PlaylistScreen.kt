@@ -40,7 +40,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -64,11 +63,9 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Downloading
 import androidx.compose.material.icons.rounded.HourglassEmpty
-import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.DropdownMenu
@@ -108,7 +105,7 @@ import org.tegro.yamp.presentation.main.components.TrackItem
 import org.tegro.yamp.utils.russianQuantityString
 
 @Composable
-internal fun PlaylistCover(playlist: Playlist, modifier: Modifier) {
+internal fun PlaylistCover(playlist: Playlist, modifier: Modifier, owner: org.tegro.yamp.domain.account.AccountId) {
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
@@ -122,7 +119,7 @@ internal fun PlaylistCover(playlist: Playlist, modifier: Modifier) {
             modifier = Modifier.size(36.dp)
         )
         AsyncImage(
-            model = ImageRequest.Builder(LocalContext.current).cover(playlist.coverUri, CoverSize.Medium).build(),
+            model = ImageRequest.Builder(LocalContext.current).cover(playlist.coverUri, CoverSize.Medium, owner).build(),
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize()
@@ -141,14 +138,13 @@ fun PlaylistScreen(
     contentBottom: androidx.compose.ui.unit.Dp,
     onBack: () -> Unit,
     onPlay: (shuffle: Boolean) -> Unit,
-    onTrackClick: (String) -> Unit,
+    onTrackClick: (Int) -> Unit,
     onToggleLike: (org.tegro.yamp.domain.media.Track) -> Unit,
     onRetry: () -> Unit,
     onRename: (String) -> Unit,
     onDelete: () -> Unit,
     onReorder: (shownOrder: List<String>, newOrder: List<String>) -> Unit = { _, _ -> },
     onSetPublic: (Boolean) -> Unit = {},
-    onAddToEnd: (List<org.tegro.yamp.domain.media.Track>) -> Unit = {},
     /** The account the playlist plays under, named in the header. */
     accountName: String? = null,
     /** What the playlist's account supports (its `PlaylistEdit.supports`): the ⋮ menu offers only that. */
@@ -165,13 +161,13 @@ fun PlaylistScreen(
 ) {
     val playlist = opened.playlist
     // Track order being edited (null — normal view); saved as one change with "Done"
-    var editedOrder by remember(opened.tracks) { mutableStateOf<List<org.tegro.yamp.domain.media.Track>?>(null) }
+    var editedOrder by remember(opened.account, playlist.ref, opened.tracks) { mutableStateOf<List<Int>?>(null) }
     // Back leaves the playlist (the page shrinks under the gesture); while reordering it only cancels that
     val back = rememberPredictiveBack(enabled = true, onBack = onBack)
     BackHandler(enabled = editedOrder != null) { editedOrder = null }
-    var showMenu by remember { mutableStateOf(false) }
-    var renaming by remember { mutableStateOf(false) }
-    var deleting by remember { mutableStateOf(false) }
+    var showMenu by remember(opened.account, playlist.ref) { mutableStateOf(false) }
+    var renaming by remember(opened.account, playlist.ref) { mutableStateOf(false) }
+    var deleting by remember(opened.account, playlist.ref) { mutableStateOf(false) }
     if (renaming) {
         PlaylistNameDialog(
             title = stringResource(R.string.playlist_rename),
@@ -204,7 +200,7 @@ fun PlaylistScreen(
                     modifier = Modifier
                         .clip(RoundedCornerShape(12.dp))
                         .clickable {
-                            onReorder(opened.tracks.map { it.id }, order.map { it.id })
+                            onReorder(opened.tracks.map { it.id }, order.map { opened.tracks[it].id })
                             editedOrder = null
                         }
                         .padding(horizontal = 12.dp, vertical = 8.dp)
@@ -232,21 +228,7 @@ fun PlaylistScreen(
                 DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
         org.tegro.yamp.presentation.hifi.AppScale(appDensity) {
                     if (opened.tracks.isNotEmpty()) {
-                        val queueSwitcher = org.tegro.yamp.presentation.queues.LocalQueueSwitcher.current
-                        val account = org.tegro.yamp.presentation.main.components.LocalTrackAccount.current?.value
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.track_menu_add_to_end)) },
-                            leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, contentDescription = null) },
-                            onClick = { showMenu = false; onAddToEnd(opened.tracks) }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.track_menu_add_to_queue)) },
-                            leadingIcon = { Icon(Icons.Rounded.Layers, contentDescription = null) },
-                            onClick = {
-                                showMenu = false
-                                queueSwitcher?.open(org.tegro.yamp.presentation.queues.QueueSwitcherRequest.AddTo(opened.tracks, playlist.title, account))
-                            }
-                        )
+                        org.tegro.yamp.presentation.queues.QueueMenuItems(opened.tracks, playlist.title, opened.account) { showMenu = false }
                     }
                     favourite?.let { fav ->
                         DropdownMenuItem(
@@ -296,7 +278,7 @@ fun PlaylistScreen(
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.playlist_reorder)) },
                             leadingIcon = { Icon(Icons.Default.SwapVert, contentDescription = null) },
-                            onClick = { showMenu = false; editedOrder = opened.tracks }
+                            onClick = { showMenu = false; editedOrder = opened.tracks.indices.toList() }
                         )
                     }
                     if (PlaylistOp.SET_PUBLIC in ops) DropdownMenuItem(
@@ -358,7 +340,7 @@ fun PlaylistScreen(
                 )
                 Spacer(Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    PlaylistCover(playlist, Modifier.size(88.dp))
+                    PlaylistCover(playlist, Modifier.size(88.dp), opened.account)
                     Spacer(Modifier.width(16.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
@@ -392,7 +374,7 @@ fun PlaylistScreen(
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                PlaylistCover(playlist, Modifier.size(112.dp))
+                PlaylistCover(playlist, Modifier.size(112.dp), opened.account)
                 Spacer(modifier = Modifier.width(16.dp))
                 Column {
                     Text(
@@ -424,10 +406,12 @@ fun PlaylistScreen(
         // The menu of a track listed here also offers "remove from playlist"
         CompositionLocalProvider(LocalTrackMenuPlaylist provides playlist) {
             val order = editedOrder
-            val appearance = rememberAppearance(playlist.ref.value)
+            val pageKey = "${opened.account.value}|${playlist.ref.value}"
+            val appearance = rememberAppearance(pageKey)
             when {
                 order != null -> ReorderList(
-                    tracks = order,
+                    tracks = opened.tracks,
+                    order = order,
                     contentBottom = contentBottom,
                     onMove = { from, to -> editedOrder = order.toMutableList().apply { add(to, removeAt(from)) } }
                 )
@@ -451,9 +435,9 @@ fun PlaylistScreen(
                         .padding(horizontal = 12.dp)
                 ) {
                     if (trackColumns > 1) {
-                        items(opened.tracks.chunked(trackColumns), key = { row -> row.joinToString("|") { it.id } }, contentType = { "track_row" }) { rowItems ->
+                        itemsIndexed(opened.tracks.chunked(trackColumns), key = { i, row -> "$pageKey|$i|${row.first().ref.value}" }, contentType = { _, _ -> "track_row" }) { rowIndex, rowItems ->
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                                rowItems.forEach { track ->
+                                rowItems.forEachIndexed { column, track ->
                                     Box(Modifier.weight(1f)) {
                                         TrackItem(
                                             track = track,
@@ -461,7 +445,7 @@ fun PlaylistScreen(
                                             isLiked = likedTrackIds.contains(track.id),
                                             isDownloaded = downloadedTrackIds.contains(track.id),
                                             onToggleLike = { onToggleLike(track) },
-                                            onClick = { onTrackClick(track.id) },
+                                            onClick = { onTrackClick(rowIndex * trackColumns + column) },
                                             showLike = showLike
                                         )
                                     }
@@ -470,7 +454,7 @@ fun PlaylistScreen(
                             }
                         }
                     } else {
-                        itemsIndexed(opened.tracks, key = { _, t -> t.id }, contentType = { _, _ -> "track" }) { index, track ->
+                        itemsIndexed(opened.tracks, key = { i, t -> "$pageKey|$i|${t.ref.value}" }, contentType = { _, _ -> "track" }) { index, track ->
                             Box(Modifier.appearOnce(appearance, track.id, index)) {
                                 TrackItem(
                                     track = track,
@@ -478,7 +462,7 @@ fun PlaylistScreen(
                                     isLiked = likedTrackIds.contains(track.id),
                                     isDownloaded = downloadedTrackIds.contains(track.id),
                                     onToggleLike = { onToggleLike(track) },
-                                    onClick = { onTrackClick(track.id) },
+                                    onClick = { onTrackClick(index) },
                                     showLike = showLike
                                 )
                             }
@@ -507,11 +491,12 @@ private fun trackCountLabel(n: Int): String? =
 @Composable
 private fun ReorderList(
     tracks: List<org.tegro.yamp.domain.media.Track>,
+    order: List<Int>,
     contentBottom: androidx.compose.ui.unit.Dp,
     onMove: (from: Int, to: Int) -> Unit
 ) {
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    var draggedId by remember { mutableStateOf<String?>(null) }
+    var draggedSlot by remember { mutableStateOf<Int?>(null) }
     var dragOffset by remember { mutableFloatStateOf(0f) }
     // The drag handler outlives recompositions: it must move within the current order, not the first one
     val currentOnMove by androidx.compose.runtime.rememberUpdatedState(onMove)
@@ -525,8 +510,9 @@ private fun ReorderList(
             .navigationBarsPadding()
             .padding(horizontal = 12.dp)
     ) {
-        itemsIndexed(tracks, key = { _, track -> track.id }) { index, track ->
-            val dragged = track.id == draggedId
+        itemsIndexed(order, key = { _, slot -> slot }) { index, slot ->
+            val track = tracks[slot]
+            val dragged = slot == draggedSlot
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -560,16 +546,16 @@ private fun ReorderList(
                     modifier = Modifier
                         .size(48.dp)
                         .padding(12.dp)
-                        .pointerInput(track.id) {
+                        .pointerInput(slot) {
                             detectDragGestures(
-                                onDragStart = { draggedId = track.id; dragOffset = 0f },
-                                onDragEnd = { draggedId = null; dragOffset = 0f },
-                                onDragCancel = { draggedId = null; dragOffset = 0f }
+                                onDragStart = { draggedSlot = slot; dragOffset = 0f },
+                                onDragEnd = { draggedSlot = null; dragOffset = 0f },
+                                onDragCancel = { draggedSlot = null; dragOffset = 0f }
                             ) { change, amount ->
                                 change.consume()
                                 dragOffset += amount.y
                                 val items = listState.layoutInfo.visibleItemsInfo
-                                val current = items.firstOrNull { it.key == track.id } ?: return@detectDragGestures
+                                val current = items.firstOrNull { it.key == slot } ?: return@detectDragGestures
                                 val center = current.offset + current.size / 2 + dragOffset
                                 val target = items.firstOrNull {
                                     it.index != current.index && center.toInt() in it.offset until it.offset + it.size

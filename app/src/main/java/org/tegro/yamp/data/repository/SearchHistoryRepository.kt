@@ -1,17 +1,14 @@
 package org.tegro.yamp.data.repository
 
 import android.content.Context
-import org.tegro.yamp.domain.account.accountId
+import org.tegro.yamp.domain.account.AccountId
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
-import org.tegro.yamp.domain.repository.AuthRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -21,27 +18,25 @@ private val Context.searchHistoryStore: DataStore<Preferences> by preferencesDat
 /** The last searches of each account, newest first; kept on the device only. */
 @Singleton
 class SearchHistoryRepository @Inject constructor(
-    @param:ApplicationContext private val context: Context,
-    private val authRepository: AuthRepository
+    @param:ApplicationContext private val context: Context
 ) {
     private fun key(folder: String?) = stringPreferencesKey("history_" + (folder ?: "default"))
 
-    @OptIn(ExperimentalCoroutinesApi::class)
-    val history: Flow<List<String>> = authRepository.activeAccount.flatMapLatest { account ->
-        context.searchHistoryStore.data.map { prefs -> decode(prefs[key(account?.accountId()?.value)]) }
-    }
+    /** Null is the device's existing history bucket when Search has no Yandex catalogue. */
+    fun history(account: AccountId?): Flow<List<String>> =
+        context.searchHistoryStore.data.map { prefs -> decode(prefs[key(account?.value)]) }
 
-    suspend fun add(query: String) {
+    suspend fun add(account: AccountId?, query: String) {
         val text = query.trim().takeIf { it.length > 1 } ?: return
-        update { list -> (listOf(text) + list.filterNot { it.equals(text, ignoreCase = true) }).take(MAX) }
+        update(account) { list -> (listOf(text) + list.filterNot { it.equals(text, ignoreCase = true) }).take(MAX) }
     }
 
-    suspend fun remove(query: String) = update { list -> list - query }
+    suspend fun remove(account: AccountId?, query: String) = update(account) { list -> list - query }
 
-    suspend fun clear() = update { emptyList() }
+    suspend fun clear(account: AccountId?) = update(account) { emptyList() }
 
-    private suspend fun update(change: (List<String>) -> List<String>) {
-        val k = key(authRepository.getActiveAccount()?.accountId()?.value)
+    private suspend fun update(account: AccountId?, change: (List<String>) -> List<String>) {
+        val k = key(account?.value)
         context.searchHistoryStore.edit { prefs -> prefs[k] = encode(change(decode(prefs[k]))) }
     }
 

@@ -11,8 +11,7 @@ import org.tegro.yamp.domain.account.accountId
 import org.tegro.yamp.domain.model.UserAccount
 import org.tegro.yamp.domain.repository.AuthRepository
 import org.tegro.yamp.presentation.main.failureReason
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.flowOf
+import org.tegro.yamp.data.player.fakes.FakeAuthRepository as FakeAuth
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
@@ -85,18 +84,23 @@ class PlaylistOpeningTest {
     fun anAccountWithAProvisionalIdOpensItsPlaylistsAndLearnsItsRealId() = runBlocking {
         val auth = FakeAuth(UserAccount(uid = "temp_1793921349367", login = "provisional", token = "token"))
 
-        val tracks = repositoryFor(auth).tracks(cachedPlaylist)
+        val provisional = auth.getAllAccounts().single().accountId()
+        val library = LibraryRepository(FixedYandexClients(api), auth, cache)
+        assertEquals(REAL_UID, library.resolveUid(provisional.value))
+        val named = auth.getAllAccounts().single().accountId()
+        val tracks = repositoryFor(auth).tracks(cachedPlaylist, named)
 
         assertEquals(listOf("111"), tracks.map { it.idString })
-        assertEquals(REAL_UID, auth.getActiveAccount()?.uid)
+        assertEquals(REAL_UID, named.id)
+        assertTrue(repositoryFor(auth).tracks(cachedPlaylist, provisional).isEmpty())
         assertTrue("the provisional id is what the server refuses", requested.none { it.startsWith("/users/temp_") })
     }
 
     @Test
     fun aRealIdIsNotAskedFor() = runBlocking {
         val auth = FakeAuth(UserAccount(uid = REAL_UID, login = "real", token = "token"))
-
-        repositoryFor(auth).tracks(cachedPlaylist)
+        cache.clearUserCache(auth.getAllAccounts().single().accountId().value)
+        repositoryFor(auth).tracks(cachedPlaylist, auth.getAllAccounts().single().accountId())
 
         assertFalse(requested.contains("/account/status"))
         assertEquals(listOf("/users/$REAL_UID/playlists/1003"), requested)
@@ -106,7 +110,7 @@ class PlaylistOpeningTest {
     fun theOwnerFromTheListGoesFirst() = runBlocking {
         val auth = FakeAuth(UserAccount(uid = "temp_1", login = "owner_first", token = "token"))
 
-        repositoryFor(auth).tracks(cachedPlaylist.copy(uid = JsonPrimitive(REAL_UID.toLong())))
+        repositoryFor(auth).tracks(cachedPlaylist.copy(uid = JsonPrimitive(REAL_UID.toLong())), auth.getAllAccounts().single().accountId())
 
         assertEquals(listOf("/users/$REAL_UID/playlists/1003"), requested)
     }
@@ -122,10 +126,11 @@ class PlaylistOpeningTest {
     fun aFailedServerShowsTheCopySavedLast() = runBlocking {
         val auth = FakeAuth(UserAccount(uid = REAL_UID, login = "saved_copy", token = "token"))
         val saved = listOf(TrackDetailsDto(id = JsonPrimitive("777"), title = "Старая версия"))
-        cache.savePlaylistTracks(auth.getActiveAccount()!!.accountId().value, "1003", 5, saved)
+        val owner = auth.getAllAccounts().single().accountId()
+        cache.savePlaylistTracks(owner.value, "1003", 5, saved)
         serverDown = true
 
-        val tracks = repositoryFor(auth).tracks(cachedPlaylist)
+        val tracks = repositoryFor(auth).tracks(cachedPlaylist, owner)
 
         assertEquals(listOf("777"), tracks.map { it.idString })
     }
@@ -136,7 +141,7 @@ class PlaylistOpeningTest {
         serverDown = true
 
         try {
-            repositoryFor(auth).tracks(cachedPlaylist)
+            repositoryFor(auth).tracks(cachedPlaylist, auth.getAllAccounts().single().accountId())
             fail("nothing saved, so the failure must come through")
         } catch (e: Exception) {
             assertEquals("HTTP 503 unavailable", failureReason(e))
@@ -149,26 +154,6 @@ class PlaylistOpeningTest {
         assertEquals("NO_DNS", failureReason(java.net.UnknownHostException()))
         assertEquals("NETWORK", failureReason(java.io.IOException()))
         assertEquals("BAD_RESPONSE", failureReason(kotlinx.serialization.SerializationException()))
-    }
-
-    private class FakeAuth(account: UserAccount) : AuthRepository {
-        override val activeAccount = MutableStateFlow<UserAccount?>(account)
-        override val allAccounts = MutableStateFlow(listOf(account))
-        override val defaultAccountUid = MutableStateFlow<String?>(null)
-        override fun getActiveAccount() = activeAccount.value
-        override fun getAllAccounts() = allAccounts.value
-        override fun getToken() = activeAccount.value?.token
-        override fun isAuthorized() = flowOf(true)
-        override fun getDefaultAccountUid(): String? = null
-        override fun saveToken(token: String) = Unit
-        override fun clearToken() = Unit
-        override fun saveOrUpdateAccount(account: UserAccount) {
-            activeAccount.value = account
-        }
-        override fun switchAccount(uid: String) = false
-        override fun removeAccount(uid: String): UserAccount? = null
-        override fun clearAllAccounts() = Unit
-        override fun setDefaultAccountUid(uid: String?) = Unit
     }
 
     private companion object {

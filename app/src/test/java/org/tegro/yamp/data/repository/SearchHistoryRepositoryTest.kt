@@ -1,12 +1,17 @@
 package org.tegro.yamp.data.repository
 
 import android.app.Application
+import android.content.Context
 import androidx.test.core.app.ApplicationProvider
-import org.tegro.yamp.domain.model.UserAccount
-import org.tegro.yamp.domain.repository.AuthRepository
-import kotlinx.coroutines.flow.MutableStateFlow
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.cancel
+import org.tegro.yamp.domain.account.AccountId
+import org.tegro.yamp.data.account.AccountOrderStore
+import org.tegro.yamp.data.account.SignedInAccounts
+import org.tegro.yamp.data.likes.TwoAccountsFixture
+import org.tegro.yamp.data.provider.ProviderComposition
+import org.tegro.yamp.presentation.main.SearchViewModel
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -18,53 +23,67 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], application = Application::class)
 class SearchHistoryRepositoryTest {
 
-    private val anna = UserAccount(uid = "1", login = "anna", token = "t")
-    private val boris = UserAccount(uid = "2", login = "boris", token = "t")
-    private val auth = FakeAuth(anna)
-    private val repository = SearchHistoryRepository(ApplicationProvider.getApplicationContext(), auth)
+    private val anna = AccountId.yandex("1")
+    private val boris = AccountId.yandex("2")
+    private val repository = SearchHistoryRepository(ApplicationProvider.getApplicationContext())
 
     @Test
     fun newestFirstWithoutRepeatsAndAtMostTen() = runBlocking {
-        repository.clear()
-        for (q in listOf("кино", "ария", "  Кино ", "a")) repository.add(q) // "a" is too short to be a search
-        assertEquals(listOf("Кино", "ария"), repository.history.first())
+        repository.clear(anna)
+        for (q in listOf("кино", "ария", "  Кино ", "a")) repository.add(anna, q) // "a" is too short to be a search
+        assertEquals(listOf("Кино", "ария"), repository.history(anna).first())
 
-        repeat(12) { repository.add("запрос $it") }
-        val list = repository.history.first()
+        repeat(12) { repository.add(anna, "запрос $it") }
+        val list = repository.history(anna).first()
         assertEquals(10, list.size)
         assertEquals("запрос 11", list.first())
 
-        repository.remove("запрос 11")
-        assertEquals("запрос 10", repository.history.first().first())
+        repository.remove(anna, "запрос 11")
+        assertEquals("запрос 10", repository.history(anna).first().first())
     }
 
     @Test
-    fun everyAccountHasItsOwnHistory() = runBlocking {
-        repository.clear()
-        repository.add("кино")
-        auth.activeAccount.value = boris
-        repository.clear()
-        repository.add("ария")
-        assertEquals(listOf("ария"), repository.history.first())
-        auth.activeAccount.value = anna
-        assertEquals(listOf("кино"), repository.history.first())
+    fun submittingAfterReorderSavesToTheCapturedCatalogueButTheNextQueryUsesTheNewOrder() {
+        val sample = TwoAccountsFixture("search_scope")
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val order = AccountOrderStore { context.getSharedPreferences("search_scope_order", Context.MODE_PRIVATE) }
+        val directory = SignedInAccounts(sample.auth, sample.jellyfin, order)
+        directory.move(sample.idA.value, 0)
+        runBlocking {
+            repository.clear(sample.idA)
+            repository.clear(sample.idB)
+        }
+        val vm = SearchViewModel(ProviderComposition(sample.registry, directory), repository, sample.library)
+        try {
+            vm.onQueryChange("Night")
+            directory.move(sample.idB.value, 0)
+            vm.rememberQuery()
+            vm.onQueryChange("Day")
+            vm.rememberQuery()
+            vm.onQueryChange("")
+            sample.await("second account's recent queries") {
+                vm.history.value.account == sample.idB && vm.history.value.queries == listOf("Day")
+            }
+            directory.move(sample.idA.value, 0)
+            sample.await("first account's recent queries") {
+                vm.history.value.account == sample.idA && vm.history.value.queries == listOf("Night")
+            }
+        } finally {
+            vm.viewModelScope.cancel()
+        }
     }
 
-    private class FakeAuth(account: UserAccount) : AuthRepository {
-        override val activeAccount = MutableStateFlow<UserAccount?>(account)
-        override val allAccounts = MutableStateFlow(listOf(account))
-        override val defaultAccountUid = MutableStateFlow<String?>(null)
-        override fun getActiveAccount() = activeAccount.value
-        override fun getAllAccounts() = allAccounts.value
-        override fun getToken() = activeAccount.value?.token
-        override fun isAuthorized() = flowOf(true)
-        override fun getDefaultAccountUid(): String? = null
-        override fun saveToken(token: String) = Unit
-        override fun clearToken() = Unit
-        override fun saveOrUpdateAccount(account: UserAccount) = Unit
-        override fun switchAccount(uid: String) = false
-        override fun removeAccount(uid: String): UserAccount? = null
-        override fun clearAllAccounts() = Unit
-        override fun setDefaultAccountUid(uid: String?) = Unit
+    @Test
+    fun removingAndClearingDoNotCrossAccountsOrTheDeviceBucket() = runBlocking {
+        for (owner in listOf(anna, boris, null)) {
+            repository.clear(owner)
+            repository.add(owner, "кино")
+        }
+        repository.add(anna, "ария")
+        repository.remove(anna, "кино")
+        repository.clear(boris)
+        assertEquals(listOf("ария"), repository.history(anna).first())
+        assertEquals(emptyList<String>(), repository.history(boris).first())
+        assertEquals(listOf("кино"), repository.history(null).first())
     }
 }

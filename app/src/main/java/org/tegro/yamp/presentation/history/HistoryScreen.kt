@@ -1,6 +1,6 @@
 package org.tegro.yamp.presentation.history
 
-import org.tegro.yamp.domain.queue.service
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +35,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -68,19 +70,17 @@ fun HistoryScreen(
     state: HistoryUiState,
     currentTrackId: String?,
     isPlaying: Boolean,
-    /** The context account's liked ids: for a row without an account of its own. */
-    likedTrackIds: Set<String>,
-    downloadedTrackIds: Set<String>,
+    playingAccount: AccountId?,
     contentBottom: Dp,
     onBack: () -> Unit,
     onOpened: () -> Unit,
     onSelectFilter: (Long?) -> Unit,
-    onTrackClick: (Track, AccountId?) -> Unit,
-    onToggleLike: (Track, AccountId?) -> Unit,
+    onTrackClick: (Track, AccountId) -> Unit,
+    onToggleLike: (Track, AccountId) -> Unit,
     onClear: () -> Unit,
     modifier: Modifier = Modifier,
     /** Each account's liked ids by key: a row's heart is its account's (5a-5). */
-    likedIdsByAccount: Map<String, Set<String>> = emptyMap()
+    likedIdsByAccount: Map<String, Set<String>>
 ) {
     LaunchedEffect(Unit) { onOpened() }
     val isLandscape = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
@@ -115,7 +115,9 @@ fun HistoryScreen(
                         text = filterLabel(filter),
                         selected = filter.queueId == state.selectedQueueId,
                         onClick = { onSelectFilter(filter.queueId) },
-                        leading = filter.account?.let { tag -> { org.tegro.yamp.presentation.account.AccountMark(tag, 18.dp) } }
+                        leading = filter.account?.let { tag ->
+                            { org.tegro.yamp.presentation.account.AccountMark(tag, 18.dp, Modifier.semantics { contentDescription = tag.name }) }
+                        }
                     )
                 }
             }
@@ -130,10 +132,16 @@ fun HistoryScreen(
                     HiFiSectionHeader(dayLabel(section.day), Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 6.dp))
                 }
                 rows(section, isLandscape) { row ->
-                    val liked = org.tegro.yamp.presentation.main.likedIdsIn(row.account, likedIdsByAccount, likedTrackIds)
-                    // The row's menu acts on the account it played under
-                    CompositionLocalProvider(LocalTrackAccount provides row.account) {
-                        HistoryTrack(row, currentTrackId, isPlaying, liked, downloadedTrackIds, allQueues, onToggleLike, onTrackClick)
+                    val owner = row.account
+                    if (owner == null || !row.signedIn) {
+                        UnavailableHistoryTrack(row, allQueues)
+                    } else {
+                        CompositionLocalProvider(LocalTrackAccount provides owner) {
+                            HistoryTrack(
+                                row, owner, currentTrackId, isPlaying && owner == playingAccount,
+                                likedIdsByAccount[owner.value].orEmpty(), allQueues, onToggleLike, onTrackClick
+                            )
+                        }
                     }
                 }
             }
@@ -168,29 +176,41 @@ private fun LazyListScope.rows(section: DaySection, twoColumns: Boolean, row: @C
 }
 
 @Composable
+private fun UnavailableHistoryTrack(row: HistoryRow, showQueue: Boolean) {
+    val status = stringResource(if (row.account == null) R.string.history_unknown_owner else R.string.history_signed_out)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).alpha(0.65f), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Rounded.History, contentDescription = null, tint = Color.White, modifier = Modifier.size(50.dp))
+        Spacer(Modifier.width(16.dp))
+        Column {
+            Text(row.track.title, style = HiFiType.RowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val artist = row.track.artists.joinToString { it.name }.ifBlank { null }
+            Text(listOfNotNull(status, artist, row.queueName.takeIf { showQueue }).joinToString(" · "), style = HiFiType.Caption)
+        }
+    }
+}
+
+@Composable
 private fun HistoryTrack(
     row: HistoryRow,
+    owner: AccountId,
     currentTrackId: String?,
     isPlaying: Boolean,
     likedTrackIds: Set<String>,
-    downloadedTrackIds: Set<String>,
     showQueue: Boolean,
-    onToggleLike: (Track, AccountId?) -> Unit,
-    onTrackClick: (Track, AccountId?) -> Unit
+    onToggleLike: (Track, AccountId) -> Unit,
+    onTrackClick: (Track, AccountId) -> Unit
 ) {
     val track = row.track
     val artist = track.artists.joinToString { it.name }.ifEmpty { stringResource(R.string.player_unknown_artist) }
+    val details = listOfNotNull(row.tag?.name, row.queueName?.takeIf { it.isNotBlank() })
     TrackItem(
         track = track,
         isPlaying = isPlaying && track.id == currentTrackId,
         isLiked = track.id in likedTrackIds,
-        isDownloaded = track.id in downloadedTrackIds,
-        // In "All" every row says where it played
-        subtitle = if (showQueue && !row.queueName.isNullOrBlank()) "$artist · ${row.queueName}" else null,
-        onToggleLike = { onToggleLike(track, row.account) },
-        onClick = { onTrackClick(track, row.account) },
-        // The heart of the account the row played under (5b): its provider's favourites decide
-        showLike = org.tegro.yamp.presentation.main.components.LocalTrackHearts.current.canHeart(track, row.account)
+        subtitle = if (showQueue && details.isNotEmpty()) (listOf(artist) + details).joinToString(" · ") else null,
+        onToggleLike = { onToggleLike(track, owner) },
+        onClick = { onTrackClick(track, owner) },
+        showLike = org.tegro.yamp.presentation.main.components.LocalTrackHearts.current.canHeart(track, owner)
     )
 }
 

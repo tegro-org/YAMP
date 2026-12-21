@@ -8,7 +8,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
-import org.tegro.yamp.presentation.auth.AuthViewModel
 import org.tegro.yamp.presentation.account.AccountViewModel
 import org.junit.After
 import org.junit.Assert.assertTrue
@@ -33,8 +32,7 @@ class UserPlaylistsInstrumentedTest {
     private val context = instrumentation.targetContext
     private val device = UiDevice.getInstance(instrumentation)
 
-    /** Cache folder of the provisional account a saved token creates ("Яндекс Аккаунт"). */
-    private val accountFolder = "Яндекс_Аккаунт"
+    private val accountFolder = instrumentedAccountId.value
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true; isLenient = true }
     private val cache = PlaylistCacheManager(context, json)
 
@@ -101,7 +99,7 @@ class UserPlaylistsInstrumentedTest {
         )
 
         ActivityScenario.launch(MainActivity::class.java).use { first ->
-            first.onActivity { ViewModelProvider(it)[AuthViewModel::class.java].saveToken("y0_instrumentation_fake_token") }
+            first.onActivity { seedInstrumentedAccount(it) }
         }
 
         val scenario = ActivityScenario.launch(MainActivity::class.java)
@@ -110,8 +108,6 @@ class UserPlaylistsInstrumentedTest {
             scenario.onActivity { vm = ViewModelProvider(it)[AccountViewModel::class.java] }
             // Earlier tests in this process may have loaded the same account already: re-enter it so the
             // seeded cache is read (the same path as switching accounts in the app)
-            val model = vm!!
-            instrumentation.runOnMainSync { model.enterAccount(model.activeAccount.value!!.uid) }
             assertTrue("main screen", hasDesc("Музыка", 15_000))
             device.findObject(By.desc("Музыка")).click()
 
@@ -127,7 +123,7 @@ class UserPlaylistsInstrumentedTest {
             device.findObject(By.desc("Назад")).click()
             assertTrue("back to the library", hasText("Плейлисты", 5_000) && !hasText("Первая песня", 1_000))
         } finally {
-            vm?.let { model -> instrumentation.runOnMainSync { model.logoutAllAccounts() } }
+            vm?.let { model -> instrumentation.runOnMainSync { model.removeAccount(instrumentedAccountId) } }
             scenario.close()
         }
     }
@@ -150,15 +146,13 @@ class UserPlaylistsInstrumentedTest {
         )
 
         ActivityScenario.launch(MainActivity::class.java).use { first ->
-            first.onActivity { ViewModelProvider(it)[AuthViewModel::class.java].saveToken("y0_instrumentation_fake_token") }
+            first.onActivity { seedInstrumentedAccount(it) }
         }
 
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         var vm: AccountViewModel? = null
         try {
             scenario.onActivity { vm = ViewModelProvider(it)[AccountViewModel::class.java] }
-            val model = vm!!
-            instrumentation.runOnMainSync { model.enterAccount(model.activeAccount.value!!.uid) }
             assertTrue("main screen", hasDesc("Музыка", 15_000))
             device.findObject(By.desc("Музыка")).click()
 
@@ -229,7 +223,7 @@ class UserPlaylistsInstrumentedTest {
             assertTrue("player picker", hasText("Второй плейлист", 5_000) && hasText("Новый плейлист", 1_000))
             assertTrue("straight to the picker", !hasText("Играть следующим", 500))
         } finally {
-            vm?.let { model -> instrumentation.runOnMainSync { model.logoutAllAccounts() } }
+            vm?.let { model -> instrumentation.runOnMainSync { model.removeAccount(instrumentedAccountId) } }
             scenario.close()
         }
     }

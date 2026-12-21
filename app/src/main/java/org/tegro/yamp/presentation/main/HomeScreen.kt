@@ -91,7 +91,7 @@ import org.tegro.yamp.presentation.common.coverUri
 import org.tegro.yamp.presentation.common.id
 import org.tegro.yamp.presentation.common.supportsDislikes
 import org.tegro.yamp.presentation.common.isRadio
-import org.tegro.yamp.data.favourites.canHeartPlaying
+import org.tegro.yamp.presentation.main.components.LocalTrackAccount
 import org.tegro.yamp.presentation.main.components.LocalTrackHearts
 import org.tegro.yamp.data.queue.ActiveQueue
 import org.tegro.yamp.domain.queue.QueueKind
@@ -131,8 +131,7 @@ fun waveShelfOf(waveActive: Boolean, upcoming: List<Track>, preview: List<Track>
     }
 
 /**
- * Whose page the first tab is (D49): the wave's — the WAVE queue is active, or none is — or a queue of the
- * user's own (STATIC; later RADIO/MIX), named after it and without the wave-only controls.
+ * Wave controls belong only to a selected Wave, not to the presence of a Yandex login.
  */
 sealed interface HomeMode {
     data object Wave : HomeMode
@@ -140,7 +139,7 @@ sealed interface HomeMode {
 }
 
 fun homeModeOf(active: ActiveQueue?): HomeMode =
-    if (active == null || active.queue.kind == QueueKind.WAVE) HomeMode.Wave else HomeMode.Queue(active.queue.name)
+    if (active?.queue?.kind == QueueKind.WAVE) HomeMode.Wave else HomeMode.Queue(active?.queue?.name.orEmpty())
 
 
 /**
@@ -576,7 +575,7 @@ private fun WaveTrackInfo(
                         textAlign = TextAlign.Center
                     )
                 }
-                if (!shown.isRadio && hearts.canHeartPlaying(shown) && likeButtons) {
+                if (!shown.isRadio && hearts.canHeart(shown, LocalTrackAccount.current) && likeButtons) {
                     GlassCircleButton(onClick = onLike, contentDescription = stringResource(R.string.cd_nravitsya), size = 48.dp) {
                         Icon(
                             if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
@@ -643,7 +642,7 @@ private fun UpNextCard(track: Track, size: Dp, onClick: () -> Unit) {
             .hifiPress(onClick)
     ) {
         AsyncImage(
-            model = ImageRequest.Builder(context).cover(track.coverUri, CoverSize.Medium).crossfade(true).size(320).build(),
+            model = ImageRequest.Builder(context).cover(track.coverUri, CoverSize.Medium, LocalTrackAccount.current).crossfade(true).size(320).build(),
             contentDescription = track.title.ifEmpty { null },
             contentScale = ContentScale.Crop,
             modifier = Modifier

@@ -18,6 +18,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import org.tegro.yamp.domain.media.Track
+import org.tegro.yamp.domain.account.AccountId
+import org.tegro.yamp.presentation.account.AccountTag
+import org.tegro.yamp.presentation.account.providerAccountTags
 import org.tegro.yamp.data.history.HistoryItem
 import org.tegro.yamp.data.history.ListeningHistory
 import org.tegro.yamp.data.player.PlaybackController
@@ -38,10 +41,17 @@ data class HistoryFilter(
 
 /**
  * One row: the track as [org.tegro.yamp.presentation.main.components.TrackItem] shows it, and where it played.
- * [account]: the account it played under while that one is signed in; null: unknown or signed out (the context's).
+ * [account] is the recorded owner even after sign-out. Only legacy rows with no known owner have null.
  */
 @Immutable
-data class HistoryRow(val id: Long, val track: Track, val queueName: String?, val account: org.tegro.yamp.domain.account.AccountId? = null)
+data class HistoryRow(
+    val id: Long,
+    val track: Track,
+    val queueName: String?,
+    val account: AccountId?,
+    val signedIn: Boolean,
+    val tag: AccountTag? = null
+)
 
 @Immutable
 data class DaySection(val day: DayKey, val rows: List<HistoryRow>)
@@ -104,7 +114,7 @@ class HistoryViewModel @Inject constructor(
 
     /** The rows by day, each with its signed-in account. */
     private val days: Flow<List<DaySection>?> = combine(items, signedInAccounts.accounts) { items, accounts ->
-        items?.let { sections(it, accounts.map { account -> account.id.value }.toSet()) }
+        items?.let { sections(it, providerAccountTags(accounts).associateBy(AccountTag::key)) }
     }
 
     private val weekCount: Flow<Int> = flow { emitAll(history.countSince(System.currentTimeMillis() - WEEK_MS)) }
@@ -132,12 +142,12 @@ class HistoryViewModel @Inject constructor(
 
     fun clear() = history.clear()
 
-    private fun sections(items: List<HistoryItem>, signedIn: Set<String>): List<DaySection> {
+    private fun sections(items: List<HistoryItem>, tags: Map<String, AccountTag>): List<DaySection> {
         val now = System.currentTimeMillis()
         val zone = ZoneId.systemDefault()
         return items
             .groupBy { DayKey.of(it.row.startedAt, now, zone) }
-            .map { (day, rows) -> DaySection(day, rows.map { historyRowOf(it, signedIn) }) }
+            .map { (day, rows) -> DaySection(day, rows.map { historyRowOf(it, tags) }) }
     }
 
     private val QueueKind.rank: Int
@@ -153,8 +163,8 @@ class HistoryViewModel @Inject constructor(
     }
 }
 
-/** The row of [item]; its account only while it is among [signedIn] (keys). Pure; unit-tested. */
-internal fun historyRowOf(item: HistoryItem, signedIn: Set<String>): HistoryRow = HistoryRow(
-    item.row.id, item.track, item.row.queueName,
-    item.row.account?.takeIf { it in signedIn }?.let { org.tegro.yamp.domain.account.AccountId(it) }
-)
+internal fun historyRowOf(item: HistoryItem, tags: Map<String, AccountTag>): HistoryRow {
+    val account = item.row.account?.takeIf(String::isNotBlank)?.let(::AccountId)
+    val tag = account?.let { tags[it.value] }
+    return HistoryRow(item.row.id, item.track, item.row.queueName, account, tag != null, tag?.takeIf { tags.size > 1 })
+}

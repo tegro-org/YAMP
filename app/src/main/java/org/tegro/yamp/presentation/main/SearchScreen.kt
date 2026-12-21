@@ -77,6 +77,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.tegro.yamp.R
+import org.tegro.yamp.data.provider.ComposedSearch
+import org.tegro.yamp.presentation.account.AccountTag
 import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.media.Album
 import org.tegro.yamp.domain.media.Artist
@@ -92,13 +94,6 @@ import org.tegro.yamp.presentation.hifi.hifiRecessed
 
 internal enum class SearchFilter { ALL, TRACKS, ARTISTS, ALBUMS }
 
-/** Whose each search result is (D21), index for index with the result lists; empty: not known. */
-data class SearchAccounts(
-    val tracks: List<AccountId> = emptyList(),
-    val artists: List<AccountId> = emptyList(),
-    val albums: List<AccountId> = emptyList()
-)
-
 /**
  * Search: the field is a well cut into the page with the history button in its edge (recent queries pop
  * out of it on demand). The header stays in place, the title gives way to the field when the page
@@ -108,36 +103,26 @@ data class SearchAccounts(
 fun SearchScreen(
     query: String,
     onQueryChange: (String) -> Unit,
-    results: List<Track>,
-    weeklyHits: List<Track>,
-    trendTracks: List<Track>,
+    found: ComposedSearch,
+    charts: SearchCharts?,
     isSearching: Boolean,
     currentTrackId: String?,
     isPlaying: Boolean,
-    likedTrackIds: Set<String>,
-    /** A tap on a track of a list; the account is the result's (null: the starter charts, the context's). */
-    onTrackClick: (String, List<Track>, AccountId?) -> Unit,
-    onToggleLike: (Track) -> Unit,
-    onLoadMoreHits: () -> Unit = {},
-    onLoadMoreTrends: () -> Unit = {},
+    playingAccount: AccountId?,
+    onTrackClick: (String, List<Track>, AccountId) -> Unit,
+    onToggleLike: (Track, AccountId) -> Unit,
+    onLoadMoreHits: (AccountId) -> Unit,
+    onLoadMoreTrends: (AccountId) -> Unit,
     hasActiveTrack: Boolean = false,
-    artists: List<Artist> = emptyList(),
-    albums: List<Album> = emptyList(),
     history: List<String> = emptyList(),
-    onArtistClick: (Artist, AccountId?) -> Unit = { _, _ -> },
-    onAlbumClick: (Album, AccountId?) -> Unit = { _, _ -> },
-    onRemoveFromHistory: (String) -> Unit = {},
-    onClearHistory: () -> Unit = {},
-    onSubmit: () -> Unit = {},
+    onArtistClick: (Artist, AccountId) -> Unit,
+    onAlbumClick: (Album, AccountId) -> Unit,
+    onRemoveFromHistory: (String) -> Unit,
+    onClearHistory: () -> Unit,
+    onSubmit: () -> Unit,
     initiallyShowHistory: Boolean = false,
-    /** The results mix providers: provider badges on the rows (D21, D75). */
-    badges: Boolean = false,
-    /** A Yandex account is signed in: the starter charts come from it; without one a hint shows instead. */
-    yandex: Boolean = true,
-    /** Whose each result is. */
-    accounts: SearchAccounts = SearchAccounts(),
-    /** Every account's liked ids by account key, for the hearts of another provider's results (5b). */
-    likedIdsByAccount: Map<String, Set<String>> = emptyMap()
+    accountTags: List<AccountTag>,
+    likedIdsByAccount: Map<String, Set<String>>
 ) {
     val isLandscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
         android.content.res.Configuration.ORIENTATION_LANDSCAPE
@@ -157,8 +142,10 @@ fun SearchScreen(
 
     var focused by remember { mutableStateOf(false) }
     var filterName by rememberSaveable { mutableStateOf(SearchFilter.ALL.name) }
-    val filters = if (query.isEmpty() || isSearching) emptyList() else availableFilters(results, artists, albums)
-    val discoverList = rememberLazyListState()
+    val filters = if (query.isEmpty() || isSearching) emptyList() else availableFilters(found)
+    val filter = SearchFilter.valueOf(filterName).takeIf { it in filters } ?: SearchFilter.ALL
+    val tags = remember(accountTags) { accountTags.takeIf { it.size > 1 }.orEmpty().associateBy(AccountTag::key) }
+    val discoverList = androidx.compose.runtime.key(charts?.account) { rememberLazyListState() }
     val scrolled by rememberHeaderCollapse(discoverList)
     val inUse by animateFloatAsState(if (focused || query.isNotEmpty()) 1f else 0f, HiFiMotion.standard(), label = "search_in_use")
     val collapse = { if (isLandscape) 0f else maxOf(scrolled, inUse) }
@@ -172,7 +159,11 @@ fun SearchScreen(
     }
     val fieldShiftPx = { with(density) { -(collapse() * if (isLandscape) 0f else CollapseShift.toPx()).roundToInt() } }
     val listTop = statusBar + fieldTopRest + SearchFieldHeight + filterSpace + FadeGap + FadeLength -
-        if (query.isEmpty()) 0.dp else CollapseShift + ResultsLift
+        when {
+            query.isEmpty() -> 0.dp
+            isLandscape -> ResultsLift
+            else -> CollapseShift + ResultsLift
+        }
 
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().fadeUnderHeader(fadeStartPx, with(density) { FadeLength.toPx() })) {
@@ -180,35 +171,31 @@ fun SearchScreen(
                 query.isEmpty() -> DiscoverList(
                     list = discoverList,
                     top = listTop,
-                    weeklyHits = weeklyHits,
-                    trendTracks = trendTracks,
+                    charts = charts,
                     contentStart = contentStart,
                     contentBottom = contentBottom,
                     columns = if (isLandscape) landscapeColumns(org.tegro.yamp.utils.currentWindowSizeDp().widthDp) else 2,
-                    onTrackClick = { id, list -> onTrackClick(id, list, null) },
+                    onTrackClick = onTrackClick,
                     onLoadMoreHits = onLoadMoreHits,
                     onLoadMoreTrends = onLoadMoreTrends,
-                    yandex = yandex
+                    tag = charts?.let { tags[it.account.value] }
                 )
                 isSearching -> HiFiSkeletonRows(Modifier.padding(top = listTop), count = 6)
                 else -> ResultsList(
                     top = listTop,
-                    filter = SearchFilter.valueOf(filterName),
-                    results = results,
-                    artists = artists,
-                    albums = albums,
+                    filter = filter,
+                    found = found,
                     contentStart = contentStart,
                     contentBottom = contentBottom,
                     isLandscape = isLandscape,
                     currentTrackId = currentTrackId,
                     isPlaying = isPlaying,
-                    likedTrackIds = likedTrackIds,
+                    playingAccount = playingAccount,
                     onTrackClick = onTrackClick,
                     onToggleLike = onToggleLike,
                     onArtistClick = onArtistClick,
                     onAlbumClick = onAlbumClick,
-                    badges = badges,
-                    accounts = accounts,
+                    tags = tags,
                     likedIdsByAccount = likedIdsByAccount
                 )
             }
@@ -262,7 +249,7 @@ fun SearchScreen(
         if (filters.isNotEmpty()) {
             SearchFilterRow(
                 filters = filters,
-                selected = SearchFilter.valueOf(filterName),
+                selected = filter,
                 onSelect = { filterName = it.name },
                 contentStart = contentStart,
                 modifier = Modifier

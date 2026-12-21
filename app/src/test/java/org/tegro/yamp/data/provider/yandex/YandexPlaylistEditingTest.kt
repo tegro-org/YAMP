@@ -75,7 +75,6 @@ class YandexPlaylistEditingTest {
     private val one = first.accountId()
     private val two = second.accountId()
 
-    /** The account context is [first]; [second] is signed in beside it. */
     private val auth = FakeAuthRepository(first).apply { allAccounts.value = listOf(first, second) }
     private val server = FakeServer()
     private val clients = FixedYandexClients(server)
@@ -103,15 +102,25 @@ class YandexPlaylistEditingTest {
     // region Which account an edit goes to
 
     @Test
-    fun anEditForAnotherAccountChangesThatAccountsListAndNotTheContexts() = runBlocking {
-        val shownBefore = repository.playlists.value
+    fun aPlaylistDtoOfAnotherUserCannotAuthorizeAWritingAccount() = runBlocking {
+        val foreign = repository.playlistsFor(two).single()
+        server.writes.clear()
+        val failure = runCatching { repository.rename(one, foreign, "Wrong owner") }.exceptionOrNull()
+        assertTrue(failure is IllegalArgumentException)
+        assertTrue(server.writes.isEmpty())
+        assertEquals("Second", repository.playlistsFor(two).single().title)
+    }
+
+    @Test
+    fun anEditForTheSecondAccountChangesOnlyItsList() = runBlocking {
+        val shownBefore = repository.playlistsFor(one)
         server.writes.clear()
 
         assertEquals(Outcome.Ok(Unit), editTwo.rename(listTwo, "Second, renamed"))
 
         assertEquals("Second, renamed", server.list("202").title)
         assertEquals("Мой плейлист", server.list("101").title)
-        assertEquals("the screens' list is the context's: untouched", shownBefore, repository.playlists.value)
+        assertEquals("first account untouched", shownBefore, repository.playlistsFor(one))
         assertEquals("Second, renamed", repository.playlistsFor(two).single().title)
         assertEquals("Мой плейлист", repository.playlistsFor(one).single().title)
         assertTrue("only the second account's playlists were written: ${server.writes}", server.writes.all { it.startsWith("202 ") })
@@ -119,7 +128,7 @@ class YandexPlaylistEditingTest {
     }
 
     @Test
-    fun anEditForTheContextAccountLeavesAnotherAccountsListAlone() = runBlocking {
+    fun anEditForTheFirstAccountLeavesAnotherAccountsListAlone() = runBlocking {
         val otherBefore = repository.playlistsFor(two)
         server.writes.clear()
 
@@ -127,13 +136,13 @@ class YandexPlaylistEditingTest {
 
         assertEquals("First, renamed", server.list("101").title)
         assertEquals("Second", server.list("202").title)
-        assertEquals("the context's list is what the screens show", "First, renamed", repository.playlists.value.single().title)
+        assertEquals("First, renamed", repository.playlistsFor(one).single().title)
         assertEquals(otherBefore, repository.playlistsFor(two))
         assertTrue(server.writes.all { it.startsWith("101 ") })
     }
 
     @Test
-    fun everyOperationWorksForAnAccountThatIsNotTheContext() = runBlocking {
+    fun everyOperationWorksForTheSecondAccount() = runBlocking {
         val created = (editTwo.create("  Fresh  ", listOf(track("7"))) as Outcome.Ok).value
         assertEquals("Fresh", created.title)
         assertEquals(1, created.trackCount)
@@ -158,19 +167,19 @@ class YandexPlaylistEditingTest {
         assertFalse(server.has("202", kindOf(fresh)))
         assertEquals(listOf("2003"), repository.playlistsFor(two).map { it.kindString })
 
-        assertTrue("nothing of the context account was touched", server.writes.none { it.startsWith("101 ") })
-        assertEquals(listOf("1003"), repository.playlists.value.map { it.kindString })
+        assertTrue("nothing of the first account was touched", server.writes.none { it.startsWith("101 ") })
+        assertEquals(listOf("1003"), repository.playlistsFor(one).map { it.kindString })
     }
 
     @Test
-    fun theRepositoryEditsTheContextAccountItIsGivenAndKeepsTheScreensList() = runBlocking {
+    fun theRepositoryEditsOnlyTheAccountItIsGiven() = runBlocking {
         val created = repository.create(one, "Via the repository")
         repository.addTrack(one, created, track("7"))
         val createdRef = created.toPlaylist()!!.ref
-        assertEquals("the new playlist is the context's", listOf(created.title, "Мой плейлист"), repository.playlists.value.map { it.title })
+        assertEquals(listOf(created.title, "Мой плейлист"), repository.playlistsFor(one).map { it.title })
         assertEquals(listOf("7"), server.list("101", kindOf(createdRef)).trackIds())
 
-        fun listed(ref: MediaRef) = repository.playlists.value.first { it.toPlaylist()?.ref == ref }
+        suspend fun listed(ref: MediaRef) = repository.playlistsFor(one).first { it.toPlaylist()?.ref == ref }
         repository.rename(one, listed(listOne), "Renamed on screen")
         repository.setPublic(one, listed(listOne), true)
         assertEquals(UserPlaylistsRepository.AddTrackResult.ADDED, repository.addTrack(one, listed(listOne), track("3")))
@@ -182,7 +191,7 @@ class YandexPlaylistEditingTest {
         repository.delete(one, listed(createdRef))
 
         assertTrue("the second account was never written: ${server.writes}", server.writes.none { it.startsWith("202 ") })
-        assertEquals(listOf("Renamed on screen"), repository.playlists.value.map { it.title })
+        assertEquals(listOf("Renamed on screen"), repository.playlistsFor(one).map { it.title })
         assertEquals(listOf("Second"), repository.playlistsFor(two).map { it.title })
     }
 
@@ -218,7 +227,7 @@ class YandexPlaylistEditingTest {
 
         assertEquals(listOf("1", "2"), server.list("101").trackIds())
         assertEquals("""[{"op":"delete","from":2,"to":3}]""", server.diffs.single())
-        assertEquals(2, repository.playlists.value.single().trackCount)
+        assertEquals(2, repository.playlistsFor(one).single().trackCount)
     }
 
     @Test
@@ -241,8 +250,8 @@ class YandexPlaylistEditingTest {
         assertEquals(Outcome.Ok(Unit), editOne.move(listOne, slot(0, "1"), 2))
         assertEquals(listOf("1", "2", "1"), server.list("101").trackIds())
         assertEquals("the cached copy still opens with the duplicates", listOf("1", "2", "1"),
-            repository.tracks(repository.playlists.value.single()).map { it.idString })
-        assertEquals(3, repository.playlists.value.single().trackCount)
+            repository.tracks(repository.playlistsFor(one).single(), one).map { it.idString })
+        assertEquals(3, repository.playlistsFor(one).single().trackCount)
     }
 
     @Test
@@ -294,7 +303,7 @@ class YandexPlaylistEditingTest {
         assertEquals(Outcome.Err(ProviderError.Forbidden), editOne.rename(listOne, "x"))
 
         assertEquals("after all of it the list is as it was", listOf("1", "2"), server.list("101").trackIds())
-        assertEquals("Мой плейлист", repository.playlists.value.single().title)
+        assertEquals("Мой плейлист", repository.playlistsFor(one).single().title)
     }
 
     @Test
@@ -361,7 +370,7 @@ class YandexPlaylistEditingTest {
 
         editTwo.rename(listTwo, "Again")
         assertEquals(twoBefore + 1, providerOf(two).changes.value)
-        assertEquals("the context account's signal did not move", oneBefore, providerOf(one).changes.value)
+        assertEquals("the first account's signal did not move", oneBefore, providerOf(one).changes.value)
 
         editOne.setPublic(listOne, true)
         assertEquals(oneBefore + 1, providerOf(one).changes.value)
@@ -415,7 +424,6 @@ class YandexPlaylistEditingTest {
         repository.refresh(two)
         assertEquals("the same list again is silent", before + 1, providerOf(two).changes.value)
 
-        // The account in context too: its page is the same catalog page now
         server.list("101").tracks += "3" to "300"
         repository.refresh(one)
         assertEquals(contextBefore + 1, providerOf(one).changes.value)
@@ -538,13 +546,13 @@ class YandexPlaylistEditingTest {
     }
 
     @Test
-    fun theContextAccountsListIsNotRefreshedByAReadAndOpeningAPlaylistReadsItsTracks() = runBlocking {
+    fun theFirstAccountGetsTheSameRefreshPolicyAndOpeningAPlaylistReadsItsTracks() = runBlocking {
         val clock = Clock().also { repository.now = it::now }
         val asked = server.listCalls("101")
 
         clock.advance(60_000)
         assertEquals(1, (providerOf(one).library.playlists() as Outcome.Ok).value.size)
-        assertEquals(asked, server.listCalls("101"))
+        assertEquals(asked + 1, server.listCalls("101"))
 
         val opened = (providerOf(two).catalog.playlist(listTwo) as Outcome.Ok).value
         assertEquals(listOf("5", "6"), opened.tracks.map { it.ref.id })

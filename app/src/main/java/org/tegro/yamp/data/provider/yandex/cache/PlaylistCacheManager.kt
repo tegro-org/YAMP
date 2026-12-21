@@ -22,9 +22,10 @@ import org.tegro.yamp.data.cache.ValueEntity
 import org.tegro.yamp.data.favourites.FavouriteStore
 import org.tegro.yamp.data.repository.PendingReactions
 import org.tegro.yamp.domain.provider.FavKind
+import org.tegro.yamp.domain.account.AccountId
 
 /**
- * Offline copy of the user's lists — likes, playlists, the wave queue, history — and the shared charts,
+ * Offline copy of the user's lists — likes, playlists, the wave queue, history and charts,
  * in Room ([CacheDatabase]). Each track's metadata is stored once; a list is rewritten in a single
  * transaction. Lists are per account folder, so accounts never see each other's data.
  *
@@ -60,7 +61,7 @@ class PlaylistCacheManager @Inject constructor(
     /** [loadLikedTracks], or null when the list could not be read (a storage error; an empty list is an answer). */
     suspend fun loadLikedTracksOrNull(userFolder: String): List<TrackDetailsDto>? {
         val owner = sanitizeUserFolder(userFolder)
-        return io { dao().loadTracks(owner, LIKED).mapNotNull { runCatching { json.decodeFromString<TrackDetailsDto>(it) }.getOrNull() } }
+        return io { dao().loadTracks(owner, LIKED).map { json.decodeFromString<TrackDetailsDto>(it) } }
     }
 
     /**
@@ -184,21 +185,13 @@ class PlaylistCacheManager @Inject constructor(
         } ?: false
     }
 
-    suspend fun clearAllUserCaches(): Boolean = io {
-        dao().deleteAll()
-        legacyRoot.deleteRecursively()
-    } ?: false
+    suspend fun invalidateLibraryLists(account: AccountId) = io { dao().invalidateLibraryLists(account.value) }
 
-    // --- Lists shared by all accounts (Weekly Hits, Trends, Popular) ---
+    suspend fun saveWeeklyHits(account: AccountId, tracks: List<TrackDetailsDto>) = saveList(account.value, WEEKLY_HITS, tracks)
+    suspend fun loadWeeklyHits(account: AccountId): List<TrackDetailsDto> = loadList(account.value, WEEKLY_HITS)
 
-    suspend fun saveWeeklyHits(tracks: List<TrackDetailsDto>) = saveList(CacheDatabase.SHARED, WEEKLY_HITS, tracks)
-    suspend fun loadWeeklyHits(): List<TrackDetailsDto> = loadList(CacheDatabase.SHARED, WEEKLY_HITS)
-
-    suspend fun saveTrendTracks(tracks: List<TrackDetailsDto>) = saveList(CacheDatabase.SHARED, TRENDS, tracks)
-    suspend fun loadTrendTracks(): List<TrackDetailsDto> = loadList(CacheDatabase.SHARED, TRENDS)
-
-    suspend fun savePopularTracks(tracks: List<TrackDetailsDto>) = saveList(CacheDatabase.SHARED, POPULAR, tracks)
-    suspend fun loadPopularTracks(): List<TrackDetailsDto> = loadList(CacheDatabase.SHARED, POPULAR)
+    suspend fun saveTrendTracks(account: AccountId, tracks: List<TrackDetailsDto>) = saveList(account.value, TRENDS, tracks)
+    suspend fun loadTrendTracks(account: AccountId): List<TrackDetailsDto> = loadList(account.value, TRENDS)
 
     // --- Helpers ---
 

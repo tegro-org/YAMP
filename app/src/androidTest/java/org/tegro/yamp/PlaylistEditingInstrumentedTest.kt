@@ -60,7 +60,7 @@ class PlaylistEditingInstrumentedTest {
         val auth = SingleAccountAuth(account)
         val clients = OneApiClients(server)
         repository = UserPlaylistsRepository(clients, auth, LibraryRepository(clients, auth, cache), cache)
-        runBlocking { assertTrue(repository.refresh()) }
+        runBlocking { assertTrue(repository.refresh(acc)) }
     }
 
     @After
@@ -68,11 +68,11 @@ class PlaylistEditingInstrumentedTest {
         runBlocking { cache.clearUserCache(account.accountId().value) }
     }
 
-    private val playlist get() = repository.playlists.value.single { it.kindString == "1003" }
+    private val playlist get() = runBlocking { repository.playlistsFor(acc).single { it.kindString == "1003" } }
 
     @Test
     fun addedTrackGoesOnTopWithItsAlbumAndOpensWithoutNetwork() = runBlocking {
-        assertEquals(listOf("1", "2"), repository.tracks(playlist).map { it.idString })
+        assertEquals(listOf("1", "2"), repository.tracks(playlist, acc).map { it.idString })
 
         val result = repository.addTrack(acc, playlist, track("3"))
 
@@ -83,7 +83,7 @@ class PlaylistEditingInstrumentedTest {
         assertEquals(3, playlist.trackCount)
 
         val callsBefore = server.playlistCalls
-        assertEquals(listOf("3", "1", "2"), repository.tracks(playlist).map { it.idString })
+        assertEquals(listOf("3", "1", "2"), repository.tracks(playlist, acc).map { it.idString })
         assertEquals("the new revision is cached", callsBefore, server.playlistCalls)
     }
 
@@ -109,7 +109,7 @@ class PlaylistEditingInstrumentedTest {
             server.diffs.single().first
         )
         assertEquals(listOf("2"), server.trackIds())
-        assertEquals(listOf("2"), repository.tracks(playlist).map { it.idString })
+        assertEquals(listOf("2"), repository.tracks(playlist, acc).map { it.idString })
     }
 
     @Test
@@ -121,15 +121,15 @@ class PlaylistEditingInstrumentedTest {
 
     @Test
     fun failedEditKeepsListAndCache() = runBlocking {
-        val before = repository.tracks(playlist)
-        val listBefore = repository.playlists.value
+        val before = repository.tracks(playlist, acc)
+        val listBefore = repository.playlistsFor(acc)
         server.failChanges = true
         try {
             repository.addTrack(acc, playlist, track("3"))
             fail("the server error must reach the caller")
         } catch (_: IllegalStateException) {
         }
-        assertEquals(listBefore, repository.playlists.value)
+        assertEquals(listBefore, repository.playlistsFor(acc))
         assertEquals(before, cache.loadPlaylistTracks(account.accountId().value, "1003", playlist.revision))
     }
 
@@ -140,7 +140,7 @@ class PlaylistEditingInstrumentedTest {
 
         assertEquals(listOf("3", "1", "2"), server.trackIds())
         assertEquals("one request", 1, server.diffs.size)
-        assertEquals(listOf("3", "1", "2"), repository.tracks(playlist).map { it.idString })
+        assertEquals(listOf("3", "1", "2"), repository.tracks(playlist, acc).map { it.idString })
     }
 
     @Test
@@ -169,17 +169,17 @@ class PlaylistEditingInstrumentedTest {
     fun createRenameDelete() = runBlocking {
         val created = repository.create(acc, "  Новый  ")
         assertEquals("Новый", server.createdTitle)
-        assertEquals(listOf(created.kindString, "1003"), repository.playlists.value.map { it.kindString })
+        assertEquals(listOf(created.kindString, "1003"), repository.playlistsFor(acc).map { it.kindString })
 
-        repository.tracks(playlist) // cached under the old revision
+        repository.tracks(playlist, acc) // cached under the old revision
         repository.rename(acc, playlist, "В дорогу")
         assertEquals("В дорогу", playlist.title)
         val callsBefore = server.playlistCalls
-        assertEquals("renamed playlist still opens from the cache", listOf("1", "2"), repository.tracks(playlist).map { it.idString })
+        assertEquals("renamed playlist still opens from the cache", listOf("1", "2"), repository.tracks(playlist, acc).map { it.idString })
         assertEquals(callsBefore, server.playlistCalls)
 
         repository.delete(acc, created)
-        assertEquals(listOf("1003"), repository.playlists.value.map { it.kindString })
+        assertEquals(listOf("1003"), repository.playlistsFor(acc).map { it.kindString })
         assertEquals("list is cached", listOf("1003"), cache.loadUserPlaylists(account.accountId().value).map { it.kindString })
     }
 
@@ -260,23 +260,12 @@ class PlaylistEditingInstrumentedTest {
     }
 }
 
-/** Only the active account is read by the playlist code. */
 private class SingleAccountAuth(account: UserAccount) : AuthRepository {
-    override val activeAccount = MutableStateFlow<UserAccount?>(account)
     override val allAccounts = MutableStateFlow(listOf(account))
-    override val defaultAccountUid = MutableStateFlow<String?>(null)
-    override fun getActiveAccount() = activeAccount.value
-    override fun getAllAccounts() = allAccounts.value
-    override fun getToken() = activeAccount.value?.token
-    override fun isAuthorized() = flowOf(true)
-    override fun getDefaultAccountUid(): String? = null
     override fun saveToken(token: String) = unsupported()
-    override fun clearToken() = unsupported()
     override fun saveOrUpdateAccount(account: UserAccount) = unsupported()
-    override fun switchAccount(uid: String): Boolean = unsupported()
     override fun removeAccount(uid: String): UserAccount? = unsupported()
     override fun clearAllAccounts() = unsupported()
-    override fun setDefaultAccountUid(uid: String?) = unsupported()
     private fun unsupported(): Nothing = throw UnsupportedOperationException()
 }
 

@@ -125,7 +125,11 @@ class HomeJellyfinViewModel @Inject constructor(
             }.collect { _groups.value = it }
         }
         viewModelScope.launch {
-            accounts.accounts.collect { list -> list.forEach { launch { load(it.id) } } }
+            accounts.accounts.collect { list ->
+                val present = list.mapTo(hashSetOf()) { it.id.value }
+                loaded.update { groups -> groups.filterKeys { it in present } }
+                list.forEach { launch { load(it.id) } }
+            }
         }
     }
 
@@ -138,6 +142,7 @@ class HomeJellyfinViewModel @Inject constructor(
         val provider = registry.provider(account) ?: return
         val recent = provider.browse?.recentAlbums(RECENT)?.getOrNull()
         val liked = provider.library?.likedTracks()?.getOrNull()
+        if (registry.provider(account) !== provider) return
         loaded.update { map ->
             val now = map[account.value] ?: HomeJellyfinGroup(account, "")
             map + (account.value to now.copy(
@@ -151,8 +156,9 @@ class HomeJellyfinViewModel @Inject constructor(
     /** The favourites card's Play / Shuffle: all of the account's favourites, in its own queue. */
     fun playFavourites(account: AccountId, shuffle: Boolean, from: Track? = null) {
         viewModelScope.launch {
-            val liked = registry.provider(account)?.library?.likedTracks()?.getOrNull().orEmpty()
-            if (liked.isEmpty()) return@launch
+            val provider = registry.provider(account) ?: return@launch
+            val liked = provider.library?.likedTracks()?.getOrNull().orEmpty()
+            if (liked.isEmpty() || provider !== registry.provider(account)) return@launch
             catalog.userStarted()
             playbackController.playInAccount(account, if (shuffle) liked.shuffled() else liked, from?.ref?.id)
         }
@@ -215,7 +221,7 @@ internal fun HomeWithGroups(
                 ) {
                     HomeJellyfinGroupView(
                         group, tags.firstOrNull { it.key == group.account.value }, headers, actions,
-                        liked = likedIdsIn(group.account, likedIdsByAccount, emptySet())
+                        liked = likedIdsIn(group.account, likedIdsByAccount)
                     )
                 }
                 Spacer(Modifier.height(18.dp))

@@ -3,8 +3,6 @@ package org.tegro.yamp.data.repository
 import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import okhttp3.Interceptor
@@ -19,14 +17,12 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.tegro.yamp.data.account.AccountContext
+import org.tegro.yamp.data.player.fakes.FakeAuthRepository
 import org.tegro.yamp.data.provider.yandex.cache.PlaylistCacheManager
 import org.tegro.yamp.data.dto.TrackDetailsDto
-import org.tegro.yamp.data.network.AuthInterceptor
 import org.tegro.yamp.data.network.YandexClientsImpl
 import org.tegro.yamp.domain.account.accountId
 import org.tegro.yamp.domain.model.UserAccount
-import org.tegro.yamp.domain.repository.AuthRepository
 import org.tegro.yamp.data.provider.yandex.repository.LibraryRepository
 import org.tegro.yamp.data.provider.yandex.repository.UserPlaylistsRepository
 
@@ -45,7 +41,7 @@ class PerAccountLibraryTest {
     private val second = UserAccount(uid = "202", login = "second", displayName = "Second", token = "token-second")
 
     /** Each request as the server saw it: "GET /users/101/likes/tracks · token-first". */
-    private val requests = mutableListOf<String>()
+    private val requests = java.util.concurrent.CopyOnWriteArrayList<String>()
 
     private val server = Interceptor { chain ->
         val request = chain.request()
@@ -65,6 +61,10 @@ class PerAccountLibraryTest {
             path.endsWith("/dislikes/tracks/remove") -> respond(chain, 200, """{"result":{"revision":5}}""")
             path == "/users/101/playlists/list" -> respond(chain, 200, playlists("11", "First's playlist"))
             path == "/users/202/playlists/list" -> respond(chain, 200, playlists("22", "Second's playlist"))
+            path == "/search" -> {
+                val id = if (token == first.token) "1" else "2"
+                respond(chain, 200, """{"result":{"tracks":{"results":[{"id":"$id","title":"Track $id"}]}}}""")
+            }
             else -> respond(chain, 404, """{"error":{"name":"not-found"}}""")
         }
     }
@@ -86,15 +86,13 @@ class PerAccountLibraryTest {
         .body(body.toResponseBody("application/json".toMediaType()))
         .build()
 
-    private val auth = TwoAccounts(first, second)
-    private val accountContext = AccountContext(auth)
+    private val auth = FakeAuthRepository(first).apply { saveOrUpdateAccount(second) }
 
     /** The real per-account clients over a shared client whose own interceptor sends no token. */
     private val clients = YandexClientsImpl(
-        OkHttpClient.Builder().addInterceptor(AuthInterceptor { null }).addInterceptor(server).build(),
+        OkHttpClient.Builder().addInterceptor(server).build(),
         json,
         auth,
-        accountContext,
         context
     )
     private val cache = PlaylistCacheManager(context, json)
@@ -107,45 +105,32 @@ class PerAccountLibraryTest {
         listOf(first, second).forEach { cache.clearUserCache(it.accountId().value) }
     }
 
-    private suspend fun showAccount(account: UserAccount) {
-        auth.switchAccount(account.uid)
-        library.loadCached()
-        playlists.loadCached()
-    }
-
     @Test
-    fun switchingBackShowsTheFirstAccountsLikesWithoutAskingTheServer() = runBlocking {
-        showAccount(first)
-        assertTrue(library.syncLikes())
-        assertEquals(setOf("1"), library.likedIds.value)
-
-        showAccount(second)
-        assertTrue(library.syncLikes())
-        assertEquals(setOf("2"), library.likedIds.value)
+    fun bothLibrariesAreAvailableWithoutAskingTheServerAgain() = runBlocking {
+        assertTrue(library.syncLikes(first.accountId()))
+        assertTrue(library.syncLikes(second.accountId()))
+        assertEquals(setOf("2"), library.likedIdsOf(second.accountId()))
 
         val asked = requests.size
-        showAccount(first)
-        assertEquals(setOf("1"), library.likedIds.value)
-        assertEquals("a switch only shows what is held", asked, requests.size)
+        library.loadCached(first.accountId())
+        assertEquals(setOf("1"), library.likedIdsOf(first.accountId()))
+        assertEquals(asked, requests.size)
     }
 
     @Test
     fun aSyncForAnotherAccountUsesItsTokenAndLeavesTheShownLikesAlone() = runBlocking {
-        showAccount(first)
-        library.syncLikes()
+        library.syncLikes(first.accountId())
 
         assertTrue(library.syncLikes(second.accountId()))
 
         assertTrue(requests.contains("GET /users/202/likes/tracks · token-second"))
-        assertEquals("the screens still show the first account's", setOf("1"), library.likedIds.value)
-        showAccount(second)
-        assertEquals(setOf("2"), library.likedIds.value)
+        assertEquals(setOf("1"), library.likedIdsOf(first.accountId()))
+        assertEquals(setOf("2"), library.likedIdsOf(second.accountId()))
     }
 
     @Test
     fun aLikeForAnotherAccountGoesToThatAccountOnly() = runBlocking {
-        showAccount(first)
-        library.syncLikes()
+        library.syncLikes(first.accountId())
         library.syncLikes(second.accountId())
 
         val done = kotlinx.coroutines.CompletableDeferred<Boolean>()
@@ -154,23 +139,21 @@ class PerAccountLibraryTest {
 
         assertTrue(requests.contains("POST /users/202/likes/tracks/add-multiple · token-second"))
         assertTrue(requests.none { it.startsWith("POST /users/101/") })
-        assertEquals(setOf("1"), library.likedIds.value)
-        showAccount(second)
-        assertEquals(setOf("9", "2"), library.likedIds.value)
+        assertEquals(setOf("1"), library.likedIdsOf(first.accountId()))
+        assertEquals(setOf("9", "2"), library.likedIdsOf(second.accountId()))
     }
 
     @Test
     fun undoingADislikeOfALikedTrackTakesItOffTheDislikesAndLikesItAgain() = runBlocking {
-        showAccount(first)
-        library.syncLikes()
+        library.syncLikes(first.accountId())
         val track = TrackDetailsDto(id = kotlinx.serialization.json.JsonPrimitive("1"))
 
-        val wasLiked = library.dislike(track)
+        val wasLiked = library.dislike(track, first.accountId())
         assertTrue(wasLiked)
-        assertEquals(emptySet<String>(), library.likedIds.value)
+        assertEquals(emptySet<String>(), library.likedIdsOf(first.accountId()))
 
-        library.undoDislike(track, wasLiked)
-        assertEquals("liked again at once", setOf("1"), library.likedIds.value)
+        library.undoDislike(track, wasLiked, first.accountId())
+        assertEquals("liked again at once", setOf("1"), library.likedIdsOf(first.accountId()))
         // The server calls go out in order: the dislike first, its removal after
         val deadline = System.currentTimeMillis() + 5_000
         while (requests.none { it.startsWith("POST /users/101/dislikes/tracks/remove") } && System.currentTimeMillis() < deadline) Thread.sleep(20)
@@ -182,45 +165,34 @@ class PerAccountLibraryTest {
 
     @Test
     fun eachAccountKeepsItsOwnPlaylists() = runBlocking {
-        showAccount(first)
-        assertTrue(playlists.refresh())
-        showAccount(second)
-        assertTrue(playlists.refresh())
-        assertEquals(listOf("22"), playlists.playlists.value.map { it.kindString })
+        assertTrue(playlists.refresh(first.accountId()))
+        assertTrue(playlists.refresh(second.accountId()))
+        assertEquals(listOf("22"), playlists.playlistsFor(second.accountId()).map { it.kindString })
 
         val asked = requests.size
-        showAccount(first)
-        assertEquals(listOf("11"), playlists.playlists.value.map { it.kindString })
+        assertEquals(listOf("11"), playlists.playlistsFor(first.accountId()).map { it.kindString })
         assertEquals(asked, requests.size)
         assertTrue(requests.contains("GET /users/202/playlists/list · token-second"))
     }
 
-    /** Two signed-in accounts; [switchAccount] changes which one the screens show, nothing else. */
-    private class TwoAccounts(vararg accounts: UserAccount) : AuthRepository {
-        override val allAccounts = MutableStateFlow(accounts.toList())
-        override val activeAccount = MutableStateFlow<UserAccount?>(accounts.first())
-        override val defaultAccountUid = MutableStateFlow<String?>(null)
-        override fun getActiveAccount() = activeAccount.value
-        override fun getAllAccounts() = allAccounts.value
-        override fun getToken() = activeAccount.value?.token
-        override fun isAuthorized() = flowOf(true)
-        override fun getDefaultAccountUid(): String? = null
-        override fun saveToken(token: String) = Unit
-        override fun clearToken() = Unit
-        override fun saveOrUpdateAccount(account: UserAccount) = Unit
-        override fun switchAccount(uid: String): Boolean {
-            activeAccount.value = allAccounts.value.firstOrNull { it.uid == uid } ?: return false
-            return true
-        }
-        override fun removeAccount(uid: String): UserAccount? = null
-        override fun clearAllAccounts() = Unit
-        override fun setDefaultAccountUid(uid: String?) = Unit
+    @Test
+    fun chartsAndTheirCachedListsStayWithTheRequestingLogin() = runBlocking {
+        val a = first.accountId()
+        val b = second.accountId()
+        library.refreshCharts(b)
+        assertTrue(requests.isNotEmpty() && requests.all { it.endsWith("token-second") })
+        assertTrue(library.weeklyHits(a).value.isEmpty())
+        assertEquals(listOf("2"), library.trendTracks(b).value.map { it.idString })
+        library.refreshCharts(a)
+        assertEquals(listOf("1"), cache.loadWeeklyHits(a).map { it.idString })
+        assertEquals(listOf("2"), cache.loadWeeklyHits(b).map { it.idString })
+        library.stopSync(a)
+        assertEquals(listOf("2"), library.weeklyHits(b).value.map { it.idString })
     }
 
     /** The downloads' keep rule reads these likes: a failure must never be stored as "no likes" (docs/downloads.md, step 1). */
     @Test
     fun anEmptyLikesAnswerWhoseFallbackFailsIsAFailedSyncAndTheSavedLikesStay() = runBlocking {
-        showAccount(first)
         val id = first.accountId()
         assertTrue(library.syncLikes(id))
         assertEquals(setOf("1"), library.likedIdsOrNull(id))

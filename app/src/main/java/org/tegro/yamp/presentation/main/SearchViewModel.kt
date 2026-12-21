@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import org.tegro.yamp.data.provider.yandex.toTrack
 import org.tegro.yamp.domain.media.Track
+import org.tegro.yamp.domain.account.AccountId
+import org.tegro.yamp.domain.account.Provider
 import kotlinx.coroutines.flow.map
 import org.tegro.yamp.data.provider.yandex.repository.LibraryRepository
 import org.tegro.yamp.data.repository.SearchHistoryRepository
@@ -14,16 +16,29 @@ import org.tegro.yamp.domain.provider.Outcome
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+data class SearchCharts(val account: AccountId, val weeklyHits: List<Track>, val trendTracks: List<Track>)
+
+data class RecentSearches(val account: AccountId?, val queries: List<String>)
+
 /** The search tab: search as you type, recent searches, and the charts shown before a query. */
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class SearchViewModel @Inject constructor(
     private val composition: ProviderComposition,
@@ -35,42 +50,61 @@ class SearchViewModel @Inject constructor(
     val query: StateFlow<String> = _query.asStateFlow()
 
     private val _found = MutableStateFlow(ComposedSearch())
-    /** Artists and albums matching the query (tracks are in [results]). */
     val found: StateFlow<ComposedSearch> = _found.asStateFlow()
-
-    private val _results = MutableStateFlow<List<Track>>(emptyList())
-    val results: StateFlow<List<Track>> = _results.asStateFlow()
 
     private val _isSearching = MutableStateFlow(false)
     val isSearching: StateFlow<Boolean> = _isSearching.asStateFlow()
 
-    val history: StateFlow<List<String>> = historyRepository.history
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    private val discoveryOwner = composition.accounts.map { accounts ->
+        accounts.firstOrNull { it.provider == Provider.YANDEX }?.id
+    }.distinctUntilChanged()
 
-    val weeklyHits: StateFlow<List<Track>> = libraryRepository.weeklyHits.map { list -> list.map { it.toTrack() } }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, libraryRepository.weeklyHits.value.map { it.toTrack() })
-    val trendTracks: StateFlow<List<Track>> = libraryRepository.trendTracks.map { list -> list.map { it.toTrack() } }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, libraryRepository.trendTracks.value.map { it.toTrack() })
+    val history = discoveryOwner.flatMapLatest { account ->
+        historyRepository.history(account).map { RecentSearches(account, it) }
+            .onStart { emit(RecentSearches(account, emptyList())) }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, RecentSearches(null, emptyList()))
 
-    fun loadMoreHits() = libraryRepository.loadMoreHits()
+    val charts: StateFlow<SearchCharts?> = discoveryOwner.flatMapLatest { account ->
+        if (account == null) return@flatMapLatest flowOf(null)
+        combine(libraryRepository.weeklyHits(account), libraryRepository.trendTracks(account)) { hits, trends ->
+            SearchCharts(account, hits.map { it.toTrack() }, trends.map { it.toTrack() })
+        }.onStart { emit(SearchCharts(account, emptyList(), emptyList())) }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    fun loadMoreTrends() = libraryRepository.loadMoreTrends()
+    fun loadMoreHits(account: AccountId) = libraryRepository.loadMoreHits(account)
+    fun loadMoreTrends(account: AccountId) = libraryRepository.loadMoreTrends(account)
 
     private var searchJob: Job? = null
+    private var submittedPlan: ProviderComposition.Plan? = null
+
+    init {
+        viewModelScope.launch {
+            composition.accounts.collect {
+                submittedPlan?.let { plan -> _found.value = _found.value.retaining(composition.validAccounts(plan)) }
+            }
+        }
+        viewModelScope.launch {
+            discoveryOwner.collectLatest { account -> if (account != null) libraryRepository.refreshCharts(account) }
+        }
+    }
 
     fun onQueryChange(query: String) {
         _query.value = query
         searchJob?.cancel()
+        _found.value = ComposedSearch()
         val trimmed = query.trim()
-        if (trimmed.length > 2) {
+        val plan = if (trimmed.length > 1) composition.plan() else null
+        submittedPlan = plan
+        if (trimmed.length > 2 && plan != null) {
+            _isSearching.value = true
             searchJob = viewModelScope.launch {
                 try {
                     delay(300L) // typing pause
-                    _isSearching.value = true
-                    when (val found = composition.search(trimmed)) {
+                    val found = composition.search(trimmed, plan)
+                    ensureActive()
+                    when (found) {
                         is Outcome.Ok -> {
                             _found.value = found.value
-                            _results.value = found.value.tracks.map { it.item }
                         }
                         is Outcome.Err -> Log.e("SearchViewModel", "Search error: ${found.error}")
                     }
@@ -79,12 +113,10 @@ class SearchViewModel @Inject constructor(
                 } catch (e: Exception) {
                     Log.e("SearchViewModel", "Search error", e)
                 } finally {
-                    _isSearching.value = false
+                    if (submittedPlan === plan) _isSearching.value = false
                 }
             }
         } else {
-            _found.value = ComposedSearch()
-            _results.value = emptyList()
             _isSearching.value = false
         }
     }
@@ -95,14 +127,15 @@ class SearchViewModel @Inject constructor(
      */
     fun rememberQuery() {
         val text = _query.value
-        viewModelScope.launch { historyRepository.add(text) }
+        val plan = submittedPlan ?: return
+        viewModelScope.launch { historyRepository.add(plan.yandex, text) }
     }
 
-    fun removeFromHistory(query: String) {
-        viewModelScope.launch { historyRepository.remove(query) }
+    fun removeFromHistory(account: AccountId?, query: String) {
+        viewModelScope.launch { historyRepository.remove(account, query) }
     }
 
-    fun clearHistory() {
-        viewModelScope.launch { historyRepository.clear() }
+    fun clearHistory(account: AccountId?) {
+        viewModelScope.launch { historyRepository.clear(account) }
     }
 }

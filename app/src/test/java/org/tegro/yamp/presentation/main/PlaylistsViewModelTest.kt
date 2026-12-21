@@ -10,13 +10,6 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import kotlinx.serialization.json.Json
-import okhttp3.Interceptor
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Protocol
-import okhttp3.Response
-import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -27,16 +20,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import retrofit2.Retrofit
-import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import org.tegro.yamp.R
-import org.tegro.yamp.data.player.fakes.FakeAuthRepository
-import org.tegro.yamp.data.player.fakes.FixedYandexClients
-import org.tegro.yamp.data.provider.yandex.YandexPlaylists
-import org.tegro.yamp.data.provider.yandex.cache.PlaylistCacheManager
-import org.tegro.yamp.data.provider.yandex.network.YandexMusicApi
-import org.tegro.yamp.data.provider.yandex.repository.LibraryRepository
-import org.tegro.yamp.data.provider.yandex.repository.UserPlaylistsRepository
 import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.media.Playlist
 import org.tegro.yamp.domain.provider.MusicProvider
@@ -55,7 +39,6 @@ import org.tegro.yamp.presentation.common.id
 @Config(sdk = [35], application = Application::class)
 class PlaylistsViewModelTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
-    private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true; isLenient = true }
 
     private val contextYandex = FakePlaylistProvider(AccountId.yandex("101"))
     private val otherYandex = FakePlaylistProvider(AccountId.yandex("202"))
@@ -63,31 +46,13 @@ class PlaylistsViewModelTest {
     private val device = FakePlaylistProvider(AccountId.local(), PlaylistOp.entries.toSet() - PlaylistOp.SET_PUBLIC)
 
     private val all = listOf(contextYandex, otherYandex, jellyfin, device)
-    private var contextAccount = contextYandex.account
     private var signedIn: List<MusicProvider> = all
 
     private val accounts = object : PlaylistAccounts {
         override fun provider(account: AccountId) = signedIn.firstOrNull { it.account == account }
-        override fun signedIn() = signedIn
-        override fun context() = contextAccount
     }
 
-    private fun viewModel(): PlaylistsViewModel {
-        val api = Retrofit.Builder()
-            .baseUrl("https://api.music.yandex.net/")
-            .client(OkHttpClient.Builder().addInterceptor(notFound).build())
-            .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
-            .build().create(YandexMusicApi::class.java)
-        val auth = FakeAuthRepository()
-        val cache = PlaylistCacheManager(context, json)
-        val repository = UserPlaylistsRepository(FixedYandexClients(api), auth, LibraryRepository(FixedYandexClients(api), auth, cache), cache)
-        return PlaylistsViewModel(context.resources, YandexPlaylists(repository), accounts)
-    }
-
-    private val notFound = Interceptor { chain ->
-        Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(404).message("")
-            .body("""{"error":{"name":"not-found"}}""".toResponseBody("application/json".toMediaType())).build()
-    }
+    private fun viewModel() = PlaylistsViewModel(context.resources, accounts)
 
     @Before fun mainDispatcher() = Dispatchers.setMain(UnconfinedTestDispatcher())
 
@@ -135,15 +100,15 @@ class PlaylistsViewModelTest {
 
     @Test
     fun createGoesToTheAccountOfTheTracksAndIsPrivate() = withViewModel { vm, said ->
-        vm.createWith("From device", listOf(device.track("a"), device.track("b")))
-        vm.createWith("On server", listOf(jellyfin.track("x")), account = null)
-        vm.create("Empty")
+        vm.createWith("From device", listOf(device.track("a"), device.track("b")), device.account)
+        vm.createWith("On server", listOf(jellyfin.track("x")), jellyfin.account)
+        vm.create("Empty", account = contextYandex.account)
 
         assertEquals(1, device.refs().size)
         assertEquals(listOf("a", "b"), device.idsOf(device.refs().single()))
         assertEquals(false, device.isPublic(device.refs().single()))
         assertEquals(1, jellyfin.refs().size)
-        assertEquals("a playlist without tracks goes to the context account", 1, contextYandex.refs().size)
+        assertEquals("an empty playlist still has an explicit owner", 1, contextYandex.refs().size)
         assertEquals(
             listOf(
                 context.resources.getQuantityString(R.plurals.playlist_msg_added_many, 2, 2, "From device"),
@@ -157,7 +122,7 @@ class PlaylistsViewModelTest {
     @Test
     fun theCallerSAccountWinsWhenTheTrackFitsIt() = withViewModel { vm, _ ->
         vm.createWith("Second", listOf(otherYandex.track("1")), account = otherYandex.account)
-        vm.createWith("Context", listOf(otherYandex.track("2")))
+        vm.createWith("First", listOf(contextYandex.track("2")), contextYandex.account)
 
         assertEquals(1, otherYandex.refs().size)
         assertEquals(1, contextYandex.refs().size)
@@ -167,12 +132,12 @@ class PlaylistsViewModelTest {
     fun aPlaylistIsOpenedAndEditedThroughItsAccountAndReloadsAfterTheEdit() = withViewModel { vm, _ ->
         val list = jellyfin.seed("Server list", "1", "2", "3")
 
-        vm.open(list)
+        vm.open(list, jellyfin.account)
         assertEquals(listOf("1", "2", "3"), vm.opened.value?.tracks?.map { it.id })
         assertFalse(vm.opened.value!!.isLoading)
 
-        vm.rename(list, "Renamed")
-        vm.addTracks(list, listOf(jellyfin.track("4")))
+        vm.rename(list, "Renamed", jellyfin.account)
+        vm.addTracks(list, listOf(jellyfin.track("4")), jellyfin.account)
 
         assertEquals("Renamed", vm.opened.value?.playlist?.title)
         assertEquals(listOf("1", "2", "3", "4"), vm.opened.value?.tracks?.map { it.id })
@@ -182,9 +147,9 @@ class PlaylistsViewModelTest {
     @Test
     fun aDeletedOpenedPlaylistCloses() = withViewModel { vm, _ ->
         val list = device.seed("Doomed", "1")
-        vm.open(list)
+        vm.open(list, device.account)
 
-        vm.delete(list)
+        vm.delete(list, device.account)
 
         assertNull(vm.opened.value)
         assertTrue(device.refs().isEmpty())
@@ -193,7 +158,7 @@ class PlaylistsViewModelTest {
     @Test
     fun aWriteMadeElsewhereRefreshesTheOpenedPlaylist() = withViewModel { vm, _ ->
         val list = device.seed("Shared", "1", "2")
-        vm.open(list)
+        vm.open(list, device.account)
 
         device.changeElsewhere(list.ref, listOf("2", "1", "9"))
 
@@ -208,22 +173,22 @@ class PlaylistsViewModelTest {
     @Test
     fun thePickerListsTheTargetAccountSPlaylistsAndFollowsItsChanges() = withViewModel { vm, _ ->
         device.seed("One", "1")
-        vm.loadPickerFor(device.track("1"))
-        assertEquals(listOf("One"), vm.pickerPlaylists.value?.map { it.title })
+        vm.loadPickerFor(device.track("1"), device.account)
+        assertEquals(listOf("One"), vm.pickerPlaylists.value?.playlists?.map { it.title })
 
         vm.create("Two", account = device.account)
-        vm.createWith("Three", listOf(device.track("2")))
+        vm.createWith("Three", listOf(device.track("2")), device.account)
 
-        assertEquals(listOf("One", "Two", "Three"), vm.pickerPlaylists.value?.map { it.title })
+        assertEquals(listOf("One", "Two", "Three"), vm.pickerPlaylists.value?.playlists?.map { it.title })
     }
 
     @Test
     fun thePickerOfAnAccountThatIsNotSignedInIsEmpty() = withViewModel { vm, _ ->
         signedIn = listOf(contextYandex)
 
-        vm.loadPickerFor(jellyfin.track("1"))
+        vm.loadPickerFor(jellyfin.track("1"), jellyfin.account)
 
-        assertEquals(emptyList<Playlist>(), vm.pickerPlaylists.value)
+        assertEquals(emptyList<Playlist>(), vm.pickerPlaylists.value?.playlists)
     }
 
     @Test
@@ -232,31 +197,33 @@ class PlaylistsViewModelTest {
         val addOnly = FakePlaylistProvider(AccountId.jellyfin("half", "u3"), setOf(PlaylistOp.ADD))
         signedIn = all + readOnly + addOnly
 
-        assertTrue("This device", vm.canAddToPlaylist(device.track("1")))
-        assertTrue("Yandex", vm.canAddToPlaylist(otherYandex.track("1")))
-        assertTrue("Jellyfin", vm.canAddToPlaylist(jellyfin.track("1")))
-        assertFalse("read-only", vm.canAddToPlaylist(readOnly.track("1")))
-        assertTrue("add without create", vm.canAddToPlaylist(addOnly.track("1")))
-        assertFalse("but no new playlist", vm.canCreatePlaylist(MediaRef.parse(addOnly.track("1").ref.value)))
-        assertTrue(vm.canCreatePlaylist(MediaRef.parse(device.track("1").ref.value)))
+        assertTrue("This device", vm.canAddToPlaylist(device.track("1"), device.account))
+        assertTrue("Yandex", vm.canAddToPlaylist(otherYandex.track("1"), otherYandex.account))
+        assertTrue("Jellyfin", vm.canAddToPlaylist(jellyfin.track("1"), jellyfin.account))
+        assertFalse("read-only", vm.canAddToPlaylist(readOnly.track("1"), readOnly.account))
+        assertTrue("add without create", vm.canAddToPlaylist(addOnly.track("1"), addOnly.account))
+        assertFalse("but no new playlist", vm.canCreatePlaylist(MediaRef.parse(addOnly.track("1").ref.value), addOnly.account))
+        assertTrue(vm.canCreatePlaylist(MediaRef.parse(device.track("1").ref.value), device.account))
         signedIn = listOf(contextYandex)
-        assertFalse("not signed in", vm.canAddToPlaylist(jellyfin.track("1")))
+        assertFalse("not signed in", vm.canAddToPlaylist(jellyfin.track("1"), jellyfin.account))
     }
 
     @Test
-    fun accountForPrefersTheCallerThenTheContextThenAnyThatFits() = withViewModel { vm, _ ->
-        val yandexTrack = MediaRef.parse(contextYandex.track("1").ref.value)
-        val jellyfinTrack = MediaRef.parse(jellyfin.track("1").ref.value)
-
-        assertEquals(otherYandex.account, vm.accountFor(yandexTrack, otherYandex.account))
-        assertEquals("a Jellyfin account does not fit a Yandex track", contextYandex.account, vm.accountFor(yandexTrack, jellyfin.account))
-        assertEquals(contextYandex.account, vm.accountFor(yandexTrack))
-        assertEquals("the context does not fit: the one that does", jellyfin.account, vm.accountFor(jellyfinTrack))
-        assertEquals(contextYandex.account, vm.accountFor(null))
-        signedIn = listOf(otherYandex, device)
-        assertEquals("a context that is not signed in: the first that fits", otherYandex.account, vm.accountFor(yandexTrack))
-        signedIn = listOf(device)
-        assertNull(vm.accountFor(yandexTrack))
+    fun aRemovedOwnerNeverHandsThePickerOrWriteToACompatibleUser() = withViewModel { vm, said ->
+        val sibling = FakePlaylistProvider(AccountId.jellyfin("srv", "u2"))
+        signedIn = all + sibling
+        jellyfin.seed("First", "1")
+        val second = sibling.seed("Second", "2")
+        vm.loadPickerFor(sibling.track("2"), sibling.account)
+        assertEquals(listOf("Second"), vm.pickerPlaylists.value?.playlists?.map { it.title })
+        signedIn = listOf(contextYandex, jellyfin)
+        vm.addTracks(second, listOf(sibling.track("3")), sibling.account)
+        vm.createWith("Stale", listOf(otherYandex.track("1")), otherYandex.account)
+        vm.loadPickerFor(sibling.track("2"), sibling.account)
+        assertEquals(PlaylistPickerState(sibling.account, emptyList()), vm.pickerPlaylists.value)
+        assertFalse(vm.canAddToPlaylist(otherYandex.track("1"), null))
+        assertTrue(jellyfin.calls.isEmpty() && contextYandex.calls.isEmpty() && sibling.calls.isEmpty())
+        assertEquals(2, said.size)
     }
 
     // endregion
@@ -301,12 +268,13 @@ class PlaylistsViewModelTest {
 
         assertEquals("its tracks load", listOf("1", "2", "3"), vm.opened.value?.tracks?.map { it.id })
         assertTrue("no edit rows: the page's capability is empty for it", vm.supportsOf(otherYandex.account, liked.ref).isEmpty())
-        assertTrue("and for its tracks' menu (no Remove from playlist)", vm.supportsFor(liked).isEmpty())
+        vm.delete(liked, otherYandex.account)
+        assertTrue(otherYandex.calls.isEmpty())
         assertFalse(vm.canEdit(otherYandex.account, liked.ref))
         val own = otherYandex.seed("Mine", "4")
         assertEquals("the account's own keep the capability", PlaylistOp.entries.toSet(), vm.supportsOf(otherYandex.account, own.ref))
         assertEquals("the account's «+» is the account's capability, whatever playlist is asked", PlaylistOp.entries.toSet(), vm.supports(otherYandex.account))
-        assertTrue(said.isEmpty())
+        assertEquals(listOf(str(R.string.playlist_msg_failed)), said)
         vm.close()
     }
 
@@ -328,11 +296,11 @@ class PlaylistsViewModelTest {
         val list = jellyfin.seed("Not mine", "1")
 
         jellyfin.failNext = ProviderError.Forbidden
-        vm.rename(list, "x")
+        vm.rename(list, "x", jellyfin.account)
         jellyfin.failNext = ProviderError.Unsupported(PlaylistOp.SET_PUBLIC)
-        vm.setPublic(list, true)
+        vm.setPublic(list, true, jellyfin.account)
         jellyfin.failNext = ProviderError.Network
-        vm.delete(list)
+        vm.delete(list, jellyfin.account)
 
         assertEquals(listOf(str(R.string.playlist_msg_forbidden), str(R.string.playlist_msg_unsupported), str(R.string.playlist_msg_failed)), said)
         assertEquals("nothing changed", "Not mine", jellyfin.titleOf(list.ref))
@@ -344,7 +312,7 @@ class PlaylistsViewModelTest {
         signedIn = all + readOnly
         val list = readOnly.seed("Old server", "1")
 
-        vm.rename(list, "x")
+        vm.rename(list, "x", readOnly.account)
 
         assertEquals(listOf(str(R.string.playlist_msg_unsupported)), said)
         assertTrue(readOnly.calls.isEmpty())
@@ -353,12 +321,12 @@ class PlaylistsViewModelTest {
     @Test
     fun aConflictSaysSoAndReloadsTheOpenedPlaylist() = withViewModel { vm, said ->
         val list = device.seed("Moved", "1", "2", "3")
-        vm.open(list)
+        vm.open(list, device.account)
         val shown = vm.opened.value!!.tracks.map { it.id }
         // Another writer reorders it and the screen has not heard yet
         device.changeElsewhere(list.ref, listOf("2", "3", "1"), notify = false)
 
-        vm.reorder(list, shown, listOf("2", "1", "3"))
+        vm.reorder(list, shown, listOf("2", "1", "3"), device.account)
 
         assertEquals(str(R.string.playlist_msg_changed_elsewhere), said.last())
         assertEquals(listOf("2", "3", "1"), vm.opened.value?.tracks?.map { it.id })
@@ -369,11 +337,11 @@ class PlaylistsViewModelTest {
     @Test
     fun aConflictOfARemoveReloadsToo() = withViewModel { vm, said ->
         val list = jellyfin.seed("Changed", "1", "2")
-        vm.open(list)
+        vm.open(list, jellyfin.account)
         // The screen still shows [1, 2], the server has [2, 1]: the slot check fails and nothing is removed
         jellyfin.changeElsewhere(list.ref, listOf("2", "1"), notify = false)
 
-        vm.removeTrack(list, "1", index = 0)
+        vm.removeTrack(list, "1", index = 0, account = jellyfin.account)
 
         assertEquals(listOf("2", "1"), jellyfin.idsOf(list.ref))
         assertEquals(listOf(str(R.string.playlist_msg_changed_elsewhere)), said)
@@ -384,10 +352,10 @@ class PlaylistsViewModelTest {
     @Test
     fun aFailedEditOfAnOpenedPlaylistReloadsItInPlace() = withViewModel { vm, said ->
         val list = device.seed("Keep", "1", "2")
-        vm.open(list)
+        vm.open(list, device.account)
 
         device.failNext = ProviderError.Network
-        vm.rename(list, "x")
+        vm.rename(list, "x", device.account)
 
         assertEquals(str(R.string.playlist_msg_failed), said.single())
         assertEquals(listOf("1", "2"), vm.opened.value?.tracks?.map { it.id })
@@ -402,9 +370,9 @@ class PlaylistsViewModelTest {
     @Test
     fun aDragIsOneMove() = withViewModel { vm, said ->
         val list = jellyfin.seed("Drag", "1", "2", "3", "4")
-        vm.open(list)
+        vm.open(list, jellyfin.account)
 
-        vm.reorder(list, listOf("1", "2", "3", "4"), listOf("2", "3", "1", "4"))
+        vm.reorder(list, listOf("1", "2", "3", "4"), listOf("2", "3", "1", "4"), jellyfin.account)
 
         assertEquals(listOf("move:${list.ref}:0->2"), jellyfin.calls)
         assertEquals(listOf("2", "3", "1", "4"), vm.opened.value?.tracks?.map { it.id })
@@ -415,9 +383,9 @@ class PlaylistsViewModelTest {
     @Test
     fun aDragUpIsOneMoveToo() = withViewModel { vm, _ ->
         val list = device.seed("Up", "1", "2", "3", "4")
-        vm.open(list)
+        vm.open(list, device.account)
 
-        vm.reorder(list, listOf("1", "2", "3", "4"), listOf("1", "4", "2", "3"))
+        vm.reorder(list, listOf("1", "2", "3", "4"), listOf("1", "4", "2", "3"), device.account)
 
         assertEquals(listOf("move:${list.ref}:3->1"), device.calls)
         assertEquals(listOf("1", "4", "2", "3"), device.idsOf(list.ref))
@@ -427,9 +395,9 @@ class PlaylistsViewModelTest {
     @Test
     fun aComplexReorderIsASequenceOfMovesThatEndsRight() = withViewModel { vm, _ ->
         val list = device.seed("Many", "1", "2", "3", "4", "5")
-        vm.open(list)
+        vm.open(list, device.account)
 
-        vm.reorder(list, listOf("1", "2", "3", "4", "5"), listOf("5", "3", "1", "2", "4"))
+        vm.reorder(list, listOf("1", "2", "3", "4", "5"), listOf("5", "3", "1", "2", "4"), device.account)
 
         assertTrue(device.calls.size > 1)
         assertEquals(listOf("5", "3", "1", "2", "4"), device.idsOf(list.ref))
@@ -439,9 +407,9 @@ class PlaylistsViewModelTest {
     @Test
     fun aReorderOfADifferentListIsAConflictWithoutAWrite() = withViewModel { vm, said ->
         val list = device.seed("Stale", "1", "2", "3")
-        vm.open(list)
+        vm.open(list, device.account)
 
-        vm.reorder(list, listOf("1", "2", "9"), listOf("2", "1", "9"))
+        vm.reorder(list, listOf("1", "2", "9"), listOf("2", "1", "9"), device.account)
 
         assertTrue(device.calls.isEmpty())
         assertEquals(str(R.string.playlist_msg_changed_elsewhere), said.single())
@@ -451,9 +419,9 @@ class PlaylistsViewModelTest {
     @Test
     fun removingARowNamesItsSlot() = withViewModel { vm, said ->
         val list = jellyfin.seed("Remove", "1", "2", "3")
-        vm.open(list)
+        vm.open(list, jellyfin.account)
 
-        vm.removeTrack(list, "2")
+        vm.removeTrack(list, "2", account = jellyfin.account)
 
         assertEquals(listOf("remove:${list.ref}:[1]"), jellyfin.calls)
         assertEquals(listOf("1", "3"), vm.opened.value?.tracks?.map { it.id })
@@ -465,7 +433,7 @@ class PlaylistsViewModelTest {
     fun removingFromAListThatIsNotOpenReadsItsCurrentTracks() = withViewModel { vm, _ ->
         val list = device.seed("Closed", "1", "2")
 
-        vm.removeTrack(list, "1")
+        vm.removeTrack(list, "1", account = device.account)
 
         assertEquals(listOf("2"), device.idsOf(list.ref))
     }
@@ -473,13 +441,13 @@ class PlaylistsViewModelTest {
     @Test
     fun aTrackListedTwiceIsRemovedByTheRowSIndexOrFromEveryRow() = withViewModel { vm, _ ->
         val list = device.seed("Twice", "1", "2", "1")
-        vm.open(list)
+        vm.open(list, device.account)
 
-        vm.removeTrack(list, "1", index = 2)
+        vm.removeTrack(list, "1", index = 2, account = device.account)
         assertEquals(listOf("1", "2"), device.idsOf(list.ref))
 
         device.changeElsewhere(list.ref, listOf("1", "2", "1"))
-        vm.removeTrack(list, "1")
+        vm.removeTrack(list, "1", account = device.account)
         assertEquals(listOf("2"), device.idsOf(list.ref))
         vm.close()
     }
@@ -516,15 +484,15 @@ class PlaylistsViewModelTest {
     // region Save the queue as a playlist
 
     @Test
-    fun saveQueueAsPlaylistSendsOnlyTheTracksThatFit() = withViewModel { vm, said ->
+    fun saveQueueAsPlaylistRejectsAnIncompatibleBatchWithoutAPartialWrite() = withViewModel { vm, said ->
         val queue = listOf(device.track("1"), jellyfin.track("2"), device.track("3"), contextYandex.track("4"))
 
         val result = vm.saveQueueAsPlaylist(device.account, "Queue", queue)
 
-        assertEquals(SaveAsPlaylistResult.Saved(2, 4), result)
-        assertEquals(listOf("1", "3"), device.idsOf(device.refs().single()))
+        assertEquals(SaveAsPlaylistResult.NotSaved, result)
+        assertTrue(device.calls.isEmpty())
         assertTrue(jellyfin.calls.isEmpty() && contextYandex.calls.isEmpty())
-        assertTrue("the caller says how many", said.isEmpty())
+        assertEquals(listOf(str(R.string.playlist_msg_failed)), said)
     }
 
     @Test
@@ -543,7 +511,7 @@ class PlaylistsViewModelTest {
     fun saveQueueAsPlaylistCreatesNothingWhenNoTrackFits() = withViewModel { vm, _ ->
         val result = vm.saveQueueAsPlaylist(device.account, "Queue", listOf(jellyfin.track("1")))
 
-        assertEquals(SaveAsPlaylistResult.Saved(0, 1), result)
+        assertEquals(SaveAsPlaylistResult.NotSaved, result)
         assertTrue(device.refs().isEmpty())
     }
 
