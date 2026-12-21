@@ -40,7 +40,7 @@ class JellyfinAccountSession @Inject constructor(
     private val io = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
 
     fun add(signedIn: SignedIn): JellyfinAdded {
-        if (!store.accountsReadable) return JellyfinAdded.StorageUnavailable
+        if (!store.retryDirectory()) return JellyfinAdded.StorageUnavailable
         val account = JellyfinAccount(
             serverUrl = signedIn.serverUrl,
             serverId = signedIn.serverId,

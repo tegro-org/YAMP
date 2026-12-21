@@ -14,6 +14,7 @@ import org.robolectric.annotation.Config
 import org.tegro.yamp.data.dto.AccountStatusResponseDto
 import org.tegro.yamp.data.repository.AuthRepositoryImpl
 import org.tegro.yamp.domain.model.UserAccount
+import org.tegro.yamp.domain.account.accountId
 
 /** A late account-status answer never switches the account back or brings a signed-out one back; only a clear Plus answer counts (D101). */
 @RunWith(RobolectricTestRunner::class)
@@ -37,42 +38,43 @@ class AccountStatusWriterTest {
     }
 
     @Test
-    fun anAnswerThatArrivesAfterASwitchDoesNotSwitchBack() {
+    fun anAnswerOnlyUpdatesTheNamedLogin() {
         val auth = twoAccounts()
-        auth.switchAccount("1001")
-        // The request for Anna was in flight; the user switched to Rock before it came back
-        auth.switchAccount("2002")
-
-        val written = AccountStatusWriter.apply(auth, anna, status("""{"plus":{"hasPlus":false}}"""), avatar = null, nowMs = 9_000L)
+        val written = AccountStatusWriter.apply(auth, anna, status("""{"plus":{"hasPlus":false}}"""), null, 9_000L, auth.session(anna.accountId())!!)
 
         assertEquals("1001", written)
-        assertEquals("the active account stays Rock", "2002", auth.getActiveAccount()?.uid)
+        assertEquals(rock, auth.getAllAccounts().last())
         assertTrue("the answer itself is kept", auth.getAllAccounts().first { it.uid == "1001" }.plusMissing)
     }
 
     @Test
     fun anAnswerForAnAccountSignedOutMeanwhileIsDropped() {
         val auth = twoAccounts()
+        val session = auth.session(anna.accountId())!!
         auth.removeAccount("1001")
 
-        assertNull(AccountStatusWriter.apply(auth, anna, status("""{"plus":{"hasPlus":true}}"""), avatar = null, nowMs = 9_000L))
+        assertNull(AccountStatusWriter.apply(auth, anna, status("""{"plus":{"hasPlus":true}}"""), null, 9_000L, session))
         assertTrue("not brought back", auth.getAllAccounts().none { it.uid == "1001" })
-        assertEquals("2002", auth.getActiveAccount()?.uid)
+        assertEquals(listOf(rock), auth.getAllAccounts())
+        auth.saveOrUpdateAccount(anna)
+        assertNull(AccountStatusWriter.apply(auth, anna, status("""{"plus":{"hasPlus":false}}"""), null, 9_000L, session))
+        assertEquals("same user, same token, different login", anna, auth.getAllAccounts().last())
     }
 
     @Test
-    fun aFreshSignInIsSavedAsTheActiveAccountUnderItsRealUid() {
+    fun aFreshSignInIsSavedUnderItsRealUid() {
         val auth = AuthRepositoryImpl(context)
         val provisional = UserAccount(uid = "temp_1", token = "t9")
         auth.saveOrUpdateAccount(provisional)
 
         val written = AccountStatusWriter.apply(
-            auth, provisional, status("""{"account":{"uid":3003,"login":"new"},"plus":{"hasPlus":false}}"""), avatar = null, nowMs = 9_000L
+            auth, provisional, status("""{"account":{"uid":3003,"login":"new"},"plus":{"hasPlus":false}}"""),
+            null, 9_000L, auth.session(provisional.accountId())!!
         )
 
         assertEquals("3003", written)
-        assertEquals("3003", auth.getActiveAccount()?.uid)
-        assertTrue(auth.getActiveAccount()!!.plusMissing)
+        assertEquals("3003", auth.getAllAccounts().single().uid)
+        assertTrue(auth.getAllAccounts().single().plusMissing)
     }
 
     @Test
@@ -81,7 +83,7 @@ class AccountStatusWriterTest {
         for (body in listOf("""{}""", """{"plus":{}}""", """{"plus":{"isTutorialCompleted":true}}""")) {
             val answer = status(body)
             assertFalse("$body says nothing about Plus", dto(body).plusKnown)
-            AccountStatusWriter.apply(auth, anna, answer, avatar = null, nowMs = 9_000L)
+            AccountStatusWriter.apply(auth, anna, answer, null, 9_000L, auth.session(anna.accountId())!!)
             val kept = auth.getAllAccounts().first { it.uid == "1001" }
             assertTrue("$body keeps the subscriber's Plus", kept.hasPlus)
             assertEquals(5_000L, kept.plusCheckedAt)

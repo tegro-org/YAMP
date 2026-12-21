@@ -59,14 +59,14 @@ class PlusStatusTest {
     }
 
     @Test
-    fun anAnswerForAnotherAccountDoesNotMakeItTheActiveOne() {
+    fun aPlusAnswerDoesNotReorderTheAccounts() {
         val auth = AuthRepositoryImpl(context)
         auth.saveOrUpdateAccount(UserAccount(uid = "2002", login = "rock", token = "t2"))
         auth.saveOrUpdateAccount(UserAccount(uid = "1001", login = "anna", token = "t1", hasPlus = true, plusCheckedAt = 5_000L))
         auth.updatePlus("2002", hasPlus = false, checkedAt = 6_000L)
         auth.updatePlus("1001", hasPlus = false, checkedAt = 4_000L)
 
-        assertEquals("1001", auth.getActiveAccount()?.uid)
+        assertEquals(listOf("2002", "1001"), auth.getAllAccounts().map { it.uid })
         assertTrue(auth.getAllAccounts().first { it.uid == "2002" }.plusMissing)
         assertTrue("an older answer is ignored", auth.getAllAccounts().first { it.uid == "1001" }.hasPlus)
     }

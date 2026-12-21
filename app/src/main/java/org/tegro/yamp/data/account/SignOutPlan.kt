@@ -1,22 +1,16 @@
 package org.tegro.yamp.data.account
 
 import org.tegro.yamp.domain.account.AccountId
-import org.tegro.yamp.domain.account.accountId
-import org.tegro.yamp.domain.model.UserAccount
+import org.tegro.yamp.data.player.PlaybackController
+import org.tegro.yamp.domain.queue.PlayQueue
 
 /** The decisions of a sign-out (D62), apart from the work, so they can be checked on their own. */
 internal object SignOutPlan {
-    /**
-     * Where playback goes when the active queue belonged to a signing-out account: the default account if it stays,
-     * else the most recently used one that stays; null when none stays.
-     */
-    fun fallback(staying: List<UserAccount>, defaultUid: String?): AccountId? =
-        (staying.firstOrNull { it.uid == defaultUid } ?: staying.maxByOrNull { it.lastActiveTimestamp })?.accountId()
-
-    /**
-     * [fallback] for every provider: a staying Yandex account first (the default one, else the most recently used),
-     * else the first staying Jellyfin account — with Jellyfin only, its default queue takes over.
-     */
-    fun fallbackAny(staying: List<UserAccount>, defaultUid: String?, jellyfinStaying: List<AccountId>): AccountId? =
-        fallback(staying, defaultUid) ?: jellyfinStaying.firstOrNull()
+    /** Rank the stored queues before creating any missing entry queues. Edits count, not just listens. */
+    fun fallback(staying: List<AccountId>, queues: List<PlayQueue>): PlayQueue? {
+        val order = staying.mapIndexed { index, id -> id.value to index }.toMap()
+        return queues.filter { it.account in order && it.origin != PlaybackController.OFFLINE_MIX_ORIGIN }
+            .minWithOrNull(compareByDescending<PlayQueue> { it.updatedAt }
+                .thenBy { order[it.account] }.thenBy { it.sortOrder }.thenBy { it.id })
+    }
 }

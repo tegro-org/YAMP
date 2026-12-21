@@ -4,42 +4,47 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import org.tegro.yamp.domain.account.AccountId
-import org.tegro.yamp.domain.model.UserAccount
+import org.tegro.yamp.data.player.PlaybackController
+import org.tegro.yamp.domain.queue.PlayQueue
+import org.tegro.yamp.domain.queue.QueueKind
 
 /** Phase 2a step 7 (D62): where playback goes on a sign-out, and which downloads leave with the account. */
 class SignOutPlanTest {
-    private val anna = UserAccount(uid = "1001", token = "t1", lastActiveTimestamp = 10L)
-    private val rock = UserAccount(uid = "2002", token = "t2", lastActiveTimestamp = 30L)
-    private val jazz = UserAccount(uid = "3003", token = "t3", lastActiveTimestamp = 20L)
+    private val anna = AccountId.yandex("1001")
+    private val home = AccountId.jellyfin("srv1", "u1")
+    private val device = AccountId.local()
+    private val wave = PlayQueue(1L, "Wave", QueueKind.WAVE, account = anna.value, updatedAt = 10L)
+    private val album = PlayQueue(2L, "Album", QueueKind.STATIC, account = home.value, updatedAt = 20L)
+    private val road = PlayQueue(3L, "Road", QueueKind.STATIC, account = device.value, updatedAt = 30L)
 
     @Test
-    fun theDefaultAccountTakesOverWhenItStays() {
-        assertEquals(AccountId.yandex("1001"), SignOutPlan.fallback(listOf(anna, rock, jazz), defaultUid = "1001"))
+    fun theLastUpdateWinsAcrossProviders() {
+        assertEquals(road, SignOutPlan.fallback(listOf(anna, home, device), listOf(wave, album, road)))
+        assertEquals(album, SignOutPlan.fallback(listOf(anna, home), listOf(wave, album, road)))
     }
 
     @Test
-    fun withoutADefaultTheMostRecentlyUsedAccountTakesOver() {
-        assertEquals(AccountId.yandex("2002"), SignOutPlan.fallback(listOf(anna, rock, jazz), defaultUid = null))
-        // The default is the one leaving
-        assertEquals(AccountId.yandex("2002"), SignOutPlan.fallback(listOf(anna, rock), defaultUid = "3003"))
+    fun aRemovedOwnerOrGeneratedMixCannotTakeOver() {
+        val mix = album.copy(origin = PlaybackController.OFFLINE_MIX_ORIGIN)
+        assertEquals(wave, SignOutPlan.fallback(listOf(home, anna), listOf(wave, mix, road)))
+        assertNull(SignOutPlan.fallback(listOf(home), listOf(mix, road)))
     }
 
     @Test
     fun theLastAccountLeavingLeavesNoQueueActive() {
-        assertNull(SignOutPlan.fallback(emptyList(), defaultUid = "1001"))
+        assertNull(SignOutPlan.fallback(emptyList(), listOf(road, wave)))
     }
 
     @Test
-    fun withNoYandexAccountLeftAJellyfinAccountTakesOver() {
-        val jellyfin = listOf(org.tegro.yamp.domain.account.AccountId.jellyfin("srv1", "u1"))
-        assertEquals(jellyfin.first(), SignOutPlan.fallbackAny(emptyList(), defaultUid = null, jellyfinStaying = jellyfin))
-        assertNull(SignOutPlan.fallbackAny(emptyList(), defaultUid = null, jellyfinStaying = emptyList()))
+    fun tiesUseAccountOrderBeforeQueueOrderAndId() {
+        val earlier = road.copy(id = 5, sortOrder = -1)
+        val tied = listOf(road, earlier.copy(id = 6), album.copy(updatedAt = 30), earlier)
+        assertEquals(earlier, SignOutPlan.fallback(listOf(device, home), tied))
+        assertEquals(album.id, SignOutPlan.fallback(listOf(home, device), tied)?.id)
     }
 
     @Test
-    fun aStayingYandexAccountGoesBeforeJellyfin() {
-        val yandex = org.tegro.yamp.domain.model.UserAccount(uid = "1001", login = "a", token = "t")
-        val jellyfin = listOf(org.tegro.yamp.domain.account.AccountId.jellyfin("srv1", "u1"))
-        assertEquals(org.tegro.yamp.domain.account.AccountId.yandex("1001"), SignOutPlan.fallbackAny(listOf(yandex), defaultUid = null, jellyfinStaying = jellyfin))
+    fun unknownOwnersNeverTakeOver() {
+        assertNull(SignOutPlan.fallback(listOf(anna), listOf(road.copy(account = null))))
     }
 }

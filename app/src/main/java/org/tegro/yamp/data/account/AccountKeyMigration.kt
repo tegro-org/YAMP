@@ -8,11 +8,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import org.tegro.yamp.R
 import org.tegro.yamp.data.cache.CacheDatabase
 import org.tegro.yamp.data.cache.CacheKeyMigration
 import org.tegro.yamp.data.cache.ValueEntity
-import org.tegro.yamp.data.queue.QueueEntity
 import org.tegro.yamp.data.queue.RoomQueueStore
 import org.tegro.yamp.data.repository.SearchHistoryRepository
 import org.tegro.yamp.domain.account.AccountId
@@ -30,10 +28,10 @@ import javax.inject.Singleton
  */
 @Singleton
 class AccountKeyMigration internal constructor(
-    private val context: Context,
+    context: Context,
     private val authRepository: AuthRepository,
     private val searchHistory: SearchHistoryRepository,
-    databaseProvider: () -> CacheDatabase
+    databaseProvider: () -> CacheDatabase = { CacheDatabase.get(context) }
 ) : CacheKeyMigration {
     @Inject
     constructor(
@@ -53,23 +51,17 @@ class AccountKeyMigration internal constructor(
         mutex.withLock {
             if (done) return
             withContext(Dispatchers.IO) {
-                try {
-                    if (database.dao().getValue(CacheDatabase.SHARED, FLAG) == null) migrate()
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
-                    // Not marked done in storage: the next start tries again; this one goes on with what it has
-                    Log.e(TAG, "Account key migration failed", e)
-                }
+                if (!authRepository.accountsReadable) return@withContext
+                if (database.dao().getValue(CacheDatabase.SHARED, FLAG) == null) migrate()
+                done = database.dao().getValue(CacheDatabase.SHARED, FLAG) != null
             }
-            done = true
         }
     }
 
     /** The key an old session snapshot's folder now stands for (the legacy session import). */
     override fun keyForLegacyFolder(folder: String): String {
         val accounts = authRepository.getAllAccounts()
-        return AccountKeyPlan.folderKeys(accounts, defaultKey(accounts))[folder] ?: folder
+        return AccountKeyPlan.folderKeys(accounts)[folder] ?: folder
     }
 
     /**
@@ -81,7 +73,8 @@ class AccountKeyMigration internal constructor(
         val from = provisional.accountId().value
         val to = AccountId.yandex(uid).value
         if (from == to) return@withContext
-        try {
+        ensure()
+        mutex.withLock {
             database.withTransaction {
                 val before = waveIds(to).toSet()
                 database.dao().renameOwner(from, to)
@@ -90,10 +83,6 @@ class AccountKeyMigration internal constructor(
                 keepOneWave(to, prefer = before)
             }
             searchHistory.renameKeys(mapOf(from to to))
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
-            Log.e(TAG, "Re-keying $from failed", e)
         }
     }
 
@@ -107,36 +96,23 @@ class AccountKeyMigration internal constructor(
             if (dao.owners().all { it == CacheDatabase.SHARED } && queueDao.queues().all { it.account == null }) markDone()
             return
         }
-        val defaultKey = defaultKey(accounts) ?: return
-        val folderKeys = AccountKeyPlan.folderKeys(accounts, defaultKey)
+        val folderKeys = AccountKeyPlan.folderKeys(accounts)
         val accountKeys = accounts.map { it.accountId().value }.toSet()
 
         searchHistory.renameKeys(folderKeys)
         database.withTransaction {
             dao.owners().forEach { owner ->
                 if (owner == CacheDatabase.SHARED || owner == NO_ACCOUNT || owner in accountKeys) return@forEach
-                val to = folderKeys[owner]
-                // A folder no saved account has: left by an account signed out before, its uid unknown
-                if (to != null) dao.renameOwner(owner, to) else dao.deleteOwner(owner)
+                folderKeys[owner]?.let { dao.renameOwner(owner, it) }
             }
-            val active = activeQueueId()
             queueDao.queues().forEach { queue ->
                 val account = queue.account ?: return@forEach
                 if (account in accountKeys) return@forEach
-                val to = folderKeys[account]
-                when {
-                    to != null -> queueDao.rebindAccount(account, to)
-                    // My Wave of an account signed out before: nothing can bring it back, unless it is the queue playing
-                    queue.id == active -> queueDao.rebindAccount(account, defaultKey)
-                    else -> queueDao.deleteQueue(queue.id)
-                }
+                folderKeys[account]?.let { queueDao.rebindAccount(account, it) }
             }
-            queueDao.bindUnbound(defaultKey)
             accounts.forEach { account ->
                 val key = account.accountId().value
                 keepOneWave(key, prefer = emptySet())
-                // Every account's My Wave exists from the start (D63); a provisional account gets it with its uid
-                if (account.hasRealUid && waveIds(key).isEmpty()) createWave(key)
             }
             markDone()
         }
@@ -155,23 +131,10 @@ class AccountKeyMigration internal constructor(
     private suspend fun waveIds(key: String): List<Long> =
         database.queueDao().queues().filter { it.kind == QueueKind.WAVE.name && it.account == key }.map { it.id }
 
-    private suspend fun createWave(key: String) {
-        database.queueDao().insertQueue(
-            QueueEntity(
-                name = context.getString(R.string.queue_my_wave_name), kind = QueueKind.WAVE.name, account = key,
-                sortOrder = -1, updatedAt = System.currentTimeMillis()
-            )
-        )
-    }
-
     private suspend fun activeQueueId(): Long? =
         database.dao().getValue(CacheDatabase.SHARED, RoomQueueStore.ACTIVE_QUEUE)?.toLongOrNull()
 
     private suspend fun markDone() = database.dao().putValue(ValueEntity(CacheDatabase.SHARED, FLAG, "1"))
-
-    /** The account the app starts in (the default one, else the last active): unbound and colliding data goes there. */
-    private fun defaultKey(accounts: List<UserAccount>): String? =
-        (authRepository.getActiveAccount() ?: accounts.firstOrNull())?.accountId()?.value
 
     private companion object {
         const val TAG = "AccountKeys"
@@ -183,12 +146,9 @@ class AccountKeyMigration internal constructor(
 
 /** Which old folder name becomes which account key. Pure, for the tests. */
 internal object AccountKeyPlan {
-    /**
-     * Folder name → `yandex:<uid>`. Two accounts with the same folder name cannot be told apart after the fact: their
-     * data goes to [defaultKey] (D59).
-     */
-    fun folderKeys(accounts: List<UserAccount>, defaultKey: String?): Map<String, String> =
-        accounts.groupBy { it.legacyFolderName }.mapValues { (_, same) ->
-            if (same.size == 1) same.single().accountId().value else defaultKey ?: same.first().accountId().value
-        }
+    /** Unknown, shared and ambiguous names stay untouched for explicit recovery. */
+    fun folderKeys(accounts: List<UserAccount>): Map<String, String> =
+        accounts.groupBy { it.legacyFolderName }
+            .filter { (name, matches) -> name != "default" && matches.size == 1 }
+            .mapValues { (_, matches) -> matches.single().accountId().value }
 }

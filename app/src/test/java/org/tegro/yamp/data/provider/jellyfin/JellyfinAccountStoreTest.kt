@@ -38,6 +38,20 @@ class JellyfinAccountStoreTest {
     }
 
     @Test
+    fun temporaryStorageFailureRecoversBothTheOriginalAndAddedAccount() {
+        val existing = account()
+        assertTrue(JellyfinAccountStore { prefs }.add(existing))
+        var accessible = false
+        val store = JellyfinAccountStore { prefs.takeIf { accessible } }
+        assertFalse(store.accountsReadable)
+        assertFalse(store.add(account(user = "u2")))
+        accessible = true
+        assertTrue(store.add(account(user = "u2")))
+        assertEquals(existing, store.account(existing.id))
+        assertEquals(2, store.accounts.value.size)
+    }
+
+    @Test
     fun unreadableLoginsAreNotOverwrittenByANewSignIn() {
         prefs.edit().putString("jellyfin_accounts_json", "incomplete").commit()
         val store = JellyfinAccountStore { prefs }

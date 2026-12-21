@@ -47,11 +47,11 @@ class AuthStorageMigrationInstrumentedTest {
 
         val repo = AuthRepositoryImpl(context)
 
-        assertEquals("y0_legacy_token", repo.getToken())
+        assertEquals("y0_legacy_token", repo.getAllAccounts().single().token)
         assertFalse("legacy file is removed after migration",
             File(context.applicationInfo.dataDir, "shared_prefs/auth_prefs.xml").exists())
         // A second start reads from the new storage only
-        assertEquals("y0_legacy_token", AuthRepositoryImpl(context).getToken())
+        assertEquals("y0_legacy_token", AuthRepositoryImpl(context).getAllAccounts().single().token)
     }
 
     @Test

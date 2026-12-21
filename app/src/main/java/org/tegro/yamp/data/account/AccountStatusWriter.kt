@@ -2,38 +2,48 @@ package org.tegro.yamp.data.account
 
 import org.tegro.yamp.domain.model.UserAccount
 import org.tegro.yamp.domain.repository.AuthRepository
+import org.tegro.yamp.domain.account.accountId
+import org.tegro.yamp.data.cache.CacheKeyMigration
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** What an account-status answer says, apart from its wire format: [plus] is null unless the answer is clear about Plus (D101). */
 internal class StatusAnswer(val uid: String, val login: String?, val displayName: String, val plus: Boolean?)
 
-/**
- * Writes a server's account-status answer into the store (D101). The answer comes back from the network after the
- * request was made, so the account may have been switched away from, or signed out, in between: only a fresh sign-in
- * (still carrying its provisional id) is saved as the active account; every other answer is written without
- * activating anything, and dropped if the account is gone.
- */
+/** Serialize UID adoption with sign-out, not with network requests. */
 internal object AccountStatusWriter {
+    val membership = Mutex()
 
-    /** The uid the answer was written under, or null when it was dropped (the account is no longer stored). */
-    fun apply(auth: AuthRepository, asked: UserAccount, status: StatusAnswer, avatar: String?, nowMs: Long): String? {
-        if (auth.getAllAccounts().none { it.uid == asked.uid }) return null
-        val uid = status.uid.takeIf { !asked.hasRealUid && it.isNotEmpty() } ?: asked.uid
-        val login = status.login?.ifBlank { asked.login } ?: asked.login
-        val name = status.displayName.ifBlank { asked.displayName }
+    /** Migrate before publishing the real UID. If interrupted, the stored provisional login retries the same move. */
+    suspend fun accept(
+        auth: AuthRepository, keys: CacheKeyMigration, asked: UserAccount, session: Any, status: StatusAnswer, avatar: String?
+    ): String? = membership.withLock {
+        if (auth.session(asked.accountId()) !== session) return@withLock null
         if (!asked.hasRealUid) {
-            auth.saveOrUpdateAccount(
-                asked.copy(
-                    uid = uid, displayName = name, login = login, avatarUrl = avatar ?: asked.avatarUrl,
-                    // Only a clear answer changes what is known about Plus
-                    hasPlus = status.plus ?: asked.hasPlus,
-                    plusCheckedAt = if (status.plus != null) nowMs else asked.plusCheckedAt
-                )
-            )
-        } else {
-            if (!auth.updateProfile(uid, login, name, avatar)) return null
-            status.plus?.let { auth.updatePlus(uid, it, nowMs) }
+            if (!asked.copy(uid = status.uid).hasRealUid) return@withLock null
+            keys.adoptRealUid(asked, status.uid)
         }
-        return uid
+        apply(auth, asked, status, avatar, System.currentTimeMillis(), session)
+    }
+
+    fun apply(
+        auth: AuthRepository, asked: UserAccount, status: StatusAnswer, avatar: String?, nowMs: Long, session: Any
+    ): String? = synchronized(auth) {
+        if (auth.session(asked.accountId()) !== session) return null
+        val stored = auth.getAllAccounts().firstOrNull { it.uid == asked.uid && it.token == asked.token } ?: return null
+        if (stored.hasRealUid && status.uid.isNotBlank() && status.uid != stored.uid) return null
+        val uid = if (stored.hasRealUid) stored.uid else status.uid
+        if (!stored.copy(uid = uid).hasRealUid) return null
+        val existing = auth.getAllAccounts().firstOrNull { it.uid == uid } ?: stored
+        auth.saveOrUpdateAccount(
+            existing.copy(
+                uid = uid, token = stored.token, displayName = status.displayName.ifBlank { existing.displayName },
+                login = status.login?.takeIf { it.isNotBlank() } ?: existing.login, avatarUrl = avatar ?: existing.avatarUrl,
+                hasPlus = status.plus ?: existing.hasPlus,
+                plusCheckedAt = if (status.plus != null) nowMs else existing.plusCheckedAt
+            )
+        )
+        uid
     }
 }
 

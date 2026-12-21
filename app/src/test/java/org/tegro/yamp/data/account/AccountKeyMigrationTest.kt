@@ -31,7 +31,7 @@ class AccountKeyMigrationTest {
     private val boris = UserAccount(uid = "2", login = "boris", token = "b")
     private val auth = FakeAuthRepository(anna)
 
-    private fun migration() = AccountKeyMigration(context, auth, SearchHistoryRepository(context, auth)) { db }
+    private fun migration() = AccountKeyMigration(context, auth, SearchHistoryRepository(context)) { db }
 
     @After
     fun close() = db.close()
@@ -50,7 +50,7 @@ class AccountKeyMigrationTest {
     private suspend fun waves(account: String) = db.queueDao().queues().filter { it.kind == "WAVE" && it.account == account }
 
     @Test
-    fun foldersBecomeUidKeysAndEveryAccountGetsItsWave() = runBlocking {
+    fun onlyProvenFoldersBecomeUidKeysAndNoRepairBiasesQueueRecovery() = runBlocking {
         auth.allAccounts.value = listOf(anna, boris)
         rows("anna"); rows("boris"); rows(CacheDatabase.SHARED)
         val annaWave = queue("WAVE", "anna")
@@ -62,25 +62,25 @@ class AccountKeyMigrationTest {
         assertEquals("the shared charts stay shared", "7", db.dao().getValue(CacheDatabase.SHARED, "likes_revision"))
         assertEquals("7", db.dao().getValue("yandex:1", "likes_revision"))
         assertEquals("yandex:1", db.queueDao().queue(annaWave)!!.account)
-        assertEquals("an unbound queue goes to the default account", "yandex:1", db.queueDao().queue(mine)!!.account)
-        assertEquals("boris had no My Wave: it exists now (D63)", 1, waves("yandex:2").size)
-        assertEquals(3, db.queueDao().queues().size)
+        assertEquals(null, db.queueDao().queue(mine)!!.account)
+        assertTrue("repair waits for queue restore", waves("yandex:2").isEmpty())
+        assertEquals(2, db.queueDao().queues().size)
     }
 
     @Test
-    fun twoAccountsWithTheSameFolderShareTheDefaultAccountsKey() = runBlocking {
+    fun twoAccountsWithTheSameFolderDoNotClaimAmbiguousRows() = runBlocking {
         val twin = UserAccount(uid = "2", login = "anna", token = "b")
         auth.allAccounts.value = listOf(anna, twin)
-        auth.activeAccount.value = twin
         rows("anna")
 
         migration().ensure()
 
-        assertEquals(setOf("yandex:2"), owners())
+        assertEquals(setOf("anna"), owners())
+        assertEquals("anna", migration().keyForLegacyFolder("anna"))
     }
 
     @Test
-    fun aSignedOutAccountsFolderGoesAndItsWaveToo_unlessItIsPlaying() = runBlocking {
+    fun unknownOwnersAreNeitherDeletedNorReassignedEvenWhenPlaying() = runBlocking {
         rows("ghost")
         val playing = queue("WAVE", "ghost")
         val idle = queue("WAVE", "ghost2")
@@ -88,25 +88,25 @@ class AccountKeyMigrationTest {
 
         migration().ensure()
 
-        assertTrue("ghost" !in owners())
-        assertEquals(null, db.queueDao().queue(idle))
-        assertEquals("yandex:1", db.queueDao().queue(playing)!!.account)
-        assertEquals("anna keeps the playing queue as her one My Wave", listOf(playing), waves("yandex:1").map { it.id })
+        assertTrue("ghost" in owners())
+        assertEquals("ghost2", db.queueDao().queue(idle)!!.account)
+        assertEquals("ghost", db.queueDao().queue(playing)!!.account)
+        assertTrue(waves("yandex:1").isEmpty())
     }
 
     @Test
     fun aProvisionalAccountGetsNoWaveUntilItsUidIsKnown_thenItsDataFollows() = runBlocking {
         val provisional = UserAccount(uid = "temp_9", displayName = "Яндекс Аккаунт", token = "t")
         auth.allAccounts.value = listOf(provisional)
-        auth.activeAccount.value = provisional
         rows(provisional.legacyFolderName)
-        val radio = queue("RADIO", null)
+        val radio = queue("RADIO", provisional.legacyFolderName)
         val migration = migration()
 
         migration.ensure()
         assertEquals(setOf("yandex:temp_9"), owners())
         assertTrue(waves("yandex:temp_9").isEmpty())
 
+        migration.adoptRealUid(provisional, "5")
         migration.adoptRealUid(provisional, "5")
         assertEquals(setOf("yandex:5"), owners())
         assertEquals("yandex:5", db.queueDao().queue(radio)!!.account)
@@ -136,14 +136,12 @@ class AccountKeyMigrationTest {
 
     @Test
     fun withoutAnyAccountNothingIsTouchedAndItTriesAgainLater() = runBlocking {
-        auth.activeAccount.value = null
         auth.allAccounts.value = emptyList()
         rows("anna")
 
         migration().ensure()
         assertEquals(setOf("anna"), owners())
 
-        auth.activeAccount.value = anna
         auth.allAccounts.value = listOf(anna)
         migration().ensure()
         assertEquals(setOf("yandex:1"), owners())

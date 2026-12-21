@@ -17,7 +17,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
-import org.tegro.yamp.data.account.AccountContext
 import org.tegro.yamp.data.player.fakes.FakeAuthRepository
 import org.tegro.yamp.di.NetworkModule
 import org.tegro.yamp.domain.account.AccountId
@@ -37,7 +36,7 @@ class YandexClientsTest {
     private val sent = mutableListOf<Request>()
 
     /** The shared client as the app builds it, answering instead of the network after every interceptor ran. */
-    private val shared: OkHttpClient = NetworkModule.provideOkHttpClient(AuthInterceptor(auth), context)
+    private val shared: OkHttpClient = NetworkModule.provideOkHttpClient(context)
         .newBuilder()
         .addInterceptor { chain ->
             sent += chain.request()
@@ -51,7 +50,7 @@ class YandexClientsTest {
         }
         .build()
 
-    private val clients = YandexClientsImpl(shared, NetworkModule.provideJson(), auth, AccountContext(auth), context)
+    private val clients = YandexClientsImpl(shared, NetworkModule.provideJson(), auth, context)
 
     private fun authorizationOf(api: YandexMusicApi): String? {
         runBlocking { runCatching { api.getAccountStatus() } }
@@ -67,14 +66,32 @@ class YandexClientsTest {
     @Test
     fun nobodySignedInSendsNoToken() {
         assertNull(authorizationOf(clients.api(null)))
-        assertNull(authorizationOf(clients.api(AccountId.yandex("9999"))))
+        val missing = clients.api(AccountId.yandex("9999"))
+        val failure = runBlocking { runCatching { missing.getAccountStatus() }.exceptionOrNull() }
+        org.junit.Assert.assertTrue(failure is java.io.IOException)
+        assertEquals("only an explicit anonymous request was sent", 1, sent.size)
     }
 
     @Test
-    fun theContextFollowsTheActiveAccountAsBefore() {
-        assertEquals("OAuth token-1", authorizationOf(clients.current()))
-        auth.activeAccount.value = second
-        assertEquals("OAuth token-2", authorizationOf(clients.current()))
+    fun theSharedClientNeverSelectsALogin() {
+        shared.newCall(Request.Builder().url("https://api.music.yandex.net/account/status").build()).execute().close()
+        assertNull(sent.single().header("Authorization"))
+        assertNull(sent.single().header("X-Yandex-Music-Client"))
+    }
+
+    @Test
+    fun aClientCapturedBeforeReloginCannotSendTheNewToken() {
+        val account = AccountId.yandex(first.uid)
+        val captured = clients.api(account)
+        auth.removeAccount(first.uid)
+        auth.saveOrUpdateAccount(first.copy(token = "replacement"))
+        runBlocking {
+            val failure = runCatching { captured.getAccountStatus() }.exceptionOrNull()
+            org.junit.Assert.assertTrue(failure is java.io.IOException)
+        }
+        assertEquals(0, sent.size)
+        assertEquals("OAuth replacement", authorizationOf(clients.api(account)))
+        assertEquals("OAuth token-2", authorizationOf(clients.api(AccountId.yandex(second.uid))))
     }
 
     @Test

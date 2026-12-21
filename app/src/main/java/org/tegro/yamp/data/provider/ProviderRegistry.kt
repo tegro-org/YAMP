@@ -17,6 +17,10 @@ import org.tegro.yamp.domain.account.Provider
 import org.tegro.yamp.domain.account.accountId
 import org.tegro.yamp.domain.provider.MusicProvider
 import org.tegro.yamp.domain.provider.StreamResolver
+import org.tegro.yamp.domain.provider.Outcome
+import org.tegro.yamp.domain.provider.ProviderError
+import org.tegro.yamp.domain.provider.StreamPrefs
+import org.tegro.yamp.domain.queue.TrackRef
 import org.tegro.yamp.domain.repository.AuthRepository
 import org.tegro.yamp.provider.jellyfin.JellyfinApiFactory
 import org.tegro.yamp.provider.jellyfin.JellyfinFavourites
@@ -34,8 +38,14 @@ import javax.inject.Singleton
 
 /** The stream resolver of an entry's account (D74): the controller never resolves for another account. */
 fun interface StreamResolvers {
-    /** Null: the account context at the moment of each call (nobody signed in, an entry naming no account). */
+    /** Missing and signed-out owners have no playable streams. */
     fun forAccount(account: AccountId?): StreamResolver
+}
+
+internal object MissingStreams : StreamResolver {
+    override fun cached(track: TrackRef) = null
+    override suspend fun resolve(track: TrackRef, prefs: StreamPrefs) = Outcome.Err(ProviderError.Unavailable("no provider"))
+    override fun invalidate(track: TrackRef) = Unit
 }
 
 /**
@@ -77,18 +87,11 @@ class ProviderRegistry @Inject constructor(
 
     /** Reads a stale or missing server version in the background when an account's provider is built. */
     private val versionRefresh = JellyfinVersionRefresh(jellyfinAccounts, CoroutineScope(SupervisorJob() + Dispatchers.IO))
-    private val contextResolver: StreamResolver by lazy { yandexStreams.forAccount(null) }
-
-    override fun forAccount(account: AccountId?): StreamResolver = when {
-        account == null -> contextResolver
-        account.provider == Provider.JELLYFIN -> provider(account)?.streams ?: contextResolver
-        // Local files resolve on the device whether or not the account is listed: a queue of it is hidden meanwhile (D62)
-        account.provider == Provider.LOCAL -> local?.streams ?: contextResolver
-        else -> resolvers.getOrPut(account.value) { yandexStreams.forAccount(account) }
-    }
+    override fun forAccount(account: AccountId?): StreamResolver =
+        account?.let(::provider)?.streams ?: MissingStreams
 
     /** The signed-in accounts' providers, in sign-in order. */
-    fun all(): List<MusicProvider> = authRepository.allAccounts.value.map { providerOf(it.accountId()) }
+    fun all(): List<MusicProvider> = authRepository.allAccounts.value.filter { it.hasRealUid }.map { providerOf(it.accountId()) }
 
     /** The signed-in Jellyfin accounts' providers, in sign-in order. */
     fun jellyfin(): List<MusicProvider> = jellyfinAccounts.accounts.value.mapNotNull { provider(it.id) }
@@ -103,7 +106,8 @@ class ProviderRegistry @Inject constructor(
     fun provider(account: AccountId): MusicProvider? = when (account.provider) {
         Provider.JELLYFIN -> jellyfinProvider(account)
         Provider.LOCAL -> localProvider()
-        else -> account.takeIf { id -> authRepository.allAccounts.value.any { it.accountId() == id } }?.let(::providerOf)
+        Provider.YANDEX -> account.takeIf { id -> authRepository.allAccounts.value.any { it.hasRealUid && it.accountId() == id } }?.let(::providerOf)
+        null -> null
     }
 
     /** Drops [account]'s provider (sign-out): a later sign-in builds a fresh one. */
@@ -155,7 +159,7 @@ class ProviderRegistry @Inject constructor(
 
     private fun providerOf(account: AccountId): MusicProvider = providers.getOrPut(account.value) {
         YandexProvider(
-            account, forAccount(account),
+            account, resolvers.getOrPut(account.value) { yandexStreams.forAccount(account) },
             libraryRepository, playlistsRepository, searchRepository, catalogRepository,
             blockedByPlus = plusGate::blocks,
             favouriteItems = yandexFavouriteItems, favouriteStore = favouriteStore, favouriteSyncs = favouriteSyncs

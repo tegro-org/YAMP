@@ -3,7 +3,6 @@ package org.tegro.yamp.di
 import android.content.Context
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import org.tegro.yamp.BuildConfig
-import org.tegro.yamp.data.network.AuthInterceptor
 import org.tegro.yamp.data.network.YandexClients
 import org.tegro.yamp.data.network.YandexClientsImpl
 import dagger.Module
@@ -49,10 +48,7 @@ object NetworkModule {
 
     @Provides
     @Singleton
-    fun provideOkHttpClient(
-        authInterceptor: AuthInterceptor,
-        @ApplicationContext context: Context
-    ): OkHttpClient {
+    fun provideOkHttpClient(@ApplicationContext context: Context): OkHttpClient {
         val loggingInterceptor = HttpLoggingInterceptor().apply {
             level = if (BuildConfig.DEBUG) HttpLoggingInterceptor.Level.HEADERS else HttpLoggingInterceptor.Level.NONE
             // Never print the OAuth token, even in debug logcat
@@ -64,7 +60,6 @@ object NetworkModule {
         val cache = Cache(File(context.cacheDir, "http_cache"), cacheSize)
 
         return OkHttpClient.Builder()
-            .addInterceptor(authInterceptor)
             .addInterceptor(loggingInterceptor)
             .connectionPool(ConnectionPool(10, 5, TimeUnit.MINUTES))
             .cache(cache)
@@ -73,21 +68,17 @@ object NetworkModule {
             .build()
     }
 
-    /** The shared client with its cache, pool and timeouts, minus the Yandex auth headers. */
+    /** The shared client never carries a provider's credentials. */
     @Provides
     @Singleton
     @UpdateClient
-    fun provideUpdateClient(client: OkHttpClient): OkHttpClient =
-        client.newBuilder()
-            .apply { interceptors().removeAll { it is AuthInterceptor } }
-            .build()
+    fun provideUpdateClient(client: OkHttpClient): OkHttpClient = client
 
     @Provides
     @Singleton
     @ProviderBaseClient
     fun provideProviderBaseClient(client: OkHttpClient): OkHttpClient =
         client.newBuilder()
-            .apply { interceptors().removeAll { it is AuthInterceptor } }
             .cache(null)
             .build()
 

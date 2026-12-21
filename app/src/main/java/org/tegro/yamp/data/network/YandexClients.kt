@@ -5,7 +5,6 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.serialization.json.Json
 import okhttp3.Cache
 import okhttp3.OkHttpClient
-import org.tegro.yamp.data.account.AccountContext
 import org.tegro.yamp.di.NetworkModule
 import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.repository.AuthRepository
@@ -22,9 +21,6 @@ import org.tegro.yamp.data.provider.yandex.network.YandexMusicApi
 interface YandexClients {
     /** The API that sends [account]'s token; `null` sends none (nobody signed in). */
     fun api(account: AccountId?): YandexMusicApi
-
-    /** The API of the account context ([AccountContext]) — for calls that don't belong to a queue. */
-    fun current(): YandexMusicApi
 
     /** [account]'s HTTP client, for the raw requests beside the API (a stream's download-info XML). */
     fun http(account: AccountId?): OkHttpClient
@@ -47,21 +43,23 @@ class YandexClientsImpl @Inject constructor(
     @org.tegro.yamp.di.ProviderBaseClient private val shared: OkHttpClient,
     private val json: Json,
     private val authRepository: AuthRepository,
-    private val accountContext: AccountContext,
     @ApplicationContext private val context: Context
 ) : YandexClients {
 
-    private class Client(val http: OkHttpClient, val api: YandexMusicApi)
+    private class Client(val http: OkHttpClient, val api: YandexMusicApi, val session: Any?)
 
     private val clients = ConcurrentHashMap<String, Client>()
 
-    override fun api(account: AccountId?): YandexMusicApi =
-        clients.computeIfAbsent(account?.value ?: SIGNED_OUT) { build(account) }.api
+    override fun api(account: AccountId?): YandexMusicApi = client(account).api
 
-    override fun current(): YandexMusicApi = api(accountContext.current())
+    override fun http(account: AccountId?): OkHttpClient = client(account).http
 
-    override fun http(account: AccountId?): OkHttpClient =
-        clients.computeIfAbsent(account?.value ?: SIGNED_OUT) { build(account) }.http
+    private fun client(account: AccountId?): Client {
+        val session = account?.let(authRepository::session)
+        return clients.compute(account?.value ?: SIGNED_OUT) { _, previous ->
+            if (previous != null && previous.session === session) previous else build(account, session, previous?.http?.cache)
+        }!!
+    }
 
     override fun evictCaches() {
         clients.values.forEach { client -> client.http.cache?.let { runCatching { it.evictAll() } } }
@@ -73,14 +71,31 @@ class YandexClientsImpl @Inject constructor(
         File(context.cacheDir, "$CACHE_ROOT/${cacheDirName(account)}").deleteRecursively()
     }
 
-    private fun build(account: AccountId?): Client {
-        val auth = AuthInterceptor { account?.let { authRepository.token(it) } }
+    private fun build(account: AccountId?, session: Any?, cache: Cache?): Client {
+        val auth = AuthInterceptor {
+            account?.let {
+                synchronized(authRepository) {
+                    if (session == null || authRepository.session(it) !== session) throw java.io.InterruptedIOException("Login changed")
+                    authRepository.token(it)
+                }
+            }
+        }
         val http = shared.newBuilder()
-            // First, as in the shared client; a base that already carries one (tests hand the shared client) loses it
+            // Install before logging and before a test transport that may answer directly.
             .apply { interceptors().removeAll { it is AuthInterceptor }; interceptors().add(0, auth) }
-            .cache(Cache(File(context.cacheDir, "$CACHE_ROOT/${cacheDirName(account)}"), CACHE_BYTES))
+            .apply {
+                if (account != null) interceptors().add(1, okhttp3.Interceptor { chain ->
+                    val response = chain.proceed(chain.request())
+                    if (authRepository.session(account) !== session) {
+                        response.close()
+                        throw java.io.InterruptedIOException("Login changed")
+                    }
+                    response
+                })
+            }
+            .cache(cache ?: Cache(File(context.cacheDir, "$CACHE_ROOT/${cacheDirName(account)}"), CACHE_BYTES))
             .build()
-        return Client(http, NetworkModule.yandexRetrofit(http, json).create(YandexMusicApi::class.java))
+        return Client(http, NetworkModule.yandexRetrofit(http, json).create(YandexMusicApi::class.java), session)
     }
 
     companion object {

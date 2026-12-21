@@ -19,17 +19,28 @@ import javax.inject.Singleton
  * tokens, `KeystoreStringPreferences`). One server + user is one account: a second sign-in of the same pair is
  * refused (D78).
  */
-open class JellyfinAccountStore internal constructor(private val prefs: () -> SharedPreferences) {
+open class JellyfinAccountStore internal constructor(private val prefs: () -> SharedPreferences?) {
 
-    private val json = Json { ignoreUnknownKeys = true }
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val serializer = ListSerializer(JellyfinAccount.serializer())
-    val accountsReadable: Boolean
+    @Volatile
+    var accountsReadable: Boolean
+        private set
     private val _accounts: MutableStateFlow<List<JellyfinAccount>>
 
     init {
         val initial = read()
         accountsReadable = initial != null
         _accounts = MutableStateFlow(initial.orEmpty())
+    }
+
+    @Synchronized
+    fun retryDirectory(): Boolean {
+        if (accountsReadable) return true
+        val recovered = read() ?: return false
+        accountsReadable = true
+        _accounts.value = recovered
+        return true
     }
 
     /** In the order they were added. */
@@ -42,7 +53,7 @@ open class JellyfinAccountStore internal constructor(private val prefs: () -> Sh
     /** Adds [account]; false (nothing stored) when the same server + user is already signed in. */
     @Synchronized
     fun add(account: JellyfinAccount): Boolean {
-        if (!accountsReadable || _accounts.value.any { it.id == account.id }) return false
+        if (!retryDirectory() || _accounts.value.any { it.id == account.id }) return false
         write(_accounts.value + account)
         return true
     }
@@ -64,7 +75,7 @@ open class JellyfinAccountStore internal constructor(private val prefs: () -> Sh
     }
 
     private fun read(): List<JellyfinAccount>? {
-        val storage = prefs()
+        val storage = prefs() ?: return null
         if (!storage.contains(KEY)) return emptyList()
         val raw = storage.getString(KEY, null) ?: return null
         return try {
@@ -76,7 +87,7 @@ open class JellyfinAccountStore internal constructor(private val prefs: () -> Sh
     }
 
     private fun write(accounts: List<JellyfinAccount>) {
-        prefs().edit { if (accounts.isEmpty()) remove(KEY) else putString(KEY, json.encodeToString(serializer, accounts)) }
+        checkNotNull(prefs()).edit { if (accounts.isEmpty()) remove(KEY) else putString(KEY, json.encodeToString(serializer, accounts)) }
         _accounts.value = accounts
     }
 
@@ -95,12 +106,17 @@ class KeystoreJellyfinAccountStore @Inject constructor(@ApplicationContext conte
         const val FALLBACK_FILE = "jellyfin_prefs_fallback"
         const val ALIAS = "yamp_jellyfin_accounts"
 
-        fun lazyPrefs(context: Context): () -> SharedPreferences {
-            val prefs by lazy {
-                runCatching { KeystoreStringPreferences(context, FILE, ALIAS) }.getOrNull()
-                    ?: context.getSharedPreferences(FALLBACK_FILE, Context.MODE_PRIVATE)
+        fun lazyPrefs(context: Context): () -> SharedPreferences? {
+            var opened: SharedPreferences? = null
+            return {
+                opened ?: run {
+                    val secure = runCatching { KeystoreStringPreferences(context, FILE, ALIAS) }.getOrNull()
+                    val saved = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).contains("jellyfin_accounts_json")
+                    // Never mask a temporarily inaccessible encrypted directory with an empty fallback.
+                    (secure ?: if (saved) null else context.getSharedPreferences(FALLBACK_FILE, Context.MODE_PRIVATE))
+                        .also { opened = it }
+                }
             }
-            return { prefs }
         }
     }
 }

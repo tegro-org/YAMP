@@ -5,39 +5,28 @@ import org.tegro.yamp.domain.account.accountId
 import org.tegro.yamp.domain.model.UserAccount
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 interface AuthRepository {
-    fun getToken(): String?
     fun saveToken(token: String)
-    fun isAuthorized(): Flow<Boolean>
-    fun clearToken()
-
-    fun getActiveAccount(): UserAccount?
-    fun getAllAccounts(): List<UserAccount>
+    fun isAuthorized(): Flow<Boolean> = allAccounts.map { it.any { user -> user.token.isNotBlank() } }.distinctUntilChanged()
+    val allAccounts: StateFlow<List<UserAccount>>
+    fun getAllAccounts(): List<UserAccount> = allAccounts.value
+    /** False when the saved directory could not be read. Never reconcile or overwrite it as an empty list. */
+    val accountsReadable: Boolean get() = true
     fun saveOrUpdateAccount(account: UserAccount)
 
-    /**
-     * The server's clear answer about Plus for [uid], kept when it is not older than the one known — and nothing else
-     * touched: unlike [saveOrUpdateAccount] it does not make the account the active one (D101).
-     */
+    /** The server's clear answer about Plus for [uid], kept when it is not older than the one known. */
     fun updatePlus(uid: String, hasPlus: Boolean, checkedAt: Long) = Unit
 
-    /**
-     * A late profile answer for a stored account: blank fields keep what is known, and the account is neither made
-     * active nor touched in its last-used time (an answer that arrives after a switch must not switch back). False
-     * when the account is no longer stored — the answer is then dropped (D101).
-     */
+    /** A late profile answer: blank fields keep what is known. False when the account is no longer stored. */
     fun updateProfile(uid: String, login: String, displayName: String, avatarUrl: String?): Boolean = false
-    fun switchAccount(uid: String): Boolean
     fun removeAccount(uid: String): UserAccount?
     fun clearAllAccounts()
 
-    val activeAccount: StateFlow<UserAccount?>
-    val allAccounts: StateFlow<List<UserAccount>>
-    val defaultAccountUid: StateFlow<String?>
-
-    fun getDefaultAccountUid(): String?
-    fun setDefaultAccountUid(uid: String?)
+    /** Identity of this login, stable through profile updates but not sign-out and re-login. */
+    fun session(account: AccountId): Any? = getAllAccounts().firstOrNull { it.accountId() == account }
 
     /**
      * Signed-out accounts whose queues are kept hidden (D62): account key (`AccountId.value`) → the name it had, so
@@ -56,14 +45,8 @@ interface AuthRepository {
     fun stashHiddenAccount(account: UserAccount) = Unit
     fun takeHiddenAccount(uid: String): UserAccount? = null
 
-    /**
-     * The token of [account], read at request time (Phase 2a, D60). The active account's comes from [getToken],
-     * exactly as before per-account clients existed; another signed-in account's from its stored record.
-     */
-    fun token(account: AccountId): String? {
-        if (getActiveAccount()?.accountId() == account) return getToken()
-        return getAllAccounts().firstOrNull { it.accountId() == account }?.token
-    }
+    fun token(account: AccountId): String? =
+        getAllAccounts().firstOrNull { it.accountId() == account }?.token?.takeIf { it.isNotBlank() }
 }
 
 private val NoRemovedAccounts: StateFlow<Map<String, String>> = kotlinx.coroutines.flow.MutableStateFlow(emptyMap())

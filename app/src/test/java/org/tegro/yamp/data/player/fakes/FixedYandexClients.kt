@@ -10,7 +10,6 @@ class FixedYandexClients(
     private val http: okhttp3.OkHttpClient = okhttp3.OkHttpClient()
 ) : YandexClients {
     override fun api(account: AccountId?): YandexMusicApi = api
-    override fun current(): YandexMusicApi = api
     override fun http(account: AccountId?): okhttp3.OkHttpClient = http
     override fun evictCaches() = Unit
 }

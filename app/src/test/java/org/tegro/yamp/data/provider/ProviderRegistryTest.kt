@@ -25,7 +25,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.tegro.yamp.data.account.AccountContext
+import org.tegro.yamp.data.account.AccountOrderStore
+import org.tegro.yamp.data.account.SignedInAccounts
 import org.tegro.yamp.data.provider.yandex.cache.PlaylistCacheManager
 import org.tegro.yamp.data.network.AuthInterceptor
 import org.tegro.yamp.data.network.TrackUrlResolver
@@ -78,7 +79,7 @@ class ProviderRegistryTest {
     private val auth = FakeAuthRepository(first).apply { allAccounts.value = listOf(first, second) }
     private val clients = YandexClientsImpl(
         OkHttpClient.Builder().addInterceptor(AuthInterceptor { null }).addInterceptor(server).build(),
-        json, auth, AccountContext(auth), context
+        json, auth, context
     )
     private val cache = PlaylistCacheManager(context, json)
     private val library = LibraryRepository(clients, auth, cache)
@@ -88,6 +89,7 @@ class ProviderRegistryTest {
         override val default get() = Dispatchers.Unconfined
     }
     private val jellyfinStore = JellyfinAccountStore { context.getSharedPreferences("registry_jellyfin", Context.MODE_PRIVATE) }
+    private val order = AccountOrderStore { context.getSharedPreferences("registry_order", Context.MODE_PRIVATE) }
     private val jellyfinClients = JellyfinClients(OkHttpClient(), jellyfinStore, context)
     private val jellyfinDatabases = JellyfinDatabases(context)
     private val soundMode = org.tegro.yamp.data.player.SoundMode(kotlinx.coroutines.flow.flowOf(false), {}, { true })
@@ -123,8 +125,12 @@ class ProviderRegistryTest {
 
     @Test
     fun everySignedInAccountHasItsProviderInSignInOrder() {
+        val provisional = first.copy(uid = "temp_pending")
+        auth.allAccounts.value += provisional
         assertEquals(listOf(first.accountId(), second.accountId()), registry.all().map { it.account })
         assertSame(registry.provider(second.accountId()), registry.provider(second.accountId()))
+        assertNull(registry.provider(provisional.accountId()))
+        assertSame(MissingStreams, registry.forAccount(provisional.accountId()))
         assertNull("not signed in", registry.provider(AccountId.yandex("999")))
     }
 
@@ -133,7 +139,8 @@ class ProviderRegistryTest {
         assertSame(registry.forAccount(second.accountId()), registry.forAccount(second.accountId()))
         assertSame(registry.provider(second.accountId())!!.streams, registry.forAccount(second.accountId()))
         assertTrue(registry.forAccount(first.accountId()) !== registry.forAccount(second.accountId()))
-        assertNotNull("the context resolver while nobody is named", registry.forAccount(null))
+        assertSame(MissingStreams, registry.forAccount(null))
+        assertSame(MissingStreams, registry.forAccount(AccountId.jellyfin("unknown", "user")))
     }
 
     @Test
@@ -159,31 +166,38 @@ class ProviderRegistryTest {
     }
 
     @Test
-    fun compositionShowsTheContextAccountOnlyAndNoBadgesWithOneProvider() = runBlocking {
-        val composition = ProviderComposition(registry, AccountContext(auth))
-
-        assertEquals("several Yandex accounts never merge (D56)", listOf(first.accountId()), composition.providers().map { it.account })
-        val found = (composition.search("q") as Outcome.Ok).value
+    fun searchCapturesTheFirstOrderedYandexOnceBeforeTheDirectoryIsReordered() = runBlocking {
+        val directory = SignedInAccounts(auth, jellyfinStore, order)
+        val composition = ProviderComposition(registry, directory)
+        directory.move(second.accountId().value, 0)
+        val plan = composition.plan()
+        directory.move(first.accountId().value, 0)
+        val found = (composition.search("q", plan) as Outcome.Ok).value
 
         assertEquals(listOf("Found"), found.tracks.map { it.item.title })
-        assertEquals(listOf(first.accountId()), found.tracks.map { it.account })
-        assertTrue("one provider: the screen looks as before (D75)", !found.showBadges)
-        assertTrue(requests.toString(), requests.any { it == "/search · token-first" })
+        assertEquals(listOf(second.accountId()), found.tracks.map { it.account })
+        assertEquals(listOf("/search · token-second"), requests)
+        assertEquals(first.accountId(), composition.plan().yandex)
+        registry.forget(second.accountId())
+        assertTrue(found.retaining(composition.validAccounts(plan)).tracks.isEmpty())
+        assertEquals(Outcome.Err(ProviderError.NotFound), composition.search("again", plan))
+        assertEquals("a stale plan never searches as the replacement", 1, requests.size)
     }
 
     @Test
-    fun compositionPutsTheContextYandexAccountFirstThenJellyfinInSignInOrder() {
+    fun bothUsersOfTheSameServerKeepTheirPositionsAroundTheSharedCatalogue() {
         val home = JellyfinAccount(
             serverUrl = "http://10.0.2.2:8096", serverId = "srv1", serverName = "Home Media",
             userId = "u1", userName = "alex", token = "tok"
         )
-        val office = home.copy(serverId = "srv2", serverName = "Office", userId = "u2")
+        val office = home.copy(userName = "sam", userId = "u2")
         jellyfinStore.add(home)
         jellyfinStore.add(office)
         try {
-            val composition = ProviderComposition(registry, AccountContext(auth))
-
-            assertEquals(listOf(first.accountId(), home.id, office.id), composition.providers().map { it.account })
+            val directory = SignedInAccounts(auth, jellyfinStore, order)
+            directory.move(first.accountId().value, 1)
+            val composition = ProviderComposition(registry, directory)
+            assertEquals(listOf(home.id, first.accountId(), office.id), composition.plan().providers.map { it.account })
             assertNotNull("Jellyfin searches (step 24)", registry.provider(home.id)!!.search)
         } finally {
             jellyfinStore.remove(home.id)
@@ -198,15 +212,15 @@ class ProviderRegistryTest {
             ProviderRegistry(nobody, YandexStreamResolver.Factory(NoLinks, dispatchers) { null }, library,
                 UserPlaylistsRepository(clients, nobody, library, cache), SearchRepository(clients), CatalogRepository(clients),
                 jellyfinStore, jellyfinClients, jellyfinDatabases, soundMode),
-            AccountContext(nobody)
+            SignedInAccounts(nobody, jellyfinStore, order)
         )
 
-        assertTrue(composition.providers().isEmpty())
-        assertEquals(Outcome.Err(ProviderError.NotFound), composition.search("q"))
+        assertTrue(composition.plan().providers.isEmpty())
+        assertEquals(Outcome.Err(ProviderError.NotFound), composition.search("q", composition.plan()))
     }
 
     @Test
-    fun thisDeviceIsAProviderWhileItHasASourceAndJoinsTheCompositionLast() {
+    fun thisDeviceIsAProviderWhileItHasASourceAndFollowsDirectoryOrder() {
         // docs/phase-4d-local-files.md step 5: the pseudo-account's provider, its streams for its queues (D92)
         val db = androidx.room.Room.inMemoryDatabaseBuilder(context, org.tegro.yamp.data.provider.local.db.LocalDatabase::class.java).build()
         try {
@@ -238,8 +252,8 @@ class ProviderRegistryTest {
                 local.playlistEdit?.supports
             )
             assertNull("always reachable: no network", local.reachable)
-            val composition = ProviderComposition(withLocal, AccountContext(auth, jellyfin = jellyfinStore, local = store))
-            assertEquals(listOf(first.accountId(), AccountId.local()), composition.providers().map { it.account })
+            val composition = ProviderComposition(withLocal, SignedInAccounts(auth, jellyfinStore, order, store))
+            assertEquals(listOf(AccountId.local(), first.accountId()), composition.plan().providers.map { it.account })
 
             store.set(false)
             assertNull("the last source removed: hidden (D62)", withLocal.provider(AccountId.local()))
@@ -250,8 +264,8 @@ class ProviderRegistryTest {
 
     /** The controller's link store is not used by these calls. */
     private object NoLinks : TrackUrlResolver {
-        override fun qualityOf(trackId: String) = null
-        override fun offeredOf(trackId: String): String? = null
+        override fun qualityOf(trackId: String, account: AccountId?) = null
+        override fun offeredOf(trackId: String, account: AccountId?): String? = null
         override fun getResolvedUrl(trackId: String, account: AccountId?): String? = null
         override suspend fun getOrFetchUrl(trackId: String, account: AccountId?): String? = null
         override suspend fun resolveOrdinaryStream(trackId: String, account: AccountId?) = null
