@@ -60,7 +60,7 @@ class AccountOrderTest {
     }
 
     @Test
-    fun aSavedOrderIsKeptWhateverTheDefault() {
+    fun aSavedOrderIsKeptAndANewAccountJoinsItsEnd() {
         orderPrefs.edit().putString("order", "[\"$a\",\"$r\"]").commit()
         jellyfin.add(home())
         assertEquals(listOf(a, r, h), signedIn().keys())
@@ -137,8 +137,7 @@ class AccountOrderTest {
         val tag = AccountTag(h, "dev · Home Media", "D", androidx.compose.ui.graphics.Color.Red)
         val rows = listOf(JellyfinAccountRow(tag, "Jellyfin 10.10.3"))
         assertEquals(listOf(h, a, r), accountEntries(listOf(anna, rock), rows, emptyList(), null).map { it.key })
-        val mixed = accountEntries(listOf(anna, rock), rows, listOf(a, h, r), defaultUid = "2")
+        val mixed = accountEntries(listOf(anna, rock), rows, listOf(a, h, r))
         assertEquals(listOf(a, h, r), mixed.map { it.key })
-        assertEquals(listOf(false, false, true), mixed.map { it.isDefault })
     }
 }

@@ -211,6 +211,15 @@ class PlaybackControllerTest {
         ListeningHistory(db.historyDao(), QueueTrackBridge(db.dao(), json), settings, scope, dispatchers) { 1_700_000_000_000L }
     }
 
+    /** The user's account order (D90), as Settings → Accounts keeps it. Its file is opened here: [SignedInAccounts]
+     * may still write on its own thread after the test's Context is gone. */
+    private val accountOrderPrefs = context.getSharedPreferences("controller_account_order", android.content.Context.MODE_PRIVATE)
+    private val accountOrder = org.tegro.yamp.data.account.AccountOrderStore { accountOrderPrefs }
+
+    private fun noJellyfin() = org.tegro.yamp.data.provider.jellyfin.JellyfinAccountStore {
+        context.getSharedPreferences("controller_no_jellyfin", android.content.Context.MODE_PRIVATE)
+    }
+
     /** A controller on the real stores of this test's app, with its saved session (if any) already loaded. */
     private fun controller(
         engine: FakePlayerRepository = this.engine,
@@ -234,6 +243,7 @@ class PlaybackControllerTest {
             settings, NetworkMonitor(context), cache,
             journal, DiagnosticLog(context, settings), history,
             org.tegro.yamp.data.account.AccountContext(auth, queueManager, jellyfin, local),
+            org.tegro.yamp.data.account.SignedInAccounts(auth, jellyfin ?: noJellyfin(), accountOrder, local),
             org.tegro.yamp.data.provider.StreamResolvers { account ->
                 account?.let(otherStreams) ?: org.tegro.yamp.data.provider.yandex.YandexStreamResolver(resolver, dispatchers, { null }, account)
             },
@@ -1633,9 +1643,7 @@ class PlaybackControllerTest {
         controller.playing("1", playlist("1", "2"))
         val yandex = org.tegro.yamp.domain.account.AccountId.yandex("1001")
 
-        val fallback = controller.fallbackAccount(setOf(yandex))
-        assertEquals(home.id, fallback)
-        controller.leaveAccount(yandex, fallback)
+        controller.leaveAccount(yandex)
         controller.settle()
 
         assertEquals(home.id.value, controller.activeQueue.value?.queue?.account)
@@ -3074,21 +3082,41 @@ class PlaybackControllerTest {
         return rock.id
     }
 
+    /** Gives a stored queue its `updatedAt`: queues made within one millisecond of each other would tie. */
+    private fun touched(queueId: Long, at: Long) = await {
+        val queue = db.queueDao().queue(queueId)!!
+        db.queueDao().saveCursor(queue.id, queue.cursorEntryId, queue.positionMs, at)
+    }
+
+    private fun jellyfinStore(prefs: String): Pair<org.tegro.yamp.data.provider.jellyfin.JellyfinAccount, org.tegro.yamp.data.provider.jellyfin.JellyfinAccountStore> {
+        val home = org.tegro.yamp.data.provider.jellyfin.JellyfinAccount(
+            serverUrl = "http://10.0.2.2:8096", serverId = "srv1", serverName = "Home Media",
+            userId = "u1", userName = "alex", token = "t0k"
+        )
+        val store = org.tegro.yamp.data.provider.jellyfin.JellyfinAccountStore {
+            context.getSharedPreferences(prefs, android.content.Context.MODE_PRIVATE)
+        }.apply { add(home) }
+        return home to store
+    }
+
     @Test
-    fun signingOutStopsTheAccountsQueueKeepsItAndMovesToTheDefaultAccountsMyWave() {
+    fun signingOutStopsTheAccountsQueueKeepsItAndMovesToTheStayingAccountsLatestQueue() {
         auth.allAccounts.value = listOf(auth.activeAccount.value!!, second)
         val manager = manager()
         val controller = controller(queueManager = manager)
         val rock = controller.playingRock(manager)
+        // Anna's plain queue was used after her My Wave; the leaving account's queue is newer than both
+        val mainQueue = controller.queues.value.single { it.queue.account == anna.value && it.queue.kind == QueueKind.STATIC }.queue.id
+        touched(mainQueue, 2_000_000_000_000)
+        touched(rock, 3_000_000_000_000)
 
-        controller.leaveAccount(rockId, fallback = anna)
+        controller.leaveAccount(rockId)
         controller.settle()
 
         assertTrue("the engine stops", engine.calls.contains(Call("stop")))
         assertFalse(controller.isPlaying.value)
         val now = controller.activeQueue.value!!.queue
-        assertEquals("the default account's My Wave, as the grouped switcher lists it first", QueueKind.WAVE, now.kind)
-        assertEquals(anna.value, now.account)
+        assertEquals("the latest queue among the staying accounts, not a My Wave by rule (D116)", mainQueue, now.id)
         val kept = await { db.queueDao().queue(rock) }!!
         assertEquals("the queue is kept with its position", 12_000L, kept.positionMs)
         assertEquals(rockId.value, kept.account)
@@ -3104,6 +3132,9 @@ class PlaybackControllerTest {
         val rock = first.playingRock(manager())
         first.persistNow()
         first.settle()
+        val mainQueue = first.queues.value.single { it.queue.account == anna.value && it.queue.kind == QueueKind.STATIC }.queue.id
+        touched(mainQueue, 2_000_000_000_000)
+        touched(rock, 3_000_000_000_000)
         // The second account is gone by the next start (signed out elsewhere, or its sign-out was cut short)
         auth.allAccounts.value = listOf(annaAccount)
         auth.activeAccount.value = annaAccount
@@ -3111,10 +3142,62 @@ class PlaybackControllerTest {
         val restarted = controller(FakePlayerRepository(context))
 
         val now = await { restarted.activeQueue.first { it?.queue?.account == anna.value } }!!.queue
-        assertEquals("the default account's My Wave, as on a sign-out", QueueKind.WAVE, now.kind)
+        assertEquals("the latest queue among the signed-in accounts, as on a sign-out", mainQueue, now.id)
         assertFalse(restarted.isPlaying.value)
         val kept = await { db.queueDao().queue(rock) }!!
         assertEquals("the removed account's queue is kept for its re-sign-in", rockId.value, kept.account)
+    }
+
+    @Test
+    fun theLatestQueueOfAnyProviderTakesOver() {
+        auth.allAccounts.value = listOf(auth.activeAccount.value!!, second)
+        val (home, store) = jellyfinStore("fallback_latest_jellyfin")
+        val manager = manager()
+        val controller = controller(queueManager = manager, jellyfin = store)
+        val rock = controller.playingRock(manager)
+        val jellyfinQueue = await { manager.create("Home", account = home.id.value) }.id
+        controller.settle()
+        controller.queues.value.filter { it.queue.account == anna.value }.forEach { touched(it.queue.id, 1_000_000_000_000) }
+        touched(jellyfinQueue, 2_000_000_000_000)
+
+        controller.leaveAccount(rockId)
+        controller.settle()
+
+        assertEquals(jellyfinQueue, controller.activeQueue.value?.queue?.id)
+        assertEquals(rock, controller.queues.value.single { it.queue.account == rockId.value && it.queue.kind == QueueKind.STATIC }.queue.id)
+    }
+
+    /** No staying account has a queue: the first one in the user's order (D90), with its default queue. */
+    private fun signOutWithNoStayingQueue(first: org.tegro.yamp.domain.account.AccountId, prefs: String): org.tegro.yamp.domain.queue.PlayQueue {
+        auth.allAccounts.value = listOf(auth.activeAccount.value!!, second)
+        val (home, store) = jellyfinStore(prefs)
+        accountOrder.set(listOf(first.value) + listOf(anna.value, home.id.value, rockId.value).filter { it != first.value })
+        val controller = controller(jellyfin = store)
+        controller.playing("1", playlist("1", "2"))
+
+        controller.leaveAccount(anna)
+        controller.settle()
+
+        return controller.activeQueue.value!!.queue
+    }
+
+    @Test
+    fun withNoStayingQueueAFirstJellyfinAccountGetsItsDefaultQueue() {
+        val home = org.tegro.yamp.domain.account.AccountId.jellyfin("srv1", "u1")
+
+        val now = signOutWithNoStayingQueue(home, "fallback_first_jellyfin")
+
+        assertEquals(home.value, now.account)
+        assertEquals(QueueKind.STATIC, now.kind)
+        assertEquals("Home Media", now.name)
+    }
+
+    @Test
+    fun withNoStayingQueueAFirstYandexAccountGetsItsMyWave() {
+        val now = signOutWithNoStayingQueue(rockId, "fallback_first_yandex")
+
+        assertEquals(rockId.value, now.account)
+        assertEquals(QueueKind.WAVE, now.kind)
     }
 
     @Test
@@ -3124,7 +3207,7 @@ class PlaybackControllerTest {
         controller.playing("1", playlist("1", "2"))
         val main = controller.activeQueue.value!!.queue.id
 
-        controller.leaveAccount(anna, fallback = null)
+        controller.leaveAccount(anna)
         controller.settle()
 
         assertNull(controller.activeQueue.value)
@@ -3138,7 +3221,7 @@ class PlaybackControllerTest {
         controller.playing("1", playlist("1", "2"))
         val main = controller.activeQueue.value!!.queue.id
 
-        controller.leaveAccount(rockId, fallback = anna)
+        controller.leaveAccount(rockId)
         controller.settle()
 
         assertEquals(main, controller.activeQueue.value?.queue?.id)
@@ -3152,7 +3235,7 @@ class PlaybackControllerTest {
         val manager = manager()
         val controller = controller(queueManager = manager)
         val rock = controller.playingRock(manager)
-        controller.leaveAccount(rockId, fallback = anna)
+        controller.leaveAccount(rockId)
         controller.settle()
 
         controller.ensureWaveQueue(rockId)

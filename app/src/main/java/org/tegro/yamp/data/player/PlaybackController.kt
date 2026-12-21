@@ -123,6 +123,8 @@ class PlaybackController @Inject internal constructor(
     private val diagnosticLog: org.tegro.yamp.data.diagnostics.DiagnosticLog,
     private val history: org.tegro.yamp.data.history.ListeningHistory,
     private val accountContext: AccountContext,
+    /** Every provider's accounts in the user's order (D90): the last fallback of a sign-out. */
+    private val signedInAccounts: org.tegro.yamp.data.account.SignedInAccounts,
     /** Streams are resolved here, never in the engine (D74): it plays what it is handed. */
     private val streams: org.tegro.yamp.data.provider.StreamResolvers,
     /** The next track's whole file is fetched to disk ahead of time (D86). */
@@ -1426,16 +1428,6 @@ class PlaybackController @Inject internal constructor(
         }
     }
 
-    /**
-     * Where playback goes when the accounts [leaving] go (D62): a staying Yandex account (the default one, else the
-     * most recently used), else the first staying Jellyfin account; null when none stays.
-     */
-    fun fallbackAccount(leaving: Set<AccountId> = emptySet()): AccountId? = SignOutPlan.fallbackAny(
-        staying = authRepository.getAllAccounts().filter { it.accountId() !in leaving },
-        defaultUid = authRepository.getDefaultAccountUid(),
-        jellyfinStaying = accountContext.otherAccounts().map { it.first }.filter { it !in leaving }
-    )
-
     /** The account's My Wave queue exists from sign-in on (D63); an existing one (same uid) is kept. */
     fun ensureWaveQueue(account: AccountId) = queueOp { queueManager.waveQueue(account.value, waveName) }
 
@@ -1467,10 +1459,10 @@ class PlaybackController @Inject internal constructor(
     /**
      * Sign-out of [account] (D62): its queues stay as they are — entries, track and position — hidden until the same
      * account signs in again; nothing of them plays. When the active queue is one of them, the engine stops and the
-     * first queue of [fallback] (its My Wave first, as the grouped switcher lists it) becomes active, paused; with no
-     * account left, none. A queue of another account playing meanwhile is not touched.
+     * queue [SignOutPlan] names becomes active, paused; with no account left, none. A queue of another account
+     * playing meanwhile is not touched.
      */
-    fun leaveAccount(account: AccountId, fallback: AccountId?) = playOp {
+    fun leaveAccount(account: AccountId) = playOp {
         if (active?.queue?.account != account.value) return@playOp
         val position = progress.value.takeIf { liveStation.value == null }
         startRequestId++
@@ -1488,30 +1480,34 @@ class PlaybackController @Inject internal constructor(
         setWaveSeed(null)
         _waveTuning.value = WaveTuning()
         libraryTracks = emptyList()
-        enterFallback(fallback, position)
+        enterFallback(account, position)
     }
 
     /**
-     * Makes the first queue of [fallback] (its My Wave first, as the grouped switcher lists it) active, paused; with
+     * Makes the queue [SignOutPlan] names, among the accounts staying when [leaving] goes, active and paused; with
      * no account, none. [position] is saved on the queue being left.
      */
-    private suspend fun enterFallback(fallback: AccountId?, position: Long?) {
-        if (fallback == null) {
-            queueManager.leave(position)
-            restoredPositionMs.value = 0L
-            return
+    private suspend fun enterFallback(leaving: AccountId?, position: Long?) {
+        val staying = signedInAccounts.current().map { it.id }.filter { it != leaving }
+        val target = when (val next = SignOutPlan.fallback(queueManager.stored(), staying)) {
+            null -> {
+                queueManager.leave(position)
+                restoredPositionMs.value = 0L
+                return
+            }
+            is SignOutPlan.Fallback.Queue -> next.queueId
+            is SignOutPlan.Fallback.DefaultQueue -> defaultQueueOf(next.account)
         }
-        // A Jellyfin account and "This device" have no My Wave: the default queue is the way in (D83)
-        val jellyfinName = accountContext.otherAccounts().firstOrNull { it.first == fallback }?.second
-        val target = queueManager.queues.value
-            .filter { it.queue.account == fallback.value }
-            .sortedWith(compareBy<QueueSummary>({ it.queue.kind != QueueKind.WAVE }, { it.queue.sortOrder }))
-            .firstOrNull()?.queue?.id
-            ?: (if (jellyfinName != null) queueManager.defaultQueue(fallback.value, jellyfinName) else queueManager.waveQueue(fallback.value, waveName)).id
         queueManager.switchTo(target, position)
         val now = active ?: return
         restoredPositionMs.value = now.queue.positionMs
         followWaveStation(now)
+    }
+
+    /** [account]'s default queue, made if need be: a Yandex account's My Wave, else the queue of D83. */
+    private suspend fun defaultQueueOf(account: AccountId): Long {
+        val name = accountContext.otherAccounts().firstOrNull { it.first == account }?.second
+        return (if (name != null) queueManager.defaultQueue(account.value, name) else queueManager.waveQueue(account.value, waveName)).id
     }
 
     /**
@@ -1522,11 +1518,11 @@ class PlaybackController @Inject internal constructor(
         val account = active?.queue?.account
         if (account == null) {
             // No active queue: with Jellyfin only nothing else makes one active (a Yandex sign-in enters My Wave)
-            if (authRepository.getAllAccounts().isEmpty()) fallbackAccount()?.let { enterFallback(it, position = null) }
+            if (authRepository.getAllAccounts().isEmpty()) enterFallback(leaving = null, position = null)
             return
         }
         if (accountContext.signedInAnyProvider(account)) return
-        enterFallback(fallbackAccount(), position = null)
+        enterFallback(leaving = null, position = null)
     }
 
     /** A queue as stored, without making it active: a removed account's queue looked at (D62). */

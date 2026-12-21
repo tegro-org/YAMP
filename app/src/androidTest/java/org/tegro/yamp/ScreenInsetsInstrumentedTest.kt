@@ -104,6 +104,7 @@ class ScreenInsetsInstrumentedTest {
     fun library() {
         show {
             LibraryScreen(
+                settingsWindow = org.tegro.yamp.presentation.main.components.SettingsWindow(), accounts = accountsUi(),
                 tracks = tracks.map { it.toTrack() }, isLoading = false, downloadedTrackIds = emptySet(),
                 onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
                 onDownloadAllClick = {}, onCancelDownload = {}

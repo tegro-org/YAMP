@@ -199,12 +199,10 @@ class PerAccountLibraryTest {
     private class TwoAccounts(vararg accounts: UserAccount) : AuthRepository {
         override val allAccounts = MutableStateFlow(accounts.toList())
         override val activeAccount = MutableStateFlow<UserAccount?>(accounts.first())
-        override val defaultAccountUid = MutableStateFlow<String?>(null)
         override fun getActiveAccount() = activeAccount.value
         override fun getAllAccounts() = allAccounts.value
         override fun getToken() = activeAccount.value?.token
         override fun isAuthorized() = flowOf(true)
-        override fun getDefaultAccountUid(): String? = null
         override fun saveToken(token: String) = Unit
         override fun clearToken() = Unit
         override fun saveOrUpdateAccount(account: UserAccount) = Unit
@@ -214,7 +212,6 @@ class PerAccountLibraryTest {
         }
         override fun removeAccount(uid: String): UserAccount? = null
         override fun clearAllAccounts() = Unit
-        override fun setDefaultAccountUid(uid: String?) = Unit
     }
 
     /** The downloads' keep rule reads these likes: a failure must never be stored as "no likes" (docs/downloads.md, step 1). */

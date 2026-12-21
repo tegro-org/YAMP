@@ -59,12 +59,12 @@ class JellyfinAccountSession @Inject constructor(
 
     /**
      * Sign-out (D62): the account's queues stay, hidden under "Removed accounts" with its name; when one of them is
-     * active, playback leaves it for a staying account (Yandex first, else another Jellyfin one). The token, the HTTP
+     * active, playback leaves it for a staying account's queue (SignOutPlan). The token, the HTTP
      * cache and its database go, and its downloads no other signed-in account of the same server saved (gap b).
      */
     fun signOut(id: AccountId) {
         val account = store.account(id) ?: return
-        playbackController.leaveAccount(id, playbackController.fallbackAccount(setOf(id)))
+        playbackController.leaveAccount(id)
         authRepository.rememberRemovedAccount(id.value, account.label)
         store.remove(id)
         registry.forget(id)

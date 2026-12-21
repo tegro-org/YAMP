@@ -264,16 +264,8 @@ class AccountSessionManager @Inject constructor(
         playbackController.enterAccount(account.accountId())
     }
 
-    /** Signs out of the account the Settings profile shows — the context account, the active queue's (D56, D62). */
-    suspend fun logoutCurrent() {
-        val queueAccount = playbackController.activeQueue.value?.queue?.account
-        contextUser(queueAccount, authRepository.getAllAccounts(), authRepository.getActiveAccount())?.let { signOut(listOf(it)) }
-    }
-
-    suspend fun logoutAll() = signOut(authRepository.getAllAccounts())
-
     suspend fun removeAccount(uid: String) {
-        authRepository.getAllAccounts().firstOrNull { it.uid == uid }?.let { signOut(listOf(it)) }
+        authRepository.getAllAccounts().firstOrNull { it.uid == uid }?.let { signOut(it) }
     }
 
     // Debug: test sign-out without losing credentials
@@ -284,7 +276,7 @@ class AccountSessionManager @Inject constructor(
      */
     suspend fun hideAccount(uid: String) {
         if (!BuildConfig.DEBUG) return
-        authRepository.getAllAccounts().firstOrNull { it.uid == uid }?.let { signOut(listOf(it), keepCredentials = true) }
+        authRepository.getAllAccounts().firstOrNull { it.uid == uid }?.let { signOut(it, keepCredentials = true) }
     }
 
     /** "Unhide", debug builds only: exactly a re-sign-in with the same uid — its hidden queues come back (D62). */
@@ -297,55 +289,47 @@ class AccountSessionManager @Inject constructor(
     }
 
     /**
-     * Sign-out (D62): the accounts' queues — their My Wave too — stay as they are, hidden until the same account
+     * Sign-out (D62): the account's queues — its My Wave too — stay as they are, hidden until the same account
      * signs in again (the switcher derives "removed" from the account list; keyed by uid, D59). What goes: the
-     * accounts' cached lists, their network clients and caches, and the downloads no remaining account likes. Each
-     * name is kept for the hidden queues' marker. If the active queue was one of theirs, playback moves to the default
-     * account's first queue (else the most recently used account's), or to none.
+     * account's cached lists, its network client and caches, and the downloads no remaining account likes. Its name
+     * is kept for the hidden queues' marker. If the active queue was one of its, playback moves on (SignOutPlan).
      */
-    private suspend fun signOut(leaving: List<UserAccount>, keepCredentials: Boolean = false) {
-        if (leaving.isEmpty()) return
-        val leavingIds = leaving.map { it.accountId() }.toSet()
+    private suspend fun signOut(leaving: UserAccount, keepCredentials: Boolean = false) {
+        val id = leaving.accountId()
         // Signing in again refreshes it again (D62: its queues come back there)
-        leaving.forEach { refreshGate.forget(it.uid) }
+        refreshGate.forget(leaving.uid)
         // A download still running for a leaving account fetches nothing more for it, and its likes keep no file
-        if (!keepCredentials) likedDownloadActivity.leaving(leavingIds)
+        if (!keepCredentials) likedDownloadActivity.leaving(setOf(id))
         try {
-            leave(leaving, leavingIds, keepCredentials)
+            leave(leaving, keepCredentials)
         } finally {
-            likedDownloadActivity.left(leavingIds)
+            likedDownloadActivity.left(setOf(id))
         }
     }
 
-    private suspend fun leave(leaving: List<UserAccount>, leavingIds: Set<AccountId>, keepCredentials: Boolean) {
-        // The last Yandex account leaving while Jellyfin stays: its default queue takes over
-        val fallback = playbackController.fallbackAccount(leavingIds)
-        leavingIds.forEach { playbackController.leaveAccount(it, fallback) }
+    private suspend fun leave(account: UserAccount, keepCredentials: Boolean) {
+        val id = account.accountId()
+        playbackController.leaveAccount(id)
         // A sync still running for a leaving account would write its likes back after the cache is cleared
-        leavingIds.forEach { libraryRepository.stopSync(it) }
+        libraryRepository.stopSync(id)
         withContext(Dispatchers.IO) {
-            leaving.forEach { account ->
-                val id = account.accountId()
-                authRepository.rememberRemovedAccount(id.value, account.displayName.ifBlank { account.login })
-                if (!keepCredentials) {
-                    // Its reasons go; a file that another account has a reason for or that a staying account likes stays, the
-                    // rest is deleted (the keep rule). Its streams on disk and the links kept with them go too
-                    downloadCleanup.removeAccount(id)
-                    streamCache.removeAccount(id.value)
-                }
-                // Only this account's rows: the shared ones hold the hidden queues' track details
-                cacheManager.clearUserCache(id.value)
-                // Its provider (and the favourites sync inside it, with the old hearts) goes; signing in again builds a new one
-                providers.get().forget(id)
-                clients.forget(id)
+            authRepository.rememberRemovedAccount(id.value, account.displayName.ifBlank { account.login })
+            if (!keepCredentials) {
+                // Its reasons go; a file that another account has a reason for or that a staying account likes stays, the
+                // rest is deleted (the keep rule). Its streams on disk and the links kept with them go too
+                downloadCleanup.removeAccount(id)
+                streamCache.removeAccount(id.value)
             }
+            // Only this account's rows: the shared ones hold the hidden queues' track details
+            cacheManager.clearUserCache(id.value)
+            // Its provider (and the favourites sync inside it, with the old hearts) goes; signing in again builds a new one
+            providers.get().forget(id)
+            clients.forget(id)
         }
-        leaving.forEach {
-            // Debug: test sign-out without losing credentials — the record and its token wait for "Unhide"
-            if (keepCredentials) authRepository.stashHiddenAccount(it)
-            authRepository.removeAccount(it.uid)
-        }
-        // The signed-out accounts' lists leave memory with them; the others' are read again from the cache
+        // Debug: test sign-out without losing credentials — the record and its token wait for "Unhide"
+        if (keepCredentials) authRepository.stashHiddenAccount(account)
+        authRepository.removeAccount(account.uid)
+        // The signed-out account's lists leave memory with it; the others' are read again from the cache
         resetUserData()
         if (authRepository.getActiveAccount() != null) launch { loadCached() }
     }

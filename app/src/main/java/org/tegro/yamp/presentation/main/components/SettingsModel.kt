@@ -2,7 +2,15 @@ package org.tegro.yamp.presentation.main.components
 
 import org.tegro.yamp.domain.repository.SettingsRepository
 import org.tegro.yamp.data.download.StorageStatus
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import org.tegro.yamp.domain.model.AnimationMode
 import org.tegro.yamp.domain.model.StartMusic
 import org.tegro.yamp.domain.model.StartPage
@@ -10,6 +18,38 @@ import org.tegro.yamp.data.player.PlaybackJournal
 
 /** The pages of the settings: a short root list and one page per section. */
 enum class SettingsPage { ACCOUNT, PLAYBACK, STORAGE, PLAYER, INTERFACE, ABOUT, DEVELOPER }
+
+/**
+ * Whether Settings is open, and on which page (null: the root list on the phone, the first section on a side). Saveable
+ * and held by the screen above the tabs, so an add-account flow — the Yandex sign-in route included — comes back to
+ * Settings → Accounts (D117).
+ */
+@Stable
+class SettingsWindow(open: Boolean = false, page: SettingsPage? = null) {
+    var isOpen by mutableStateOf(open)
+        private set
+    var page by mutableStateOf(page)
+
+    fun open(page: SettingsPage? = null) {
+        this.page = page
+        isOpen = true
+    }
+
+    fun close() {
+        isOpen = false
+        page = null
+    }
+
+    companion object {
+        val Saver: Saver<SettingsWindow, Any> = listSaver(
+            save = { listOf(it.isOpen, it.page?.name.orEmpty()) },
+            restore = { saved -> SettingsWindow(saved[0] as Boolean, SettingsPage.entries.firstOrNull { it.name == saved[1] }) }
+        )
+    }
+}
+
+@Composable
+fun rememberSettingsWindow(): SettingsWindow = rememberSaveable(saver = SettingsWindow.Saver) { SettingsWindow() }
 
 /** One song of an opened Settings → Downloads row: its size, and whether it failed (then «Retry») or is still waiting. */
 @Immutable
@@ -41,24 +81,12 @@ data class DownloadsUi(
     val autoOffNames: List<String> = emptyList()
 )
 
-/** Everything the settings show, in one value: the sheet draws it and calls [SettingsActions]. */
+/** Everything the settings show but the accounts ([org.tegro.yamp.presentation.account.AccountsUi]), in one value: the sheet draws it and calls [SettingsActions]. */
 @Immutable
 data class SettingsUiState(
-    val accountName: String = "",
-    val avatarUrl: String? = null,
-    val hasPlus: Boolean = false,
-    /** The server has said the context account has no Plus (D101). */
-    val plusMissing: Boolean = false,
     /** Settings → Developer is shown, and its option: Yandex accounts without Plus play (D101). */
     val developerSection: Boolean = false,
     val allowYandexWithoutPlus: Boolean = false,
-    /**
-     * The card's second line when the context account isn't a Yandex one (Jellyfin only): "Jellyfin · server";
-     * null = the Yandex Plus line.
-     */
-    val accountSubtitle: String? = null,
-    /** More than one signed-in account: the "Group" switch shows (D58, D64). */
-    val multiAccount: Boolean = false,
     val groupQueues: Boolean = true,
     val updateStatus: String? = null,
     val crashReports: Int = 0,
@@ -120,9 +148,6 @@ data class SettingsUiState(
 
 /** What the settings can do. Every action has a harmless default, so previews and tests pass only what they need. */
 data class SettingsActions(
-    val onAccountManagement: () -> Unit = {},
-    val onAddAccount: () -> Unit = {},
-    val onLogout: () -> Unit = {},
     val onGroupQueuesChange: (Boolean) -> Unit = {},
     val onCheckForUpdates: () -> Unit = {},
     val onOpenCrashLog: () -> Unit = {},

@@ -1,22 +1,26 @@
 package org.tegro.yamp.data.account
 
 import org.tegro.yamp.domain.account.AccountId
-import org.tegro.yamp.domain.account.accountId
-import org.tegro.yamp.domain.model.UserAccount
+import org.tegro.yamp.domain.queue.PlayQueue
 
-/** The decisions of a sign-out (D62), apart from the work, so they can be checked on their own. */
+/** Where playback goes when the playing queue's account is gone (D62, D116), apart from the work, so it can be checked on its own. */
 internal object SignOutPlan {
-    /**
-     * Where playback goes when the active queue belonged to a signing-out account: the default account if it stays,
-     * else the most recently used one that stays; null when none stays.
-     */
-    fun fallback(staying: List<UserAccount>, defaultUid: String?): AccountId? =
-        (staying.firstOrNull { it.uid == defaultUid } ?: staying.maxByOrNull { it.lastActiveTimestamp })?.accountId()
+    sealed interface Fallback {
+        /** A queue a staying account already has. */
+        data class Queue(val queueId: Long) : Fallback
+
+        /** No staying account has a queue: this account's default one, made if need be. */
+        data class DefaultQueue(val account: AccountId) : Fallback
+    }
 
     /**
-     * [fallback] for every provider: a staying Yandex account first (the default one, else the most recently used),
-     * else the first staying Jellyfin account — with Jellyfin only, its default queue takes over.
+     * A sign-out of the playing account, or a stranded queue at start: the most recently updated queue among the
+     * [staying] accounts, of any provider; else the first of [staying] — which is in the account order — with its
+     * default queue; null when none stays. A queue of a signed-out account is never chosen.
      */
-    fun fallbackAny(staying: List<UserAccount>, defaultUid: String?, jellyfinStaying: List<AccountId>): AccountId? =
-        fallback(staying, defaultUid) ?: jellyfinStaying.firstOrNull()
+    fun fallback(queues: List<PlayQueue>, staying: List<AccountId>): Fallback? {
+        val keys = staying.mapTo(HashSet()) { it.value }
+        val latest = queues.filter { it.account in keys }.maxByOrNull { it.updatedAt }
+        return latest?.let { Fallback.Queue(it.id) } ?: staying.firstOrNull()?.let(Fallback::DefaultQueue)
+    }
 }

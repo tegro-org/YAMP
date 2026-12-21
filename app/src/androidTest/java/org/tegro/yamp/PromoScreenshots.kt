@@ -149,6 +149,7 @@ class PromoScreenshots {
             UserPlaylistDto(kind = JsonPrimitive(2), title = "Спокойное", trackCount = 18, revision = 1, ogImage = cover("p2", 2, 200f))
         ).mapNotNull { it.toPlaylist() }
         LibraryScreen(
+            settingsWindow = org.tegro.yamp.presentation.main.components.SettingsWindow(), accounts = accountsUi(),
             tracks = tracks.drop(1).map { it.toTrack() }, isLoading = false, downloadedTrackIds = setOf("2", "3", "4", "7"),
             onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
             onDownloadAllClick = {}, onCancelDownload = {},
@@ -179,11 +180,15 @@ class PromoScreenshots {
     @Test
     fun settings() = shoot("settings") {
         org.tegro.yamp.presentation.main.components.SettingsSheet(
-            state = org.tegro.yamp.presentation.main.components.SettingsUiState(
-                accountName = "Алексей", hasPlus = true, crossfadeMs = 3000, cacheSizeBytes = 1_288_000_000L
+            window = org.tegro.yamp.presentation.main.components.SettingsWindow(open = true),
+            state = org.tegro.yamp.presentation.main.components.SettingsUiState(crossfadeMs = 3000, cacheSizeBytes = 1_288_000_000L),
+            accounts = accountsUi(
+                org.tegro.yamp.presentation.account.accountEntries(
+                    listOf(org.tegro.yamp.domain.model.UserAccount(uid = "1", login = "alex", displayName = "Алексей", token = "t", hasPlus = true)),
+                    emptyList(), emptyList()
+                )
             ),
-            actions = org.tegro.yamp.presentation.main.components.SettingsActions(),
-            onDismiss = {}
+            actions = org.tegro.yamp.presentation.main.components.SettingsActions()
         )
     }
 

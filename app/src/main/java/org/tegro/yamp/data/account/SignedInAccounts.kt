@@ -19,7 +19,7 @@ import javax.inject.Singleton
  * markers, History's chips, the car panel, the Library sections and car columns, Android Auto, Home's groups,
  * Settings → Accounts) and for "is this queue's account signed in" (D62). **In the user's order (D90)**: one flat
  * list set in Settings → Accounts; until it is changed, "This device" (D92) first, then Jellyfin's in sign-in order, then
- * the Yandex accounts (the default one first, then sign-in order; D102); a new account goes to the end.
+ * the Yandex accounts in sign-in order (D102); a new account goes to the end.
  * What only Yandex has — tokens, likes, My Wave, the context account — still goes through [AuthRepository].
  */
 @Singleton
@@ -54,7 +54,7 @@ class SignedInAccounts @Inject constructor(
     /** [key] (`AccountId.value`) belongs to a signed-in account of any provider. */
     fun isSignedIn(key: String?): Boolean = key != null && byService().any { it.id.value == key }
 
-    /** The default order: "This device", then Jellyfin in sign-in order, then Yandex (the default account first). */
+    /** The default order: "This device", then Jellyfin in sign-in order, then Yandex in sign-in order. */
     private fun byService(): List<ProviderAccount> =
         listOfNotNull(local?.account()) + jellyfin.accounts.value.map { it.toProviderAccount() } +
             authRepository.getAllAccounts().map { it.toProviderAccount() }

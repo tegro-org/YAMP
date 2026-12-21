@@ -318,14 +318,14 @@ class LayoutSafetyTest {
         assertTrue("PlaylistCacheManager must key lists by the account folder", cacheManagerFile.contains("sanitizeUserFolder(userFolder)"))
         assertTrue("PlaylistCacheManager must contain clearUserCache", cacheManagerFile.contains("fun clearUserCache("))
 
-        val dialogFile = File(sourceDir, "presentation/account/AccountManagementDialog.kt").readText()
-        assertTrue("AccountManagementDialog must declare AccountManagementDialog composable",
-            dialogFile.contains("fun AccountManagementDialog("))
+        val pageFile = File(sourceDir, "presentation/account/AccountsPage.kt").readText()
+        assertTrue("Settings → Accounts is a page of the settings, not a second dialog (D117)",
+            pageFile.contains("fun ColumnScope.AccountsPage(") && !pageFile.contains("AppDialog"))
         // No account switch any more: every account is live, the active queue's account is the context (D56)
-        org.junit.Assert.assertFalse("AccountManagementDialog must not switch accounts (D56)",
-            dialogFile.contains("onSwitchAccount"))
-        assertTrue("AccountManagementDialog must support removing accounts",
-            dialogFile.contains("onRemoveAccount"))
+        org.junit.Assert.assertFalse("The Accounts page must not switch accounts (D56)",
+            pageFile.contains("onSwitchAccount"))
+        assertTrue("The Accounts page must support removing accounts",
+            pageFile.contains("onRemoveYandex") && pageFile.contains("onRemoveJellyfin"))
     }
 
     @Test
@@ -347,14 +347,14 @@ class LayoutSafetyTest {
     }
 
     @Test
-    fun testDefaultAccountAndStartupPickerArchitecture() {
-        val authRepoImpl = File(sourceDir, "data/repository/AuthRepositoryImpl.kt").readText()
-        assertTrue("AuthRepositoryImpl must contain KEY_DEFAULT_ACCOUNT_UID",
-            authRepoImpl.contains("KEY_DEFAULT_ACCOUNT_UID"))
-        assertTrue("AuthRepositoryImpl must implement defaultAccountUid StateFlow",
-            authRepoImpl.contains("defaultAccountUid: StateFlow<String?>"))
-        assertTrue("AuthRepositoryImpl must implement setDefaultAccountUid",
-            authRepoImpl.contains("fun setDefaultAccountUid("))
+    fun testNoDefaultAccountAndNoStartupPicker() {
+        // No special account (D114, D117): nothing reads or writes a "default" one
+        val retired = listOf("defaultAccountUid", "DefaultAccountUid", "default_account_uid", "fallbackAccount(")
+        val found = sourceDir.walkTopDown().filter { it.extension == "kt" }.flatMap { file ->
+            val text = file.readText()
+            retired.filter(text::contains).map { "${file.name}: $it" }
+        }.toList()
+        assertTrue("retired names are back: $found", found.isEmpty())
 
         // The startup account picker retired with the account switch (D56)
         org.junit.Assert.assertFalse("StartupAccountPickerDialog is gone (D56)",

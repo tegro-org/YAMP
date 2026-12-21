@@ -53,6 +53,7 @@ import org.tegro.yamp.presentation.catalog.CatalogPageScreen
 import org.tegro.yamp.presentation.catalog.CatalogPageState
 import org.tegro.yamp.presentation.main.SearchScreen
 import org.tegro.yamp.presentation.main.LibraryScreen
+import org.tegro.yamp.presentation.main.components.SettingsWindow
 import org.tegro.yamp.presentation.main.OpenedPlaylist
 import org.tegro.yamp.presentation.main.PlaylistScreen
 import org.tegro.yamp.presentation.main.HomeScreen
@@ -78,6 +79,7 @@ import org.tegro.yamp.presentation.car.LocalCarClock
 import kotlinx.coroutines.Dispatchers
 import org.junit.Before
 import org.junit.Rule
+import org.tegro.yamp.presentation.account.accountEntries
 import java.util.TimeZone
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -194,6 +196,7 @@ class ScreenshotTest {
     fun libraryWithPlaylists() {
         show {
             LibraryScreen(
+                settingsWindow = SettingsWindow(), accounts = accountsUi(),
                 tracks = shown, isLoading = false, downloadedTrackIds = setOf("2"),
                 onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
                 onDownloadAllClick = {}, onCancelDownload = {},
@@ -207,6 +210,7 @@ class ScreenshotTest {
     @Composable
     private fun LibraryLeftHand() {
         LibraryScreen(
+            settingsWindow = SettingsWindow(), accounts = accountsUi(),
             tracks = shown, isLoading = false, downloadedTrackIds = setOf("2"),
             onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
             onDownloadAllClick = {}, onCancelDownload = {},
@@ -233,6 +237,7 @@ class ScreenshotTest {
     fun libraryRightHandHeadUnit() {
         show {
             LibraryScreen(
+                settingsWindow = SettingsWindow(), accounts = accountsUi(),
                 tracks = shown, isLoading = false, downloadedTrackIds = setOf("2"),
                 onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
                 onDownloadAllClick = {}, onCancelDownload = {},
@@ -356,19 +361,6 @@ class ScreenshotTest {
     }
 
     @Test
-    fun accountsDialog() {
-        val me = org.tegro.yamp.domain.model.UserAccount(uid = "1", login = "me", displayName = "Тестовый Аккаунт", token = "t")
-        val other = org.tegro.yamp.domain.model.UserAccount(uid = "2", login = "car", displayName = "Машина", token = "t")
-        show {
-            org.tegro.yamp.presentation.account.AccountManagementDialog(
-                accounts = listOf(me, other), defaultAccountUid = "1",
-                onRemoveAccount = {}, onAddNewAccount = {}, onLogoutCurrent = {}, onLogoutAll = {}, onDismiss = {}
-            )
-        }
-        snapScreen("dialog_accounts")
-    }
-
-    @Test
     fun updateDialog() {
         show {
             org.tegro.yamp.presentation.update.UpdateDialog(
@@ -391,43 +383,86 @@ class ScreenshotTest {
     }
 
     private val settingsState = org.tegro.yamp.presentation.main.components.SettingsUiState(
-        accountName = "Тестовый Аккаунт", hasPlus = true, crashReports = 0,
+        crashReports = 0,
         crossfadeMs = 3000, cacheSizeBytes = 1_288_000_000L,
         equalizerAvailable = true,
         storage = org.tegro.yamp.data.download.StorageStatus(cardAvailable = true, onCard = false, cardFreeBytes = 21_400_000_000L)
     )
 
-    private fun settings(name: String, page: org.tegro.yamp.presentation.main.components.SettingsPage? = null, state: org.tegro.yamp.presentation.main.components.SettingsUiState = settingsState) {
+    // Settings → Accounts (D117): every provider counts, and the entry reads this list only
+    private val oneAccount = accountsUi(accountEntries(listOf(testYandex(name = "Тестовый Аккаунт")), emptyList(), emptyList()))
+    private val severalAccounts = accountsUi(
+        accountEntries(listOf(testYandex()), listOf(testJellyfinRow()), emptyList(), testLocalRow())
+    )
+
+    private fun settings(
+        name: String,
+        page: org.tegro.yamp.presentation.main.components.SettingsPage? = null,
+        state: org.tegro.yamp.presentation.main.components.SettingsUiState = settingsState,
+        accounts: org.tegro.yamp.presentation.account.AccountsUi = oneAccount
+    ) {
         show {
             // The real version comes from git and changes with every commit; the goldens need a fixed one.
             androidx.compose.runtime.CompositionLocalProvider(
                 org.tegro.yamp.presentation.main.components.LocalAppVersion provides "1.12.2"
-            ) {
-                org.tegro.yamp.presentation.main.components.SettingsSheet(
-                    state = state,
-                    actions = org.tegro.yamp.presentation.main.components.SettingsActions(),
-                    onDismiss = {},
-                    initialPage = page
-                )
-            }
+            ) { SettingsAt(page, accounts, state) }
         }
         snapScreen(name)
     }
 
+    /** The entry with one account: its name, its provider's icon, its Plus state. */
     @Test
     fun settingsSheet() = settings("settings")
 
     @Test
+    fun settingsEntryOneJellyfin() = settings(
+        "settings_entry_jellyfin",
+        accounts = accountsUi(accountEntries(emptyList(), listOf(testJellyfinRow()), emptyList()))
+    )
+
+    @Test
+    fun settingsEntryThisDeviceOnly() = settings(
+        "settings_entry_local",
+        accounts = accountsUi(accountEntries(emptyList(), emptyList(), emptyList(), testLocalRow()))
+    )
+
+    @Test
+    fun settingsEntrySeveralAccounts() = settings("settings_entry_several", accounts = severalAccounts)
+
+    /** Settings → Accounts with one account: no "Group queues", no handle. */
+    @Test
     @Config(qualifiers = "w411dp-h1100dp")
     fun settingsAccount() = settings("settings_account", org.tegro.yamp.presentation.main.components.SettingsPage.ACCOUNT)
 
-    /** Settings → Accounts with two accounts: the "Group" switch shows (D64). */
+    /** With several, of any provider: the "Group" switch shows (D64). */
     @Test
     @Config(qualifiers = "w411dp-h1100dp")
     fun settingsAccountMulti() = settings(
         "accounts_settings_account",
         org.tegro.yamp.presentation.main.components.SettingsPage.ACCOUNT,
-        settingsState.copy(multiAccount = true)
+        accounts = severalAccounts
+    )
+
+    @Test
+    @Config(qualifiers = HEAD_UNIT)
+    fun settingsHeadUnitSeveralAccounts() = settings(
+        "head_settings_entry_several", org.tegro.yamp.presentation.main.components.SettingsPage.INTERFACE, accounts = severalAccounts
+    )
+
+    @Test
+    @Config(qualifiers = HEAD_UNIT)
+    fun settingsHeadUnitAccountsPageOne() = settings("head_settings_accounts_one", org.tegro.yamp.presentation.main.components.SettingsPage.ACCOUNT)
+
+    @Test
+    @Config(qualifiers = HEAD_UNIT)
+    fun settingsHeadUnitAccountsPage() = settings(
+        "head_settings_accounts", org.tegro.yamp.presentation.main.components.SettingsPage.ACCOUNT, accounts = severalAccounts
+    )
+
+    @Test
+    @Config(qualifiers = PHONE_ON_SIDE)
+    fun settingsPhoneOnItsSideAccountsPage() = settings(
+        "phone_side_settings_accounts", org.tegro.yamp.presentation.main.components.SettingsPage.ACCOUNT, accounts = severalAccounts
     )
 
     // Tall windows: the whole page in one picture, so nothing below the fold goes unchecked
@@ -601,7 +636,8 @@ class ScreenshotTest {
     @Config(qualifiers = HEAD_UNIT)
     fun settingsDeveloperHeadUnit() = settings(
         "head_settings_developer", org.tegro.yamp.presentation.main.components.SettingsPage.DEVELOPER,
-        settingsState.copy(developerSection = true, allowYandexWithoutPlus = true, plusMissing = true, hasPlus = false)
+        settingsState.copy(developerSection = true, allowYandexWithoutPlus = true),
+        accountsUi(accountEntries(listOf(testYandex(name = "Тестовый Аккаунт", hasPlus = false).copy(plusCheckedAt = 1L)), emptyList(), emptyList()))
     )
 
     @Test
@@ -734,6 +770,7 @@ class ScreenshotTest {
     fun libraryScrolled() {
         show {
             LibraryScreen(
+                settingsWindow = SettingsWindow(), accounts = accountsUi(),
                 tracks = shown, isLoading = false, downloadedTrackIds = setOf("2"),
                 onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
                 onDownloadAllClick = {}, onCancelDownload = {},
@@ -894,6 +931,7 @@ class ScreenshotTest {
         show {
             Docked("library") {
                 LibraryScreen(
+                    settingsWindow = SettingsWindow(), accounts = accountsUi(),
                     tracks = longList.map { it.toTrack() }, isLoading = false, downloadedTrackIds = emptySet(),
                     onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
                     onDownloadAllClick = {}, onCancelDownload = {}
@@ -1374,6 +1412,7 @@ class ScreenshotTest {
     fun libraryPlaylistsRowAtZero() {
         show {
             LibraryScreen(
+                settingsWindow = SettingsWindow(), accounts = accountsUi(),
                 tracks = emptyList(), isLoading = false,
                 downloadedTrackIds = emptySet(), onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
                 onDownloadAllClick = {}, onCancelDownload = {},

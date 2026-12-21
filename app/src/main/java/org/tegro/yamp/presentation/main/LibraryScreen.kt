@@ -2,6 +2,7 @@ package org.tegro.yamp.presentation.main
 
 import org.tegro.yamp.presentation.main.components.SettingsUiState
 import org.tegro.yamp.presentation.main.components.SettingsSheet
+import org.tegro.yamp.presentation.main.components.SettingsWindow
 import org.tegro.yamp.presentation.main.components.SettingsActions
 import org.tegro.yamp.presentation.main.components.landscapeColumns
 import org.tegro.yamp.presentation.main.components.DockClearance
@@ -147,6 +148,10 @@ fun LibraryScreen(
     onCancelDownload: () -> Unit,
     /** A failed run's banner is closed until the next run. */
     onDismissDownloadFailure: () -> Unit = {},
+    /** Whether Settings is open: it lives above the tabs, so an add-account flow comes back to it (D117). */
+    settingsWindow: SettingsWindow,
+    /** The signed-in accounts: Settings' entry and its Accounts page. */
+    accounts: org.tegro.yamp.presentation.account.AccountsUi,
     settings: SettingsUiState = SettingsUiState(),
     settingsActions: SettingsActions = SettingsActions(),
     onRefresh: () -> Unit = {},
@@ -180,9 +185,6 @@ fun LibraryScreen(
         if (yandex) listOf(org.tegro.yamp.presentation.catalog.AccountLibrary(org.tegro.yamp.domain.account.AccountId.yandex(""), "", "Yandex", inContext = true))
         else emptyList()
     }
-    var showSettings by remember { mutableStateOf(false) }
-    // The page Settings opens on: Storage when a failed run's banner was tapped («Retry» lives there)
-    var settingsPage by remember { mutableStateOf<SettingsPage?>(null) }
     var showProgressModal by remember { mutableStateOf(false) }
     var sectionName by rememberSaveable { mutableStateOf<String?>(null) }
     val section = librarySectionOf(sectionName)
@@ -236,7 +238,8 @@ fun LibraryScreen(
                             controlsOnLeft = controlsOnLeft,
                             landscape = isLandscape,
                             onOpen = {
-                                if (downloadStatus is DownloadStatus.Failed) { settingsPage = SettingsPage.STORAGE; showSettings = true }
+                                // A failed run's «Retry» lives on the Storage page
+                                if (downloadStatus is DownloadStatus.Failed) settingsWindow.open(SettingsPage.STORAGE)
                                 else showProgressModal = true
                             },
                             onCancel = onCancelDownload,
@@ -339,7 +342,7 @@ fun LibraryScreen(
                     HiFiCollapsingTitle(stringResource(R.string.library_title), collapse = { collapse }, modifier = Modifier.weight(1f), alignEnd = controlsOnLeft)
                 }
                 val gear: @Composable () -> Unit = {
-                    HiFiWellButton(onClick = { showSettings = true }, contentDescription = stringResource(R.string.library_settings)) {
+                    HiFiWellButton(onClick = { settingsWindow.open() }, contentDescription = stringResource(R.string.library_settings)) {
                         Icon(Icons.Rounded.Settings, contentDescription = null, tint = Color.White.copy(alpha = 0.86f), modifier = Modifier.size(20.dp))
                     }
                 }
@@ -398,15 +401,15 @@ fun LibraryScreen(
         }
     }
 
-    if (showSettings) {
+    if (settingsWindow.isOpen) {
         SettingsSheet(
+            window = settingsWindow,
             state = settings,
+            accounts = accounts,
             actions = settingsActions.copy(onDownloadAll = {
                 onDownloadAllClick()
                 showProgressModal = true
-            }),
-            onDismiss = { showSettings = false; settingsPage = null },
-            initialPage = settingsPage
+            })
         )
     }
 

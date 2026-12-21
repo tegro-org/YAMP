@@ -125,7 +125,7 @@ class NotificationOpensPlayerInstrumentedTest {
             // ActivityScenario calls would wait forever: stop playback and collapse it first
             instrumentation.runOnMainSync {
                 mainVm?.stopAndClearPlayer()
-                accountVm?.logoutAllAccounts()
+                accountVm?.let { vm -> vm.allAccounts.value.forEach { vm.removeAccount(it.uid) } }
             }
             device.pressBack()
             scenario.close()

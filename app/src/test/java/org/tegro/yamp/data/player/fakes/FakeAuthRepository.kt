@@ -12,7 +12,6 @@ class FakeAuthRepository(
 ) : AuthRepository {
     override val activeAccount = MutableStateFlow(account)
     override val allAccounts = MutableStateFlow(listOfNotNull(account))
-    override val defaultAccountUid = MutableStateFlow<String?>(null)
 
     override fun getToken(): String? = activeAccount.value?.token
     override fun saveToken(token: String) = Unit
@@ -43,6 +42,4 @@ class FakeAuthRepository(
     }
     override fun removeAccount(uid: String): UserAccount? = null
     override fun clearAllAccounts() = Unit
-    override fun getDefaultAccountUid(): String? = null
-    override fun setDefaultAccountUid(uid: String?) = Unit
 }

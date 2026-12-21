@@ -6,6 +6,8 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SnackbarDuration
 import org.tegro.yamp.domain.model.AnimationMode
 import org.tegro.yamp.presentation.main.components.DockScrim
+import org.tegro.yamp.presentation.main.components.SettingsPage
+import org.tegro.yamp.presentation.main.components.rememberSettingsWindow
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.only
@@ -261,7 +263,10 @@ fun MainScreen(
         if (PlayerOpenRule.closesPlayer(hadTrack, hasTrack = currentTrack != null)) isPlayerExpanded = false
         if (currentTrack != null) hadTrack = true
     }
-    var showAccountDialog by remember { mutableStateOf(false) }
+    // Settings and its page live above the tabs and are saved: an add-account flow comes back to Settings → Accounts (D117)
+    val settingsWindow = rememberSettingsWindow()
+    // "This device": its add flow or its Sources, while open
+    var localFlow by remember { mutableStateOf<org.tegro.yamp.presentation.sources.LocalStart?>(null) }
     // "Add account" asks where the music is: Yandex or Jellyfin (Phase 4 step 21)
     var showAddAccount by remember { mutableStateOf(false) }
     var showCrashLog by remember { mutableStateOf(false) }
@@ -315,6 +320,8 @@ fun MainScreen(
     val allAccountTags by viewModel.accountTags.collectAsStateWithLifecycle()
     // Another tab: the catalog pages belong to where they were opened; the Music tab keeps its list page (5a-5)
     LaunchedEffect(currentTab, tabKnown) { if (tabKnown) catalogVm.showTab(currentTab.route) }
+    // Settings belongs to the Music tab: a widget or the notification leading elsewhere closes it
+    LaunchedEffect(currentTab, tabKnown) { if (tabKnown && currentTab != MainTab.LIBRARY) settingsWindow.close() }
     InstallDownloadedUpdateOnResume(updateVm)
     PrefetchCovers(viewModel, currentTrack)
 
@@ -459,9 +466,10 @@ fun MainScreen(
                             MainTab.SEARCH -> SearchTab(viewModel, searchVm, catalogVm, now)
                             MainTab.LIBRARY -> LibraryTab(
                                 viewModel, accountVm, playlistsVm, updateVm, crashVm, now,
-                                onOpenAccounts = { showAccountDialog = true },
+                                settingsWindow = settingsWindow,
                                 onOpenCrashLog = { showCrashLog = true },
                                 onAddAccount = { showAddAccount = true },
+                                onOpenLocal = { localFlow = org.tegro.yamp.presentation.sources.LocalStart.SOURCES },
                                 onOpenPage = { catalogVm.open(it) }
                             )
                             MainTab.RADIO -> RadioTab(viewModel, radioVm, now)
@@ -677,15 +685,24 @@ fun MainScreen(
                 UpdateHost(updateVm)
                 AccountHost(
                     accountVm,
-                    showManagement = showAccountDialog,
-                    onCloseManagement = { showAccountDialog = false },
                     onAddAccount = onNavigateToAuth,
                     showChooser = showAddAccount,
                     onChooser = { showAddAccount = it },
                     qualitySheet = accountQualityFor,
                     onCloseQualitySheet = { accountQualityFor = null },
                     wheelLeft = viewModel.steeringWheelOnLeft.collectAsStateWithLifecycle().value,
-                    onOpenManagement = { showAccountDialog = true }
+                    localFlow = localFlow,
+                    onLocalFlow = { localFlow = it },
+                    onShowAccounts = {
+                        // Started outside Settings (the Plus notice's "Add source"): Settings sits on the Music tab's own root
+                        if (!settingsWindow.isOpen) {
+                            isPlayerExpanded = false
+                            chosenTab = MainTab.LIBRARY
+                            catalogVm.showTab(MainTab.LIBRARY.route)
+                            catalogVm.closeAll()
+                        }
+                        settingsWindow.open(SettingsPage.ACCOUNT)
+                    }
                 )
             }
         }

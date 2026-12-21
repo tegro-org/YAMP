@@ -3,10 +3,6 @@ package org.tegro.yamp
 import org.tegro.yamp.data.provider.yandex.toTrack
 import org.tegro.yamp.data.provider.yandex.toPlaylist
 import androidx.activity.ComponentActivity
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -16,11 +12,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.tegro.yamp.data.dto.ArtistDto
 import org.tegro.yamp.data.dto.TrackDetailsDto
 import org.tegro.yamp.data.dto.UserPlaylistDto
-import org.tegro.yamp.presentation.hifi.HiFiAlertDialog
-import org.tegro.yamp.presentation.hifi.HiFiDialogAction
+import androidx.test.platform.app.InstrumentationRegistry
+import org.tegro.yamp.domain.model.UserAccount
+import org.tegro.yamp.presentation.account.accountEntries
 import org.tegro.yamp.presentation.main.LibraryScreen
-import org.tegro.yamp.presentation.main.components.SettingsActions
-import org.tegro.yamp.presentation.main.components.SettingsUiState
+import org.tegro.yamp.presentation.main.components.rememberSettingsWindow
 import org.tegro.yamp.presentation.main.components.TrackContextMenu
 import org.tegro.yamp.ui.theme.YandexMusicTheme
 import kotlinx.serialization.json.JsonPrimitive
@@ -30,7 +26,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * A window opened from another one closes back to it: Settings stay open behind the accounts window,
+ * A window opened from another one closes back to it: the Accounts page stays behind a row's menu,
  * the playlist picker steps back to the track's actions, "new playlist" steps back to the picker.
  */
 @RunWith(AndroidJUnit4::class)
@@ -42,45 +38,40 @@ class StepBackNavigationInstrumentedTest {
     private val track = TrackDetailsDto(id = JsonPrimitive("1"), title = "Первая песня", artists = listOf(ArtistDto(name = "Группа")), durationMs = 215_000)
 
     @Test
-    fun settingsStayOpenBehindTheAccountsWindow() {
+    fun theAccountsPageStaysOpenBehindItsRowMenu() {
+        val account = UserAccount(uid = "1", login = "test", displayName = "Тестовый Аккаунт", token = "t")
         compose.setContent {
             YandexMusicTheme {
-                var accounts by remember { mutableStateOf(false) }
                 LibraryScreen(
                     tracks = listOf(track.toTrack()), isLoading = false, downloadedTrackIds = emptySet(),
                     onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
                     onDownloadAllClick = {}, onCancelDownload = {},
-                    settings = SettingsUiState(accountName = "Тестовый Аккаунт"),
-                    settingsActions = SettingsActions(onAccountManagement = { accounts = true })
+                    settingsWindow = rememberSettingsWindow(),
+                    accounts = accountsUi(accountEntries(listOf(account), emptyList(), emptyList()))
                 )
-                // Stands in for the accounts window, which the app shows the same way: a dialog over Settings
-                if (accounts) {
-                    HiFiAlertDialog(
-                        onDismissRequest = { accounts = false },
-                        title = "Аккаунты",
-                        confirm = { HiFiDialogAction("Готово", { accounts = false }) }
-                    )
-                }
             }
         }
+        val menu = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.cd_account_menu)
+        val remove = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.account_remove)
+        val add = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.add_account_title)
         compose.onNodeWithContentDescription("Настройки").performClick()
         compose.waitForIdle()
-        // The account card on the settings' root opens the account page
+        // The entry on the settings' root opens the accounts page: one level
         compose.onNodeWithText("Тестовый Аккаунт").performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("Профиль при запуске").performClick()
+        compose.onNodeWithContentDescription(menu).performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("Аккаунты").assertExists()
+        compose.onNodeWithText(remove).assertExists()
 
         Espresso.pressBack()
         compose.waitForIdle()
-        compose.onNodeWithText("Аккаунты").assertDoesNotExist()
-        compose.onNodeWithText("Профиль при запуске").assertExists()
+        compose.onNodeWithText(remove).assertDoesNotExist()
+        compose.onNodeWithText(add).assertExists()
 
         // Back steps out of the page to the root list, then closes the settings
         Espresso.pressBack()
         compose.waitForIdle()
-        compose.onNodeWithText("Профиль при запуске").assertDoesNotExist()
+        compose.onNodeWithText(add).assertDoesNotExist()
         compose.onNodeWithText("Воспроизведение").assertExists()
     }
 

@@ -44,6 +44,7 @@ import org.tegro.yamp.presentation.hifi.ArtworkTint
 import org.tegro.yamp.presentation.hifi.HiFiBackdrop
 import org.tegro.yamp.presentation.hifi.LocalArtworkTint
 import org.tegro.yamp.presentation.main.LibraryScreen
+import org.tegro.yamp.presentation.main.components.SettingsWindow
 import org.tegro.yamp.ui.theme.YandexMusicTheme
 
 /** Phase 4 step 22: the Jellyfin library — Library rows, browse lists, an album page and the "not reachable" banner. */
@@ -108,6 +109,7 @@ class JellyfinLibraryScreenshotsTest {
     fun libraryRows() {
         show {
             LibraryScreen(
+                settingsWindow = SettingsWindow(), accounts = accountsUi(),
                 tracks = emptyList(), isLoading = false,
                 downloadedTrackIds = emptySet(), onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
                 onDownloadAllClick = {}, onCancelDownload = {},
@@ -128,6 +130,7 @@ class JellyfinLibraryScreenshotsTest {
     fun libraryRecentlyAdded() {
         show {
             LibraryScreen(
+                settingsWindow = SettingsWindow(), accounts = accountsUi(),
                 tracks = emptyList(), isLoading = false,
                 downloadedTrackIds = emptySet(), onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
                 onDownloadAllClick = {}, onCancelDownload = {},
@@ -150,6 +153,7 @@ class JellyfinLibraryScreenshotsTest {
     fun libraryRecentlyAddedLandscape() {
         show {
             LibraryScreen(
+                settingsWindow = SettingsWindow(), accounts = accountsUi(),
                 tracks = emptyList(), isLoading = false,
                 downloadedTrackIds = emptySet(), onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
                 onDownloadAllClick = {}, onCancelDownload = {},

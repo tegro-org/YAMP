@@ -127,7 +127,7 @@ class UserPlaylistsInstrumentedTest {
             device.findObject(By.desc("Назад")).click()
             assertTrue("back to the library", hasText("Плейлисты", 5_000) && !hasText("Первая песня", 1_000))
         } finally {
-            vm?.let { model -> instrumentation.runOnMainSync { model.logoutAllAccounts() } }
+            vm?.let { model -> instrumentation.runOnMainSync { model.allAccounts.value.forEach { model.removeAccount(it.uid) } } }
             scenario.close()
         }
     }
@@ -229,7 +229,7 @@ class UserPlaylistsInstrumentedTest {
             assertTrue("player picker", hasText("Второй плейлист", 5_000) && hasText("Новый плейлист", 1_000))
             assertTrue("straight to the picker", !hasText("Играть следующим", 500))
         } finally {
-            vm?.let { model -> instrumentation.runOnMainSync { model.logoutAllAccounts() } }
+            vm?.let { model -> instrumentation.runOnMainSync { model.allAccounts.value.forEach { model.removeAccount(it.uid) } } }
             scenario.close()
         }
     }

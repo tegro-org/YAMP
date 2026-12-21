@@ -17,8 +17,9 @@ import org.tegro.yamp.presentation.common.id
 import org.tegro.yamp.presentation.common.isRadio
 import org.tegro.yamp.domain.media.Playlist
 import org.tegro.yamp.data.updater.UpdateCheckResult
-import org.tegro.yamp.presentation.account.AccountManagementDialog
 import org.tegro.yamp.presentation.account.AccountViewModel
+import org.tegro.yamp.presentation.account.AccountsUi
+import org.tegro.yamp.presentation.account.accountEntries
 import org.tegro.yamp.presentation.catalog.CatalogViewModel
 import org.tegro.yamp.presentation.crash.CrashLogDialog
 import org.tegro.yamp.presentation.crash.CrashLogViewModel
@@ -146,32 +147,10 @@ internal fun UpdateHost(updateVm: UpdateViewModel) {
     )
 }
 
-/**
- * Account management (from Settings): add, remove, default. No switcher and no startup picker any more — every
- * signed-in account is live at once and the active queue's account is the context (D56).
- */
+/** Quality and auto-download per account, wired to [accountVm]: the Accounts page's sheet and the player's ⋮ → quality. */
 @Composable
-internal fun AccountHost(
-    accountVm: AccountViewModel,
-    showManagement: Boolean,
-    onCloseManagement: () -> Unit,
-    onAddAccount: () -> Unit,
-    showChooser: Boolean = false,
-    onChooser: (Boolean) -> Unit = {},
-    /** The player's ⋮ → quality: one account's quality sheet (account key, name, is Jellyfin) without the list. */
-    qualitySheet: Triple<String, String, Boolean>? = null,
-    onCloseQualitySheet: () -> Unit = {},
-    /** The steering wheel's side: Settings → Accounts puts its ≡ handles and row menu there on the head unit. */
-    wheelLeft: Boolean = true,
-    /** Opens Account management again (after a folder was added from the chooser, the new card shows its scan). */
-    onOpenManagement: () -> Unit = {}
-) {
-    val accounts by accountVm.allAccounts.collectAsStateWithLifecycle()
-    val order by accountVm.accountOrder.collectAsStateWithLifecycle()
-    val defaultUid by accountVm.defaultAccountUid.collectAsStateWithLifecycle()
-    val hidden by accountVm.hiddenAccounts.collectAsStateWithLifecycle()
-    val jellyfin by accountVm.jellyfinRows.collectAsStateWithLifecycle()
-    val qualityChoices by accountVm.qualityChoices.collectAsStateWithLifecycle()
+internal fun rememberAccountQualityUi(accountVm: AccountViewModel): org.tegro.yamp.presentation.account.AccountQualityUi {
+    val choices by accountVm.qualityChoices.collectAsStateWithLifecycle()
     val globalCompatible by accountVm.globalCompatible.collectAsStateWithLifecycle()
     val nowMetered by accountVm.nowMetered.collectAsStateWithLifecycle()
     val autoDownloads by accountVm.autoDownloads.collectAsStateWithLifecycle()
@@ -179,12 +158,8 @@ internal fun AccountHost(
     val plusBlocked by accountVm.plusBlocked.collectAsStateWithLifecycle()
     val allowWithoutPlus by accountVm.allowWithoutPlus.collectAsStateWithLifecycle()
     val context = androidx.compose.ui.platform.LocalContext.current
-    var jellyfinSignIn by remember { mutableStateOf(false) }
-    // "This device" (Phase 4d): the add flow from the chooser, or the Sources screen from its card
-    var localFlow by remember { mutableStateOf<org.tegro.yamp.presentation.sources.LocalStart?>(null) }
-    val overview by accountVm.localOverview.collectAsStateWithLifecycle()
-    val qualityUi = org.tegro.yamp.presentation.account.AccountQualityUi(
-        choices = qualityChoices,
+    return org.tegro.yamp.presentation.account.AccountQualityUi(
+        choices = choices,
         global = globalCompatible,
         nowMetered = nowMetered,
         onSet = { account, metered, choice -> accountVm.setQuality(account, metered, choice) },
@@ -202,65 +177,85 @@ internal fun AccountHost(
         blocked = plusBlocked,
         allowWithoutPlus = allowWithoutPlus
     )
+}
+
+/** Settings' accounts (D117): every signed-in account of every provider in the user's order, and the page's actions. */
+@Composable
+internal fun rememberAccountsUi(accountVm: AccountViewModel, onAddAccount: () -> Unit, onOpenLocal: () -> Unit): AccountsUi {
+    val yandex by accountVm.allAccounts.collectAsStateWithLifecycle()
+    val jellyfin by accountVm.jellyfinRows.collectAsStateWithLifecycle()
+    val order by accountVm.accountOrder.collectAsStateWithLifecycle()
+    val hidden by accountVm.hiddenAccounts.collectAsStateWithLifecycle()
+    val local by accountVm.localAccount.collectAsStateWithLifecycle()
+    val overview by accountVm.localOverview.collectAsStateWithLifecycle()
+    val localRow = local?.let { account ->
+        val (sub, status) = org.tegro.yamp.presentation.sources.localAccountLines(overview)
+        org.tegro.yamp.presentation.account.LocalAccountRow(account.displayName, sub, status, warning = overview.absent.isNotEmpty() && overview.scanning == null)
+    }
+    return AccountsUi(
+        entries = accountEntries(yandex, jellyfin, order, localRow),
+        quality = rememberAccountQualityUi(accountVm),
+        onMove = accountVm::moveAccount,
+        onRemoveYandex = accountVm::removeAccount,
+        onRemoveJellyfin = accountVm::removeJellyfin,
+        onAddAccount = onAddAccount,
+        onOpenLocal = onOpenLocal,
+        // Debug: test sign-out without losing credentials
+        debugActions = if (org.tegro.yamp.BuildConfig.DEBUG) {
+            org.tegro.yamp.presentation.account.AccountDebugActions(
+                hidden = hidden,
+                onHide = { accountVm.hideAccount(it) },
+                onUnhide = { accountVm.unhideAccount(it) }
+            )
+        } else null
+    )
+}
+
+/**
+ * The windows of adding an account and of an account's own screens: the "where is your music" chooser, the Jellyfin
+ * sign-in, "This device"'s add flow and Sources, and the player's quality sheet. Settings → Accounts, where most of
+ * them start, stays open underneath (D117).
+ */
+@Composable
+internal fun AccountHost(
+    accountVm: AccountViewModel,
+    /** The Yandex sign-in, a screen of its own. */
+    onAddAccount: () -> Unit,
+    showChooser: Boolean,
+    onChooser: (Boolean) -> Unit,
+    /** The player's ⋮ → quality: one account's quality sheet (account key, name, is Jellyfin) without the list. */
+    qualitySheet: Triple<String, String, Boolean>?,
+    onCloseQualitySheet: () -> Unit,
+    /** The steering wheel's side, for the This device screens on the head unit. */
+    wheelLeft: Boolean,
+    /** "This device": the add flow from the chooser, or the Sources screen from its card. */
+    localFlow: org.tegro.yamp.presentation.sources.LocalStart?,
+    onLocalFlow: (org.tegro.yamp.presentation.sources.LocalStart?) -> Unit,
+    /** The add flow of This device ended: Settings → Accounts shows, wherever the flow was started from. */
+    onShowAccounts: () -> Unit
+) {
+    var jellyfinSignIn by remember { mutableStateOf(false) }
     qualitySheet?.let { (key, name, jellyfin) ->
-        val big = with(androidx.compose.ui.platform.LocalDensity.current) {
-            org.tegro.yamp.utils.currentWindowSizePx().width.toDp().value >=
-                org.tegro.yamp.presentation.account.HEAD_UNIT_MIN_WIDTH_DP
-        }
-        org.tegro.yamp.presentation.account.AccountQualitySheet(name, key, jellyfin, qualityUi, big, onDismiss = onCloseQualitySheet)
+        org.tegro.yamp.presentation.account.AccountQualitySheet(
+            name, key, jellyfin, rememberAccountQualityUi(accountVm), org.tegro.yamp.presentation.account.isHeadUnitWidth(),
+            onDismiss = onCloseQualitySheet
+        )
     }
     if (showChooser) {
         org.tegro.yamp.presentation.account.AddAccountChooser(
             onYandex = { onChooser(false); onAddAccount() },
             onJellyfin = { onChooser(false); jellyfinSignIn = true },
             onDismiss = { onChooser(false) },
-            onLocal = { onChooser(false); localFlow = org.tegro.yamp.presentation.sources.LocalStart.ADD }
+            onLocal = { onChooser(false); onLocalFlow(org.tegro.yamp.presentation.sources.LocalStart.ADD) }
         )
     }
     localFlow?.let { start ->
-        val big = with(androidx.compose.ui.platform.LocalDensity.current) {
-            org.tegro.yamp.utils.currentWindowSizePx().width.toDp().value >=
-                org.tegro.yamp.presentation.account.HEAD_UNIT_MIN_WIDTH_DP
-        }
-        org.tegro.yamp.presentation.sources.LocalSourcesHost(start, big, wheelLeft, onClose = {
-            localFlow = null
-            if (start == org.tegro.yamp.presentation.sources.LocalStart.ADD) onOpenManagement()
+        org.tegro.yamp.presentation.sources.LocalSourcesHost(start, org.tegro.yamp.presentation.account.isHeadUnitWidth(), wheelLeft, onClose = {
+            onLocalFlow(null)
+            if (start == org.tegro.yamp.presentation.sources.LocalStart.ADD) onShowAccounts()
         })
     }
     if (jellyfinSignIn) org.tegro.yamp.presentation.account.JellyfinSignInHost(onDismiss = { jellyfinSignIn = false })
-    if (showManagement) {
-        AccountManagementDialog(
-            accounts = accounts,
-            defaultAccountUid = defaultUid,
-            onSetDefaultAccount = { accountVm.setDefaultAccount(it) },
-            onRemoveAccount = { accountVm.removeAccount(it) },
-            // "Add account" asks where the music is: Yandex or Jellyfin (step 21)
-            onAddNewAccount = { onChooser(true) },
-            onLogoutCurrent = { accountVm.logoutCurrentAccount() },
-            onLogoutAll = { accountVm.logoutAllAccounts() },
-            onDismiss = onCloseManagement,
-            // Debug: test sign-out without losing credentials
-            debugActions = if (org.tegro.yamp.BuildConfig.DEBUG) {
-                org.tegro.yamp.presentation.account.AccountDebugActions(
-                    hidden = hidden,
-                    onHide = { accountVm.hideAccount(it) },
-                    onUnhide = { accountVm.unhideAccount(it) }
-                )
-            } else null,
-            jellyfinAccounts = jellyfin,
-            onRemoveJellyfin = { accountVm.removeJellyfin(it) },
-            local = accountVm.localAccount.collectAsStateWithLifecycle().value?.let { account ->
-                val (sub, status) = org.tegro.yamp.presentation.sources.localAccountLines(overview)
-                org.tegro.yamp.presentation.account.LocalAccountRow(account.displayName, sub, status, warning = overview.absent.isNotEmpty() && overview.scanning == null)
-            },
-            onOpenLocal = { onCloseManagement(); localFlow = org.tegro.yamp.presentation.sources.LocalStart.SOURCES },
-            quality = qualityUi,
-            order = order,
-            onMove = { key, index -> accountVm.moveAccount(key, index) },
-            wheelLeft = wheelLeft,
-            allowWithoutPlus = allowWithoutPlus
-        )
-    }
 }
 
 @Composable

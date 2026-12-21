@@ -41,7 +41,9 @@ import org.tegro.yamp.domain.media.FolderLevel
 import org.tegro.yamp.domain.media.Track
 import org.tegro.yamp.domain.model.UserAccount
 import org.tegro.yamp.domain.queue.TrackRef
-import org.tegro.yamp.presentation.account.AccountManagementDialog
+import org.tegro.yamp.presentation.account.accountEntries
+import org.tegro.yamp.presentation.main.components.SettingsPage
+import org.tegro.yamp.presentation.main.components.SettingsUiState
 import org.tegro.yamp.presentation.account.AddAccountChooser
 import org.tegro.yamp.presentation.account.JellyfinAccountRow
 import org.tegro.yamp.presentation.account.LocalAccountRow
@@ -57,6 +59,7 @@ import org.tegro.yamp.presentation.hifi.ArtworkTint
 import org.tegro.yamp.presentation.hifi.HiFiBackdrop
 import org.tegro.yamp.presentation.hifi.LocalArtworkTint
 import org.tegro.yamp.presentation.main.LibraryScreen
+import org.tegro.yamp.presentation.main.components.SettingsWindow
 import org.tegro.yamp.presentation.player.QueueSheet
 import org.tegro.yamp.presentation.player.QueueSplit
 import org.tegro.yamp.presentation.player.QueueSheetState
@@ -68,7 +71,7 @@ import org.tegro.yamp.provider.local.LocalRefs
 import org.tegro.yamp.ui.theme.YandexMusicTheme
 
 /**
- * Phase 4d step 8, per the approved boards (canvas section 7b, `lo-*`): the add chooser, Account management with
+ * Phase 4d step 8, per the approved boards (canvas section 7b, `lo-*`): the add chooser, Settings → Accounts with
  * "This device", Sources (statuses, scan progress, an absent stick, the skipped files, its menu, the empty state),
  * the Library section, the folders root with the volumes and an absent stick, the car tabs, the queue with entries of
  * an absent stick. Phone, narrow phone, and the 1760×720 head unit with both hands. Sample data is invented.
@@ -142,14 +145,17 @@ class LocalScreenshotsTest {
     private fun Accounts(wheelLeft: Boolean = true, scanning: Boolean = false) {
         val shown = if (scanning) LocalOverview(listOf(sources[1].copy(id = 9, volumeName = "Phone", volumeId = LocalVolume.PRIMARY, percent = 12)), 0) else overview
         val (sub, status) = localAccountLines(shown)
-        AccountManagementDialog(
-            accounts = listOf(anna), defaultAccountUid = "1",
-            onRemoveAccount = {}, onAddNewAccount = {}, onLogoutCurrent = {}, onLogoutAll = {}, onDismiss = {},
-            jellyfinAccounts = listOf(JellyfinAccountRow(tags[1], "Jellyfin 10.10.3 · music.example.org")),
-            quality = quality,
-            order = listOf(AccountId.yandex("1").value, home.id.value, AccountId.local().value),
-            wheelLeft = wheelLeft,
-            local = LocalAccountRow("This device", sub, status, warning = !scanning)
+        SettingsAt(
+            SettingsPage.ACCOUNT,
+            accountsUi(
+                accountEntries(
+                    listOf(anna), listOf(JellyfinAccountRow(tags[1], "Jellyfin 10.10.3 · music.example.org")),
+                    listOf(AccountId.yandex("1").value, home.id.value, AccountId.local().value),
+                    LocalAccountRow("This device", sub, status, warning = !scanning)
+                ),
+                quality = quality
+            ),
+            SettingsUiState(steeringWheelOnLeft = wheelLeft)
         )
     }
 
@@ -238,6 +244,7 @@ class LocalScreenshotsTest {
 
     @Composable
     private fun Library(sections: List<AccountLibrary>, yandex: Boolean) = LibraryScreen(
+        settingsWindow = SettingsWindow(), accounts = accountsUi(),
         tracks = emptyList(), isLoading = false,
         downloadedTrackIds = emptySet(), onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
         onDownloadAllClick = {}, onCancelDownload = {}, sections = sections, accountTags = tags,

@@ -117,7 +117,6 @@
         <item quantity="other">Удалённые аккаунты · %1$d</item>
     </plurals>
     <string name="queue_account_caption">аккаунт %1$s</string>
-    <string name="account_management_all_live">Все аккаунты работают одновременно. Каждая очередь принадлежит аккаунту, в котором создана.</string>
     <string name="settings_logout_note">Очереди аккаунта скрываются и вернутся, когда вы снова войдёте в него; его загрузки удаляются.</string>
     <!-- Playback cache (docs/playback-cache.md): Settings -> Storage -->
     <string name="settings_section_storage">Хранилище</string>
@@ -617,4 +616,11 @@
     <string name="link_problem_this_track">Нет сети — этот трек недоступен офлайн</string>
     <string name="link_problem_next_track">Нет сети — следующий трек недоступен офлайн</string>
     <string name="link_banner_dismiss">Закрыть</string>
+    <string name="accounts_title">Аккаунты</string>
+    <plurals name="accounts_count">
+        <item quantity="one">%1$d аккаунт</item>
+        <item quantity="few">%1$d аккаунта</item>
+        <item quantity="many">%1$d аккаунтов</item>
+        <item quantity="other">%1$d аккаунта</item>
+    </plurals>
 </resources>

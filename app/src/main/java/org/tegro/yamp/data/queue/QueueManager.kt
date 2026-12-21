@@ -85,6 +85,9 @@ class QueueManager @Inject constructor(
 
     // ---- queues
 
+    /** Every queue as stored, read now: [queues] may not have arrived yet at a start. */
+    suspend fun stored(): List<PlayQueue> = mutation { store.queues() }
+
     /**
      * A new queue, bound to [account] for good (D57, D61); without one, to the active queue's account — the
      * account the user is in.

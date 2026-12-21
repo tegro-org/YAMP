@@ -60,6 +60,7 @@ import org.tegro.yamp.presentation.hifi.HiFiBackdrop
 import org.tegro.yamp.presentation.hifi.LocalArtworkTint
 import org.tegro.yamp.presentation.likes.FakeItemHearts
 import org.tegro.yamp.presentation.main.LibraryScreen
+import org.tegro.yamp.presentation.main.components.SettingsWindow
 import org.tegro.yamp.presentation.main.components.DockBottomGap
 import org.tegro.yamp.presentation.main.components.FloatingGlassBottomBar
 import org.tegro.yamp.presentation.main.components.FloatingGlassDock
@@ -247,6 +248,7 @@ class DownloadBadgesScreenshotsTest {
     private fun Library(status: DownloadStatus, controlsOnLeft: Boolean = false, tabs: Boolean = true) {
         Box(Modifier.fillMaxSize()) {
             LibraryScreen(
+                settingsWindow = SettingsWindow(), accounts = accountsUi(),
                 tracks = emptyList(), controlsOnLeft = controlsOnLeft, isLoading = false, downloadStatus = status,
                 downloadedTrackIds = emptySet(), onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
                 onDownloadAllClick = {}, onCancelDownload = {}, sections = listOf(ySection, jfSection), accountTags = listOf(annaTag, jfTag),

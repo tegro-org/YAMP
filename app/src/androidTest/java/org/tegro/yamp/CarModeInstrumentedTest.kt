@@ -68,7 +68,7 @@ class CarModeInstrumentedTest {
             device.pressBack()
             assertTrue("bottom bar back after leaving car mode", waitFor(5_000) { hasDesc("Музыка") })
         } finally {
-            accounts?.let { vm -> instrumentation.runOnMainSync { vm.logoutAllAccounts() } }
+            accounts?.let { vm -> instrumentation.runOnMainSync { vm.allAccounts.value.forEach { vm.removeAccount(it.uid) } } }
             scenario.close()
         }
     }

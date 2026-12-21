@@ -78,7 +78,7 @@ class LandscapeDockInstrumentedTest {
             Thread.sleep(800)
             device.executeShellCommand("screencap -p /data/local/tmp/dock_library.png")
         } finally {
-            accounts?.let { vm -> instrumentation.runOnMainSync { vm.logoutAllAccounts() } }
+            accounts?.let { vm -> instrumentation.runOnMainSync { vm.allAccounts.value.forEach { vm.removeAccount(it.uid) } } }
             scenario.close()
         }
     }

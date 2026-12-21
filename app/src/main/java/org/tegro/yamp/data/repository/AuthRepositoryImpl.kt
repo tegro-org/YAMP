@@ -117,27 +117,16 @@ class AuthRepositoryImpl @Inject constructor(
         }
     }
 
+    /** The accounts in the order they were added: the stored order (the user's own order is AccountOrderStore's, D90). */
     private val _allAccounts = MutableStateFlow<List<UserAccount>>(emptyList())
 
-    /** The accounts in the order they were added (the stored order); [allAccounts] shows the default one first. */
-    private var stored: List<UserAccount> = emptyList()
-
-    /**
-     * A stable order (D64: account groups never move by recency): the default account first, then the order the
-     * accounts were added.
-     */
     private fun publish(accounts: List<UserAccount>) {
-        stored = accounts.toList()
-        val default = _defaultAccountUid.value
-        _allAccounts.value = stored.filter { it.uid == default } + stored.filter { it.uid != default }
+        _allAccounts.value = accounts.toList()
     }
     override val allAccounts: StateFlow<List<UserAccount>> = _allAccounts.asStateFlow()
 
     private val _activeAccount = MutableStateFlow<UserAccount?>(null)
     override val activeAccount: StateFlow<UserAccount?> = _activeAccount.asStateFlow()
-
-    private val _defaultAccountUid = MutableStateFlow<String?>(null)
-    override val defaultAccountUid: StateFlow<String?> = _defaultAccountUid.asStateFlow()
 
     private val _isAuthorized = MutableStateFlow(false)
     override fun isAuthorized(): Flow<Boolean> = _isAuthorized.asStateFlow()
@@ -175,15 +164,10 @@ class AuthRepositoryImpl @Inject constructor(
             sharedPreferences.edit { putString(KEY_ACTIVE_UID, "me") }
         }
 
-        val defaultUid = sharedPreferences.getString(KEY_DEFAULT_ACCOUNT_UID, null)
         val activeUid = sharedPreferences.getString(KEY_ACTIVE_UID, null)
+        // No account is special (D117): the one used last, whatever an older version stored as the default
+        val active = loadedAccounts.firstOrNull { it.uid == activeUid } ?: loadedAccounts.maxByOrNull { it.lastActiveTimestamp }
 
-        // Prioritize explicit default UID if configured and valid, otherwise activeUid, otherwise last active
-        val defaultAccount = loadedAccounts.firstOrNull { it.uid == defaultUid }
-        val active = defaultAccount
-            ?: (loadedAccounts.firstOrNull { it.uid == activeUid } ?: loadedAccounts.maxByOrNull { it.lastActiveTimestamp })
-
-        _defaultAccountUid.value = defaultAccount?.uid
         publish(loadedAccounts)
         _activeAccount.value = active
         _isAuthorized.value = active != null && active.token.isNotEmpty()
@@ -208,7 +192,7 @@ class AuthRepositoryImpl @Inject constructor(
         sharedPreferences.edit { putString(KEY_LEGACY_TOKEN, token) }
 
         // Check if an existing account already has this token
-        val currentAccounts = stored.toMutableList()
+        val currentAccounts = _allAccounts.value.toMutableList()
         val existingIndex = currentAccounts.indexOfFirst { it.token == token }
 
         val active: UserAccount
@@ -249,12 +233,10 @@ class AuthRepositoryImpl @Inject constructor(
     @Synchronized
     override fun saveOrUpdateAccount(account: UserAccount) {
         if (account.token.isBlank()) return
-        val currentAccounts = stored.toMutableList()
+        val currentAccounts = _allAccounts.value.toMutableList()
 
-        // Remove any provisional account that carried the same token; the choice of a default account goes with it
-        val replaced = currentAccounts.filter { it.token == account.token && it.uid != account.uid && !it.hasRealUid }
-        currentAccounts.removeAll(replaced)
-        if (replaced.any { it.uid == _defaultAccountUid.value }) setDefaultAccountUid(account.uid)
+        // Remove any provisional account that carried the same token
+        currentAccounts.removeAll { it.token == account.token && it.uid != account.uid && !it.hasRealUid }
 
         val existingIndex = currentAccounts.indexOfFirst { it.uid == account.uid }
         val updated = if (existingIndex >= 0) {
@@ -292,7 +274,7 @@ class AuthRepositoryImpl @Inject constructor(
 
     @Synchronized
     override fun updatePlus(uid: String, hasPlus: Boolean, checkedAt: Long) {
-        val currentAccounts = stored.toMutableList()
+        val currentAccounts = _allAccounts.value.toMutableList()
         val index = currentAccounts.indexOfFirst { it.uid == uid }
         if (index < 0 || checkedAt < currentAccounts[index].plusCheckedAt) return
         val updated = currentAccounts[index].copy(hasPlus = hasPlus, plusCheckedAt = checkedAt)
@@ -304,7 +286,7 @@ class AuthRepositoryImpl @Inject constructor(
 
     @Synchronized
     override fun updateProfile(uid: String, login: String, displayName: String, avatarUrl: String?): Boolean {
-        val currentAccounts = stored.toMutableList()
+        val currentAccounts = _allAccounts.value.toMutableList()
         val index = currentAccounts.indexOfFirst { it.uid == uid }
         if (index < 0) return false
         val old = currentAccounts[index]
@@ -323,7 +305,7 @@ class AuthRepositoryImpl @Inject constructor(
 
     @Synchronized
     override fun switchAccount(uid: String): Boolean {
-        val currentAccounts = stored.toMutableList()
+        val currentAccounts = _allAccounts.value.toMutableList()
         val targetIndex = currentAccounts.indexOfFirst { it.uid == uid }
         if (targetIndex < 0) return false
 
@@ -344,7 +326,7 @@ class AuthRepositoryImpl @Inject constructor(
 
     @Synchronized
     override fun removeAccount(uid: String): UserAccount? {
-        val currentAccounts = stored.toMutableList()
+        val currentAccounts = _allAccounts.value.toMutableList()
         val index = currentAccounts.indexOfFirst { it.uid == uid }
         if (index < 0) return null
 
@@ -364,10 +346,6 @@ class AuthRepositoryImpl @Inject constructor(
             }
         }
 
-        if (_defaultAccountUid.value == uid) {
-            setDefaultAccountUid(null)
-        }
-
         persistAccounts(currentAccounts)
         publish(currentAccounts)
         _activeAccount.value = newActive
@@ -380,31 +358,12 @@ class AuthRepositoryImpl @Inject constructor(
         sharedPreferences.edit {
             remove(KEY_ACCOUNTS_JSON)
             remove(KEY_ACTIVE_UID)
-            remove(KEY_DEFAULT_ACCOUNT_UID)
             remove(KEY_LEGACY_TOKEN)
         }
 
-        _defaultAccountUid.value = null
         publish(emptyList())
         _activeAccount.value = null
         _isAuthorized.value = false
-    }
-
-    override fun getDefaultAccountUid(): String? {
-        return sharedPreferences.getString(KEY_DEFAULT_ACCOUNT_UID, null)
-    }
-
-    @Synchronized
-    override fun setDefaultAccountUid(uid: String?) {
-        sharedPreferences.edit {
-            if (uid != null) {
-                putString(KEY_DEFAULT_ACCOUNT_UID, uid)
-            } else {
-                remove(KEY_DEFAULT_ACCOUNT_UID)
-            }
-        }
-        _defaultAccountUid.value = uid
-        publish(stored)
     }
 
     override fun clearToken() {
@@ -420,9 +379,8 @@ class AuthRepositoryImpl @Inject constructor(
         private const val KEY_LEGACY_TOKEN = "yandex_token"
         private const val KEY_ACCOUNTS_JSON = "accounts_list_json"
         private const val KEY_ACTIVE_UID = "active_account_uid"
-        private const val KEY_DEFAULT_ACCOUNT_UID = "default_account_uid"
         private const val KEY_HIDDEN_ACCOUNTS_JSON = "debug_hidden_accounts_json"
-        private val MIGRATED_KEYS = listOf(KEY_ACCOUNTS_JSON, KEY_LEGACY_TOKEN, KEY_ACTIVE_UID, KEY_DEFAULT_ACCOUNT_UID)
+        private val MIGRATED_KEYS = listOf(KEY_ACCOUNTS_JSON, KEY_LEGACY_TOKEN, KEY_ACTIVE_UID)
 
         private const val SECURE_PREFS_FILE = "auth_secure"
         private const val KEYSTORE_ALIAS = "yandex_music_lite_auth"

@@ -169,7 +169,7 @@ class AccountKeyMigration internal constructor(
 
     private suspend fun markDone() = database.dao().putValue(ValueEntity(CacheDatabase.SHARED, FLAG, "1"))
 
-    /** The account the app starts in (the default one, else the last active): unbound and colliding data goes there. */
+    /** The account the app starts in (the last active one): unbound and colliding data goes there. */
     private fun defaultKey(accounts: List<UserAccount>): String? =
         (authRepository.getActiveAccount() ?: accounts.firstOrNull())?.accountId()?.value
 

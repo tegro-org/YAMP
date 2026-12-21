@@ -32,14 +32,12 @@ class ProvisionalAccountInstrumentedTest {
         val provisional = auth.getActiveAccount()!!
         assertTrue(provisional.uid.startsWith("temp_"))
         assertFalse(provisional.hasRealUid)
-        auth.setDefaultAccountUid(provisional.uid)
 
         auth.saveOrUpdateAccount(provisional.copy(uid = "414787002", login = "driver"))
 
         assertEquals("414787002", auth.getActiveAccount()?.uid)
         assertTrue(auth.getActiveAccount()!!.hasRealUid)
         assertEquals("one account, not two", listOf("414787002"), auth.getAllAccounts().map { it.uid })
-        assertEquals("the default account follows", "414787002", auth.getDefaultAccountUid())
 
         val afterRestart = AuthRepositoryImpl(context)
         assertEquals("414787002", afterRestart.getActiveAccount()?.uid)

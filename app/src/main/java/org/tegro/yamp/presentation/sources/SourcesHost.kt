@@ -76,7 +76,7 @@ import org.tegro.yamp.utils.russianQuantityString
 
 /**
  * Where the "This device" flow starts: adding a folder (Add account → This device), its Sources (its card), or the
- * first start's add — there is no Account management behind it, so a cancel or a failed add just closes the flow.
+ * first start's add — there is no Settings → Accounts behind it, so a cancel or a failed add just closes the flow.
  */
 enum class LocalStart { ADD, SOURCES, FIRST_RUN }
 
@@ -85,7 +85,7 @@ enum class LocalStart { ADD, SOURCES, FIRST_RUN }
  * tree grant, no media permission), the storage permission with its one-line reason and the app's own folder chooser on
  * Android 9–10 (D93), where a USB drive, which the file API can't read, is picked in the system picker from the chooser —
  * and the Sources screen with its Exclude screen. A cancelled first add shows the empty Sources
- * (`lo-empty`). [onClose] ends the flow (back to Account management, where the new card shows the first scan).
+ * (`lo-empty`). [onClose] ends the flow (on to Settings → Accounts, where the new card shows the first scan).
  */
 @Composable
 fun LocalSourcesHost(start: LocalStart, big: Boolean, wheelLeft: Boolean, onClose: () -> Unit, vm: SourcesViewModel = hiltViewModel()) {

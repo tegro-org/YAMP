@@ -9,7 +9,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.tegro.yamp.domain.model.UserAccount
 
-/** D64: the account groups keep their place — the default account first, then the order the accounts were added. */
+/** D64: the account groups keep their place — the order the accounts were added, until the user orders them (D90). */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class AccountOrderTest {
@@ -32,16 +32,25 @@ class AccountOrderTest {
         assertEquals("after a restart too", listOf("anna", "boris", "clara"), AuthRepositoryImpl(context).order())
     }
 
+    /** D117: an older version's "default account" is neither sorted first nor made the one in use. */
     @Test
-    fun theDefaultAccountComesFirstAndTheRestKeepTheirOrder() {
+    fun aStoredDefaultAccountIsIgnored() {
         val auth = AuthRepositoryImpl(context)
         listOf(anna, boris, clara).forEach { auth.saveOrUpdateAccount(it) }
+        securePrefs().edit().putString("default_account_uid", boris.uid).commit()
 
-        auth.setDefaultAccountUid(boris.uid)
-        assertEquals(listOf("boris", "anna", "clara"), auth.order())
+        val restarted = AuthRepositoryImpl(context)
 
-        auth.removeAccount(anna.uid)
-        assertEquals(listOf("boris", "clara"), auth.order())
-        assertEquals(listOf("boris", "clara"), AuthRepositoryImpl(context).order())
+        assertEquals(listOf("anna", "boris", "clara"), restarted.order())
+        assertEquals("the one used last", clara.uid, restarted.getActiveAccount()?.uid)
+
+        restarted.removeAccount(anna.uid)
+        assertEquals(listOf("boris", "clara"), restarted.order())
     }
+
+    /** The store the repository reads: the Keystore one, else its plain fallback. */
+    private fun securePrefs(): android.content.SharedPreferences =
+        runCatching<android.content.SharedPreferences> {
+            org.tegro.yamp.data.security.KeystoreStringPreferences(context, "auth_secure", "yandex_music_lite_auth")
+        }.getOrElse { context.getSharedPreferences("auth_prefs_fallback", android.content.Context.MODE_PRIVATE) }
 }

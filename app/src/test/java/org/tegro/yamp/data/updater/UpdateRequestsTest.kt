@@ -123,19 +123,16 @@ class UpdateRequestsTest {
     private class SignedIn(private val token: String) : AuthRepository {
         override val activeAccount = MutableStateFlow<UserAccount?>(null)
         override val allAccounts = MutableStateFlow(emptyList<UserAccount>())
-        override val defaultAccountUid = MutableStateFlow<String?>(null)
         override fun getToken() = token
         override fun getActiveAccount(): UserAccount? = null
         override fun getAllAccounts() = emptyList<UserAccount>()
         override fun isAuthorized() = flowOf(true)
-        override fun getDefaultAccountUid(): String? = null
         override fun saveToken(token: String) = Unit
         override fun clearToken() = Unit
         override fun saveOrUpdateAccount(account: UserAccount) = Unit
         override fun switchAccount(uid: String) = false
         override fun removeAccount(uid: String): UserAccount? = null
         override fun clearAllAccounts() = Unit
-        override fun setDefaultAccountUid(uid: String?) = Unit
     }
 
     private companion object {

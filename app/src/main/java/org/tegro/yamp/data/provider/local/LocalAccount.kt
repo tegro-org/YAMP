@@ -114,7 +114,7 @@ class AppLocalAccountHooks @Inject constructor(
     }
 
     override fun disappeared(account: AccountId, name: String) {
-        playbackController.leaveAccount(account, playbackController.fallbackAccount(setOf(account)))
+        playbackController.leaveAccount(account)
         authRepository.rememberRemovedAccount(account.value, name)
     }
 }

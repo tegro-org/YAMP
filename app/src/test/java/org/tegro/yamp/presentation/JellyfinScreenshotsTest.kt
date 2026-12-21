@@ -30,7 +30,7 @@ import org.tegro.yamp.domain.account.Provider
 import org.tegro.yamp.domain.account.ProviderAccount
 import org.tegro.yamp.domain.account.toProviderAccount
 import org.tegro.yamp.domain.model.UserAccount
-import org.tegro.yamp.presentation.account.AccountManagementDialog
+import org.tegro.yamp.presentation.account.accountEntries
 import org.tegro.yamp.presentation.account.AddAccountChooser
 import org.tegro.yamp.presentation.account.JellyfinAccountRow
 import org.tegro.yamp.presentation.account.JellyfinSignInActions
@@ -39,6 +39,8 @@ import org.tegro.yamp.presentation.account.JellyfinSignInUiState
 import org.tegro.yamp.presentation.account.JellyfinSignInUiState.AddressCheck
 import org.tegro.yamp.presentation.account.providerAccountTags
 import org.tegro.yamp.presentation.hifi.ArtworkTint
+import org.tegro.yamp.presentation.main.components.SettingsPage
+import org.tegro.yamp.presentation.main.components.SettingsUiState
 import org.tegro.yamp.presentation.hifi.HiFiBackdrop
 import org.tegro.yamp.presentation.hifi.LocalArtworkTint
 import org.tegro.yamp.provider.jellyfin.ServerCheck
@@ -150,81 +152,69 @@ class JellyfinScreenshotsTest {
         snap("jellyfin_duplicate")
     }
 
+    // Settings → Accounts (D117): a page of the settings, one list of every provider's accounts
+    @Composable
+    private fun AccountsPageOf(
+        entries: List<org.tegro.yamp.presentation.account.AccountEntry>,
+        wheelLeft: Boolean = true,
+        debug: org.tegro.yamp.presentation.account.AccountDebugActions? = null
+    ) = SettingsAt(
+        SettingsPage.ACCOUNT,
+        accountsUi(entries, quality = noQualityChoices(), debugActions = debug),
+        SettingsUiState(steeringWheelOnLeft = wheelLeft)
+    )
+
+    private val me = UserAccount(uid = "1", login = "me", displayName = "Тестовый Аккаунт", token = "t")
+    private val car = UserAccount(uid = "2", login = "car", displayName = "Машина", token = "t")
+    private val alex = testJellyfinRow()
+
     @Test
     fun accountsWithJellyfin() {
-        val me = UserAccount(uid = "1", login = "me", displayName = "Тестовый Аккаунт", token = "t")
-        val car = UserAccount(uid = "2", login = "car", displayName = "Машина", token = "t")
-        val jf = ProviderAccount(Provider.JELLYFIN, AccountId.jellyfin("srv1", "u1"), "alex · Home Media", null, false)
-        val tags = providerAccountTags(listOf(me, car).map { it.toProviderAccount() } + jf)
-        show {
-            AccountManagementDialog(
-                accounts = listOf(me, car), defaultAccountUid = "1",
-                onRemoveAccount = {}, onAddNewAccount = {}, onLogoutCurrent = {}, onLogoutAll = {}, onDismiss = {},
-                jellyfinAccounts = listOf(JellyfinAccountRow(tags.last(), "Jellyfin 10.10.3 · music.example.org"))
-            )
-        }
+        show { AccountsPageOf(accountEntries(listOf(me, car), listOf(alex), emptyList())) }
         snap("jellyfin_accounts")
     }
 
     /**
-     * A head unit (1760×720 px, ≈ 1173×480 dp) with 2 Yandex + 1 Jellyfin accounts, quality and the debug
-     * rows on: the dialog is one scroll, so the Jellyfin group and the buttons below are reachable — the Yandex
-     * group used to scroll on its own inside a 240 dp box and the rest stayed under the screen's edge.
+     * A head unit (1760×720 px, ≈ 1173×480 dp) with 2 Yandex + 1 Jellyfin accounts and the debug rows on: the page
+     * is one scroll, so "Add account" and "Group queues" under the list are reachable.
      */
     @Test
     @Config(qualifiers = "w1173dp-h480dp-land-hdpi")
     fun accountsOnTheHeadUnitScrolledToTheBottom() {
-        val me = UserAccount(uid = "1", login = "me", displayName = "Тестовый Аккаунт", token = "t")
-        val car = UserAccount(uid = "2", login = "car", displayName = "Машина", token = "t")
-        val jf = ProviderAccount(Provider.JELLYFIN, AccountId.jellyfin("srv1", "u1"), "alex · Home Media", null, false)
-        val tags = providerAccountTags(listOf(me, car).map { it.toProviderAccount() } + jf)
-        val quality = org.tegro.yamp.presentation.account.AccountQualityUi(
-            choices = emptyMap(), global = false, nowMetered = false, onSet = { _, _, _ -> }, onOpenWifi = {}
-        )
+        // A saved order with Jellyfin last: the bottom of the list is where it is checked
+        val order = listOf(AccountId.yandex("1").value, AccountId.yandex("2").value, alex.tag.key)
         show {
-            AccountManagementDialog(
-                accounts = listOf(me, car), defaultAccountUid = "1",
-                onRemoveAccount = {}, onAddNewAccount = {}, onLogoutCurrent = {}, onLogoutAll = {}, onDismiss = {},
-                debugActions = org.tegro.yamp.presentation.account.AccountDebugActions(emptyList(), {}, {}),
-                jellyfinAccounts = listOf(JellyfinAccountRow(tags.last(), "Jellyfin 10.10.3 · music.example.org")),
-                quality = quality,
-                // A saved order with Jellyfin last: the bottom of the scroll is where it is checked
-                order = listOf(AccountId.yandex("1").value, AccountId.yandex("2").value, jf.id.value)
+            AccountsPageOf(
+                accountEntries(listOf(me, car), listOf(alex), order),
+                debug = org.tegro.yamp.presentation.account.AccountDebugActions(emptyList(), {}, {})
             )
         }
-        // To the very end, as a finger would; the paused clock needs the frames advanced by hand
-        val scroll = compose.onNode(hasScrollAction()).fetchSemanticsNode()
-        compose.runOnUiThread { scroll.config[SemanticsActions.ScrollBy].action?.invoke(0f, 10_000f) }
+        // To the very end, as a finger would (the right pane is the second scroll); the paused clock needs the frames by hand
+        val pane = compose.onAllNodes(hasScrollAction(), useUnmergedTree = true)[1].fetchSemanticsNode()
+        compose.runOnUiThread { pane.config[SemanticsActions.ScrollBy].action?.invoke(0f, 10_000f) }
         repeat(5) {
             compose.mainClock.advanceTimeBy(100)
             Shadows.shadowOf(Looper.getMainLooper()).idle()
         }
-        compose.onNodeWithText("alex · Home Media", substring = true).assertIsDisplayed()
-        compose.onNodeWithText(
-            androidx.test.core.app.ApplicationProvider.getApplicationContext<Application>()
-                .getString(org.tegro.yamp.R.string.account_management_vyyti_so_vseh_akkauntov)
-        ).assertIsDisplayed()
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<Application>()
+        compose.onNodeWithText(context.getString(org.tegro.yamp.R.string.add_account_title)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(org.tegro.yamp.R.string.settings_group_queues)).assertIsDisplayed()
         snap("jellyfin_accounts_head_unit_bottom")
     }
 
     // ── Account order (D90, canvas `ac-order*`): one flat list, a Y / J badge on every row, ≡ and ⋮ ──────────
     private val anna = UserAccount(uid = "1", login = "anna", displayName = "Anna", token = "t")
     private val rock = UserAccount(uid = "2", login = "rock", displayName = "Rock", token = "t")
-    private val homeMedia = ProviderAccount(Provider.JELLYFIN, AccountId.jellyfin("srv1", "u1"), "dev · Home Media", null, false)
-    private val homeRow = JellyfinAccountRow(
-        providerAccountTags(listOf(anna, rock).map { it.toProviderAccount() } + homeMedia).last(), "Jellyfin 10.10.3 · 10.0.2.2:8096"
-    )
-    private val orderQuality = org.tegro.yamp.presentation.account.AccountQualityUi(
-        choices = emptyMap(), global = false, nowMetered = false, onSet = { _, _, _ -> }, onOpenWifi = {}
-    )
+    private val homeRow = testJellyfinRow("dev · Home Media", "Jellyfin 10.10.3 · 10.0.2.2:8096")
 
     @Composable
-    private fun OrderedAccounts(wheelLeft: Boolean = true, one: Boolean = false) = AccountManagementDialog(
-        accounts = if (one) listOf(anna) else listOf(anna, rock), defaultAccountUid = "1",
-        onRemoveAccount = {}, onAddNewAccount = {}, onLogoutCurrent = {}, onLogoutAll = {}, onDismiss = {},
-        jellyfinAccounts = if (one) emptyList() else listOf(homeRow), quality = orderQuality,
-        // A mixed order: Anna · Home Media · Rock
-        order = listOf(AccountId.yandex("1").value, homeMedia.id.value, AccountId.yandex("2").value),
+    private fun OrderedAccounts(wheelLeft: Boolean = true, one: Boolean = false) = AccountsPageOf(
+        accountEntries(
+            if (one) listOf(anna) else listOf(anna, rock),
+            if (one) emptyList() else listOf(homeRow),
+            // A mixed order: Anna · Home Media · Rock
+            listOf(AccountId.yandex("1").value, homeRow.tag.key, AccountId.yandex("2").value)
+        ),
         wheelLeft = wheelLeft
     )
 

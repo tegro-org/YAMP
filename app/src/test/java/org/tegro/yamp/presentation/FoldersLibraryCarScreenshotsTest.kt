@@ -54,6 +54,7 @@ import org.tegro.yamp.presentation.main.HomeJellyfinActions
 import org.tegro.yamp.presentation.main.HomeJellyfinGroup
 import org.tegro.yamp.presentation.main.HomeJellyfinGroupView
 import org.tegro.yamp.presentation.main.LibraryScreen
+import org.tegro.yamp.presentation.main.components.SettingsWindow
 import org.tegro.yamp.presentation.media.LocalMediaMenu
 import org.tegro.yamp.presentation.media.MediaMenuContent
 import org.tegro.yamp.presentation.media.MediaMenuLauncher
@@ -241,6 +242,7 @@ class FoldersLibraryCarScreenshotsTest {
 
     @Composable
     private fun Library(sections: List<AccountLibrary>, yandex: Boolean) = LibraryScreen(
+        settingsWindow = SettingsWindow(), accounts = accountsUi(),
         tracks = emptyList(), isLoading = false,
         downloadedTrackIds = emptySet(), onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
         onDownloadAllClick = {}, onCancelDownload = {}, sections = sections, accountTags = listOf(annaTag, y2Tag, jfTag),

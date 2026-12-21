@@ -264,19 +264,16 @@ class PlaylistEditingInstrumentedTest {
 private class SingleAccountAuth(account: UserAccount) : AuthRepository {
     override val activeAccount = MutableStateFlow<UserAccount?>(account)
     override val allAccounts = MutableStateFlow(listOf(account))
-    override val defaultAccountUid = MutableStateFlow<String?>(null)
     override fun getActiveAccount() = activeAccount.value
     override fun getAllAccounts() = allAccounts.value
     override fun getToken() = activeAccount.value?.token
     override fun isAuthorized() = flowOf(true)
-    override fun getDefaultAccountUid(): String? = null
     override fun saveToken(token: String) = unsupported()
     override fun clearToken() = unsupported()
     override fun saveOrUpdateAccount(account: UserAccount) = unsupported()
     override fun switchAccount(uid: String): Boolean = unsupported()
     override fun removeAccount(uid: String): UserAccount? = unsupported()
     override fun clearAllAccounts() = unsupported()
-    override fun setDefaultAccountUid(uid: String?) = unsupported()
     private fun unsupported(): Nothing = throw UnsupportedOperationException()
 }
 

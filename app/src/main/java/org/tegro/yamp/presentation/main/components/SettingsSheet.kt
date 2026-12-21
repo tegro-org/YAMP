@@ -46,8 +46,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.rounded.Login
-import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.Animation
 import androidx.compose.material.icons.rounded.PlayCircle
@@ -68,11 +66,11 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.SwipeLeft
@@ -108,6 +106,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.tegro.yamp.presentation.account.AccountEntry
+import org.tegro.yamp.presentation.account.AccountsPage
+import org.tegro.yamp.presentation.account.AccountsUi
 import org.tegro.yamp.presentation.hifi.AppDialog
 import org.tegro.yamp.presentation.main.StartMusicPlan
 import androidx.compose.ui.window.DialogProperties
@@ -147,42 +148,41 @@ private const val LICENSE_URL = "https://github.com/tegro-org/YAMP/blob/main/LIC
  */
 @Composable
 fun SettingsSheet(
+    /** Which page is open; it lives above the tabs, so it outlasts an add-account flow (D117). */
+    window: SettingsWindow,
     state: SettingsUiState,
-    actions: SettingsActions,
-    onDismiss: () -> Unit,
-    initialPage: SettingsPage? = null
+    accounts: AccountsUi,
+    actions: SettingsActions
 ) {
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val lite = LocalHiFiLite.current
     val scope = rememberCoroutineScope()
     val visible = remember { MutableTransitionState(false).apply { targetState = true } }
     LaunchedEffect(visible.currentState, visible.targetState) {
-        if (!visible.targetState && visible.isIdle) onDismiss()
+        if (!visible.targetState && visible.isIdle) window.close()
     }
     val close = { visible.targetState = false }
 
     val density = LocalDensity.current
     val dragOffset = remember { Animatable(0f) }
-    var confirmLogout by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     // Settings → Storage → Downloads: the opened row, and what is being removed (a row, or all)
     var detailId by rememberSaveable { mutableStateOf<Long?>(null) }
     var removingId by rememberSaveable { mutableStateOf<Long?>(null) }
     var removingAll by rememberSaveable { mutableStateOf(false) }
-    var pageName by rememberSaveable { mutableStateOf(initialPage?.name) }
     // "Hide section" while its page is open: back to the list (a side: the first section)
-    val page = pageName?.let { SettingsPage.valueOf(it) }?.takeIf { it != SettingsPage.DEVELOPER || state.developerSection }
+    val page = window.page?.takeIf { it != SettingsPage.DEVELOPER || state.developerSection }
     // On a side there is always an open section; in portrait Back first returns to the root list
 
     val detail = detailId?.let { id -> state.downloads.rows.firstOrNull { it.id == id } }
     // A row that is gone (removed elsewhere) closes its details
     if (detailId != null && detail == null) LaunchedEffect(detailId) { detailId = null }
-    val pageActions = actions.copyWith(onLogout = { confirmLogout = true }, onClearLibraryLists = { confirmClear = true }, close = close)
+    val pageActions = actions.copy(onClearLibraryLists = { confirmClear = true })
     val downloadsUi = DownloadsView(detail, { detailId = it }, { removingId = it }, { removingAll = true })
 
     AppDialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         // Inside the dialog's window: Back there first steps out of a page to the root list, then closes
-        BackHandler(enabled = !isLandscape && page != null) { if (detailId != null) detailId = null else pageName = null }
+        BackHandler(enabled = !isLandscape && page != null) { if (detailId != null) detailId = null else window.page = null }
         Box(Modifier.fillMaxSize()) {
             AnimatedVisibility(visibleState = visible, enter = fadeIn(HiFiMotion.standard()), exit = fadeOut(HiFiMotion.standard())) {
                 Box(
@@ -239,7 +239,7 @@ fun SettingsSheet(
                         ) {
                             val sub = page.takeIf { !isLandscape }
                             if (sub != null) {
-                                GlassCircleButton(onClick = { if (detailId != null) detailId = null else pageName = null }, contentDescription = stringResource(R.string.cd_nazad)) {
+                                GlassCircleButton(onClick = { if (detailId != null) detailId = null else window.page = null }, contentDescription = stringResource(R.string.cd_nazad)) {
                                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
                                 }
                                 Spacer(Modifier.width(12.dp))
@@ -269,14 +269,17 @@ fun SettingsSheet(
                                     .padding(top = 8.dp, bottom = 16.dp)
                                     .selectableGroup()
                             ) {
-                                SectionNavItem(SettingsPage.ACCOUNT, state.accountName.ifEmpty { stringResource(R.string.settings_group_account) }, accountSummary(state), open == SettingsPage.ACCOUNT) { pageName = it.name }
-                                SectionNavItem(SettingsPage.PLAYBACK, stringResource(R.string.settings_section_playback), playbackSummary(state), open == SettingsPage.PLAYBACK) { pageName = it.name }
-                                SectionNavItem(SettingsPage.STORAGE, stringResource(R.string.settings_section_storage), storageSummary(state), open == SettingsPage.STORAGE) { pageName = it.name }
-                                SectionNavItem(SettingsPage.PLAYER, stringResource(R.string.settings_section_player), playerSummary(state), open == SettingsPage.PLAYER) { pageName = it.name }
-                                SectionNavItem(SettingsPage.INTERFACE, stringResource(R.string.settings_section_interface), interfaceSummary(state), open == SettingsPage.INTERFACE) { pageName = it.name }
-                                SectionNavItem(SettingsPage.ABOUT, stringResource(R.string.settings_group_about), aboutSummary(), open == SettingsPage.ABOUT) { pageName = it.name }
+                                SectionNavItem(
+                                    SettingsPage.ACCOUNT, accountsTitle(accounts.entries), accountsSummary(accounts.entries, state.allowYandexWithoutPlus), open == SettingsPage.ACCOUNT,
+                                    icon = if (accounts.entries.size > 1) Icons.Rounded.People else SettingsPage.ACCOUNT.icon
+                                ) { window.page = it }
+                                SectionNavItem(SettingsPage.PLAYBACK, stringResource(R.string.settings_section_playback), playbackSummary(state), open == SettingsPage.PLAYBACK) { window.page = it }
+                                SectionNavItem(SettingsPage.STORAGE, stringResource(R.string.settings_section_storage), storageSummary(state), open == SettingsPage.STORAGE) { window.page = it }
+                                SectionNavItem(SettingsPage.PLAYER, stringResource(R.string.settings_section_player), playerSummary(state), open == SettingsPage.PLAYER) { window.page = it }
+                                SectionNavItem(SettingsPage.INTERFACE, stringResource(R.string.settings_section_interface), interfaceSummary(state), open == SettingsPage.INTERFACE) { window.page = it }
+                                SectionNavItem(SettingsPage.ABOUT, stringResource(R.string.settings_group_about), aboutSummary(), open == SettingsPage.ABOUT) { window.page = it }
                                 if (state.developerSection) {
-                                    SectionNavItem(SettingsPage.DEVELOPER, stringResource(R.string.developer_title), developerSummary(state), open == SettingsPage.DEVELOPER) { pageName = it.name }
+                                    SectionNavItem(SettingsPage.DEVELOPER, stringResource(R.string.developer_title), developerSummary(state), open == SettingsPage.DEVELOPER) { window.page = it }
                                 }
                             }
                             Spacer(Modifier.width(16.dp))
@@ -292,7 +295,7 @@ fun SettingsSheet(
                                         .verticalScroll(rememberScrollState())
                                         .navigationBarsPadding()
                                         .padding(bottom = 20.dp)
-                                ) { SettingsPageContent(shown, state, pageActions, downloadsUi) }
+                                ) { SettingsPageContent(shown, state, accounts, pageActions, downloadsUi) }
                             }
                         }
                     } else {
@@ -314,8 +317,8 @@ fun SettingsSheet(
                                     .navigationBarsPadding()
                                     .padding(start = 16.dp, end = 16.dp, bottom = 28.dp)
                             ) {
-                                if (shown == null) RootPage(state) { pageName = it.name }
-                                else SettingsPageContent(shown, state, pageActions, downloadsUi)
+                                if (shown == null) RootPage(state, accounts.entries) { window.page = it }
+                                else SettingsPageContent(shown, state, accounts, pageActions, downloadsUi)
                             }
                         }
                     }
@@ -324,19 +327,6 @@ fun SettingsSheet(
         }
     }
 
-    if (confirmLogout) {
-        ConfirmDialog(
-            title = stringResource(R.string.settings_logout_confirm_title),
-            text = stringResource(R.string.settings_logout_confirm_text),
-            confirm = stringResource(R.string.account_management_vyyti),
-            onConfirm = {
-                confirmLogout = false
-                actions.onLogout()
-                close()
-            },
-            onDismiss = { confirmLogout = false }
-        )
-    }
     if (confirmClear) {
         ConfirmDialog(
             title = stringResource(R.string.settings_lists_confirm_title),
@@ -387,7 +377,7 @@ internal class DownloadsView(
 
 private val SettingsPage.titleRes: Int
     get() = when (this) {
-        SettingsPage.ACCOUNT -> R.string.settings_group_account
+        SettingsPage.ACCOUNT -> R.string.accounts_title
         SettingsPage.PLAYBACK -> R.string.settings_section_playback
         SettingsPage.STORAGE -> R.string.settings_section_storage
         SettingsPage.PLAYER -> R.string.settings_section_player
@@ -407,22 +397,7 @@ private val SettingsPage.icon: ImageVector
         SettingsPage.DEVELOPER -> Icons.Rounded.Code
     }
 
-/** The actions a page uses, with the ones that need the sheet (confirmations, closing) wired to it. */
-private fun SettingsActions.copyWith(onLogout: () -> Unit, onClearLibraryLists: () -> Unit, close: () -> Unit) = copy(
-    onAddAccount = { onAddAccount(); close() },
-    onLogout = onLogout,
-    onClearLibraryLists = onClearLibraryLists
-)
-
 // region Summaries: one line under each section
-
-@Composable
-private fun accountSummary(state: SettingsUiState): String = when {
-    state.accountSubtitle != null -> state.accountSubtitle
-    state.plusMissing && state.allowYandexWithoutPlus -> stringResource(R.string.account_plus_dev_tag)
-    state.plusMissing -> stringResource(R.string.plus_missing)
-    else -> stringResource(if (state.hasPlus) R.string.settings_account_plus else R.string.settings_account_no_plus)
-}
 
 @Composable
 private fun playbackSummary(state: SettingsUiState): String {
@@ -475,10 +450,10 @@ private fun developerSummary(state: SettingsUiState): String =
 // endregion
 
 @Composable
-private fun ColumnScope.RootPage(state: SettingsUiState, onOpen: (SettingsPage) -> Unit) {
+private fun ColumnScope.RootPage(state: SettingsUiState, accounts: List<AccountEntry>, onOpen: (SettingsPage) -> Unit) {
     Spacer(Modifier.heightIn(min = 14.dp))
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color.White.copy(alpha = 0.05f))) {
-        AccountCard(state.accountName, state.avatarUrl, state.hasPlus, onClick = { onOpen(SettingsPage.ACCOUNT) }, subtitle = state.accountSubtitle, plusMissing = state.plusMissing, developerMode = state.allowYandexWithoutPlus)
+        AccountCard(accounts, developerMode = state.allowYandexWithoutPlus, onClick = { onOpen(SettingsPage.ACCOUNT) })
     }
     Spacer(Modifier.heightIn(min = 14.dp))
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color.White.copy(alpha = 0.05f)).selectableGroup()) {
@@ -518,7 +493,7 @@ private fun SectionRow(page: SettingsPage, title: String, summary: String, onOpe
 }
 
 @Composable
-private fun SectionNavItem(page: SettingsPage, title: String, summary: String, selected: Boolean, onOpen: (SettingsPage) -> Unit) {
+private fun SectionNavItem(page: SettingsPage, title: String, summary: String, selected: Boolean, icon: ImageVector = page.icon, onOpen: (SettingsPage) -> Unit) {
     val shape = RoundedCornerShape(18.dp)
     Row(
         Modifier
@@ -531,7 +506,7 @@ private fun SectionNavItem(page: SettingsPage, title: String, summary: String, s
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        IconPlaque(page.icon, size = 40.dp)
+        IconPlaque(icon, size = 40.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(title, color = Color.White, fontSize = 16.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -541,9 +516,15 @@ private fun SectionNavItem(page: SettingsPage, title: String, summary: String, s
 }
 
 @Composable
-private fun ColumnScope.SettingsPageContent(page: SettingsPage, state: SettingsUiState, actions: SettingsActions, downloads: DownloadsView) {
+private fun ColumnScope.SettingsPageContent(page: SettingsPage, state: SettingsUiState, accounts: AccountsUi, actions: SettingsActions, downloads: DownloadsView) {
     when (page) {
-        SettingsPage.ACCOUNT -> AccountPage(state, actions)
+        SettingsPage.ACCOUNT -> AccountsPage(
+            accounts,
+            wheelLeft = state.steeringWheelOnLeft,
+            allowWithoutPlus = state.allowYandexWithoutPlus,
+            groupQueues = state.groupQueues,
+            onGroupQueuesChange = actions.onGroupQueuesChange
+        )
         SettingsPage.PLAYBACK -> PlaybackPage(state, actions)
         SettingsPage.STORAGE -> StoragePage(state, actions, downloads)
         SettingsPage.PLAYER -> PlayerPage(state, actions)
@@ -551,25 +532,6 @@ private fun ColumnScope.SettingsPageContent(page: SettingsPage, state: SettingsU
         SettingsPage.ABOUT -> AboutPage(state, actions)
         SettingsPage.DEVELOPER -> DeveloperPage(state, actions)
     }
-}
-
-@Composable
-private fun ColumnScope.AccountPage(state: SettingsUiState, actions: SettingsActions) {
-    SettingsGroup(stringResource(R.string.settings_g_profile)) {
-        // All accounts are live (D56): the card opens the accounts list (add, remove, default), nothing to switch to
-        AccountCard(state.accountName, state.avatarUrl, state.hasPlus, onClick = actions.onAccountManagement, subtitle = state.accountSubtitle, plusMissing = state.plusMissing, developerMode = state.allowYandexWithoutPlus)
-        SettingsRow(icon = Icons.AutoMirrored.Rounded.Login, title = stringResource(R.string.add_account_title), onClick = actions.onAddAccount)
-    }
-    // With one account nothing is grouped, so the switch only shows with two or more (D58, D64)
-    if (state.multiAccount) {
-        SettingsGroup(stringResource(R.string.settings_g_queues)) {
-            SwitchRow(Icons.Rounded.AccountTree, stringResource(R.string.settings_group_queues), stringResource(R.string.settings_group_queues_hint), state.groupQueues, actions.onGroupQueuesChange)
-        }
-    }
-    SettingsGroup(null) {
-        SettingsRow(icon = Icons.AutoMirrored.Rounded.Logout, title = stringResource(R.string.settings_logout), danger = true, chevron = false, onClick = actions.onLogout)
-    }
-    SettingsNote(stringResource(R.string.settings_logout_note))
 }
 
 @Composable
@@ -860,7 +822,7 @@ private fun ColumnScope.DeveloperPage(state: SettingsUiState, actions: SettingsA
 }
 
 @Composable
-private fun SwitchRow(icon: ImageVector, title: String, hint: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(icon: ImageVector, title: String, hint: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     SettingsRow(
         icon = icon,
         title = title,

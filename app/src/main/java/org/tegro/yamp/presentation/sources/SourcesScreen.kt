@@ -117,7 +117,7 @@ fun localAccountLines(overview: LocalOverview): Pair<String, String?> {
 }
 
 /**
- * Settings → Account management → "This device" (canvas `lo-sources`, `lo-sources-car-*`): one card per source —
+ * Settings → Accounts → "This device" (canvas `lo-sources`, `lo-sources-car-*`): one card per source —
  * volume, folder, status (available · scanning N % · not connected · needs access), tracks — the skipped files'
  * card, Add folder and Rescan. A card's ⋮ opens its menu: Exclude folders… · Show hidden · Rescan · Full rescan ·
  * Remove. Without sources it is the empty state (`lo-empty`). On the head unit the actions sit in a column on the

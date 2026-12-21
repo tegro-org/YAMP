@@ -183,18 +183,15 @@ class SoundModeTest {
     private object NoAuth : AuthRepository {
         override val activeAccount = MutableStateFlow<UserAccount?>(null)
         override val allAccounts = MutableStateFlow(emptyList<UserAccount>())
-        override val defaultAccountUid = MutableStateFlow<String?>(null)
         override fun getActiveAccount(): UserAccount? = null
         override fun getAllAccounts(): List<UserAccount> = emptyList()
         override fun getToken(): String? = null
         override fun isAuthorized() = flowOf(false)
-        override fun getDefaultAccountUid(): String? = null
         override fun saveToken(token: String) = Unit
         override fun clearToken() = Unit
         override fun saveOrUpdateAccount(account: UserAccount) = Unit
         override fun switchAccount(uid: String) = false
         override fun removeAccount(uid: String): UserAccount? = null
         override fun clearAllAccounts() = Unit
-        override fun setDefaultAccountUid(uid: String?) = Unit
     }
 }

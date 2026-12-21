@@ -154,12 +154,10 @@ class PlaylistOpeningTest {
     private class FakeAuth(account: UserAccount) : AuthRepository {
         override val activeAccount = MutableStateFlow<UserAccount?>(account)
         override val allAccounts = MutableStateFlow(listOf(account))
-        override val defaultAccountUid = MutableStateFlow<String?>(null)
         override fun getActiveAccount() = activeAccount.value
         override fun getAllAccounts() = allAccounts.value
         override fun getToken() = activeAccount.value?.token
         override fun isAuthorized() = flowOf(true)
-        override fun getDefaultAccountUid(): String? = null
         override fun saveToken(token: String) = Unit
         override fun clearToken() = Unit
         override fun saveOrUpdateAccount(account: UserAccount) {
@@ -168,7 +166,6 @@ class PlaylistOpeningTest {
         override fun switchAccount(uid: String) = false
         override fun removeAccount(uid: String): UserAccount? = null
         override fun clearAllAccounts() = Unit
-        override fun setDefaultAccountUid(uid: String?) = Unit
     }
 
     private companion object {

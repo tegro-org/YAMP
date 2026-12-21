@@ -33,7 +33,7 @@ import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.model.RadioCategory
 import org.tegro.yamp.domain.model.UserAccount
 import org.tegro.yamp.domain.queue.QueueKind
-import org.tegro.yamp.presentation.account.AccountManagementDialog
+import org.tegro.yamp.presentation.account.accountEntries
 import org.tegro.yamp.presentation.account.AccountQualitySheet
 import org.tegro.yamp.presentation.account.AccountQualityUi
 import org.tegro.yamp.presentation.account.accountTags
@@ -46,7 +46,7 @@ import org.tegro.yamp.presentation.hifi.PanelSide
 import org.tegro.yamp.presentation.main.PlusNoticeDialog
 import org.tegro.yamp.presentation.main.components.LocalAppVersion
 import org.tegro.yamp.presentation.main.components.SettingsActions
-import org.tegro.yamp.presentation.main.components.SettingsSheet
+import org.tegro.yamp.presentation.main.components.SettingsPage
 import org.tegro.yamp.presentation.main.components.SettingsUiState
 import org.tegro.yamp.presentation.player.FullScreenPlayer
 import org.tegro.yamp.presentation.queues.QueueRowState
@@ -58,7 +58,7 @@ import org.tegro.yamp.ui.theme.YandexMusicTheme
 import java.util.TimeZone
 
 /**
- * The Yandex Plus gate's states (D101, canvas `px-*`): the account's card in Settings, Account management and its sheet,
+ * The Yandex Plus gate's states (D101, canvas `px-*`): the account's card in Settings, Settings → Accounts and its sheet,
  * the player and the radio with the panel in place of the cover / the hero, the queues, and the sign-in notice.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -117,11 +117,11 @@ class PlusScreenshotsTest {
 
     // ---- 1 · cards
 
-    private val settingsState = SettingsUiState(accountName = "Rock", hasPlus = false, plusMissing = true)
+    private val settingsState = SettingsUiState()
 
     @Composable
     private fun Settings(state: SettingsUiState) =
-        SettingsSheet(state = state, actions = SettingsActions(), onDismiss = {})
+        SettingsAt(null, accountsUi(accountEntries(listOf(rock), emptyList(), emptyList())), state)
 
     @Test
     fun settingsCardSaysThereIsNoPlus() {
@@ -136,10 +136,10 @@ class PlusScreenshotsTest {
     }
 
     @Composable
-    private fun Accounts(allow: Boolean) = AccountManagementDialog(
-        accounts = listOf(anna, rock), defaultAccountUid = "1001",
-        onRemoveAccount = {}, onAddNewAccount = {}, onLogoutCurrent = {}, onLogoutAll = {}, onDismiss = {},
-        quality = quality(), allowWithoutPlus = allow
+    private fun Accounts(allow: Boolean) = SettingsAt(
+        SettingsPage.ACCOUNT,
+        accountsUi(accountEntries(listOf(anna, rock), emptyList(), emptyList()), quality = quality()),
+        SettingsUiState(allowYandexWithoutPlus = allow)
     )
 
     private fun quality(blocked: Set<String> = emptySet()) = AccountQualityUi(

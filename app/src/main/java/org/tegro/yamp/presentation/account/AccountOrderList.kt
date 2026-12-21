@@ -23,8 +23,6 @@ import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.DragHandle
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.UsbOff
 import androidx.compose.material3.Icon
@@ -80,7 +78,6 @@ data class AccountEntry(
     val name: String,
     /** The second line: the Yandex login (when it differs from the name), the Jellyfin server. */
     val sub: String?,
-    val isDefault: Boolean = false,
     val yandex: UserAccount? = null,
     val jellyfin: JellyfinAccountRow? = null,
     /** "This device" (D92): its card's lines; its tap opens Sources. */
@@ -99,7 +96,6 @@ fun accountEntries(
     yandex: List<UserAccount>,
     jellyfin: List<JellyfinAccountRow>,
     order: List<String>,
-    defaultUid: String?,
     local: LocalAccountRow? = null
 ): List<AccountEntry> {
     val yandexEntries = yandex.map { account ->
@@ -109,7 +105,6 @@ fun accountEntries(
             provider = Provider.YANDEX,
             name = name,
             sub = account.login.takeIf { it.isNotBlank() && it != name },
-            isDefault = account.uid == defaultUid,
             yandex = account
         )
     }
@@ -215,7 +210,8 @@ internal fun AccountOrderList(
                             }
                         },
                         onOpen = { onOpen(entry) },
-                        onMenu = { onMenu(entry) }
+                        // A lone "This device" has nothing to move or remove: no menu
+                        onMenu = if (reorderable || entry.local == null) ({ onMenu(entry) }) else null
                     )
                 }
             }
@@ -235,7 +231,8 @@ private fun AccountEntryRow(
     /** The ≡ handle with its gesture; null: no handle (one account). */
     handle: (@Composable () -> Unit)?,
     onOpen: () -> Unit,
-    onMenu: () -> Unit
+    /** The row menu (⋮ or hold); null: the row has nothing to offer. */
+    onMenu: (() -> Unit)?
 ) {
     val shape = RoundedCornerShape(if (big) 20.dp else 16.dp)
     // The right-hand head unit mirrors the row: ≡ and ⋮ change sides, the text aligns to the wheel (canvas `ac-order-car-r`)
@@ -269,9 +266,6 @@ private fun AccountEntryRow(
                         modifier = Modifier.weight(1f, fill = false)
                     )
                     ProviderBadge(entry.provider, size = if (big) 22.dp else 16.dp)
-                    if (entry.isDefault) {
-                        Icon(Icons.Default.Star, stringResource(R.string.account_is_default), tint = Color.White, modifier = Modifier.size(if (big) 22.dp else 16.dp))
-                    }
                 }
                 entry.sub?.let {
                     Text(it, color = Color.White.copy(alpha = 0.45f), fontSize = if (big) 16.sp else 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -297,8 +291,12 @@ private fun AccountEntryRow(
                     )
                 }
             }
-            IconButton(onClick = onMenu, modifier = Modifier.size(if (big) 56.dp else 40.dp)) {
-                Icon(Icons.Rounded.MoreVert, stringResource(R.string.cd_account_menu), tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(if (big) 30.dp else 20.dp))
+            if (onMenu != null) {
+                IconButton(onClick = onMenu, modifier = Modifier.size(if (big) 56.dp else 40.dp)) {
+                    Icon(Icons.Rounded.MoreVert, stringResource(R.string.cd_account_menu), tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(if (big) 30.dp else 20.dp))
+                }
+            } else {
+                Spacer(Modifier.width(12.dp))
             }
         }
     }
@@ -343,7 +341,7 @@ private fun AccountAvatar(entry: AccountEntry, size: androidx.compose.ui.unit.Dp
 
 /**
  * The row menu (⋮ or hold; canvas `ac-order-menu`, `ac-order-car-l`): Move up · Move down (only with more than one
- * account; off at the ends) · Make default (Yandex) · Remove. A bottom sheet on the phone, a panel on the wheel side
+ * account; off at the ends) · Remove. A bottom sheet on the phone, a panel on the wheel side
  * in landscape — the main way to reorder in the car.
  */
 @Composable
@@ -354,8 +352,6 @@ internal fun AccountRowMenu(
     big: Boolean,
     side: PanelSide,
     onMove: (Int) -> Unit,
-    /** Null: the account has no default (Jellyfin). */
-    onToggleDefault: (() -> Unit)?,
     /** Null: no Remove here ("This device" goes with its last source, in Sources). */
     onRemove: (() -> Unit)?,
     onDismiss: () -> Unit
@@ -392,14 +388,6 @@ internal fun AccountRowMenu(
                 onClick = { onMove(index + 1) }
             )
             Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp).height(1.dp).background(HiFi.Hairline))
-        }
-        onToggleDefault?.let { toggle ->
-            ContextMenuItem(
-                if (entry.isDefault) Icons.Default.Star else Icons.Default.StarBorder,
-                stringResource(if (entry.isDefault) R.string.account_is_default else R.string.account_make_default),
-                big = big,
-                onClick = { toggle(); onDismiss() }
-            )
         }
         onRemove?.let { remove ->
             ContextMenuItem(

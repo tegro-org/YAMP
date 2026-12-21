@@ -32,6 +32,7 @@ import org.tegro.yamp.presentation.catalog.CatalogPage
 import org.tegro.yamp.presentation.catalog.CatalogPageScreen
 import org.tegro.yamp.presentation.catalog.CatalogPageState
 import org.tegro.yamp.presentation.main.LibraryScreen
+import org.tegro.yamp.presentation.main.components.SettingsWindow
 import org.tegro.yamp.presentation.main.OpenedPlaylist
 import org.tegro.yamp.presentation.main.PlaylistScreen
 import org.tegro.yamp.presentation.main.components.DockBottomGap
@@ -103,6 +104,7 @@ class LandscapeDockTest {
 
     private fun libraryPage() = docked {
         LibraryScreen(
+            settingsWindow = SettingsWindow(), accounts = accountsUi(),
             tracks = shownTracks, isLoading = false, downloadedTrackIds = emptySet(),
             onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
             onDownloadAllClick = {}, onCancelDownload = {}

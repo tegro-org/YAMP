@@ -268,9 +268,12 @@ internal fun LibraryTab(
     updateVm: UpdateViewModel,
     crashVm: CrashLogViewModel,
     now: NowPlaying,
-    onOpenAccounts: () -> Unit,
+    /** Settings' visibility and page, held by MainScreen (D117). */
+    settingsWindow: org.tegro.yamp.presentation.main.components.SettingsWindow,
     onOpenCrashLog: () -> Unit,
     onAddAccount: () -> Unit,
+    /** "This device"'s card on Settings → Accounts: its Sources. */
+    onOpenLocal: () -> Unit,
     settingsVm: SettingsViewModel = hiltViewModel(),
     historyVm: org.tegro.yamp.presentation.history.HistoryViewModel = hiltViewModel(),
     /** Opens a page of the catalog stack: an account's browse list or its Folders (gap (e)). */
@@ -291,12 +294,6 @@ internal fun LibraryTab(
     val downloadStatus by viewModel.downloadStatus.collectAsStateWithLifecycle()
     val downloadedTrackIds by viewModel.downloadedTrackIds.collectAsStateWithLifecycle()
     val settingsState by settingsVm.state.collectAsStateWithLifecycle()
-    val accountName by accountVm.accountName.collectAsStateWithLifecycle()
-    val contextAccount by accountVm.contextAccount.collectAsStateWithLifecycle()
-    val accountAvatarUrl by accountVm.accountAvatarUrl.collectAsStateWithLifecycle()
-    val allAccounts by accountVm.allAccounts.collectAsStateWithLifecycle()
-    val jellyfinRows by accountVm.jellyfinRows.collectAsStateWithLifecycle()
-    val activeQueue by viewModel.activeQueue.collectAsStateWithLifecycle()
     val updateStatusMessage by updateVm.statusMessage.collectAsStateWithLifecycle()
     val crashReports by crashVm.reports.collectAsStateWithLifecycle()
     val userPlaylists by playlistsVm.playlists.collectAsStateWithLifecycle()
@@ -305,25 +302,10 @@ internal fun LibraryTab(
         if (viewModel.tracks.value.isEmpty()) viewModel.loadLikedTracks()
     }
 
-    // Without a Yandex account the card shows the active queue's Jellyfin account (or the first one)
-    val jellyfinCard = if (contextAccount == null) {
-        jellyfinRows.firstOrNull { it.tag.key == activeQueue?.queue?.account } ?: jellyfinRows.firstOrNull()
-    } else null
-    val settings = settingsState.copy(
-        accountName = jellyfinCard?.tag?.name ?: accountName,
-        avatarUrl = if (jellyfinCard != null) null else accountAvatarUrl,
-        hasPlus = contextAccount?.hasPlus == true,
-        plusMissing = contextAccount?.plusMissing == true,
-        accountSubtitle = jellyfinCard?.let { if (it.sub.contains("Jellyfin")) it.sub else listOf("Jellyfin", it.sub).filter(String::isNotBlank).joinToString(" · ") },
-        multiAccount = allAccounts.size > 1,
-        updateStatus = updateStatusMessage,
-        crashReports = crashReports.size
-    )
-    val settingsActions = remember(settingsVm, accountVm, updateVm, viewModel) {
+    val accounts = rememberAccountsUi(accountVm, onAddAccount = onAddAccount, onOpenLocal = onOpenLocal)
+    val settings = settingsState.copy(updateStatus = updateStatusMessage, crashReports = crashReports.size)
+    val settingsActions = remember(settingsVm, updateVm, viewModel) {
         SettingsActions(
-            onAccountManagement = onOpenAccounts,
-            onAddAccount = onAddAccount,
-            onLogout = { accountVm.logoutCurrentAccount() },
             onGroupQueuesChange = settingsVm::setGroupQueues,
             onCheckForUpdates = { updateVm.checkForUpdates(silent = false) },
             onOpenCrashLog = onOpenCrashLog,
@@ -391,6 +373,8 @@ internal fun LibraryTab(
         onDownloadAllClick = { downloadsVm.downloadAll(downloadAllTitle) },
         onCancelDownload = viewModel::stopDownloads,
         onDismissDownloadFailure = viewModel::dismissDownloadFailure,
+        settingsWindow = settingsWindow,
+        accounts = accounts,
         settings = settings,
         settingsActions = settingsActions,
         onRefresh = { jellyfinVm.refresh(); viewModel.loadLikedTracks(); viewModel.pullDownloads() },

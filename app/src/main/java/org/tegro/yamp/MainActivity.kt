@@ -316,7 +316,11 @@ fun AppNavigation(
         composable("auth") {
             AuthScreen(
                 onAuthSuccess = {
-                    navController.navigate("main") { popUpTo("auth") { inclusive = true } }
+                    // "Add account": back to the very screen it was started from, its saved state (Settings → Accounts,
+                    // D117) with it; a second "main" on top would start empty
+                    if (!navController.popBackStack("main", inclusive = false)) {
+                        navController.navigate("main") { popUpTo("auth") { inclusive = true } }
+                    }
                 }
             )
         }

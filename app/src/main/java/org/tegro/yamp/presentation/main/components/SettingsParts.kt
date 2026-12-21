@@ -40,7 +40,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.material.icons.rounded.People
+import org.tegro.yamp.presentation.account.AccountEntry
+import org.tegro.yamp.presentation.common.ProviderBadge
+import org.tegro.yamp.presentation.sources.LocalDeviceMark
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -140,21 +145,37 @@ internal fun SettingsRow(
     }
 }
 
+/** The Settings entry's title (D117): the one account's name, or "Accounts" for any other number. */
 @Composable
-internal fun AccountCard(
-    name: String,
-    avatarUrl: String?,
-    hasPlus: Boolean,
-    onClick: (() -> Unit)? = null,
-    subtitle: String? = null,
-    /** The server said there is no Plus: the warning line, or with [developerMode] the developer tag (D101). */
-    plusMissing: Boolean = false,
-    developerMode: Boolean = false
-) {
+internal fun accountsTitle(entries: List<AccountEntry>): String = entries.singleOrNull()?.name ?: stringResource(R.string.accounts_title)
+
+/** Its second line: the one account's Plus state, server or sources, or how many accounts there are. */
+@Composable
+internal fun accountsSummary(entries: List<AccountEntry>, developerMode: Boolean): String {
+    val only = entries.singleOrNull() ?: return pluralStringResource(R.plurals.accounts_count, entries.size, entries.size)
+    only.local?.let { return it.sub }
+    only.jellyfin?.let { row -> return if ("Jellyfin" in row.sub) row.sub else listOf("Jellyfin", row.sub).filter(String::isNotBlank).joinToString(" · ") }
+    val account = only.yandex
+    return stringResource(
+        when {
+            account?.plusMissing == true -> if (developerMode) R.string.account_plus_dev_tag else R.string.plus_missing
+            account?.hasPlus == true -> R.string.settings_account_plus
+            else -> R.string.settings_account_no_plus
+        }
+    )
+}
+
+/**
+ * The accounts' entry on the Settings root (D117): one account by its name and avatar (else its provider's icon), any
+ * other number as "Accounts" with a neutral one. It reads the account list only, never the queue.
+ */
+@Composable
+internal fun AccountCard(entries: List<AccountEntry>, developerMode: Boolean, onClick: () -> Unit) {
+    val only = entries.singleOrNull()
     Row(
         Modifier
             .fillMaxWidth()
-            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -168,29 +189,28 @@ internal fun AccountCard(
                 .background(Brush.linearGradient(listOf(HiFi.SteelLight, HiFi.SteelDark))),
             contentAlignment = Alignment.Center
         ) {
-            Text((name.firstOrNull() ?: 'Я').uppercaseChar().toString(), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            if (!avatarUrl.isNullOrBlank()) {
-                AsyncImage(model = avatarUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(CircleShape))
+            when {
+                only == null -> Icon(Icons.Rounded.People, contentDescription = null, tint = Color.White, modifier = Modifier.size(30.dp))
+                only.local != null -> LocalDeviceMark(56.dp)
+                else -> {
+                    ProviderBadge(only.provider, size = 30.dp)
+                    val avatarUrl = only.yandex?.avatarUrl
+                    if (!avatarUrl.isNullOrBlank()) {
+                        AsyncImage(model = avatarUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(CircleShape))
+                    }
+                }
             }
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(name.ifEmpty { "—" }, color = Color.White, fontSize = 19.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (subtitle == null && plusMissing) {
+            Text(accountsTitle(entries), color = Color.White, fontSize = 19.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (only?.yandex?.plusMissing == true) {
                 if (developerMode) DeveloperTag(Modifier.padding(top = 2.dp)) else PlusMissingLine()
             } else {
-                Text(
-                    subtitle ?: stringResource(if (hasPlus) R.string.settings_account_plus else R.string.settings_account_no_plus),
-                    color = HiFi.TextSecondary,
-                    fontSize = 14.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Text(accountsSummary(entries, developerMode), color = HiFi.TextSecondary, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        if (onClick != null) {
-            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = Color.White.copy(alpha = 0.45f), modifier = Modifier.size(20.dp))
-        }
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = Color.White.copy(alpha = 0.45f), modifier = Modifier.size(20.dp))
     }
 }
 
