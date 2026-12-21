@@ -125,10 +125,9 @@ class MediaLibraryTree @Inject constructor(
                 val names = accountNames()
                 val queues = queueSummaries()
                 if (names.size > 1 && settingsRepository.groupQueuesByAccount.first()) {
-                    queues.filter { it.queue.account == null }.map { queueItem(it, null) } +
-                        names.filter { (key, _) -> queues.any { it.queue.account == key } }.map { (key, name) ->
-                            folder(QUEUES_ACCOUNT_PREFIX + key, name, MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS)
-                        }
+                    names.filter { (key, _) -> queues.any { it.queue.account == key } }.map { (key, name) ->
+                        folder(QUEUES_ACCOUNT_PREFIX + key, name, MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS)
+                    }
                 } else {
                     queues.map { queueItem(it, names[it.queue.account].takeIf { names.size > 1 }) }
                 }
@@ -228,7 +227,7 @@ class MediaLibraryTree @Inject constructor(
         return playable(
             QUEUE_PREFIX + summary.queue.id, summary.queue.name,
             listOfNotNull(accountName, track.ifBlank { null }).joinToString(" · "),
-            artwork = BrowseArtwork.uriFor(summary.current?.coverUrl.toCoverUrl(CoverSize.Medium)),
+            artwork = BrowseArtwork.uriFor(summary.current?.coverUrl.toCoverUrl(CoverSize.Medium), summary.queue.account?.let(::AccountId)),
             mediaType = MediaMetadata.MEDIA_TYPE_PLAYLIST
         )
     }
@@ -286,8 +285,8 @@ class MediaLibraryTree @Inject constructor(
 }
 
 /**
- * The queues Android Auto lists and lets the car play: those of no account and of a signed-in one — a removed
+ * The queues Android Auto lists and lets the car play: only those of a signed-in account — a removed
  * account's queues are never shown nor played there (D62); they wait in the phone's switcher.
  */
 internal fun carQueues(queues: List<org.tegro.yamp.domain.queue.QueueSummary>, signedIn: Set<String>) =
-    queues.filter { it.queue.account == null || it.queue.account in signedIn }
+    queues.filter { it.queue.account in signedIn }

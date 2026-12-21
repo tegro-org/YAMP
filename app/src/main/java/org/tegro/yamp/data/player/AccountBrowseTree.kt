@@ -64,11 +64,11 @@ data class BrowseLabels(
  * node's id + `|` + the track's ref. Account keys, refs and ids never hold `|`; no id holds a token.
  */
 class AccountBrowseTree(
-    private val accounts: () -> List<ProviderAccount>,
+    accounts: () -> List<ProviderAccount>,
     private val providers: (AccountId) -> MusicProvider?,
     private val pins: (AccountId) -> List<PinnedFolder>,
     private val isDownloaded: (TrackRef) -> Boolean,
-    private val artwork: (String?) -> Uri?,
+    private val artwork: (String?, AccountId?) -> Uri?,
     private val labels: BrowseLabels,
     private val player: BrowsePlayer,
     private val nowMs: () -> Long = System::currentTimeMillis,
@@ -77,6 +77,17 @@ class AccountBrowseTree(
 ) {
     /** Short memory of track lists, so the paging of one list and the pick that follows don't ask again. */
     private val memo = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<Track>>>()
+    private var membership = emptySet<AccountId>()
+    private val directory = accounts
+    private fun accounts(): List<ProviderAccount> =
+        directory().also { all ->
+            val ids = all.map { it.id }.toSet()
+            synchronized(memo) {
+                if (ids != membership) memo.clear()
+                membership = ids
+            }
+        }
+    private fun available(id: AccountId) = accounts().any { it.id == id } && providers(id) != null
 
     /** The root's account part: a folder per account, or the only account's rows; nothing when nobody is signed in. */
     suspend fun top(): List<MediaItem> {
@@ -143,6 +154,7 @@ class AccountBrowseTree(
     /** A single item: a track of a known list, or a node of an account (found among its parent's children). */
     suspend fun item(mediaId: String): MediaItem? {
         val id = parse(mediaId) ?: return null
+        if (!available(id.account)) return null
         if (id.trackRef != null) return children(mediaId.substringBeforeLast(SEP))?.firstOrNull { it.mediaId == mediaId }
         val parent = when (id.kind) {
             ACCOUNT -> return top().firstOrNull { it.mediaId == mediaId }
@@ -164,10 +176,10 @@ class AccountBrowseTree(
         val id = parse(mediaId) ?: return null
         val account = accounts().firstOrNull { it.id == id.account }?.id ?: return null
         val provider = providers(account) ?: return null
-        if (id.kind == WAVE) return if (player.hasWave(account)) ({ player.playWave(account) }) else null
+        if (id.kind == WAVE) return if (player.hasWave(account)) ({ if (available(account)) player.playWave(account) }) else null
         val tracks = tracksOf(id, provider)?.takeIf { it.isNotEmpty() } ?: return null
         val start = id.trackRef?.let { ref -> tracks.firstOrNull { it.ref.value == ref }?.ref?.id ?: return null }
-        return { player.play(account, tracks, start) }
+        return { if (available(account)) player.play(account, tracks, start) }
     }
 
     /** Search results for the car's search: each account's tracks, then its albums, in the accounts' order. */
@@ -177,6 +189,7 @@ class AccountBrowseTree(
         val all = accounts()
         return all.flatMap { account ->
             val found = providers(account.id)?.search?.search(text)?.getOrNull() ?: return@flatMap emptyList()
+            if (!available(account.id)) return@flatMap emptyList()
             val searchNode = node(SEARCH, account.id, text)
             remember(searchNode, found.tracks)
             val who = account.displayName.takeIf { all.size > 1 }
@@ -202,7 +215,7 @@ class AccountBrowseTree(
         var refused: Pair<AccountId, List<Track>>? = null
         for (account in accounts()) {
             val tracks = providers(account.id)?.search?.search(text)?.getOrNull()?.tracks.orEmpty()
-            if (tracks.isEmpty()) continue
+            if (tracks.isEmpty() || !available(account.id)) continue
             if (playable(account.id)) return account.id to tracks
             if (refused == null) refused = account.id to tracks
         }
@@ -211,10 +224,12 @@ class AccountBrowseTree(
 
     /** [voiceHit] as the action that plays it. */
     suspend fun voiceSearch(query: String): (() -> Unit)? =
-        voiceHit(query)?.let { (account, tracks) -> { player.play(account, tracks, tracks.first().ref.id) } }
+        voiceHit(query)?.let { (account, tracks) -> { playHit(account, tracks) } }
 
     /** Plays [tracks] of [account] from the top: what a [voiceHit] starts. */
-    fun playHit(account: AccountId, tracks: List<Track>) = player.play(account, tracks, tracks.first().ref.id)
+    fun playHit(account: AccountId, tracks: List<Track>) {
+        if (available(account)) player.play(account, tracks, tracks.first().ref.id)
+    }
 
     private suspend fun rowsOf(account: ProviderAccount): List<MediaItem> {
         val id = account.id
@@ -300,7 +315,7 @@ class AccountBrowseTree(
         memo[memoKey]?.takeIf { nowMs() - it.first < MEMO_MS }?.let { return it.second }
         val tracks = when {
             id.kind == LIKED -> provider.library?.likedTracks()?.getOrNull()
-            id.kind == DOWNLOADED -> downloadedGroups(id.account, provider, accounts().firstOrNull { it.id == id.account }?.provider ?: Provider.YANDEX)
+            id.kind == DOWNLOADED -> downloadedGroups(id.account, provider, id.account.provider ?: return null)
                 .firstOrNull { it.arg == id.arg }?.tracks
             id.kind == PLAYLIST && ref != null -> provider.library?.playlistTracks(ref)?.getOrNull()
             id.kind == ALBUM && ref != null -> provider.catalog?.album(ref)?.getOrNull()?.tracks
@@ -311,6 +326,7 @@ class AccountBrowseTree(
             id.kind == SEARCH -> provider.search?.search(id.arg)?.getOrNull()?.tracks
             else -> null
         } ?: return null
+        if (!available(id.account)) return null
         remember(memoKey, tracks)
         return tracks
     }
@@ -324,7 +340,7 @@ class AccountBrowseTree(
         nodeId + SEP + track.ref.value,
         track.title,
         listOfNotNull(lead, track.artists.joinToString(", ") { it.name }.ifBlank { null }).joinToString(" · "),
-        artwork(track.cover?.url(ART_PX)),
+        artwork(track.cover?.url(ART_PX), accountOf(nodeId)),
         MediaMetadata.MEDIA_TYPE_MUSIC,
         group
     )
@@ -343,7 +359,7 @@ class AccountBrowseTree(
             MediaMetadata.Builder()
                 .setTitle(title)
                 .setArtist(subtitle)
-                .setArtworkUri(artwork(coverUrl))
+                .setArtworkUri(artwork(coverUrl, accountOf(id)))
                 .setIsBrowsable(true)
                 .setIsPlayable(playable)
                 .setMediaType(mediaType)

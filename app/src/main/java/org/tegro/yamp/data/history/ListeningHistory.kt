@@ -24,8 +24,7 @@ data class HistoryItem(val row: HistoryEntity, val track: org.tegro.yamp.domain.
 /**
  * The listening history (docs/phase-1b-history.md): every track that sounded, app-wide. The controller reports
  * [started] when the engine's sounding track becomes the current one and [stopped] when it stops sounding; the
- * same track sounding again while nothing else has started since (a pause and resume, a restart) adds to its row
- * instead of a new one, so a track never sits next to itself. Track 1 → track 2 → track 1 is three rows. Each
+ * same track repeating under the same owner adds to its row. Switching owners always starts a new row. Track 1 → track 2 → track 1 is three rows. Each
  * event is one write, in call order, on the IO dispatcher; nothing is recorded while the setting is off.
  */
 @Singleton
@@ -60,9 +59,9 @@ class ListeningHistory(
             open = null
             if (!settings.listeningHistory.first()) return@write
             val time = now()
-            // Only the newest row can take the same track: nothing started in between, so it is the same play
+            // Two queues can play the same catalogue ref under different logins.
             val last = dao.newest()
-            open = if (last != null && last.ref == track.ref.value) {
+            open = if (last != null && last.ref == track.ref.value && last.account == queue?.account) {
                 Open(last.id, last.playedMs)
             } else {
                 Open(dao.insertAndPrune(rowOf(track, queue, time), MAX_ROWS), 0L)

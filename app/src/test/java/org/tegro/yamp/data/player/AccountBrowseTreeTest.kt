@@ -303,6 +303,20 @@ class AccountBrowseTreeTest {
     }
 
     @Test
+    fun deferredPicksAreCancelledWhenTheirAccountHasGone() = runTest {
+        val item = tree.search("miles").single()
+        val play = tree.startAction(item.mediaId)!!
+        val wave = tree.startAction(node("wave", yandex))!!
+        val voice = tree.voiceSearch("miles")!!
+        signedIn = emptyList()
+        play()
+        wave()
+        voice()
+        assertTrue(played.isEmpty())
+        assertNull(tree.startAction(item.mediaId))
+    }
+
+    @Test
     fun artworkUrisAreContentUrisWithoutSecretsOrServer() = runTest {
         val items = tree.children(node("fds", jellyfin))!! + tree.children(node("liked", jellyfin))!! + tree.children(node("albs", jellyfin))!!
         val art = items.mapNotNull { it.mediaMetadata.artworkUri }
@@ -313,6 +327,7 @@ class AccountBrowseTreeTest {
             val text = uri.toString()
             assertFalse(text, text.contains("jf.example") || text.contains("8096") || text.contains(secretToken) || text.contains("Items"))
             assertNotNull(BrowseArtwork.urlOf(uri.lastPathSegment!!))
+            assertEquals(jellyfin, BrowseArtwork.remoteOf(uri.lastPathSegment!!)?.owner)
         }
         // Ids carry no secrets either
         assertTrue(items.none { it.mediaId.contains(secretToken) || it.mediaId.contains("jf.example") })

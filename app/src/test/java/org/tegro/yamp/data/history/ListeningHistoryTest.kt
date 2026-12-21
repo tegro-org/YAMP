@@ -110,6 +110,16 @@ class ListeningHistoryTest {
     }
 
     @Test
+    fun consecutivePlaysOfTheSameSongKeepEachOwnersTime() {
+        history.started(track("1"), family.copy(account = "yandex:1"))
+        history.stopped(3000)
+        clock += 3000
+        history.started(track("1"), solo.copy(account = "yandex:2"))
+        history.stopped(500)
+        assertEquals(listOf("yandex:2" to 500L, "yandex:1" to 3000L), rows().map { it.account to it.playedMs })
+    }
+
+    @Test
     fun theSameTrackSoundingAgainAddsToItsRowButAfterAnotherTrackItGetsANewOne() {
         history.started(track("1"), family)
         history.stopped(60_000L)

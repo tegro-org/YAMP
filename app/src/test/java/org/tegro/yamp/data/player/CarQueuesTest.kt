@@ -15,6 +15,6 @@ class CarQueuesTest {
     fun aRemovedAccountsQueuesAreLeftOut() {
         val queues = listOf(summary(1, "yandex:1001"), summary(2, "yandex:3003"), summary(3, null), summary(4, "yandex:3003"))
 
-        assertEquals(listOf(1L, 3L), carQueues(queues, signedIn = setOf("yandex:1001")).map { it.queue.id })
+        assertEquals(listOf(1L), carQueues(queues, signedIn = setOf("yandex:1001")).map { it.queue.id })
     }
 }

@@ -7,6 +7,7 @@ import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import org.tegro.yamp.data.queue.ActiveQueue
+import org.tegro.yamp.domain.account.AccountId
 
 /**
  * The active queue as the media session shows it — Android Auto's «Очередь», the platform session's queue
@@ -32,6 +33,7 @@ internal data class SessionQueue(val entries: List<Entry>, val currentIndex: Int
         fun of(queue: ActiveQueue?, onAir: Boolean): SessionQueue? {
             if (queue == null || onAir || queue.cursorIndex !in queue.tracks.indices) return null
             val from = (queue.cursorIndex - BEFORE).coerceAtLeast(0)
+            val owner = queue.queue.account?.let(::AccountId)
             val to = (queue.cursorIndex + AFTER + 1).coerceAtMost(minOf(queue.tracks.size, queue.entries.size))
             val entries = (from until to).map { index ->
                 val track = queue.tracks[index]
@@ -42,7 +44,7 @@ internal data class SessionQueue(val entries: List<Entry>, val currentIndex: Int
                         MediaMetadata.Builder()
                             .setTitle(track.title)
                             .setArtist(track.artists.joinToString(", ") { it.name }.ifBlank { null })
-                            .setArtworkUri(BrowseArtwork.uriFor(track.cover?.url(ART_PX)))
+                            .setArtworkUri(BrowseArtwork.uriFor(track.cover?.url(ART_PX), owner))
                             .setDurationMs(track.durationMs?.takeIf { it > 0L })
                             .setIsBrowsable(false)
                             .setIsPlayable(true)
