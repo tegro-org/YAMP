@@ -25,7 +25,6 @@ class AccountViewModel @Inject constructor(
     private val qualityStore: org.tegro.yamp.data.player.AccountQualityStore,
     private val soundMode: org.tegro.yamp.data.player.SoundMode,
     private val playbackController: org.tegro.yamp.data.player.PlaybackController,
-    private val accountContextRef: org.tegro.yamp.data.account.AccountContext,
     private val settings: org.tegro.yamp.domain.repository.SettingsRepository,
     private val downloadTriggers: org.tegro.yamp.data.download.DownloadTriggers,
     localOverview: org.tegro.yamp.data.provider.local.LocalOverviewModel,
@@ -86,7 +85,7 @@ class AccountViewModel @Inject constructor(
             kotlinx.coroutines.withTimeoutOrNull(QUALITY_SAVE_WAIT_MS) {
                 qualityStore.choices.first { it[key] == compatible && (it[economyKey] == true) == economy }
             }
-            playbackController.onSoundModeChanged(soundMode.compatibleFor(accountContextRef.current()))
+            playbackController.onSoundModeChanged()
         }
     }
 

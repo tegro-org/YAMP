@@ -43,6 +43,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import org.tegro.yamp.R
 import org.tegro.yamp.data.account.SignedInAccounts
+import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.data.player.PlaybackController
 import org.tegro.yamp.data.player.PlaylistSource
 import org.tegro.yamp.data.player.TrackReactions
@@ -231,7 +232,8 @@ class WidgetStateHub @Inject constructor(
         visibilityPulse.value++
     }
 
-    private class Shown(val track: Track?, val art: WidgetArt)
+    /** The track the widgets draw, with its cover and the account it played under when it was taken. */
+    private class Shown(val track: Track?, val art: WidgetArt, val account: AccountId?)
     private class Playing(val shown: Shown, val playing: Boolean, val source: PlaylistSource, val positionMs: Long)
     private class Library(val liked: Set<String>, val stations: Set<String>, val yandex: Boolean, val anyAccount: Boolean)
 
@@ -240,22 +242,23 @@ class WidgetStateHub @Inject constructor(
     // With no widget in sight no cover is loaded; a failed load is tried once more at the next tick of the clock
     private val shown: Flow<Shown> = flow {
         var last: Track? = null
-        combine(controller.currentTrack, visible) { track, visible -> track to visible }.transformLatest { (track, visible) ->
+        // The account belongs to what is shown: it changes with the track, or alone (two users on one server queue the same one)
+        combine(controller.currentTrack, controller.playingAccountFlow, visible, ::Triple).transformLatest { (track, account, visible) ->
             if (track == null && last != null) delay(EMPTY_SETTLE_MS)
             val url = track?.coverUri.toCoverUrl(CoverSize.Medium)
             if (url == null || !visible) {
-                emit(Shown(track, WidgetArt.None))
+                emit(Shown(track, WidgetArt.None, account))
                 return@transformLatest
             }
             coroutineScope {
                 val pending = async { covers.get(url) }
                 val quick = withTimeoutOrNull(ART_WAIT_MS) { pending.await() }
-                emit(Shown(track, quick ?: WidgetArt.None))
-                val art = quick ?: pending.await().also { emit(Shown(track, it)) }
+                emit(Shown(track, quick ?: WidgetArt.None, account))
+                val art = quick ?: pending.await().also { emit(Shown(track, it, account)) }
                 if (art.cover == null) {
                     WidgetClock.tick.drop(1).first()
                     val again = covers.get(url)
-                    if (again.cover != null) emit(Shown(track, again))
+                    if (again.cover != null) emit(Shown(track, again, account))
                 }
             }
         }.collect {
@@ -276,7 +279,7 @@ class WidgetStateHub @Inject constructor(
         Playing(shown, playing, source, position)
     }
     // The other providers' favourites are part of what a widget follows, so the heart of a playing Jellyfin / This device track is redrawn
-    private val library = combine(reactions.likedTrackIds, reactions.favoriteStationIds, yandex, signedInAccounts.accounts, reactions.likedByOthers) { liked, stations, yandex, accounts, _ ->
+    private val library = combine(reactions.likedTrackIds, reactions.favoriteStationIds, yandex, signedInAccounts.accounts, reactions.likedByAccount) { liked, stations, yandex, accounts, _ ->
         Library(liked, stations, yandex, accounts.isNotEmpty())
     }
 
@@ -284,7 +287,7 @@ class WidgetStateHub @Inject constructor(
         scope,
         SharingStarted.Eagerly,
         build(
-            Playing(Shown(controller.currentTrack.value, WidgetArt.None), controller.isPlaying.value, controller.currentSource.value, controller.progress.value),
+            Playing(Shown(controller.currentTrack.value, WidgetArt.None, controller.playingAccount), controller.isPlaying.value, controller.currentSource.value, controller.progress.value),
             Library(reactions.likedTrackIds.value, reactions.favoriteStationIds.value, yandex.value, signedInAccounts.accounts.value.isNotEmpty())
         )
     )
@@ -301,9 +304,9 @@ class WidgetStateHub @Inject constructor(
         cover = player.shown.art.cover,
         glow = player.shown.art.glow,
         hasAccount = library.anyAccount,
-        // The notification's rule (5b): the shown track's own account decides the heart and its state
-        canHeart = player.shown.track?.let(reactions::canHeart) ?: false,
-        liked = player.shown.track?.let(reactions::isLiked) ?: false
+        // The notification's rule (5b): the playing entry's account decides the heart and its state
+        canHeart = player.shown.track?.let { reactions.heartOffered(it, player.shown.account) } ?: false,
+        liked = player.shown.track?.let { reactions.heartFilled(it, player.shown.account) } ?: false
     )
 
     /**

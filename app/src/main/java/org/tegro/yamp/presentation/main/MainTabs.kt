@@ -41,6 +41,8 @@ data class NowPlaying(
     val isBuffering: Boolean,
     val source: PlaylistSource,
     val likedTrackIds: Set<String>,
+    /** The playing entry's account: what the player's hearts, «Не нравится» and quality act on; null when there is none. */
+    val account: org.tegro.yamp.domain.account.AccountId?,
     /**
      * The heart of [track] is filled: in its own account's favourites (5b), not only the Yandex context's [likedTrackIds] (which
      * stay the hearts of the context's rows). The default is the Yandex reading.
@@ -145,8 +147,8 @@ internal fun HomeTab(
         shimmer = isFetchingWave || now.isBuffering,
         // Like Yandex Music: the knob controls what the page shows; from any other context it starts it
         onPlayPause = { viewModel.homeKnob(wavePage, pagePlays) },
-        onLike = { now.track?.let { viewModel.toggleLike(it) } },
-        onDislike = { now.track?.let { viewModel.dislikeTrack(it) } },
+        onLike = { now.track?.let { viewModel.togglePlayingLike(it, now.account) } },
+        onDislike = { now.track?.let { viewModel.dislikePlaying(it, now.account) } },
         onOpenPlayer = onOpenPlayer,
         onShelfClick = { track ->
             val queuePage = active?.takeIf { !wavePage }
@@ -232,7 +234,7 @@ internal fun SearchTab(
             searchVm.rememberQuery()
             viewModel.playTrack(id, playlist, PlaylistSource.SEARCH, account = account)
         },
-        onToggleLike = { track -> viewModel.toggleLike(track) },
+        onToggleLike = { track -> viewModel.toggleLike(track, null) },
         onLoadMoreHits = { searchVm.loadMoreHits() },
         onLoadMoreTrends = { searchVm.loadMoreTrends() },
         hasActiveTrack = now.hasTrack,

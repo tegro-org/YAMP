@@ -182,6 +182,14 @@ class PlaybackController @Inject internal constructor(
     private val _currentSource = MutableStateFlow(PlaylistSource.NONE)
     val currentSource: StateFlow<PlaylistSource> = _currentSource.asStateFlow()
 
+    private val _playingAccount = MutableStateFlow<AccountId?>(null)
+
+    /**
+     * [playingAccount], live: what the hearts of the player, the notification, the car and the widgets follow. It changes
+     * on its own too — two users on one server queue the same track. Read only; set before [currentTrack].
+     */
+    val playingAccountFlow: StateFlow<AccountId?> = _playingAccount.asStateFlow()
+
     init {
         queueManager.active.onEach { refreshDerivedState() }.launchIn(scope + Dispatchers.Unconfined)
         // The cache is told which tracks it must not give up whenever the cursor or the queue changes (never I/O: a memory swap)
@@ -527,7 +535,10 @@ class PlaybackController @Inject internal constructor(
     /** A copy plays only in sound the device can decode: a lossless one is silent in compatible sound (D-I, "Playable"). */
     private fun soundCompatible(account: AccountId?): Boolean = preloadManager.isCompatibleSound(account)
 
-    /** [playbackAccount] for the Jellyfin play reports (step 26). */
+    /**
+     * The playing entry's account (Phase 11 §5.1): what the player-side surfaces act on, and the Jellyfin play reports
+     * (step 26). Null when there is none. [playingAccountFlow] is its live form.
+     */
     val playingAccount: AccountId? get() = playbackAccount
 
     /**
@@ -545,10 +556,6 @@ class PlaybackController @Inject internal constructor(
     /** [tracks] that may go into the active queue (D84); all of them while there is no queue. */
     private fun fittingActive(tracks: List<Track>): List<Track> =
         active?.queue?.let { queue -> tracks.filter { fits(it, queue.account) } } ?: tracks
-
-    /** The Yandex account Yandex tracks play under: the active queue's when it is a Yandex one, else the context (D84). */
-    private fun yandexAccountInForce(): AccountId? =
-        active?.queue?.account?.let(::AccountId)?.takeIf { isYandex(it) } ?: contextAccount
 
     /** Whether [account] is a Yandex account (or the Yandex context): the service-only helpers apply to it. */
     private fun isYandex(account: AccountId?): Boolean = account?.provider.let { it == null || it == org.tegro.yamp.domain.account.Provider.YANDEX }
@@ -619,6 +626,10 @@ class PlaybackController @Inject internal constructor(
         watchTheNextTrack()
         // A queue of another account became active: the user is now in that account (D56)
         queueManager.active.map { it?.queue?.account }.distinctUntilChanged().onEach { followQueueAccount(it) }.launchIn(scope)
+        // A sign-in, a sign-out or a source removed can change whose the playing entry is, without a change of queue
+        combine(authRepository.activeAccount, authRepository.allAccounts, signedInAccounts.accounts) { _, _, _ -> }
+            .onEach { refreshPlayingAccount() }
+            .launchIn(scope)
         playerRepository.prepareNextTrackEvent.onEach { prepareNextTrackInQueue() }.launchIn(scope)
         plusGate.blocked.drop(1).onEach { stopWhenNoPlus() }.launchIn(scope)
         playerRepository.skipNextEvent.onEach { playNext() }.launchIn(scope)
@@ -1718,11 +1729,17 @@ class PlaybackController @Inject internal constructor(
     }
 
     /**
-     * "Start radio" (D51): [seed]'s radio in a new queue or an existing radio re-seeded, then played — the seed
-     * track first (on, if it already sounds), for an album or artist seed the first fetched track.
+     * "Start radio" (D51), "New radio": [seed]'s radio in a new queue of [account], the picker's choice (D57), then played —
+     * the seed track first (on, if it already sounds), for an album or artist seed the first fetched track.
      */
-    /** [account]: a new radio's account from the picker's selector (D57); null = the active queue's account. */
-    fun startRadio(seed: RadioSeed, target: RadioTarget, keepHistory: Boolean, track: Track? = null, account: String? = null) {
+    fun startNewRadio(seed: RadioSeed, account: AccountId, keepHistory: Boolean, track: Track?) =
+        startRadio(seed, RadioTarget.New, keepHistory, track, account)
+
+    /** [startNewRadio] for the radio [queueId], re-seeded in place: it keeps its account (D61), and Plus is checked on it. */
+    fun reseedRadio(queueId: Long, seed: RadioSeed, keepHistory: Boolean, track: Track?) =
+        startRadio(seed, RadioTarget.Replace(queueId), keepHistory, track, account = null)
+
+    private fun startRadio(seed: RadioSeed, target: RadioTarget, keepHistory: Boolean, track: Track?, account: AccountId?) {
         if (isOffline()) {
             showMessage(context.getString(R.string.msg_offline_no_downloads))
             return
@@ -1731,18 +1748,14 @@ class PlaybackController @Inject internal constructor(
         playOp { startRadioNow(seed, target, keepHistory, track?.takeIf { seed.ref.kind == MediaRef.KIND_TRACK && !it.isRadio }, account) }
     }
 
-    /** [startRadio] with the seed track as a screen showed it. */
-    fun startRadioFrom(seed: RadioSeed, target: RadioTarget, keepHistory: Boolean, track: Track?, account: String? = null) =
-        startRadio(seed, target, keepHistory, track, account)
-
-    private suspend fun startRadioNow(seed: RadioSeed, target: RadioTarget, keepHistory: Boolean, track: Track?, account: String? = null) {
-        val requested = (account ?: accountForNew)?.let(::AccountId)
-        // A Yandex radio belongs to a Yandex account: another provider's account never owns it (D84, D101)
-        val owner = if (seed.ref.providerType == org.tegro.yamp.domain.account.Provider.YANDEX.key && requested != null && !isYandex(requested)) {
-            yandexAccountInForce()
-        } else {
-            requested
+    private suspend fun startRadioNow(seed: RadioSeed, target: RadioTarget, keepHistory: Boolean, track: Track?, account: AccountId?) {
+        val owner = when (target) {
+            is RadioTarget.New -> account
+            // A radio of no account plays under the context, so that is whose Plus it needs
+            is RadioTarget.Replace -> (queueManager.peek(target.queueId) ?: return).queue.account?.let(::AccountId) ?: contextAccount
         }
+        // A radio is Yandex's: it starts on a Yandex account or not at all, never on one put in its place (D84, D101)
+        if (owner?.provider != org.tegro.yamp.domain.account.Provider.YANDEX) return
         if (plusRefuses(owner, seed.title)) return
         val left = active
         val current = currentTrackNow()
@@ -1751,7 +1764,7 @@ class PlaybackController @Inject internal constructor(
         val playsOn = liveStation.value == null && track != null && current?.idString == track.idString && !plusGate.blocks(gateAccount())
         dropRadioSource()
         val name = context.getString(R.string.radio_queue_name, seed.title)
-        val radioQueue = queueManager.startRadio(target, seed.ref.value, name, keepHistory, listOfNotNull(track), account = owner?.value)
+        val radioQueue = queueManager.startRadio(target, seed.ref.value, name, keepHistory, listOfNotNull(track), account = owner.value)
         if (left?.queue?.id != radioQueue.id) {
             queueManager.switchTo(radioQueue.id, progress.value.takeIf { left != null && liveStation.value == null })
         }
@@ -1932,7 +1945,12 @@ class PlaybackController @Inject internal constructor(
         val station = liveStation.value
         _currentSource.value = sourceOf(queue, station)
         _currentPlaylist.value = queue?.tracks.orEmpty()
+        refreshPlayingAccount()
         _currentTrack.value = station ?: queue?.cursorTrack
+    }
+
+    private fun refreshPlayingAccount() {
+        _playingAccount.value = playbackAccount
     }
 
     private fun sourceOf(queue: ActiveQueue?, station: Track?): PlaylistSource {
@@ -2417,11 +2435,11 @@ class PlaybackController @Inject internal constructor(
     }
 
     /**
-     * The sound mode changed. Links and the warmed-up next track came from the old mode. A FLAC track
-     * playing in silence is the reason for the switch, so it goes on from the same second at once;
-     * anything else plays on, and the next tracks follow the new mode.
+     * A sound choice changed, the global one or any account's. Links and the warmed-up next track came from the old mode. A
+     * FLAC track playing in silence is the reason for the switch, so it goes on from the same second at once when the
+     * **playing** account now gets compatible sound; anything else plays on, and the next tracks follow the new mode.
      */
-    fun onSoundModeChanged(compatible: Boolean) {
+    fun onSoundModeChanged() {
         val track = currentTrackNow()?.takeIf { !it.isRadio }
         val id = track?.idString
         val playingFlac = id != null && playingCopyId != id && if (streamingTrackId == id) {
@@ -2431,7 +2449,7 @@ class PlaybackController @Inject internal constructor(
         }
         preloadManager.clearCache()
         dropNext()
-        if (!compatible || track == null || !playingFlac) return
+        if (track == null || !playingFlac || !soundCompatible(accountOf(track))) return
         if (isPlaying.value) {
             resolveAndPlay(track, crossfade = false, startPositionMs = progress.value)
         } else {
@@ -2897,7 +2915,9 @@ class PlaybackController @Inject internal constructor(
     fun qualityDetails(): QualityDetails? {
         val track = currentTrackNow()?.takeIf { !it.isRadio } ?: return null
         val id = track.idString
-        val hasPlus = authRepository.getActiveAccount()?.hasPlus
+        // The account the track plays under; an account of another service has no Plus to speak of
+        val account = accountOf(track)
+        val hasPlus = authRepository.getAllAccounts().firstOrNull { it.accountId() == account }?.hasPlus
         return QualityDetails(
             _streamQuality.value,
             preloadManager.offeredOf(id),

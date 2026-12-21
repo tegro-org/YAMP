@@ -66,6 +66,12 @@ import org.tegro.yamp.data.queue.QueueManager
 import org.tegro.yamp.data.provider.yandex.queue.QueueTrackBridge
 import org.tegro.yamp.data.queue.RoomQueueStore
 import org.tegro.yamp.data.repository.RadioRepository
+import org.tegro.yamp.domain.account.accountId
+import org.tegro.yamp.presentation.main.playingLiked
+import org.tegro.yamp.widget.WidgetActionReceiver
+import org.tegro.yamp.widget.WidgetStateHub
+import org.tegro.yamp.widget.pressWidgetButton
+import androidx.media3.session.SessionResult
 import org.tegro.yamp.di.DispatcherProvider
 import org.tegro.yamp.domain.queue.MediaRef
 import org.tegro.yamp.domain.queue.QueueKind
@@ -499,7 +505,7 @@ class PlaybackControllerTest {
         withoutPlus()
         val (controller, home, _) = jellyfinSetup("controller_jellyfin_radio")
 
-        controller.startRadio(radioSeed("1"), RadioTarget.New, keepHistory = false, track = null, account = home.id.value)
+        controller.startNewRadio(radioSeed("1"), home.id, keepHistory = false, track = null)
         controller.settle()
 
         assertTrue("no radio of a Yandex seed under Jellyfin", controller.queues.value.none { it.queue.kind == QueueKind.RADIO })
@@ -2717,7 +2723,7 @@ class PlaybackControllerTest {
         controller.playing("1", library)
         stations["track:1"] = ArrayDeque(listOf(listOf("r1", "r2", "r3"), listOf("r4", "r5")))
 
-        controller.startRadio(radioSeed("1"), RadioTarget.New, keepHistory = false, track = library[0])
+        controller.startNewRadio(radioSeed("1"), anna, keepHistory = false, track = library[0])
         controller.awaitPlaylist(4)
 
         val radio = controller.queues.value.single { it.queue.kind == QueueKind.RADIO }
@@ -2737,7 +2743,7 @@ class PlaybackControllerTest {
         controller.playing("1", library)
         val libraryQueue = controller.queues.value.single { it.queue.kind == QueueKind.STATIC }.queue.id
         stations["track:1"] = ArrayDeque(List(5) { n -> List(5) { "r$n$it" } })
-        controller.startRadio(radioSeed("1"), RadioTarget.New, keepHistory = false, track = library[0])
+        controller.startNewRadio(radioSeed("1"), anna, keepHistory = false, track = library[0])
         controller.awaitPlaylist(4)
 
         controller.playNext()
@@ -2762,12 +2768,12 @@ class PlaybackControllerTest {
         val library = playlist("1", "2", "3")
         controller.playing("1", library)
         stations["track:1"] = ArrayDeque(listOf(listOf("r1", "r2", "r3")))
-        controller.startRadio(radioSeed("1"), RadioTarget.New, keepHistory = false, track = library[0])
+        controller.startNewRadio(radioSeed("1"), anna, keepHistory = false, track = library[0])
         controller.awaitPlaylist(4)
         val radioId = controller.queues.value.single { it.queue.kind == QueueKind.RADIO }.queue.id
         stations["track:2"] = ArrayDeque(listOf(listOf("s1", "s2", "s3")))
 
-        controller.startRadio(radioSeed("2"), RadioTarget.Replace(radioId), keepHistory = true, track = library[1])
+        controller.reseedRadio(radioId, radioSeed("2"), keepHistory = true, track = library[1])
         controller.settle()
         await { controller.currentPlaylist.first { "s1" in it.ids } }
         controller.settle()
@@ -2826,7 +2832,7 @@ class PlaybackControllerTest {
         controller.playing("1", library)
         stations["track:1"] = ArrayDeque(listOf(listOf("r1", "r2", "r3")))
 
-        controller.startRadio(radioSeed("1"), RadioTarget.New, keepHistory = false, track = library[0], account = "yandex:2002")
+        controller.startNewRadio(radioSeed("1"), org.tegro.yamp.domain.account.AccountId.yandex("2002"), keepHistory = false, track = library[0])
         controller.settle()
 
         assertEquals("yandex:2002", controller.queues.value.single { it.queue.kind == QueueKind.RADIO }.queue.account)
@@ -3376,6 +3382,328 @@ class PlaybackControllerTest {
         until("4 saved") { keeperCache.saved.size >= 2 }
 
         assertEquals(listOf("3", "4"), keeperCache.saved.map { it.split('|')[1] })
+    }
+
+    // endregion
+
+    // region Phase 11 step 2: the player-side surfaces act on the playing entry's account (B3–B6)
+
+    /** An account's favourites in memory: what the heart shows, every write noted in [calls]. */
+    private class AccountFavorites(liked: Set<org.tegro.yamp.domain.queue.TrackRef> = emptySet()) : org.tegro.yamp.domain.provider.Favorites {
+        override val supports = setOf(org.tegro.yamp.domain.provider.FavKind.TRACK)
+        override val likedIds = kotlinx.coroutines.flow.MutableStateFlow(liked)
+        override val likedTracks = kotlinx.coroutines.flow.MutableStateFlow<List<Track>>(emptyList())
+        val calls = java.util.concurrent.CopyOnWriteArrayList<String>()
+        override suspend fun isLoaded() = true
+        override suspend fun refresh(maxAgeMs: Long): org.tegro.yamp.domain.provider.Outcome<Boolean> =
+            org.tegro.yamp.domain.provider.Outcome.Ok(false)
+        override suspend fun set(track: Track, liked: Boolean): org.tegro.yamp.domain.provider.Outcome<Unit> {
+            calls += "${track.ref.id} $liked"
+            likedIds.value = if (liked) likedIds.value + track.ref else likedIds.value - track.ref
+            return org.tegro.yamp.domain.provider.Outcome.Ok(Unit)
+        }
+    }
+
+    /** The reactions as the app builds them, over [controller] and these accounts' [favourites]. */
+    private fun reactionsOver(
+        controller: PlaybackController,
+        favourites: Map<org.tegro.yamp.domain.account.AccountId, AccountFavorites>
+    ) = TrackReactions(
+        org.tegro.yamp.data.provider.yandex.repository.LibraryRepository(FixedYandexClients(api), auth, cacheManager),
+        RadioRepository(context), controller.linkState,
+        object : DislikeQueue {
+            override fun onTrackDisliked(trackId: String) = controller.onTrackDisliked(trackId)
+            override fun undoDislike(undo: DislikeUndo) {
+                controller.undoDislike(undo)
+            }
+        },
+        object : ReactionDownloads {
+            override suspend fun remove(trackId: String, by: org.tegro.yamp.domain.account.AccountId) = Unit
+            override suspend fun download(trackId: String, account: org.tegro.yamp.domain.account.AccountId) = Unit
+        },
+        { favourites[it] },
+        { auth.getActiveAccount()?.accountId() },
+        null,
+        // As AccountContext.accountOf: a server's ref names its first user, never the second
+        { ref -> favourites.keys.firstOrNull { ref.providerType == it.provider?.key } },
+        org.tegro.yamp.data.favourites.likedIdsOfAccounts(
+            kotlinx.coroutines.flow.flowOf(
+                favourites.keys.map { org.tegro.yamp.domain.account.ProviderAccount(checkNotNull(it.provider), it, it.id, null, false) }
+            )
+        ) { favourites[it] }
+    )
+
+    private class TwoUsers(
+        val controller: PlaybackController,
+        val alex: org.tegro.yamp.domain.account.AccountId,
+        val sam: org.tegro.yamp.domain.account.AccountId,
+        val songs: List<Track>
+    )
+
+    /** Two users of one Jellyfin server, alex signed in first. */
+    private fun twoJellyfinUsers(prefs: String): TwoUsers {
+        val first = org.tegro.yamp.data.provider.jellyfin.JellyfinAccount(
+            serverUrl = "http://10.0.2.2:8096", serverId = "srv1", serverName = "Home Media", userId = "u1", userName = "alex", token = "t1"
+        )
+        val second = first.copy(userId = "u2", userName = "sam", token = "t2")
+        val store = org.tegro.yamp.data.provider.jellyfin.JellyfinAccountStore {
+            context.getSharedPreferences(prefs, android.content.Context.MODE_PRIVATE)
+        }.apply { add(first); add(second) }
+        val streams = object : org.tegro.yamp.domain.provider.StreamResolver {
+            override fun cached(track: org.tegro.yamp.domain.queue.TrackRef): org.tegro.yamp.domain.provider.ResolvedStream? = null
+            override suspend fun resolve(
+                track: org.tegro.yamp.domain.queue.TrackRef,
+                prefs: org.tegro.yamp.domain.provider.StreamPrefs
+            ): org.tegro.yamp.domain.provider.Outcome<org.tegro.yamp.domain.provider.ResolvedStream> =
+                org.tegro.yamp.domain.provider.Outcome.Ok(org.tegro.yamp.domain.provider.ResolvedStream("http://10.0.2.2:8096/Audio/${track.id}/universal"))
+            override fun invalidate(track: org.tegro.yamp.domain.queue.TrackRef) = Unit
+        }
+        val controller = controller(jellyfin = store, otherStreams = { who -> streams.takeIf { who == first.id || who == second.id } })
+        val refs = org.tegro.yamp.provider.jellyfin.JellyfinRefs("srv1")
+        val songs = listOf("j1", "j2").map {
+            Track(ref = refs.track(it), title = "Song $it", artists = emptyList(), album = null, durationMs = 180_000L, cover = null, explicit = false)
+        }
+        return TwoUsers(controller, first.id, second.id, songs)
+    }
+
+    /** The reactions go out on the main dispatcher and the sets come back on another thread. */
+    private fun eventually(what: String, done: () -> Boolean) = await {
+        val deadline = System.currentTimeMillis() + 8_000
+        while (!done()) {
+            check(System.currentTimeMillis() < deadline) { "timed out: $what" }
+            kotlinx.coroutines.delay(10)
+            time.scheduler.runCurrent()
+        }
+    }
+
+    /** The custom actions of the notification's, lock screen's and car's buttons, as the service would set them now. */
+    private fun sessionActions(controller: PlaybackController, reactions: TrackReactions): List<String> = await {
+        sessionButtons(context, controller, reactions).first().mapNotNull { it.sessionCommand?.customAction }
+    }
+
+    @Test
+    fun theSessionsAndWidgetsHeartGoToTheQueuesUserOfTwoOnOneServer() {
+        val users = twoJellyfinUsers("controller_b3_press")
+        val controller = users.controller
+        val alex = AccountFavorites()
+        val sam = AccountFavorites()
+        val reactions = reactionsOver(controller, linkedMapOf(users.alex to alex, users.sam to sam))
+        controller.playInAccount(users.sam, users.songs, "j1")
+        controller.settle()
+        assertEquals(users.sam, controller.playingAccount)
+        assertEquals(users.sam, controller.playingAccountFlow.value)
+
+        // The notification, the lock screen and the car
+        assertEquals(SessionResult.RESULT_SUCCESS, pressSessionButton(controller, reactions, SessionButtons.LIKE_ACTION))
+        eventually("sam liked") { sam.calls.size == 1 }
+        eventually("the button is filled") { SessionButtons.LIKED_ACTION in sessionActions(controller, reactions) }
+
+        // A widget
+        pressWidgetButton(controller, reactions, WidgetActionReceiver.ACTION_LIKE, users.songs[0].ref.value)
+        eventually("sam unliked") { sam.calls.size == 2 }
+
+        // The full player, its ⋮ and Home: the account the screen follows
+        reactions.pressHeart(users.songs[0], controller.playingAccountFlow.value)
+        eventually("sam liked again") { sam.calls.size == 3 }
+
+        assertEquals(listOf("j1 true", "j1 false", "j1 true"), sam.calls.toList())
+        assertTrue("never the first user on the server", alex.calls.isEmpty())
+    }
+
+    @Test
+    fun theHeartsFollowTheUserWhenTwoQueuesHoldTheSameTrack() {
+        val users = twoJellyfinUsers("controller_b3_filled")
+        val controller = users.controller
+        val alex = AccountFavorites(setOf(users.songs[0].ref))
+        val sam = AccountFavorites()
+        val reactions = reactionsOver(controller, linkedMapOf(users.alex to alex, users.sam to sam))
+        val hub = WidgetStateHub(
+            context, controller, reactions, auth,
+            org.tegro.yamp.data.account.SignedInAccounts(auth, noJellyfin(), accountOrder, null)
+        )
+        controller.playInAccount(users.alex, users.songs, "j1")
+        controller.settle()
+        eventually("alex's heart is filled") { hub.now.value.isLiked }
+        assertTrue(playingLiked(controller.currentTrack.value, controller.playingAccountFlow.value, reactions.likedByAccount.value))
+
+        controller.playInAccount(users.sam, users.songs, "j1")
+        controller.settle()
+
+        eventually("sam's heart is empty") { !hub.now.value.isLiked && hub.now.value.canLike }
+        assertFalse(playingLiked(controller.currentTrack.value, controller.playingAccountFlow.value, reactions.likedByAccount.value))
+        assertTrue(SessionButtons.LIKE_ACTION in sessionActions(controller, reactions))
+    }
+
+    /** An older mix queue of the driver whose track only the passenger has cached: it plays under the passenger. */
+    private fun mixEntryOfThePassenger(): Pair<PlaybackController, org.tegro.yamp.domain.account.AccountId> {
+        val passenger = org.tegro.yamp.domain.account.AccountId(signInPassenger())
+        val queues = manager()
+        await {
+            val made = queues.create("Mix", account = account)
+            queues.switchTo(made.id, null)
+            queues.replaceActive(listOf(track("6")), PlaybackController.OFFLINE_MIX_ORIGIN, null, "x", account)
+        }
+        cache.put(passenger.value, "6", "mp3-192", snapshot("6"))
+        goOffline()
+        val controller = controller(queueManager = queues)
+        controller.play()
+        controller.settle()
+        return controller to passenger
+    }
+
+    @Test
+    fun aMixEntryOfAnotherAccountIsLikedDislikedAndUndoneUnderThatAccount() {
+        val (controller, passenger) = mixEntryOfThePassenger()
+        val driver = org.tegro.yamp.domain.account.AccountId(account)
+        val drivers = AccountFavorites()
+        val passengers = AccountFavorites()
+        val reactions = reactionsOver(controller, linkedMapOf(driver to drivers, passenger to passengers))
+        val dislikes = java.util.concurrent.CopyOnWriteArrayList<Dislike>()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined).also { managerScopes += it }
+        scope.launch { reactions.dislikes.collect { dislikes += it } }
+        assertEquals("the queue is the driver's", account, controller.activeQueue.value?.queue?.account)
+        assertEquals(passenger, controller.playingAccountFlow.value)
+
+        pressSessionButton(controller, reactions, SessionButtons.LIKE_ACTION)
+        eventually("passenger liked") { passengers.calls.size == 1 }
+        pressWidgetButton(controller, reactions, WidgetActionReceiver.ACTION_LIKE, controller.currentTrack.value?.ref?.value)
+        eventually("passenger unliked") { passengers.calls.size == 2 }
+        assertEquals(listOf("6 true", "6 false"), passengers.calls.toList())
+        assertTrue(drivers.calls.isEmpty())
+
+        requests.clear()
+        pressSessionButton(controller, reactions, SessionButtons.DISLIKE_ACTION)
+        eventually("disliked") { requests.any { it == "POST users/1002/dislikes/tracks/add-multiple" } }
+        controller.settle()
+        reactions.undoDislike(dislikes.single())
+        eventually("undone") { requests.any { it == "POST users/1002/dislikes/tracks/remove" } }
+        assertTrue("nothing went to the driver", requests.none { it.startsWith("POST users/1001/") })
+    }
+
+    @Test
+    fun theWidgetsDislikeGoesToThePlayingEntrysAccountToo() {
+        val (controller, passenger) = mixEntryOfThePassenger()
+        val reactions = reactionsOver(controller, linkedMapOf(passenger to AccountFavorites()))
+        requests.clear()
+
+        pressWidgetButton(controller, reactions, WidgetActionReceiver.ACTION_DISLIKE, controller.currentTrack.value?.ref?.value)
+
+        eventually("disliked") { requests.any { it == "POST users/1002/dislikes/tracks/add-multiple" } }
+        assertTrue(requests.none { it.startsWith("POST users/1001/") })
+    }
+
+    @Test
+    fun qualityDetailsShowThePlusOfTheAccountTheTrackPlaysUnder() {
+        auth.activeAccount.value = auth.activeAccount.value!!.copy(hasPlus = true, plusCheckedAt = 1L)
+        auth.allAccounts.value = listOf(auth.activeAccount.value!!)
+        val (controller, home, jellyfinTracks) = jellyfinSetup("controller_b4")
+
+        controller.playInAccount(home.id, jellyfinTracks, "j1")
+        controller.settle()
+
+        assertNull("a Jellyfin track has no Plus to report, whatever the Yandex account's", controller.qualityDetails()!!.hasPlus)
+    }
+
+    @Test
+    fun qualityDetailsOfAMixEntryAreItsOwnAccounts() {
+        auth.activeAccount.value = auth.activeAccount.value!!.copy(hasPlus = true, plusCheckedAt = 1L)
+        auth.allAccounts.value = listOf(auth.activeAccount.value!!)
+        val (controller, passenger) = mixEntryOfThePassenger()
+        auth.allAccounts.value = auth.allAccounts.value.map {
+            if (it.accountId() == passenger) it.copy(hasPlus = false, plusCheckedAt = 2L) else it
+        }
+
+        assertEquals(false, controller.qualityDetails()!!.hasPlus)
+    }
+
+    /** A Yandex radio of the second account, then the driver's own queue active: what is re-seeded is not what plays. */
+    private fun radioOfTheSecondAccount(driverPlus: Boolean, secondPlus: Boolean): Pair<PlaybackController, Long> {
+        val driver = auth.activeAccount.value!!.copy(hasPlus = driverPlus, plusCheckedAt = 1L)
+        auth.activeAccount.value = driver
+        auth.allAccounts.value = listOf(driver, second.copy(hasPlus = secondPlus, plusCheckedAt = 1L))
+        val manager = manager()
+        val controller = controller(queueManager = manager)
+        val radio = await {
+            val own = manager.create("Mine", account = anna.value)
+            manager.switchTo(own.id, null)
+            manager.startRadio(RadioTarget.New, "yandex:track:1", "Radio: Track 1", false, emptyList(), account = "yandex:2002")
+        }
+        controller.settle()
+        stations["track:2"] = ArrayDeque(listOf(listOf("s1", "s2", "s3")))
+        return controller to radio.id
+    }
+
+    /** The radio picker's row, through its ViewModel. */
+    private fun reseedFromThePicker(controller: PlaybackController, radioId: Long) {
+        val picker = org.tegro.yamp.presentation.queues.QueueSwitcherViewModel(
+            controller, auth, settings,
+            org.tegro.yamp.data.account.SignedInAccounts(auth, noJellyfin(), accountOrder, null),
+            plusGate,
+            OfflineMixAccounts({ emptyList() }, cache, downloaded, { false }, { false }, { false }, { emptySet() })
+        )
+        picker.open(org.tegro.yamp.presentation.queues.QueueSwitcherRequest.StartRadio(radioSeed("2")))
+        picker.reseedRadio(radioId, keepHistory = false)
+        controller.settle()
+    }
+
+    @Test
+    fun reSeedingARadioIsRefusedWhenItsOwnAccountHasNoPlus() {
+        val (controller, radioId) = radioOfTheSecondAccount(driverPlus = true, secondPlus = false)
+
+        reseedFromThePicker(controller, radioId)
+
+        val radio = controller.queues.value.single { it.queue.id == radioId }
+        assertEquals("the radio is as it was", "yandex:track:1", radio.queue.seed)
+        assertFalse(radio.isActive)
+        assertTrue(engine.played.isEmpty())
+    }
+
+    @Test
+    fun reSeedingARadioAsksItsOwnAccountForPlusNotTheOneThatPlays() {
+        val (controller, radioId) = radioOfTheSecondAccount(driverPlus = false, secondPlus = true)
+
+        reseedFromThePicker(controller, radioId)
+        await { controller.currentPlaylist.first { "s1" in it.ids } }
+        controller.settle()
+
+        val radio = controller.queues.value.single { it.queue.id == radioId }
+        assertEquals("yandex:track:2", radio.queue.seed)
+        assertEquals("yandex:2002", radio.queue.account)
+        assertTrue(radio.isActive)
+    }
+
+    /** A Jellyfin track streaming in FLAC while a Yandex account is the one in context. */
+    private fun playingLosslessJellyfin(prefs: String): Pair<PlaybackController, org.tegro.yamp.domain.account.AccountId> {
+        val (controller, home, jellyfinTracks) = jellyfinSetup(prefs)
+        resolver.qualities["j1"] = org.tegro.yamp.data.network.TrackPreloadManager.StreamQuality("flac", 900)
+        controller.playInAccount(home.id, jellyfinTracks, "j1")
+        controller.settle()
+        engine.sounds()
+        return controller to home.id
+    }
+
+    @Test
+    fun aQualityChoiceThatMakesThePlayingAccountCompatibleRestartsItsFlac() {
+        val (controller, home) = playingLosslessJellyfin("controller_b6_playing")
+        val before = engine.played.size
+        resolver.compatibleAccounts += home
+
+        controller.onSoundModeChanged()
+        controller.settle()
+
+        assertEquals(before + 1, engine.played.size)
+    }
+
+    @Test
+    fun aQualityChoiceOfAnotherAccountLeavesThePlayingTrackAlone() {
+        val (controller, _) = playingLosslessJellyfin("controller_b6_other")
+        val before = engine.played.size
+        resolver.compatibleAccounts += org.tegro.yamp.domain.account.AccountId(account)
+
+        controller.onSoundModeChanged()
+        controller.settle()
+
+        assertEquals(before, engine.played.size)
     }
 
     // endregion

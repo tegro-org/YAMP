@@ -390,14 +390,14 @@ class LikedDownloadsTest {
                 override fun undoDislike(undo: DislikeUndo) = Unit
             },
             object : ReactionDownloads {
-                override suspend fun remove(trackId: String, by: AccountId?) = liked.removeUnlessLiked(trackId, by)
-                override suspend fun download(trackId: String, account: AccountId?) = Unit
+                override suspend fun remove(trackId: String, by: AccountId) = liked.removeUnlessLiked(trackId, by)
+                override suspend fun download(trackId: String, account: AccountId) = Unit
             },
             { f.registry.provider(it)?.favorites },
             { f.idA }
         )
 
-        reactions.toggleLike(f.track("3"))
+        reactions.toggleLike(f.track("3"), f.idA)
         f.await("unliked in A") { f.writes().size == 1 }
         Thread.sleep(100)
         assertEquals("B likes it", listOf("1", "2", "3"), saved())

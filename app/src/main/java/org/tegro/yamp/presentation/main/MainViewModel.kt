@@ -239,23 +239,30 @@ class MainViewModel @Inject constructor(
     }
 
     /**
-     * The heart: a track's like, or a station's favourite (shared with the player in the notification). It writes to the
-     * track's own account (5b); a provider without favourites for tracks has nothing to write and ignores it.
+     * The heart of a page, a row or a track menu, in that surface's [account]; a provider without favourites for tracks has
+     * nothing to write and ignores it. A surface that has none of its own yet passes null and acts as before
+     * ([org.tegro.yamp.data.player.TrackReactions.accountOfUnnamedSurface]). What plays has [togglePlayingLike].
      */
-    fun toggleLike(track: Track, account: org.tegro.yamp.domain.account.AccountId? = null) {
-        reactions.toggleLike(track, account)
+    fun toggleLike(track: Track, account: org.tegro.yamp.domain.account.AccountId?) {
+        reactions.pressHeart(track, account ?: reactions.accountOfUnnamedSurface(track))
     }
+
+    /** The playing entry's account, live: what the player, its ⋮ and Home act on and show the heart of. */
+    val playingAccount: StateFlow<org.tegro.yamp.domain.account.AccountId?> = playbackController.playingAccountFlow
+
+    /** The heart of what plays (the full player, its ⋮, Home): [account] is the one the screen shows it filled for. */
+    fun togglePlayingLike(track: Track, account: org.tegro.yamp.domain.account.AccountId?) = reactions.pressHeart(track, account)
 
     /** Every track dislike from any place: the screen offers Undo for it. */
     val dislikes: kotlinx.coroutines.flow.SharedFlow<org.tegro.yamp.data.player.Dislike> get() = reactions.dislikes
 
     fun undoDislike(dislike: org.tegro.yamp.data.player.Dislike) = reactions.undoDislike(dislike)
 
-    /** "Не нравится": a track leaves the wave and the next one plays; a station leaves the favourites. */
-    fun dislikeTrack(track: Track) {
-        if (track.ref.service != org.tegro.yamp.domain.account.Provider.YANDEX && !track.isRadio) return
-        reactions.dislike(track)
-    }
+    /**
+     * "Не нравится" on what plays, under [account]: a track leaves the wave and the next one plays; a station leaves the
+     * favourites.
+     */
+    fun dislikePlaying(track: Track, account: org.tegro.yamp.domain.account.AccountId?) = reactions.pressDislike(track, account)
 
     /** What plays now and what the server offered, for the quality details in the player. */
     fun qualityDetails() = playbackController.qualityDetails()
@@ -517,3 +524,7 @@ internal fun likedIdsIn(
     context: Set<String>
 ): Set<String> =
     if (account != null) byAccount[account.value].orEmpty() else context
+
+/** Whether the playing [track]'s heart is filled: in the likes of the account a press writes to, [account]. Pure; unit-tested. */
+internal fun playingLiked(track: Track?, account: org.tegro.yamp.domain.account.AccountId?, byAccount: Map<String, Set<String>>): Boolean =
+    track != null && account != null && track.ref.id in byAccount[account.value].orEmpty()

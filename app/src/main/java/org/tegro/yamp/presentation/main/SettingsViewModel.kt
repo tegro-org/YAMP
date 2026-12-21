@@ -46,14 +46,15 @@ class SettingsViewModel @Inject constructor(
     private val streamCache: org.tegro.yamp.data.player.StreamCache,
     @param:dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
     qualityStore: org.tegro.yamp.data.player.AccountQualityStore,
-    private val accountContext: org.tegro.yamp.data.account.AccountContext,
     private val audioRouter: org.tegro.yamp.data.player.AudioRouterWatch,
     signedInAccounts: org.tegro.yamp.data.account.SignedInAccounts
 ) : ViewModel() {
 
     /** The quality the playing account gets on the network in use: its own choice, else the global one (summary line). */
     private val effectiveCompatible: Flow<Boolean> =
-        combine(soundMode.compatible, qualityStore.choices, qualityStore.metered) { _, _, _ -> soundMode.compatibleFor(accountContext.current()) }
+        combine(soundMode.compatible, qualityStore.choices, qualityStore.metered, playbackController.playingAccountFlow) { _, _, _, account ->
+            soundMode.compatibleFor(account)
+        }
 
     private data class Sound(
         val compatible: Boolean, val crossfade: Int, val normalize: Boolean, val startMusic: StartMusic,
@@ -184,7 +185,7 @@ class SettingsViewModel @Inject constructor(
     fun setCompatibleSound(enabled: Boolean) {
         viewModelScope.launch {
             soundMode.choose(enabled)
-            playbackController.onSoundModeChanged(enabled)
+            playbackController.onSoundModeChanged()
         }
     }
 

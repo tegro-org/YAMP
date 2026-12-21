@@ -40,8 +40,8 @@ import org.tegro.yamp.domain.queue.MediaRef
 import org.tegro.yamp.domain.queue.TrackRef
 
 /**
- * docs/one-page-per-section.md rows 10–14 at [TrackReactions]: a heart names its account, the context's path is as
- * before (files included), the offline queue of every account goes out when the link is good, and the Undo of a
+ * docs/one-page-per-section.md rows 10–14 at [TrackReactions]: a heart names its account, the context account's path is
+ * as before (files included), the offline queue of every account goes out when the link is good, and the Undo of a
  * dislike goes to the account it was made in.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -72,11 +72,11 @@ class TrackReactionsAccountTest {
                 }
             },
             object : ReactionDownloads {
-                override suspend fun remove(trackId: String, by: AccountId?) {
-                    files += "remove $trackId by ${by?.value}"
+                override suspend fun remove(trackId: String, by: AccountId) {
+                    files += "remove $trackId by ${by.value}"
                 }
-                override suspend fun download(trackId: String, account: AccountId?) {
-                    files += "download $trackId for ${account?.value}"
+                override suspend fun download(trackId: String, account: AccountId) {
+                    files += "download $trackId for ${account.value}"
                 }
             },
             { f.registry.provider(it)?.favorites },
@@ -126,8 +126,8 @@ class TrackReactionsAccountTest {
     }
 
     @Test
-    fun theContextsHeartWorksAsBeforeWithOrWithoutItsAccountNamed() {
-        reactions.toggleLike(f.track("9"))
+    fun theContextAccountsHeartWorksThroughThePublishedSet() {
+        reactions.toggleLike(f.track("9"), f.idA)
         f.await("like") { files.contains("download 9 for ${f.idA.value}") }
         assertEquals(setOf("9", "1"), f.library.likedIds.value)
 
@@ -151,7 +151,7 @@ class TrackReactionsAccountTest {
 
         reactions.toggleLike(f.track("9"), f.idB)
         f.await("refusal of B") { said.size == 1 }
-        reactions.toggleLike(f.track("9"))
+        reactions.toggleLike(f.track("9"), f.idA)
         f.await("refusal of A") { said.size == 2 }
 
         assertEquals(List(2) { ProviderError.Unavailable("refused by the service") }, said.toList())
@@ -194,7 +194,7 @@ class TrackReactionsAccountTest {
     fun aGoodLinkSendsEveryAccountsQueue() {
         f.offline = true
         reactions.toggleLike(f.track("9"), f.idB)
-        reactions.toggleLike(f.track("8"))
+        reactions.toggleLike(f.track("8"), f.idA)
         f.await("queued") {
             runBlocking { f.cache.loadPendingReactions(f.idA.value).size == 1 && f.cache.loadPendingReactions(f.idB.value).size == 1 }
         }
@@ -258,7 +258,7 @@ class TrackReactionsAccountTest {
         val scope = kotlinx.coroutines.CoroutineScope(Dispatchers.Unconfined)
         scope.launch { reactions.dislikes.collect { dislikes += it } }
 
-        reactions.dislike(f.track("1"))
+        reactions.dislike(f.track("1"), f.idA)
         f.await("disliked") { f.writes().any { "/dislikes/tracks/add-multiple" in it } }
 
         // The user switches to a queue of B: B is the context now
@@ -313,11 +313,11 @@ class TrackReactionsAccountTest {
             override fun undoDislike(undo: DislikeUndo) = Unit
         },
         object : ReactionDownloads {
-            override suspend fun remove(trackId: String, by: AccountId?) {
-                files += "remove $trackId by ${by?.value}"
+            override suspend fun remove(trackId: String, by: AccountId) {
+                files += "remove $trackId by ${by.value}"
             }
-            override suspend fun download(trackId: String, account: AccountId?) {
-                files += "download $trackId for ${account?.value}"
+            override suspend fun download(trackId: String, account: AccountId) {
+                files += "download $trackId for ${account.value}"
             }
         },
         { if (it == jellyfinAccount) favourites else f.registry.provider(it)?.favorites },
@@ -327,13 +327,13 @@ class TrackReactionsAccountTest {
     )
 
     @Test
-    fun aJellyfinTrackWithoutAnAccountIsLikedInTheAccountItsRefNames() {
+    fun aJellyfinTrackIsLikedInTheAccountNamed() {
         val favourites = FakeFavorites(setOf(FavKind.TRACK))
         val jf = reactionsWith(favourites)
 
-        jf.toggleLike(jellyfinTrack("7"))
+        jf.toggleLike(jellyfinTrack("7"), jellyfinAccount)
         assertEquals(listOf("7 true"), favourites.calls.toList())
-        jf.toggleLike(jellyfinTrack("7"))
+        jf.toggleLike(jellyfinTrack("7"), jellyfinAccount)
         assertEquals("the state is the provider's own set: the second tap unlikes", listOf("7 true", "7 false"), favourites.calls.toList())
         assertTrue("nothing went to Yandex", f.writes().isEmpty())
         assertEquals(setOf("1"), f.library.likedIds.value)
@@ -352,8 +352,7 @@ class TrackReactionsAccountTest {
     @Test
     fun aProviderWithoutFavouritesForTracksTakesNoHeart() {
         val onlyAlbums = FakeFavorites(setOf(FavKind.ALBUM))
-        reactionsWith(onlyAlbums).toggleLike(jellyfinTrack("7"))
-        reactionsWith(null).toggleLike(jellyfinTrack("7"))
+        reactionsWith(onlyAlbums).toggleLike(jellyfinTrack("7"), jellyfinAccount)
         reactionsWith(null).toggleLike(jellyfinTrack("7"), jellyfinAccount)
         assertTrue(onlyAlbums.calls.isEmpty())
         assertTrue("and never a Yandex account's", f.writes().isEmpty())
@@ -363,7 +362,12 @@ class TrackReactionsAccountTest {
     @Test
     fun aTrackOfAnAccountThatIsNotSignedInIsNotLikedInTheContext() {
         val favourites = FakeFavorites(setOf(FavKind.TRACK))
-        reactionsWith(favourites, named = false).toggleLike(jellyfinTrack("7"))
+        val unnamed = reactionsWith(favourites, named = false)
+        assertEquals("a surface without an account finds none for it", null, unnamed.accountOfUnnamedSurface(jellyfinTrack("7")))
+        unnamed.pressHeart(jellyfinTrack("7"), unnamed.accountOfUnnamedSurface(jellyfinTrack("7")))
+        // and a Yandex account never takes another service's track
+        unnamed.toggleLike(jellyfinTrack("7"), f.idA)
+        unnamed.toggleLike(jellyfinTrack("7"), f.idB)
         assertTrue(favourites.calls.isEmpty())
         assertTrue(f.writes().isEmpty())
         assertEquals(setOf("1"), f.library.likedIds.value)
@@ -386,11 +390,11 @@ class TrackReactionsAccountTest {
             override fun undoDislike(undo: DislikeUndo) = Unit
         },
         object : ReactionDownloads {
-            override suspend fun remove(trackId: String, by: AccountId?) {
-                files += "remove $trackId by ${by?.value}"
+            override suspend fun remove(trackId: String, by: AccountId) {
+                files += "remove $trackId by ${by.value}"
             }
-            override suspend fun download(trackId: String, account: AccountId?) {
-                files += "download $trackId for ${account?.value}"
+            override suspend fun download(trackId: String, account: AccountId) {
+                files += "download $trackId for ${account.value}"
             }
         },
         { if (it == deviceAccount) favourites else f.registry.provider(it)?.favorites },
@@ -404,7 +408,7 @@ class TrackReactionsAccountTest {
         val favourites = FakeFavorites(setOf(FavKind.TRACK))
         val device = deviceReactions(favourites)
 
-        device.toggleLike(deviceTrack("primary/Music/a.mp3"))
+        device.toggleLike(deviceTrack("primary/Music/a.mp3"), deviceAccount)
         assertEquals(listOf("primary/Music/a.mp3 true"), favourites.calls.toList())
         device.toggleLike(deviceTrack("primary/Music/a.mp3"), deviceAccount)
         assertEquals("the state is the device's own set: the second tap clears", listOf("primary/Music/a.mp3 true", "primary/Music/a.mp3 false"), favourites.calls.toList())
@@ -493,7 +497,7 @@ class TrackReactionsAccountTest {
         val scope = kotlinx.coroutines.CoroutineScope(Dispatchers.Unconfined)
         scope.launch { reactions.refusals.collect { said += it } }
 
-        reactions.toggleLike(jellyfinTrack("7"))
+        reactions.toggleLike(jellyfinTrack("7"), jellyfinAccount)
 
         f.await("refusal") { said.isNotEmpty() }
         assertEquals("the sync's channel says it; the tap does not say it a second time", listOf<ProviderError>(ProviderError.Forbidden), said.toList())
@@ -507,10 +511,10 @@ class TrackReactionsAccountTest {
         val up = java.util.concurrent.atomic.AtomicBoolean(true)
         val reactions = reactionsOver(SyncedFavorites(trackSync({ if (up.get()) null else ProviderError.Network }, written)))
 
-        reactions.toggleLike(jellyfinTrack("7"))
+        reactions.toggleLike(jellyfinTrack("7"), jellyfinAccount)
         f.await("liked") { files.size == 1 }
         up.set(false)
-        reactions.toggleLike(jellyfinTrack("7"))
+        reactions.toggleLike(jellyfinTrack("7"), jellyfinAccount)
         f.await("unliked") { files.size == 2 }
 
         assertEquals(listOf("TRACK 7 true", "TRACK 7 false"), written.toList())
@@ -717,11 +721,11 @@ class TrackReactionsAccountTest {
             override fun undoDislike(undo: DislikeUndo) = Unit
         },
         object : ReactionDownloads {
-            override suspend fun remove(trackId: String, by: AccountId?) {
-                files += "remove $trackId by ${by?.value}"
+            override suspend fun remove(trackId: String, by: AccountId) {
+                files += "remove $trackId by ${by.value}"
             }
-            override suspend fun download(trackId: String, account: AccountId?) {
-                files += "download $trackId for ${account?.value}"
+            override suspend fun download(trackId: String, account: AccountId) {
+                files += "download $trackId for ${account.value}"
             }
         },
         { if (it == jellyfinAccount) favourites else f.registry.provider(it)?.favorites },

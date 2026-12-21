@@ -510,13 +510,7 @@ class MusicService : MediaLibraryService() {
                 customCommand: SessionCommand,
                 args: android.os.Bundle
             ): ListenableFuture<SessionResult> {
-                val track = playbackController.currentTrack.value
-                    ?: return Futures.immediateFuture(SessionResult(SessionError.ERROR_INVALID_STATE))
-                // The playing track decides what a press does (5b): the heart goes to its own account, "Не нравится" to a Yandex track only
-                if (!reactions.onSessionAction(track, customCommand.customAction)) {
-                    return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
-                }
-                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                return Futures.immediateFuture(SessionResult(pressSessionButton(playbackController, reactions, customCommand.customAction)))
             }
 
             // Headset/Bluetooth Play or the system media card when the app process is not running
@@ -558,15 +552,7 @@ class MusicService : MediaLibraryService() {
     /** The heart and "Не нравится" follow the playing track and its like (from here or from the app), for the track's own account. */
     private fun showReactionButtons(session: MediaSession) {
         serviceScope.launch {
-            // The heart is the playing track's own account's (5b): the other providers' favourites are part of what it follows, and a
-            // track from another provider brings its own buttons at once (nothing is kept from the previous track)
-            combine(playbackController.currentTrack, reactions.likedTrackIds, reactions.favoriteStationIds, reactions.likedByOthers) { track, _, _, _ ->
-                SessionButtons.buttonsFor(
-                    this@MusicService, track, track != null && reactions.isLiked(track), track != null && reactions.canHeart(track)
-                )
-            }
-                .distinctUntilChanged()
-                .collect { session.setMediaButtonPreferences(it) }
+            sessionButtons(this@MusicService, playbackController, reactions).collect { session.setMediaButtonPreferences(it) }
         }
     }
 
@@ -931,3 +917,27 @@ internal open class SeekAwarePlayer(
         listeners.keys.forEach { it.onAvailableCommandsChanged(commands) }
     }
 }
+
+/**
+ * A press of the notification's, the lock screen's or the car's heart or «Не нравится»: it acts on the playing entry, in its
+ * account. The playing track decides what a press does (5b). Returns the session's result code.
+ */
+internal fun pressSessionButton(controller: PlaybackController, reactions: TrackReactions, action: String): Int {
+    val track = controller.currentTrack.value ?: return SessionError.ERROR_INVALID_STATE
+    return if (reactions.onSessionAction(track, controller.playingAccount, action)) SessionResult.RESULT_SUCCESS
+    else SessionError.ERROR_NOT_SUPPORTED
+}
+
+/**
+ * The buttons of the notification, the lock screen and the car: the heart is the playing entry's account's (its state and
+ * whether it is there at all), and a track from another account brings its own at once.
+ */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+internal fun sessionButtons(context: android.content.Context, controller: PlaybackController, reactions: TrackReactions) =
+    combine(
+        controller.currentTrack, controller.playingAccountFlow, reactions.likedTrackIds, reactions.favoriteStationIds, reactions.likedByAccount
+    ) { track, account, _, _, _ ->
+        SessionButtons.buttonsFor(
+            context, track, track != null && reactions.heartFilled(track, account), track != null && reactions.heartOffered(track, account)
+        )
+    }.distinctUntilChanged()

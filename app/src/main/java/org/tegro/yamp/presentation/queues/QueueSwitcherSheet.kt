@@ -136,7 +136,7 @@ internal fun QueueSwitcherSheet(
     // The removed accounts' queues: collapsed at the bottom of the phone switcher only, never in the car (D62)
     val removed = if (adding == null && radio == null && !car) state.queues.filter(state::isRemoved) else emptyList()
     var removedOpen by remember { mutableStateOf(false) }
-    val chooseAccount = radio != null && state.multiAccount
+    val chooseAccount = radio != null && state.multiAccount && state.radioAccounts.isNotEmpty()
     val newLabel = stringResource(if (radio != null) R.string.radio_new else R.string.queue_new)
     val entries = queueEntries(rows, offline, state)
     // The current queue's place in the drawn list ("keep" included): the sheet opens at it when it is off screen
@@ -223,8 +223,8 @@ internal fun QueueSwitcherSheet(
                 modifier = Modifier.padding(start = d.dp(20f, 34f), end = d.dp(20f, 34f), top = d.dp(10f, 12f), bottom = d.dp(8f, 10f))
             )
             AccountChips(
-                state.accounts,
-                selected = newAccount ?: state.contextAccount,
+                state.radioAccounts,
+                selected = newAccount ?: radio?.let { defaultNewAccount(state, it) },
                 onSelect = onNewAccount,
                 big = d.big,
                 modifier = Modifier.padding(start = d.dp(20f, 34f), end = d.dp(20f, 34f), bottom = if (d.big) 26.dp else 0.dp)

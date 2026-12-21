@@ -186,9 +186,10 @@ fun MainScreen(
         )
     }
 
-    // The heart of the playing track is its own account's: the context's likes for a Yandex track, the account's favourites for another provider's
-    val trackLiked = currentTrack?.let { it.id in likedIn(viewModel.trackHearts.otherAccountOf(it)) } == true
-    val now = NowPlaying(currentTrack, isPlaying, isBuffering, currentSource, likedTrackIds, trackLiked)
+    // The heart of the playing track is the playing entry's account's: what a press writes to
+    val playingAccount by viewModel.playingAccount.collectAsStateWithLifecycle()
+    val trackLiked = playingLiked(currentTrack, playingAccount, likedByAccount)
+    val now = NowPlaying(currentTrack, isPlaying, isBuffering, currentSource, likedTrackIds, playingAccount, trackLiked)
 
     // The tab chosen in this session; before any choice, the one the settings open on
     var chosenTab by rememberSaveable { mutableStateOf<MainTab?>(null) }
@@ -709,6 +710,20 @@ fun MainScreen(
     }
 }
 
+/**
+ * The quality sheet the player's ⋮ opens: the playing entry's account (key, name, is Jellyfin). Null where there is no stream
+ * quality to choose — no account, a station, a local file — and the quality details show instead. Pure; unit-tested.
+ */
+internal fun playerQualitySheet(
+    account: org.tegro.yamp.domain.account.AccountId?,
+    radio: Boolean,
+    tags: List<org.tegro.yamp.presentation.account.AccountTag>
+): Triple<String, String, Boolean>? {
+    if (account == null || radio || account.provider == org.tegro.yamp.domain.account.Provider.LOCAL) return null
+    val name = tags.firstOrNull { it.key == account.value }?.name ?: account.id
+    return Triple(account.value, name, account.provider == org.tegro.yamp.domain.account.Provider.JELLYFIN)
+}
+
 /** A catalog page slides a fifth of the way in from the right and fades in; Back mirrors it. */
 private fun catalogTransition(forward: Boolean, lite: Boolean): androidx.compose.animation.ContentTransform =
     if (lite) {
@@ -789,7 +804,7 @@ private fun PlayerHost(
         sourceLabel = playerSourceLabelRes(now.source, track.isRadio)?.let { stringResource(it) }.orEmpty(),
         queueAccount = viewModel.markOf(accountTags, activeQueue?.queue?.account),
         onPlayPauseClick = { viewModel.togglePlayPause() },
-        onToggleLike = { viewModel.toggleLike(track) },
+        onToggleLike = { viewModel.togglePlayingLike(track, now.account) },
         onNextClick = { viewModel.playNext() },
         onPrevClick = { viewModel.playPrev() },
         onSeekTo = { viewModel.seekTo(it) },
@@ -802,8 +817,12 @@ private fun PlayerHost(
             onCollapse()
             viewModel.stopAndClearPlayer()
         },
-        onDislikeClick = { viewModel.dislikeTrack(track) },
-        onTrackWave = { viewModel.waveOrRadio(track) { queueSwitcher?.open(org.tegro.yamp.presentation.queues.QueueSwitcherRequest.StartRadio.of(track)) } },
+        onDislikeClick = { viewModel.dislikePlaying(track, now.account) },
+        onTrackWave = {
+            viewModel.waveOrRadio(track) {
+                queueSwitcher?.open(org.tegro.yamp.presentation.queues.QueueSwitcherRequest.StartRadio.of(track, account = now.account?.value))
+            }
+        },
         waveActive = waveActive,
         onLoadMoreQueue = { viewModel.loadMoreQueue() },
         isFetchingMoreQueue = isFetchingMoreQueue,
@@ -815,16 +834,8 @@ private fun PlayerHost(
         canAddToPlaylist = canAddToPlaylist,
         onQualityClick = onQualityClick,
         onAccountQuality = {
-            val key = activeQueue?.queue?.account
-            // A local file has no stream quality to choose: the general quality screen
-            if (key == null || track.isRadio || org.tegro.yamp.domain.account.AccountId(key).provider == org.tegro.yamp.domain.account.Provider.LOCAL) onQualityClick()
-            else onAccountQuality(
-                Triple(
-                    key,
-                    accountTags.firstOrNull { it.key == key }?.name ?: org.tegro.yamp.domain.account.AccountId(key).id,
-                    org.tegro.yamp.domain.account.AccountId(key).provider == org.tegro.yamp.domain.account.Provider.JELLYFIN
-                )
-            )
+            val sheet = playerQualitySheet(now.account, track.isRadio, accountTags)
+            if (sheet == null) onQualityClick() else onAccountQuality(sheet)
         },
         coverModifier = coverModifier,
         queueEntryIds = entries?.entries?.map { it.entryId }.orEmpty(),

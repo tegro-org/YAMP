@@ -21,7 +21,6 @@ import org.tegro.yamp.presentation.account.providerAccountTags
 import org.tegro.yamp.presentation.account.removedAccountTag
 import org.tegro.yamp.domain.queue.QueueKind
 import org.tegro.yamp.domain.queue.QueueSummary
-import org.tegro.yamp.domain.queue.RadioTarget
 import javax.inject.Inject
 
 /** One row of the switcher: what the canvas `QueueRow` shows. Strings are composed in the UI (D2). */
@@ -80,6 +79,10 @@ data class QueueSwitcherUiState(
     fun isBlocked(row: QueueRowState): Boolean = row.account != null && row.account in plusBlocked
 
     val multiAccount: Boolean get() = accounts.size > 1
+
+    /** The accounts that can start a radio — Yandex's: the radio picker offers no other (D51, D84). */
+    val radioAccounts: List<AccountTag>
+        get() = accounts.filter { org.tegro.yamp.domain.account.AccountId(it.key).provider == org.tegro.yamp.domain.account.Provider.YANDEX }
 
     /** The active queue's account: the default of every selector (D57). */
     val contextAccount: String? get() = queues.firstOrNull { it.isActive }?.account?.takeIf { key -> accounts.any { it.key == key } }
@@ -188,14 +191,16 @@ class QueueSwitcherViewModel @Inject constructor(
         playbackController.addToQueue(queueId, tracks)
     }
 
-    /**
-     * The radio picker's row ([queueId], re-seeded — it keeps its account, D61) or "New radio" (null) on [account]
-     * (the sheet's selector; null = the active queue's account), with the sheet's Keep switch.
-     */
-    fun startRadioIn(queueId: Long?, keepHistory: Boolean, account: String? = null) {
+    /** The radio picker's row: [queueId] is re-seeded, keeping its account (D61), with the sheet's Keep switch. */
+    fun reseedRadio(queueId: Long, keepHistory: Boolean) {
         val request = mode.value as? QueueSwitcherRequest.StartRadio ?: return
-        val target = if (queueId == null) RadioTarget.New else RadioTarget.Replace(queueId)
-        playbackController.startRadioFrom(request.seed, target, keepHistory, request.track, account.takeIf { queueId == null })
+        playbackController.reseedRadio(queueId, request.seed, keepHistory, request.track)
+    }
+
+    /** The radio picker's "New radio" on [account] (`AccountId.value`, the sheet's selector), with the Keep switch. */
+    fun newRadio(account: String, keepHistory: Boolean) {
+        val request = mode.value as? QueueSwitcherRequest.StartRadio ?: return
+        playbackController.startNewRadio(request.seed, org.tegro.yamp.domain.account.AccountId(account), keepHistory, request.track)
     }
 
     fun setKeepHistory(queueId: Long, on: Boolean) = playbackController.setKeepHistory(queueId, on)

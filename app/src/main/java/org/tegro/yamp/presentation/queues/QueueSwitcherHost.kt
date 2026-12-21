@@ -64,18 +64,18 @@ fun interface QueueSwitcherLauncher {
 val LocalQueueSwitcher = staticCompositionLocalOf<QueueSwitcherLauncher?> { null }
 
 /**
- * The account a new queue or radio starts on: the request's own (a library page's, 5a-5) while it is signed in and fits
- * — a Yandex one for a radio, one whose queues can hold the tracks for "Add to queue…" (D84) —, else the active
- * queue's, else for "Add to queue…" the first that fits. Pure; unit-tested.
+ * The account a new queue or radio starts on: the request's own (a library page's, 5a-5; the player's) while it is signed
+ * in and fits — one whose queues can hold the tracks for "Add to queue…" (D84) —, else the active queue's, else the first
+ * that fits. A radio chooses among the accounts that can start one only ([QueueSwitcherUiState.radioAccounts]), so it is
+ * null without any. Pure; unit-tested.
  */
 internal fun defaultNewAccount(state: QueueSwitcherUiState, request: QueueSwitcherRequest): String? {
-    val adding = request as? QueueSwitcherRequest.AddTo
-    val radio = request as? QueueSwitcherRequest.StartRadio
-    val own = adding?.account ?: radio?.account
-    val usable = own?.takeIf { key ->
-        state.tagOf(key) != null && (adding == null || adding.fits(key)) &&
-            (radio == null || org.tegro.yamp.domain.account.AccountId(key).provider == org.tegro.yamp.domain.account.Provider.YANDEX)
+    if (request is QueueSwitcherRequest.StartRadio) {
+        val offered = state.radioAccounts.map { it.key }
+        return request.account?.takeIf { it in offered } ?: state.contextAccount?.takeIf { it in offered } ?: offered.firstOrNull()
     }
+    val adding = request as? QueueSwitcherRequest.AddTo
+    val usable = adding?.account?.takeIf { key -> state.tagOf(key) != null && adding.fits(key) }
     return usable ?: state.contextAccount?.takeIf { adding == null || adding.fits(it) }
         ?: state.addAccounts.firstOrNull()?.key ?: state.contextAccount
 }
@@ -135,7 +135,7 @@ fun QueueSwitcherHost(viewModel: QueueSwitcherViewModel, snackbar: SnackbarHostS
         },
         onSelect = { row ->
             if (radio != null) {
-                viewModel.startRadioIn(row.id, keep)
+                viewModel.reseedRadio(row.id, keep)
             } else if (adding != null) {
                 viewModel.addTo(row.id)
                 addedTo(row.name)
@@ -149,7 +149,7 @@ fun QueueSwitcherHost(viewModel: QueueSwitcherViewModel, snackbar: SnackbarHostS
             when {
                 // A radio is named after its seed: nothing to type
                 radio != null -> {
-                    viewModel.startRadioIn(null, keep, chosenAccount.takeIf { state.multiAccount })
+                    chosenAccount?.let { viewModel.newRadio(it, keep) }
                     viewModel.close()
                 }
                 // In the car nothing is typed (D32): the queue is named on the spot and renamed on the phone

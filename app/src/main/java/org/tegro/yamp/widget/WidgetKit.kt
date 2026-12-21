@@ -304,6 +304,20 @@ internal fun widgetReactionOf(action: String?, allowed: List<SessionButtons.Kind
     else -> null
 }
 
+/** A widget's heart or «Не нравится»: it acts on the playing entry, in its account, if that is still the track it showed. */
+@OptIn(UnstableApi::class)
+internal fun pressWidgetButton(controller: PlaybackController, reactions: TrackReactions, action: String?, displayed: String?) {
+    val track = controller.currentTrack.value ?: return
+    if (!widgetReactionTargets(displayed, track.ref.value)) return
+    val account = controller.playingAccount
+    val allowed = SessionButtons.kindsFor(track, reactions.heartFilled(track, account), reactions.heartOffered(track, account))
+    when (widgetReactionOf(action, allowed)) {
+        WidgetReaction.TOGGLE_LIKE -> reactions.pressHeart(track, account)
+        WidgetReaction.DISLIKE -> reactions.pressDislike(track, account)
+        null -> Unit
+    }
+}
+
 /**
  * Like and dislike from a widget: the same as anywhere in the app (see [TrackReactions]). In a process that has just
  * started there is no track and no likes yet, so the press waits (briefly) for the restored session and the cached likes.
@@ -326,14 +340,7 @@ class WidgetActionReceiver : BroadcastReceiver() {
 
     @OptIn(UnstableApi::class)
     private fun react(deps: WidgetDependencies, action: String?, displayed: String?) {
-        val track = deps.playbackController().currentTrack.value ?: return
-        if (!widgetReactionTargets(displayed, track.ref.value)) return
-        val reactions = deps.reactions()
-        when (widgetReactionOf(action, SessionButtons.kindsFor(track, reactions.isLiked(track), reactions.canHeart(track)))) {
-            WidgetReaction.TOGGLE_LIKE -> reactions.toggleLike(track)
-            WidgetReaction.DISLIKE -> reactions.dislike(track)
-            null -> Unit
-        }
+        pressWidgetButton(deps.playbackController(), deps.reactions(), action, displayed)
     }
 
     companion object {

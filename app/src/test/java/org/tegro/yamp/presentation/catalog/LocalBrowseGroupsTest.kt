@@ -169,8 +169,8 @@ class LocalBrowseGroupsTest {
                 override fun undoDislike(undo: org.tegro.yamp.data.player.DislikeUndo) = Unit
             },
             object : org.tegro.yamp.data.player.ReactionDownloads {
-                override suspend fun remove(trackId: String, by: AccountId?) = Unit
-                override suspend fun download(trackId: String, account: AccountId?) = Unit
+                override suspend fun remove(trackId: String, by: AccountId) = Unit
+                override suspend fun download(trackId: String, account: AccountId) = Unit
             },
             { registry.provider(it)?.favorites },
             { null }

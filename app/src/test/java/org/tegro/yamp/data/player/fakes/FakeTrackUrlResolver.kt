@@ -46,7 +46,9 @@ class FakeTrackUrlResolver : TrackUrlResolver {
 
     /** The account's sound is compatible: a lossless copy in the cache is not offered. */
     var compatibleSound = false
-    override fun isCompatibleSound(account: AccountId?): Boolean = compatibleSound
+    /** Accounts whose sound is compatible whatever [compatibleSound] says. */
+    val compatibleAccounts = mutableSetOf<AccountId>()
+    override fun isCompatibleSound(account: AccountId?): Boolean = compatibleSound || account in compatibleAccounts
 
     override fun evictUrl(trackId: String, account: AccountId?) {
         evicted += trackId

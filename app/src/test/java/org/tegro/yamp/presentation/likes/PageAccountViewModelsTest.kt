@@ -47,6 +47,7 @@ import org.tegro.yamp.presentation.media.MediaPlayer
 import org.tegro.yamp.presentation.media.MediaTarget
 import org.tegro.yamp.presentation.queues.QueueSwitcherRequest
 import org.tegro.yamp.presentation.queues.QueueSwitcherUiState
+import org.tegro.yamp.presentation.main.playerQualitySheet
 import org.tegro.yamp.presentation.queues.defaultNewAccount
 
 /**
@@ -327,6 +328,27 @@ class PageAccountViewModelsTest {
         f.twoJellyfinUsers()
         val fromJellyfin = QueueSwitcherRequest.StartRadio.of(yandexTrack, account = f.sam.id.value)
         assertEquals("a radio is Yandex's", f.idA.value, defaultNewAccount(switcher(fromJellyfin, listOf(f.idA, f.sam.id)), fromJellyfin))
+    }
+
+    @Test
+    fun theRadioPickerOffersOnlyTheAccountsThatCanStartARadio() {
+        f.twoJellyfinUsers()
+        val plain = QueueSwitcherRequest.StartRadio.of(yandexTrack)
+        val mixed = switcher(plain, listOf(f.alex.id, f.idA, AccountId.local(), f.idB))
+        assertEquals(listOf(f.idA.value, f.idB.value), mixed.radioAccounts.map { it.key })
+        assertEquals("never a Jellyfin account put in front", f.idA.value, defaultNewAccount(mixed, plain))
+        assertEquals("nobody to start it", null, defaultNewAccount(switcher(plain, listOf(f.alex.id, AccountId.local())), plain))
+    }
+
+    @Test
+    fun thePlayersQualitySheetIsThePlayingAccounts() {
+        f.twoJellyfinUsers()
+        val tags = listOf(AccountTag(f.sam.id.value, "sam · Home", "s", androidx.compose.ui.graphics.Color.Gray))
+        assertEquals(Triple(f.sam.id.value, "sam · Home", true), playerQualitySheet(f.sam.id, radio = false, tags = tags))
+        assertEquals(Triple(f.idB.value, f.idB.id, false), playerQualitySheet(f.idB, radio = false, tags = tags))
+        assertEquals(null, playerQualitySheet(f.idB, radio = true, tags = tags))
+        assertEquals(null, playerQualitySheet(AccountId.local(), radio = false, tags = tags))
+        assertEquals(null, playerQualitySheet(null, radio = false, tags = tags))
     }
 
     @Test
