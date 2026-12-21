@@ -96,7 +96,10 @@ class PlaybackJournal(
         RETURN_TRY,
         /** The trial stayed silent: back to the device's mix; [Event.valueMs] is the wait before the next try. */
         RETURN_FAILED,
-        /** The app refused or stopped playback for a reason: [Event.detail] (`no-plus`: the account has no Yandex Plus, D101). */
+        /**
+         * The app refused or stopped playback for a reason: [Event.detail] (`no-plus`: the account has no Yandex Plus, D101;
+         * `no-account`: no signed-in account can take the History track).
+         */
         STOP,
         /** A Yandex Plus question and its answer (`asked <account>`, `answered <account>: yes|no|unknown`, D101); the account as a hash. */
         PLUS

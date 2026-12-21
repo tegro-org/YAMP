@@ -841,27 +841,49 @@ class PlaybackController @Inject internal constructor(
     }
 
     /**
-     * "Play now, keep my queue" (History's tap): [track] goes right after the cursor of the active queue and
-     * plays; the queue goes on after it. Never replaces a queue (D35) — with none, it starts a new one.
+     * "Play now, keep my queue" (History's tap): [track] goes right after the cursor and plays; the queue goes on after
+     * it. Never replaces a queue (D35). The active queue takes it when it can; otherwise — also with no active queue — a
+     * queue of another account becomes active first ([enterQueueFor]). [rowAccount] is the History row's account; null
+     * only when the row recorded none.
      */
-    fun playNowKeepQueue(track: Track) {
-        // A track of another account (History's Jellyfin row while a Yandex queue plays): its own queue (D84)
-        if (active != null && !fits(track, active?.queue?.account)) {
-            accountContext.accountOf(track.ref)?.let { playInAccount(it, listOf(track), track.idString) }
-                ?: playTrack(track.idString, listOf(track), PlaylistSource.LIBRARY)
-            return
-        }
+    fun playNowKeepQueue(track: Track, rowAccount: AccountId?) {
         returnPoint = null
         pickOp(track.title) {
-            val queue = active
-            if (queue == null) {
-                playFromNow(listOf(track), PlaylistSource.LIBRARY.name, track.idString, crossfade = true, startPositionMs = 0L)
-                return@pickOp
-            }
+            if (active?.let { fits(track, it.queue.account) } != true && !enterQueueFor(track, rowAccount)) return@pickOp
+            val queue = active ?: return@pickOp
             queueManager.insertAfterCursor(listOf(track))
             val entry = active?.entries?.getOrNull(queue.cursorIndex + 1) ?: return@pickOp
             startEntry(entry.entryId, crossfade = true, startPositionMs = 0L)
         }
+    }
+
+    /**
+     * Makes active the queue a History tap goes to when the playing one cannot take [track] (D84): [rowAccount]'s while
+     * it is signed in and the track fits it, else the track's own provider account (Jellyfin, "This device"), else, for
+     * a Yandex track, the last used Yandex account. Its latest own queue, else its default one; nothing in it changes
+     * here. False: there is no such account, or the Plus gate refuses it — then nothing is switched.
+     */
+    private suspend fun enterQueueFor(track: Track, rowAccount: AccountId?): Boolean {
+        val account = rowAccount?.takeIf { accountContext.signedInAnyProvider(it.value) && fits(track, it.value) }
+            ?: accountContext.accountOf(track.ref)
+            ?: contextAccount?.takeIf { fits(track, it.value) }
+        if (account == null) {
+            journal.record(PlaybackJournal.Kind.STOP, track.title, "no-account")
+            return false
+        }
+        plusGate.awaitReady()
+        if (plusRefuses(account, track.title)) return false
+        val key = account.value
+        val target = queueManager.queues.value.map { it.queue }
+            .filter { it.account == key && it.kind == QueueKind.STATIC }
+            .maxByOrNull { it.updatedAt }?.id
+            // A Jellyfin account's and "This device"'s default queue is named after it (D83)
+            ?: queueManager.defaultQueue(key, accountContext.otherAccounts().firstOrNull { it.first == account }?.second ?: mainName).id
+        queueManager.switchTo(target, progress.value.takeIf { liveStation.value == null })
+        leaveStation()
+        // The default queue of a Yandex account without an own queue may be its My Wave
+        active?.let { followWaveStation(it) }
+        return true
     }
 
     /** Starts the wave from a track of its preview (the wave page's "next up" shelf). */

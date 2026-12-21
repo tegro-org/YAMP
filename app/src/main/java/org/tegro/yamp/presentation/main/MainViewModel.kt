@@ -458,14 +458,12 @@ class MainViewModel @Inject constructor(
     fun addToEnd(tracks: List<Track>) = playbackController.addToEnd(tracks)
 
     /**
-     * History's row: the track plays now, right after the cursor; the active queue goes on after it. A track that
-     * queue cannot take goes to the row's [account] (D84).
+     * History's row: the track plays now, right after the cursor; the queue goes on after it and none is replaced (D35).
+     * [account] is the row's: where a track the active queue cannot take goes (D84); null when the row recorded none.
      */
-    fun playNowKeepQueue(track: Track, account: org.tegro.yamp.domain.account.AccountId? = null) {
+    fun playNowKeepQueue(track: Track, account: org.tegro.yamp.domain.account.AccountId?) {
         playRequests.userStarted()
-        val own = activeQueue.value?.let { ownAccountToPlay(track.ref, account, it) }
-        if (own != null) playbackController.playInAccount(own, listOf(track), track.id)
-        else playbackController.playNowKeepQueue(track)
+        playbackController.playNowKeepQueue(track, account)
     }
 
     /** The queue sheet's row: that entry, so a track that is in the queue twice works. */

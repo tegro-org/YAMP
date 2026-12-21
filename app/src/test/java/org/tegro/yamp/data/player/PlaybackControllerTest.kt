@@ -684,12 +684,17 @@ class PlaybackControllerTest {
         assertEquals("only the tapped track's service went into the queue", listOf("j1", "j2"), controller.activeQueue.value!!.tracks.map { it.ref.id })
         assertEquals("http://10.0.2.2:8096/Audio/j2/universal", engine.played.last().url)
 
+        val jellyfinQueue = controller.activeQueue.value!!.queue.id
         controller.playTrack("1", playlist("1", "2"), PlaylistSource.LIBRARY)
         controller.settle()
-        controller.playNowKeepQueue(jellyfinTracks[0])
+        val yandexQueue = controller.activeQueue.value!!.queue.id
+        controller.playNowKeepQueue(jellyfinTracks[0], home.id)
         controller.settle()
         assertEquals("History's Jellyfin row plays in its account's queue", home.id.value, controller.activeQueue.value?.queue?.account)
         assertEquals("http://10.0.2.2:8096/Audio/j1/universal", engine.played.last().url)
+        assertEquals(jellyfinQueue, controller.activeQueue.value?.queue?.id)
+        assertEquals("the queue keeps its tracks and gains the tapped one after its cursor", listOf("j1", "j2", "j1"), controller.contentsOf(jellyfinQueue))
+        assertEquals("the queue left is as it was", listOf("1", "2"), controller.contentsOf(yandexQueue))
     }
 
     @Test
@@ -1841,7 +1846,7 @@ class PlaybackControllerTest {
         controller.playing("1", playlist("1", "2", "3"))
         val nine = playlist("9").single()
 
-        controller.playNowKeepQueue(nine)
+        controller.playNowKeepQueue(nine, anna)
         controller.settle()
 
         assertEquals(listOf("1", "9", "2", "3"), controller.currentPlaylist.value.ids)
@@ -1856,12 +1861,268 @@ class PlaybackControllerTest {
         val controller = controller()
         val nine = playlist("9").single()
 
-        controller.playNowKeepQueue(nine)
+        controller.playNowKeepQueue(nine, anna)
         controller.settle()
 
         assertEquals(listOf("9"), controller.currentPlaylist.value.ids)
         assertEquals(listOf("9"), engine.played.map { it.trackId })
+        assertEquals(anna.value, controller.activeQueue.value?.queue?.account)
     }
+
+    // region History's tap on a track the playing queue cannot take (D35, D84): another queue gains it, none is replaced
+
+    private fun PlaybackController.contentsOf(queueId: Long): List<String> = await { peekQueue(queueId) }!!.tracks.map { it.ref.id }
+
+    /** A queue of [account] holding [tracks], not made active. */
+    private fun PlaybackController.queueWith(manager: QueueManager, account: String, tracks: List<Track>): Long {
+        val queue = await { manager.create("Queue of $account", account = account) }
+        addToQueue(queue.id, tracks)
+        settle()
+        return queue.id
+    }
+
+    private fun PlaybackController.switchedTo(queueId: Long) {
+        switchQueue(queueId)
+        settle()
+    }
+
+    private fun jellyfinTrack(id: String) = Track(
+        ref = org.tegro.yamp.provider.jellyfin.JellyfinRefs("srv1").track(id), title = "Song $id", artists = emptyList(),
+        album = null, durationMs = 180_000L, cover = null, explicit = false
+    )
+
+    @Test
+    fun aHistoryJellyfinRowOnAYandexQueueIsInsertedIntoTheJellyfinQueue() {
+        val (controller, home, jellyfinTracks) = jellyfinSetup("controller_history_jellyfin")
+        controller.playInAccount(home.id, jellyfinTracks, "j1")
+        controller.settle()
+        val jellyfinQueue = controller.activeQueue.value!!.queue.id
+        controller.playTrack("1", playlist("1", "2"), PlaylistSource.LIBRARY)
+        controller.settle()
+        val yandexQueue = controller.activeQueue.value!!.queue.id
+
+        controller.playNowKeepQueue(jellyfinTrack("j3"), home.id)
+        controller.settle()
+
+        assertEquals(jellyfinQueue, controller.activeQueue.value?.queue?.id)
+        assertEquals(listOf("j1", "j3", "j2"), controller.contentsOf(jellyfinQueue))
+        assertEquals("j3", controller.currentTrack.value?.ref?.id)
+        assertEquals("http://10.0.2.2:8096/Audio/j3/universal", engine.played.last().url)
+        assertEquals(listOf("1", "2"), controller.contentsOf(yandexQueue))
+    }
+
+    @Test
+    fun aHistoryYandexRowOnAJellyfinQueueIsInsertedIntoTheYandexQueue() {
+        val (controller, home, jellyfinTracks) = jellyfinSetup("controller_history_yandex")
+        controller.playTrack("1", playlist("1", "2"), PlaylistSource.LIBRARY)
+        controller.settle()
+        val yandexQueue = controller.activeQueue.value!!.queue.id
+        controller.playInAccount(home.id, jellyfinTracks, "j1")
+        controller.settle()
+        val jellyfinQueue = controller.activeQueue.value!!.queue.id
+
+        controller.playNowKeepQueue(playlist("9").single(), anna)
+        controller.settle()
+
+        assertEquals(yandexQueue, controller.activeQueue.value?.queue?.id)
+        assertEquals(listOf("1", "9", "2"), controller.contentsOf(yandexQueue))
+        assertEquals(resolver.url("9"), engine.played.last().url)
+        assertEquals(listOf("j1", "j2"), controller.contentsOf(jellyfinQueue))
+    }
+
+    @Test
+    fun aHistoryThisDeviceRowOnAYandexQueueIsInsertedIntoThisDevicesQueue() {
+        val local = LocalFiles("controller_history_local")
+        val controller = local.controller()
+        val device = org.tegro.yamp.domain.account.AccountId.local()
+        controller.playInAccount(device, listOf(local.track("SD/01.mp3"), local.track("SD/02.mp3")), "SD/01.mp3")
+        controller.settle()
+        val deviceQueue = controller.activeQueue.value!!.queue.id
+        controller.playTrack("1", playlist("1", "2"), PlaylistSource.LIBRARY)
+        controller.settle()
+        val yandexQueue = controller.activeQueue.value!!.queue.id
+
+        controller.playNowKeepQueue(local.track("SD/03.mp3"), device)
+        controller.settle()
+
+        assertEquals(deviceQueue, controller.activeQueue.value?.queue?.id)
+        assertEquals(listOf("SD/01.mp3", "SD/03.mp3", "SD/02.mp3"), controller.contentsOf(deviceQueue))
+        assertEquals("file:///storage/SD/03.mp3", engine.played.last().url)
+        assertEquals(listOf("1", "2"), controller.contentsOf(yandexQueue))
+    }
+
+    @Test
+    fun aHistoryRowOfOneOfTwoJellyfinUsersGoesToThatUsersQueue() {
+        val alex = org.tegro.yamp.data.provider.jellyfin.JellyfinAccount(
+            serverUrl = "http://10.0.2.2:8096", serverId = "srv1", serverName = "Home Media", userId = "u1", userName = "alex", token = "t1"
+        )
+        val sam = alex.copy(userId = "u2", userName = "sam", token = "t2")
+        val accounts = org.tegro.yamp.data.provider.jellyfin.JellyfinAccountStore {
+            context.getSharedPreferences("controller_history_two_users", android.content.Context.MODE_PRIVATE)
+        }.apply { add(alex); add(sam) }
+        val manager = manager()
+        val controller = controller(queueManager = manager, jellyfin = accounts)
+        val alexQueue = controller.queueWith(manager, alex.id.value, listOf(jellyfinTrack("a1"), jellyfinTrack("a2")))
+        val samQueue = controller.queueWith(manager, sam.id.value, listOf(jellyfinTrack("s1"), jellyfinTrack("s2")))
+        val yandexQueue = controller.queueWith(manager, anna.value, playlist("1", "2"))
+        controller.switchedTo(yandexQueue)
+
+        controller.playNowKeepQueue(jellyfinTrack("j9"), sam.id)
+        controller.settle()
+
+        assertEquals(samQueue, controller.activeQueue.value?.queue?.id)
+        // Never played, so no cursor: the tapped track goes first and the queue's own tracks follow it
+        assertEquals(listOf("j9", "s1", "s2"), controller.contentsOf(samQueue))
+        assertEquals("j9", controller.currentTrack.value?.ref?.id)
+        assertEquals(listOf("a1", "a2"), controller.contentsOf(alexQueue))
+        assertEquals(listOf("1", "2"), controller.contentsOf(yandexQueue))
+
+        // A row that recorded no account: the track's own server decides (its first signed-in user)
+        controller.switchedTo(yandexQueue)
+        controller.playNowKeepQueue(jellyfinTrack("j8"), null)
+        controller.settle()
+
+        assertEquals(alexQueue, controller.activeQueue.value?.queue?.id)
+        assertEquals(listOf("j8", "a1", "a2"), controller.contentsOf(alexQueue))
+        assertEquals(listOf("j9", "s1", "s2"), controller.contentsOf(samQueue))
+    }
+
+    @Test
+    fun aHistoryRowOfTheOtherYandexAccountOnAJellyfinQueueGoesToThatAccountsQueue() {
+        val passenger = org.tegro.yamp.domain.account.AccountId(signInPassenger())
+        val (controller, home, jellyfinTracks) = jellyfinSetup("controller_history_two_yandex")
+        val drivers = controller.playInAccount(anna, playlist("1", "2"), "1").let { controller.settle(); controller.activeQueue.value!!.queue.id }
+        controller.playInAccount(passenger, playlist("7", "8"), "7")
+        controller.settle()
+        val passengers = controller.activeQueue.value!!.queue.id
+        controller.switchedTo(drivers) // the driver is the last used Yandex account
+        controller.playInAccount(home.id, jellyfinTracks, "j1")
+        controller.settle()
+        val jellyfinQueue = controller.activeQueue.value!!.queue.id
+
+        controller.playNowKeepQueue(playlist("9").single(), passenger)
+        controller.settle()
+
+        assertEquals(passengers, controller.activeQueue.value?.queue?.id)
+        assertEquals(listOf("7", "9", "8"), controller.contentsOf(passengers))
+        assertEquals("9", controller.currentTrack.value?.idString)
+        assertEquals(listOf("1", "2"), controller.contentsOf(drivers))
+        assertEquals(listOf("j1", "j2"), controller.contentsOf(jellyfinQueue))
+    }
+
+    @Test
+    fun aHistoryYandexRowOfNoSignedInAccountGoesToTheLastUsedYandexAccount() {
+        val passenger = org.tegro.yamp.domain.account.AccountId(signInPassenger())
+        val (controller, home, jellyfinTracks) = jellyfinSetup("controller_history_last_used")
+        controller.playInAccount(anna, playlist("1", "2"), "1")
+        controller.settle()
+        val drivers = controller.activeQueue.value!!.queue.id
+        controller.playInAccount(passenger, playlist("7", "8"), "7")
+        controller.settle()
+        val passengers = controller.activeQueue.value!!.queue.id
+        controller.playInAccount(home.id, jellyfinTracks, "j1")
+        controller.settle()
+        val jellyfinQueue = controller.activeQueue.value!!.queue.id
+
+        controller.playNowKeepQueue(playlist("9").single(), org.tegro.yamp.domain.account.AccountId.yandex("999")) // signed out
+        controller.settle()
+
+        assertEquals(passengers, controller.activeQueue.value?.queue?.id)
+        assertEquals(listOf("7", "9", "8"), controller.contentsOf(passengers))
+
+        controller.switchedTo(jellyfinQueue)
+        controller.playNowKeepQueue(playlist("6").single(), null) // no account recorded
+        controller.settle()
+
+        assertEquals(listOf("7", "9", "6", "8"), controller.contentsOf(passengers))
+        assertEquals(listOf("1", "2"), controller.contentsOf(drivers))
+    }
+
+    @Test
+    fun aHistoryRowWhoseAccountHasOnlyAnEmptyQueuePlaysInIt() {
+        val (controller, home, jellyfinTracks) = jellyfinSetup("controller_history_empty")
+        controller.playInAccount(home.id, jellyfinTracks, "j1")
+        controller.settle()
+        val empty = controller.createQueue("Empty", anna.value).let { controller.settle(); controller.queues.value.single { it.queue.name == "Empty" }.queue.id }
+
+        controller.playNowKeepQueue(playlist("9").single(), anna)
+        controller.settle()
+
+        assertEquals(empty, controller.activeQueue.value?.queue?.id)
+        assertEquals(listOf("9"), controller.contentsOf(empty))
+        assertEquals("9", controller.currentTrack.value?.idString)
+        assertEquals(resolver.url("9"), engine.played.last().url)
+    }
+
+    @Test
+    fun aHistoryRowWhoseAccountHasOnlyMyWaveIsInsertedIntoIt() {
+        val (controller, home, jellyfinTracks) = jellyfinSetup("controller_history_wave_only")
+        controller.ensureWaveQueue(anna)
+        controller.playInAccount(home.id, jellyfinTracks, "j1")
+        controller.settle()
+        val wave = controller.queues.value.single { it.queue.kind == QueueKind.WAVE }.queue.id
+
+        controller.playNowKeepQueue(playlist("9").single(), anna)
+        controller.settle()
+
+        assertEquals(wave, controller.activeQueue.value?.queue?.id)
+        assertEquals(listOf("9"), controller.contentsOf(wave))
+        assertEquals(PlaylistSource.VIBE, controller.currentSource.value)
+        assertEquals(resolver.url("9"), engine.played.last().url)
+    }
+
+    @Test
+    fun aHistoryRowNoSignedInAccountCanTakeStartsNothing() {
+        val journal = PlaybackJournal(now = { 0L })
+        val controller = controller(journal = journal)
+        controller.playing("1", playlist("1", "2"))
+
+        controller.playNowKeepQueue(jellyfinTrack("j9"), null) // its server is signed out
+        controller.settle()
+
+        assertEquals(listOf("1", "2"), controller.currentPlaylist.value.ids)
+        assertEquals("1", controller.currentTrack.value?.idString)
+        assertTrue("nothing was asked of the engine: ${engine.names}", engine.calls.isEmpty())
+        assertTrue(journal.state.value.events.any { it.kind == PlaybackJournal.Kind.STOP && it.detail == "no-account" })
+    }
+
+    @Test
+    fun aHistoryRowOfAnAccountWithoutPlusSwitchesNothing() {
+        auth.allAccounts.value = auth.allAccounts.value + second.copy(hasPlus = false, plusCheckedAt = 5_000L)
+        val (controller, home, jellyfinTracks) = jellyfinSetup("controller_history_no_plus")
+        val manager = manager()
+        controller.playInAccount(home.id, jellyfinTracks, "j1")
+        controller.settle()
+        val jellyfinQueue = controller.activeQueue.value!!.queue.id
+        val refused = await { manager.create("Rock", account = rockId.value) }
+        controller.addToQueue(refused.id, playlist("7", "8"))
+        controller.settle()
+        engine.sounds()
+        engine.calls.clear()
+
+        controller.playNowKeepQueue(playlist("9").single(), rockId)
+        controller.settle()
+
+        assertEquals(jellyfinQueue, controller.activeQueue.value?.queue?.id)
+        assertEquals(listOf("7", "8"), controller.contentsOf(refused.id))
+        assertTrue("what played plays on: ${engine.names}", engine.calls.isEmpty())
+    }
+
+    /** With no active queue the row's account decides too: a Jellyfin track never starts a Yandex queue (D84). */
+    @Test
+    fun aHistoryJellyfinRowWithoutAQueueStartsOneOfItsAccount() {
+        val (controller, home, jellyfinTracks) = jellyfinSetup("controller_history_no_queue")
+
+        controller.playNowKeepQueue(jellyfinTracks[0], home.id)
+        controller.settle()
+
+        assertEquals(home.id.value, controller.activeQueue.value?.queue?.account)
+        assertEquals("a default queue is named after the server (D83)", "Home Media", controller.activeQueue.value?.queue?.name)
+        assertEquals(listOf("j1"), controller.activeQueue.value!!.tracks.map { it.ref.id })
+        assertEquals("http://10.0.2.2:8096/Audio/j1/universal", engine.played.last().url)
+    }
+
+    // endregion
 
     /** The history records what sounded, with its queue; a track skipped before it sounded is not listed. */
     @Test
