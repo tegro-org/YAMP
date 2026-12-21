@@ -208,13 +208,13 @@ data class MembersChange(
 data class OriginCount(val originId: Long, val total: Int, val done: Int, val pending: Int, val failed: Int, val bytes: Long)
 
 /** The local image [hash] of the cover at [url] for one download row: written only while the row still has that URL and no hash. */
-data class TrackCoverWrite(val trackId: String, val url: String, val hash: String)
+data class TrackCoverWrite(val trackId: String, val url: String, val hash: String, val owner: String? = null)
 
 /** The same for an origin ([DownloadOriginEntity.id]). */
 data class OriginCoverWrite(val originId: Long, val url: String, val hash: String)
 
 /** A cover key a download row or origin holds, and the local image ([coverHash]) it is stored as (5c-3: what the resolution index is built from). */
-data class CoverRef(val coverUrl: String, val coverHash: String)
+data class CoverRef(val coverUrl: String, val coverHash: String, val owner: String? = null, val ref: String? = null)
 
 private const val STOP_CHUNK = 500
 
@@ -328,7 +328,7 @@ interface DownloadDao {
     @Query("SELECT o.* FROM download_origins o JOIN download_members m ON m.originId = o.id WHERE o.account = :account AND m.trackId = :trackId ORDER BY o.id")
     fun holdersOf(account: String, trackId: String): List<DownloadOriginEntity>
 
-    @Query("SELECT DISTINCT o.account FROM download_origins o JOIN download_members m ON m.originId = o.id WHERE m.trackId = :trackId")
+    @Query("SELECT o.account FROM download_origins o JOIN download_members m ON m.originId = o.id WHERE m.trackId = :trackId GROUP BY o.account ORDER BY MIN(o.id)")
     fun accountsHolding(trackId: String): List<String>
 
     /** The accounts of every Jellyfin download's members: who a Jellyfin file is saved for. */
@@ -446,6 +446,14 @@ interface DownloadDao {
     @Query("SELECT * FROM stored_tracks WHERE kind = 'DOWNLOAD' AND coverHash IS NULL AND coverUrl IS NOT NULL AND coverUrl != ''")
     fun tracksWithoutCover(): List<StoredTrackEntity>
 
+    @Query(
+        "SELECT m.trackId, o.account FROM download_members m JOIN download_origins o ON o.id = m.originId " +
+            "JOIN stored_tracks s ON s.trackId = m.trackId AND s.kind = 'DOWNLOAD' " +
+            "WHERE s.coverHash IS NULL AND s.coverUrl IS NOT NULL AND s.coverUrl != '' " +
+            "GROUP BY m.trackId, o.account ORDER BY MIN(o.id)"
+    )
+    fun coverHolders(): List<MemberOwner>
+
     /** Origins that have a cover URL and no local image yet. */
     @Query("SELECT * FROM download_origins WHERE coverHash IS NULL AND coverUrl IS NOT NULL AND coverUrl != ''")
     fun originsWithoutCover(): List<DownloadOriginEntity>
@@ -459,8 +467,10 @@ interface DownloadDao {
 
     /** Every cover key that has a local image, of download rows and origins: what resolution maps to files (5c-3). */
     @Query(
-        "SELECT coverUrl, coverHash FROM stored_tracks WHERE kind = 'DOWNLOAD' AND coverHash IS NOT NULL AND coverUrl IS NOT NULL " +
-            "UNION SELECT coverUrl, coverHash FROM download_origins WHERE coverHash IS NOT NULL AND coverUrl IS NOT NULL"
+        "SELECT coverUrl, coverHash, fetchAccount AS owner, ref FROM stored_tracks " +
+            "WHERE kind = 'DOWNLOAD' AND coverHash IS NOT NULL AND coverUrl IS NOT NULL " +
+            "UNION SELECT coverUrl, coverHash, account AS owner, itemRef AS ref FROM download_origins " +
+            "WHERE coverHash IS NOT NULL AND coverUrl IS NOT NULL"
     )
     fun coverRefs(): List<CoverRef>
 
@@ -492,7 +502,10 @@ interface DownloadDao {
     /** One batch of hashes in one transaction; a row whose URL changed or that went meanwhile is left as it is. How many rows were written. */
     @Transaction
     fun writeCovers(tracks: List<TrackCoverWrite>, origins: List<OriginCoverWrite>): Int =
-        origins.sumOf { setOriginCoverHash(it.originId, it.url, it.hash) } + tracks.sumOf { setTrackCoverHash(it.trackId, it.url, it.hash) }
+        origins.sumOf { setOriginCoverHash(it.originId, it.url, it.hash) } + tracks.sumOf {
+            if (it.owner != null && holdersOf(it.owner, it.trackId).isEmpty()) 0
+            else setTrackCoverHash(it.trackId, it.url, it.hash)
+        }
 
     /**
      * A download row with no cover of its own takes the hash of the first origin (by id) that holds it and has one: the item's
@@ -724,7 +737,7 @@ private fun DownloadDao.touchRow(track: DownloadTrack, account: String, now: Lon
             if (!queue) return false
             upsertRow(newRow(track, Downloads.PENDING, account, now))
         }
-        row.state == Downloads.FAILED && requeue -> upsertRow(refreshed(row, track).copy(state = Downloads.PENDING, updatedAt = now))
+        row.state == Downloads.FAILED && requeue -> upsertRow(refreshed(row, track).copy(state = Downloads.PENDING, fetchAccount = account, updatedAt = now))
         else -> refreshed(row, track).let { if (it != row) upsertRow(it) }
     }
     return true

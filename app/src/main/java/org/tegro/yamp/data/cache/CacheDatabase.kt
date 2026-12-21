@@ -87,6 +87,23 @@ interface CacheDao {
     @Query("DELETE FROM cache_values WHERE owner = :owner AND `key` = :key")
     suspend fun deleteValue(owner: String, key: String)
 
+    @Query("DELETE FROM list_items WHERE owner = :owner AND (list GLOB 'playlist:*' OR list IN ('weekly_hits', 'trends', 'popular'))")
+    suspend fun deleteLibraryLists(owner: String)
+
+    @Query(
+        "DELETE FROM cache_values WHERE owner = :owner AND " +
+            "(`key` GLOB 'playlist_revision:*' OR `key` IN ('user_playlists', 'likes_revision', 'likes_meta'))"
+    )
+    suspend fun deleteLibraryRevisions(owner: String)
+
+    /** Keep the likes mirror until replaced: it protects downloads and includes unsent edits. */
+    @Transaction
+    suspend fun invalidateLibraryLists(owner: String) {
+        deleteLibraryLists(owner)
+        deleteLibraryRevisions(owner)
+        deleteOrphanTracks()
+    }
+
     @Query("SELECT value FROM cache_values WHERE owner = :owner AND `key` = :key")
     fun valueFlow(owner: String, key: String): kotlinx.coroutines.flow.Flow<String?>
 

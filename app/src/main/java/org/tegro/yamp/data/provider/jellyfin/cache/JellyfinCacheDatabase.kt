@@ -32,6 +32,9 @@ interface CachedListDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun put(entity: CachedListEntity)
+
+    @Query("DELETE FROM cached_lists")
+    suspend fun clear()
 }
 
 /**
@@ -49,11 +52,16 @@ abstract class JellyfinCacheDatabase : RoomDatabase() {
 class JellyfinDatabases @Inject constructor(@ApplicationContext private val context: Context) {
     private val open = ConcurrentHashMap<String, JellyfinCacheDatabase>()
 
-    /** [account]'s list cache, opened on first use. */
-    fun cache(account: AccountId): JellyfinListCache {
-        val db = open.computeIfAbsent(account.value) {
+    private fun database(account: AccountId) =
+        open.computeIfAbsent(account.value) {
             Room.databaseBuilder(context, JellyfinCacheDatabase::class.java, fileName(account)).build()
         }
+
+    suspend fun clearLists(account: AccountId) = database(account).lists().clear()
+
+    /** [account]'s list cache, opened on first use. */
+    fun cache(account: AccountId): JellyfinListCache {
+        val db = database(account)
         return object : JellyfinListCache {
             override suspend fun get(key: String) = db.lists().get(key)
             override suspend fun put(key: String, json: String) =
