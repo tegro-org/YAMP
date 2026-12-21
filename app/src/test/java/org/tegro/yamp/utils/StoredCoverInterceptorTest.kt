@@ -29,6 +29,7 @@ import org.robolectric.annotation.GraphicsMode
 import org.tegro.yamp.data.cache.CoverRef
 import org.tegro.yamp.data.download.CoverStore
 import org.tegro.yamp.data.download.StoredCovers
+import org.tegro.yamp.domain.account.AccountId
 import java.io.File
 
 /**
@@ -48,7 +49,8 @@ class StoredCoverInterceptorTest {
 
     /** What the engine (fetch and decode, after every interceptor) would have been asked to load, in order. */
     private val loaded = mutableListOf<Any?>()
-    private val refs = MutableStateFlow(listOf(CoverRef(key, hash)))
+    private val owner = AccountId.jellyfin("srv", "anna")
+    private val refs = MutableStateFlow(listOf(CoverRef(key, hash, owner.value)))
     private lateinit var loader: ImageLoader
 
     @Before
@@ -76,7 +78,9 @@ class StoredCoverInterceptorTest {
     }
 
     private fun load(data: Any?) {
-        val result = runBlocking { loader.execute(ImageRequest.Builder(context).data(data).size(100).build()) }
+        val builder = ImageRequest.Builder(context)
+        if (data is String) builder.cover(data, CoverSize.Small, owner) else builder.data(data)
+        val result = runBlocking { loader.execute(builder.size(100).build()) }
         assertTrue(result is SuccessResult)
     }
 
@@ -130,7 +134,7 @@ class StoredCoverInterceptorTest {
         storeFile()
         refs.value = emptyList()
         load(sized(400))
-        refs.value = listOf(CoverRef(key, hash))
+        refs.value = listOf(CoverRef(key, hash, owner.value))
         load(sized(400))
         assertEquals(listOf(sized(400), store.file(hash)), loaded)
     }

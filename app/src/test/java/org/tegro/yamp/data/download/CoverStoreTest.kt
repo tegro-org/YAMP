@@ -25,6 +25,11 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.tegro.yamp.data.provider.jellyfin.JellyfinAccount
+import org.tegro.yamp.data.provider.jellyfin.JellyfinAccountStore
+import org.tegro.yamp.data.provider.jellyfin.JellyfinClients
+import org.tegro.yamp.data.provider.jellyfin.JellyfinImageAuth
+import org.tegro.yamp.provider.jellyfin.JellyfinAuthHeader
 import java.io.File
 import java.io.IOException
 
@@ -50,12 +55,6 @@ class CoverStoreTest {
     private fun response(request: okhttp3.Request, body: ResponseBody) =
         Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("").body(body).build()
 
-    /** Adds a header for the one Jellyfin host, like the image auth of an account signed in there. */
-    private val auth = Interceptor { chain ->
-        val request = chain.request()
-        chain.proceed(if (request.url.host == "jf.example") request.newBuilder().header("Authorization", "MediaBrowser Token=\"t\"").build() else request)
-    }
-
     private val server = Interceptor { chain ->
         requested += chain.request()
         respond(chain.request())
@@ -67,7 +66,7 @@ class CoverStoreTest {
     fun setUp() {
         dir.deleteRecursively()
         requested.clear()
-        store = CoverStore(dir, CoverStore.clientFor(OkHttpClient.Builder().addInterceptor(server).build(), auth))
+        store = CoverStore(dir, OkHttpClient.Builder().addInterceptor(server).build())
     }
 
     private fun stored(): List<String> = dir.list()?.sorted().orEmpty()
@@ -121,12 +120,29 @@ class CoverStoreTest {
     }
 
     @Test
-    fun theAccountsHeaderGoesToItsServerOnlyAndNoOtherHostGetsIt() = runBlocking {
+    fun onlyTheNamedUserAuthenticatesAtItsConfiguredImagePath(): Unit = runBlocking {
+        val accounts = JellyfinAccountStore { context.getSharedPreferences("cover-auth", Context.MODE_PRIVATE) }
+        val a = JellyfinAccount("https://jf.example", "server", "Home", userId = "one", userName = "A", token = "a")
+        val b = a.copy(userId = "two", userName = "B", token = "b")
+        accounts.add(a)
+        accounts.add(b)
+        val clients = JellyfinClients(OkHttpClient(), accounts, context)
+        val auth = JellyfinImageAuth(accounts, clients)
+        store = CoverStore(dir, OkHttpClient.Builder().addInterceptor(auth).addInterceptor(server).build())
+        store.store(jf, b.id)
+        store.store(jf, a.id)
         store.store(jf)
         store.store("https://avatars.example/cover/%%")
-
-        assertEquals("MediaBrowser Token=\"t\"", requested[0].header("Authorization"))
-        assertNull(requested[1].header("Authorization"))
+        assertEquals(JellyfinAuthHeader.value(clients.info, b.token), requested[0].header("Authorization"))
+        assertEquals(JellyfinAuthHeader.value(clients.info, a.token), requested[1].header("Authorization"))
+        assertNull(requested[2].header("Authorization"))
+        assertNull(requested[3].header("Authorization"))
+        assertNull(store.store(jf.replace("jf.example", "other.example"), b.id))
+        assertNull(store.store(jf.replace("/Items", "/another/Items"), b.id))
+        accounts.remove(b.id)
+        assertNull(store.store(jf, b.id))
+        assertEquals(4, requested.size)
+        accounts.remove(a.id)
     }
 
     @Test

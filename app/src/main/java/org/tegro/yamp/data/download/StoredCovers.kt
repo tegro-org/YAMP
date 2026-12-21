@@ -10,6 +10,9 @@ import kotlinx.coroutines.withContext
 import org.tegro.yamp.data.cache.CoverRef
 import org.tegro.yamp.data.diagnostics.DiagnosticLog
 import org.tegro.yamp.data.player.BrowseArtwork
+import org.tegro.yamp.domain.account.AccountId
+import org.tegro.yamp.domain.account.Provider
+import org.tegro.yamp.domain.queue.MediaRef
 import org.tegro.yamp.utils.isCoverTemplate
 import org.tegro.yamp.utils.normalizeCoverKey
 import java.io.File
@@ -47,7 +50,9 @@ class StoredCovers internal constructor(
     private val stats = CoverLookupStats(journal, scope)
 
     /** The keys by their form: one fixed URL as it is, a template under its normalised key. Replaced whole, never changed. */
-    private class Keys(val fixed: Map<String, String>, val templates: Map<String, String>) {
+    private data class Key(val url: String, val server: String?, val owner: String? = null)
+
+    private class Keys(val fixed: Map<Key, String>, val templates: Map<Key, String>) {
         val isEmpty: Boolean get() = fixed.isEmpty() && templates.isEmpty()
     }
 
@@ -70,11 +75,16 @@ class StoredCovers internal constructor(
      * The hash of the local image of [cover] (a cover key, or the URL a screen loads for it), or null: no download has it. A map lookup
      * and nothing else; it does not know whether the file is still there.
      */
-    fun hashFor(cover: String?): String? {
+    fun hashFor(cover: String?, owner: AccountId? = null): String? {
         if (cover.isNullOrEmpty()) return null
         val known = keys
         if (known.isEmpty) return null
-        return known.fixed[cover] ?: known.templates[normalizeCoverKey(cover)]
+        val server = owner?.server()
+        fun Map<Key, String>.lookup(url: String): String? {
+            val key = Key(url, server)
+            return get(key) ?: owner?.let { get(key.copy(owner = it.value)) }
+        }
+        return known.fixed.lookup(cover) ?: known.templates.lookup(normalizeCoverKey(cover))
     }
 
     /**
@@ -92,9 +102,9 @@ class StoredCovers internal constructor(
      * answer is counted for the journal ([CoverLookupStats]): a hit, a cover no download has (`no-entry`), a row whose file is gone
      * (`file-missing`).
      */
-    suspend fun fileFor(cover: String?): File? {
+    suspend fun fileFor(cover: String?, owner: AccountId? = null): File? {
         if (cover.isNullOrEmpty()) return null
-        val hash = hashFor(cover)
+        val hash = hashFor(cover, owner)
         if (hash == null) {
             stats.noEntry(cover)
             return null
@@ -108,13 +118,33 @@ class StoredCovers internal constructor(
         /** The journal tag of every line of the local covers: the index, the lookups and [CoverSync]. */
         const val JOURNAL_TAG = "COVERS"
 
+        private fun AccountId.server(): String? = id.substringBefore('/').takeIf { provider == Provider.JELLYFIN && it.isNotEmpty() }
+
+        private fun CoverRef.key(): Key? {
+            val media = ref?.let { MediaRef.parse(it) }
+            val instance = media?.takeIf { it.providerType == Provider.JELLYFIN.key }?.instance
+            val ownerServer = owner?.let { AccountId(it).server() }
+            if (ownerServer != null && instance != null && ownerServer != instance) return null
+            val key = Key(if (isCoverTemplate(coverUrl)) normalizeCoverKey(coverUrl) else coverUrl, instance ?: ownerServer)
+            return key.takeUnless { it.server == null && it.url.startsWith("Items/") }
+        }
+
         private fun build(refs: List<CoverRef>): Keys {
-            val fixed = HashMap<String, String>()
-            val templates = HashMap<String, String>()
-            for (ref in refs) {
-                if (isCoverTemplate(ref.coverUrl)) templates.putIfAbsent(normalizeCoverKey(ref.coverUrl), ref.coverHash)
-                else fixed.putIfAbsent(ref.coverUrl, ref.coverHash)
+            val fixed = HashMap<Key, String>()
+            val templates = HashMap<Key, String>()
+            val ambiguous = HashSet<Key>()
+            fun add(ref: CoverRef, key: Key) {
+                val map = if (isCoverTemplate(ref.coverUrl)) templates else fixed
+                val prior = map.putIfAbsent(key, ref.coverHash)
+                if (prior != null && prior != ref.coverHash && key.server != null) ambiguous += key
             }
+            for (ref in refs) ref.key()?.let { add(ref, it) }
+            // A server returned distinct bytes for the same image. Only a matching owner can disambiguate it.
+            if (ambiguous.isNotEmpty()) for (ref in refs) {
+                val key = ref.key() ?: continue
+                if (key in ambiguous && ref.owner != null) add(ref, key.copy(owner = ref.owner))
+            }
+            ambiguous.forEach { fixed.remove(it); templates.remove(it) }
             return Keys(fixed, templates)
         }
     }

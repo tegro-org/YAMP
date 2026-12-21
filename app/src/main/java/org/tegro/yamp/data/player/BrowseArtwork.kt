@@ -14,6 +14,9 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.tegro.yamp.BuildConfig
 import org.tegro.yamp.data.provider.jellyfin.JellyfinImageAuth
+import org.tegro.yamp.data.provider.jellyfin.imageOwner
+import org.tegro.yamp.domain.account.AccountId
+import org.tegro.yamp.domain.account.Provider
 import java.io.File
 import java.io.FileNotFoundException
 import java.security.MessageDigest
@@ -31,8 +34,10 @@ object BrowseArtwork {
     val AUTHORITY: String = BuildConfig.APPLICATION_ID + ".artwork"
 
     private const val MAX_KNOWN = 4_000
-    private val known = object : LinkedHashMap<String, String>(256, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > MAX_KNOWN
+    internal data class Remote(val url: String, val owner: AccountId?)
+
+    private val known = object : LinkedHashMap<String, Remote>(256, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Remote>?) = size > MAX_KNOWN
     }
 
     /** The first path segment of a stored cover's URI: `content://<app>.artwork/stored/<hash>` (5c-3). */
@@ -43,28 +48,31 @@ object BrowseArtwork {
      * a map lookup that is safe on the main thread. Nothing is known before the download rows are read: the remote URL then.
      */
     @Volatile
-    internal var storedHash: (String) -> String? = { null }
+    internal var storedHash: (String, AccountId?) -> String? = { _, _ -> null }
 
     /**
      * The stored cover's URI for [url] while a download has its image, else null (the caller uses the remote URL as before). From
      * memory only: the file is not looked at here, [ArtworkProvider] opens it. Also survives a restart of the process, which the
      * hashed remote URIs below do not.
      */
-    fun storedUri(url: String): String? = storedHash(url)?.let { "content://$AUTHORITY/$STORED_PATH/$it" }
+    fun storedUri(url: String, owner: AccountId? = null): String? = storedHash(url, owner)?.let { "content://$AUTHORITY/$STORED_PATH/$it" }
 
     /** A URI the car can load for [url]: bundled images as they are, a downloaded cover from its file, a remote one through [ArtworkProvider]. */
-    fun uriFor(url: String?): Uri? {
+    fun uriFor(url: String?, owner: AccountId? = null): Uri? {
         if (url.isNullOrBlank()) return null
         if (url.startsWith("android.resource://") || url.startsWith("content://")) return url.toUri()
-        storedUri(url)?.let { return it.toUri() }
+        storedUri(url, owner)?.let { return it.toUri() }
         if (!url.startsWith("http://") && !url.startsWith("https://")) return null
-        val key = keyOf(url)
-        synchronized(known) { known[key] = url }
+        val account = owner?.takeIf { it.provider == Provider.JELLYFIN }
+        val key = keyOf(if (account == null) url else "${account.value}|$url")
+        synchronized(known) { known[key] = Remote(url, account) }
         return Uri.Builder().scheme("content").authority(AUTHORITY).appendPath(key).build()
     }
 
     /** The remote URL a key stands for, while this process knows it. */
-    internal fun urlOf(key: String): String? = synchronized(known) { known[key] }
+    internal fun remoteOf(key: String): Remote? = synchronized(known) { known[key] }
+
+    internal fun urlOf(key: String): String? = remoteOf(key)?.url
 
     internal fun keyOf(url: String): String =
         MessageDigest.getInstance("SHA-256").digest(url.toByteArray()).joinToString("") { "%02x".format(it) }
@@ -98,9 +106,7 @@ class ArtworkProvider : ContentProvider() {
 
     private val client: OkHttpClient by lazy {
         val auth = EntryPointAccessors.fromApplication(requireNotNull(context).applicationContext, Deps::class.java).imageAuth()
-        OkHttpClient.Builder()
-            // Per hop: a redirect to another host never carries the header
-            .addNetworkInterceptor { chain -> auth.intercept(chain) }
+        auth.configure(OkHttpClient.Builder())
             .connectTimeout(TIMEOUT_S, TimeUnit.SECONDS)
             .readTimeout(TIMEOUT_S, TimeUnit.SECONDS)
             .build()
@@ -126,16 +132,16 @@ class ArtworkProvider : ContentProvider() {
         val dir = File(requireNotNull(context).cacheDir, DIR).apply { mkdirs() }
         val file = File(dir, key)
         if (!file.exists()) {
-            val url = BrowseArtwork.urlOf(key) ?: throw FileNotFoundException("unknown")
-            if (!fetch(url, file, dir)) throw FileNotFoundException("not loaded")
+            val remote = BrowseArtwork.remoteOf(key) ?: throw FileNotFoundException("unknown")
+            if (!fetch(remote, file, dir)) throw FileNotFoundException("not loaded")
             trim(dir)
         }
         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
     }
 
-    /** Saves [url] as [file]; false on an HTTP or network error, or an image over [MAX_BYTES]. */
-    private fun fetch(url: String, file: File, dir: File): Boolean {
-        val request = Request.Builder().url(url).header("User-Agent", USER_AGENT).build()
+    /** Saves [remote] as [file]; false on an HTTP or network error, or an image over [MAX_BYTES]. */
+    private fun fetch(remote: BrowseArtwork.Remote, file: File, dir: File): Boolean {
+        val request = Request.Builder().url(remote.url).imageOwner(remote.owner).header("User-Agent", USER_AGENT).build()
         val part = File(dir, file.name + ".part")
         val saved = try {
             client.newCall(request).execute().use { response -> save(response, part) }

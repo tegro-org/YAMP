@@ -5,6 +5,8 @@ import coil3.SingletonImageLoader
 import coil3.network.httpHeaders
 import coil3.request.ImageRequest
 import org.tegro.yamp.BuildConfig
+import org.tegro.yamp.domain.account.AccountId
+import org.tegro.yamp.domain.account.Provider
 import org.tegro.yamp.domain.media.Track
 import org.tegro.yamp.presentation.common.coverUri
 import org.tegro.yamp.presentation.common.isRadio
@@ -99,8 +101,7 @@ fun isCoverTemplate(cover: String): Boolean =
  * Pure. A FIXED url that ends in `/200x200` is normalised like any other, so the caller decides which keys may be compared in this form:
  * `StoredCovers` files only [isCoverTemplate] keys under it and keeps a fixed key as it is.
  *
- * One Jellyfin item id names one image on one server; two servers never share an id (they are GUIDs), so dropping the host does not
- * join two different images.
+ * A Jellyfin key is relative to a server. Callers must also retain its stable server ID.
  */
 fun normalizeCoverKey(cover: String): String {
     JELLYFIN_IMAGE.matchEntire(cover)?.let { return JELLYFIN_SIZED.replace(it.groupValues[1], JELLYFIN_TEMPLATE) }
@@ -117,26 +118,34 @@ fun normalizeCoverKey(cover: String): String {
  * bigger cover loads the small one already in memory (from a row or the mini-player) shows in its
  * place, so the cover never appears as an empty square.
  */
-fun ImageRequest.Builder.cover(uri: String?, size: CoverSize): ImageRequest.Builder {
+fun ImageRequest.Builder.cover(uri: String?, size: CoverSize, owner: AccountId? = null): ImageRequest.Builder {
     val url = uri.toCoverUrl(size) ?: return data(null)
-    data(url)
-    size(size.px)
-    memoryCacheKey(size.memoryKey(url))
-    if (size != CoverSize.Small) {
-        uri.toCoverUrl(CoverSize.Small)?.let { placeholderMemoryCacheKey(CoverSize.Small.memoryKey(it)) }
+    val account = owner?.takeIf { it.provider == Provider.JELLYFIN && JELLYFIN_IMAGE.matches(url) }
+    fun cacheKey(at: String) = if (account == null) at else "${account.value}|$at"
+    if (account == null) data(url) else {
+        data(OwnedCover(url, account))
+        diskCacheKey(cacheKey(url))
     }
+    size(size.px)
+    memoryCacheKey(size.memoryKey(cacheKey(url)))
+    if (size != CoverSize.Small) {
+        uri.toCoverUrl(CoverSize.Small)?.let { placeholderMemoryCacheKey(CoverSize.Small.memoryKey(cacheKey(it))) }
+    }
+
     return this
 }
+
+internal data class OwnedCover(val url: String, val owner: AccountId)
 
 /**
  * Fetches covers before they are shown: the playing track and the next ones in the player's size and
  * in the small one, so opening the player or moving on finds them ready.
  */
-fun prefetchCovers(context: Context, tracks: List<Track>, sizes: List<CoverSize>) {
+fun prefetchCovers(context: Context, tracks: List<Track>, sizes: List<CoverSize>, owner: AccountId? = null) {
     val loader = SingletonImageLoader.get(context)
     for (track in tracks) {
         if (track.isRadio) continue
-        for (size in sizes) loader.enqueue(ImageRequest.Builder(context).cover(track.coverUri, size).build())
+        for (size in sizes) loader.enqueue(ImageRequest.Builder(context).cover(track.coverUri, size, owner).build())
     }
 }
 

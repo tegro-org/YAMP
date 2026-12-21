@@ -81,7 +81,11 @@ class YandexMusicApp : Application(), Configuration.Provider, SingletonImageLoad
                 add(org.tegro.yamp.utils.StoredCoverInterceptor { storedCovers.get() })
                 add(
                     coil3.network.okhttp.OkHttpNetworkFetcherFactory(
-                        callFactory = { okhttp3.OkHttpClient.Builder().addInterceptor { chain -> jellyfinImageAuth.intercept(chain) }.build() }
+                        callFactory = {
+                            org.tegro.yamp.utils.StoredCoverInterceptor.calls(
+                                jellyfinImageAuth.configure(okhttp3.OkHttpClient.Builder()).build()
+                            )
+                        }
                     )
                 )
             }

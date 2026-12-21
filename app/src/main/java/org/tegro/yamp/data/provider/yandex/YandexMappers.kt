@@ -37,6 +37,8 @@ data class YandexCover(val template: String) : Cover {
     override val key: String get() = template
 
     override fun url(sizePx: Int): String {
+        // The queue bridge also restores Jellyfin templates through this DTO. Media sessions call url() directly.
+        if (template.contains("{px}")) return template.replace("{px}", sizePx.toString())
         if (!template.contains(PLACEHOLDER)) return template
         val base = if (template.startsWith("http")) template else "https://$template"
         return base.replace(PLACEHOLDER, "${sizePx}x$sizePx")

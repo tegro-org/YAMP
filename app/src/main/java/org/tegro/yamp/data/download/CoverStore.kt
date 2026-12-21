@@ -5,10 +5,12 @@ import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.tegro.yamp.data.provider.jellyfin.JellyfinImageAuth
+import org.tegro.yamp.data.provider.jellyfin.imageOwner
 import org.tegro.yamp.di.ProviderBaseClient
+import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.utils.CoverSize
 import org.tegro.yamp.utils.toCoverUrl
 import java.io.ByteArrayOutputStream
@@ -38,14 +40,13 @@ class CoverStore internal constructor(
     private val client: OkHttpClient
 ) {
     /**
-     * [client] is the providers' base client (no Yandex credentials, [ProviderBaseClient]) with the Jellyfin image auth in front
-     * of it: a signed-in account's server gets that account's header and no other host gets anything ([auth] looks at the host).
+     * [client] is the providers' base client (no Yandex credentials, [ProviderBaseClient]) with Jellyfin auth checked per hop.
      */
     @Inject
     constructor(
         @ApplicationContext context: Context,
         @ProviderBaseClient base: OkHttpClient,
-        auth: org.tegro.yamp.data.provider.jellyfin.JellyfinImageAuth
+        auth: JellyfinImageAuth
     ) : this(File(context.filesDir, DIR), clientFor(base, auth))
 
     /** The file of the image with [hash]; it may not be there (a missing file is for the caller to fall back from). */
@@ -62,12 +63,12 @@ class CoverStore internal constructor(
      * error, not an image, over the size cap, a disk error). Cover placeholders are resolved at the canonical 1000 px
      * ([CoverSize.Large]); a fixed-size URL is fetched as it is. A file already there for that hash is not written again.
      */
-    suspend fun store(url: String): String? = save(url)?.hash
+    suspend fun store(url: String, owner: AccountId? = null): String? = save(url, owner)?.hash
 
-    internal suspend fun save(url: String): SavedCover? = withContext(Dispatchers.IO) {
+    internal suspend fun save(url: String, owner: AccountId? = null): SavedCover? = withContext(Dispatchers.IO) {
         val target = fetchUrl(url) ?: return@withContext null
         try {
-            val bytes = fetch(target) ?: return@withContext null
+            val bytes = fetch(target, owner) ?: return@withContext null
             val hash = sha256(bytes)
             val file = file(hash)
             if (file.exists()) return@withContext SavedCover(hash, created = false)
@@ -89,8 +90,8 @@ class CoverStore internal constructor(
     private fun fetchUrl(url: String): String? =
         url.toCoverUrl(CoverSize.Large)?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
 
-    private fun fetch(url: String): ByteArray? {
-        val request = Request.Builder().url(url).header("User-Agent", USER_AGENT).build()
+    private fun fetch(url: String, owner: AccountId?): ByteArray? {
+        val request = Request.Builder().url(url).imageOwner(owner).header("User-Agent", USER_AGENT).build()
         return client.newCall(request).execute().use { response ->
             val body = response.body
             val image = body.contentType()?.type == "image"
@@ -129,12 +130,7 @@ class CoverStore internal constructor(
         private const val HEX = 16
         private const val BYTE_MASK = 0xff
 
-        /**
-         * The client of the store: [base] with [auth] in front, so the account's header is on the request before anything else
-         * sees it (the logging interceptor redacts it). Not the app's default client, which carries the Yandex token.
-         */
-        internal fun clientFor(base: OkHttpClient, auth: Interceptor): OkHttpClient = base.newBuilder()
-            .apply { interceptors().add(0, Interceptor { chain -> auth.intercept(chain) }) }
+        private fun clientFor(base: OkHttpClient, auth: JellyfinImageAuth): OkHttpClient = auth.configure(base.newBuilder())
             .connectTimeout(TIMEOUT_S, TimeUnit.SECONDS)
             .readTimeout(TIMEOUT_S, TimeUnit.SECONDS)
             .build()
