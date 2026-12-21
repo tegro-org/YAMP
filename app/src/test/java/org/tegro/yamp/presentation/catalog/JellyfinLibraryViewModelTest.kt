@@ -5,7 +5,9 @@ import android.content.Context
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -21,7 +23,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import org.tegro.yamp.data.account.AccountContext
+import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.data.account.AccountOrderStore
 import org.tegro.yamp.data.account.SignedInAccounts
 import org.tegro.yamp.data.network.TrackDownloadManager
@@ -40,7 +42,8 @@ import org.tegro.yamp.data.provider.yandex.repository.CatalogRepository
 import org.tegro.yamp.data.provider.yandex.repository.LibraryRepository
 import org.tegro.yamp.data.provider.yandex.repository.SearchRepository
 import org.tegro.yamp.data.provider.yandex.repository.UserPlaylistsRepository
-import org.tegro.yamp.data.network.AuthInterceptor
+import org.tegro.yamp.data.dto.TrackDetailsDto
+import org.tegro.yamp.domain.model.UserAccount
 import org.tegro.yamp.di.DispatcherProvider
 import org.tegro.yamp.domain.account.Provider
 
@@ -64,7 +67,7 @@ class JellyfinLibraryViewModelTest {
 
     private val auth = FakeAuthRepository(null)
     private val jellyfinStore = JellyfinAccountStore { context.getSharedPreferences("jlvm_jellyfin", Context.MODE_PRIVATE) }
-    private val clients = YandexClientsImpl(OkHttpClient.Builder().addInterceptor(AuthInterceptor { null }).build(), json, auth, AccountContext(auth), context)
+    private val clients = YandexClientsImpl(http, json, auth, context)
     private val cache = PlaylistCacheManager(context, json)
     private val library = LibraryRepository(clients, auth, cache)
     private val dispatchers = object : DispatcherProvider {
@@ -93,13 +96,15 @@ class JellyfinLibraryViewModelTest {
         jellyfinStore.accounts.value.forEach { jellyfinStore.remove(it.id) }
     }
 
+    private val played = mutableListOf<Pair<AccountId, List<String>>>()
+
     private fun viewModel(): JellyfinLibraryViewModel = JellyfinLibraryViewModel(
-        jellyfinStore, registry, AccountContext(auth), auth,
+        registry,
         TrackDownloadManager(context, OkHttpClient()),
         PlayRequests(),
         SignedInAccounts(auth, jellyfinStore, AccountOrderStore { context.getSharedPreferences("jlvm_order", Context.MODE_PRIVATE) }),
         MutableStateFlow(LocalOverview()),
-        { _, _ -> }
+        { owner, tracks -> played += owner to tracks.map { it.ref.id } }
     )
 
     /** Lets what the view model posted to the main looper run, for a moment at most. */
@@ -109,6 +114,30 @@ class JellyfinLibraryViewModelTest {
             shadowOf(Looper.getMainLooper()).idle()
             Thread.sleep(POLL_MS)
         }
+    }
+
+    @Test
+    fun `a second Yandex account has its own count and plays only its cached favourites`() {
+        val anna = AccountId.yandex("101")
+        val rock = AccountId.yandex("202")
+        auth.allAccounts.value = listOf(
+            UserAccount(uid = "101", login = "anna", token = "first"),
+            UserAccount(uid = "202", login = "rock", token = "second")
+        )
+        runBlocking {
+            cache.saveLikedTracks(anna.value, listOf(TrackDetailsDto(JsonPrimitive("1"))))
+            cache.saveLikedTracks(rock.value, listOf(TrackDetailsDto(JsonPrimitive("2")), TrackDetailsDto(JsonPrimitive("3"))))
+        }
+        val vm = viewModel()
+        settle { vm.sections.value.size == 2 && !vm.refreshing.value }
+        assertEquals(mapOf(anna to 1, rock to 2), vm.sections.value.associate { it.account to it.counts[LibraryRow.LIKED] })
+        vm.playFavourites(rock, shuffle = false)
+        settle { played.isNotEmpty() }
+        assertEquals(listOf(rock to listOf("2", "3")), played)
+        auth.removeAccount("202")
+        vm.playFavourites(rock, shuffle = false)
+        settle { vm.sections.value.size == 1 }
+        assertEquals(listOf(rock to listOf("2", "3")), played)
     }
 
     @Test
@@ -152,8 +181,8 @@ class JellyfinLibraryViewModelTest {
 
     /** The controller's link store is not used by these calls. */
     private object NoLinks : org.tegro.yamp.data.network.TrackUrlResolver {
-        override fun qualityOf(trackId: String) = null
-        override fun offeredOf(trackId: String): String? = null
+        override fun qualityOf(trackId: String, account: AccountId?) = null
+        override fun offeredOf(trackId: String, account: AccountId?): String? = null
         override fun getResolvedUrl(trackId: String, account: org.tegro.yamp.domain.account.AccountId?): String? = null
         override suspend fun getOrFetchUrl(trackId: String, account: org.tegro.yamp.domain.account.AccountId?): String? = null
         override suspend fun resolveOrdinaryStream(trackId: String, account: org.tegro.yamp.domain.account.AccountId?) = null

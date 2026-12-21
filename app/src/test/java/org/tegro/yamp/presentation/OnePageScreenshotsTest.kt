@@ -96,7 +96,7 @@ class OnePageScreenshotsTest {
     private val saved = setOf("0", "1", "2", "5")
 
     private val actions = CatalogActions(
-        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> }
+        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onOpen = {}, onPlay = { _, _, _, _ -> }, onPlaySection = { _, _, _, _ -> }, onToggleLike = { _, _ -> }
     )
 
     private fun page(kind: BrowseKind, title: String, account: AccountId) = CatalogPage.Browse(kind, title, account)

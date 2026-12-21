@@ -64,7 +64,7 @@ class ItemHeartsScreensTest {
     private val song = Track(TrackRef.of("jellyfin@srv", "t1"), "Song", emptyList(), album = null, durationMs = null, cover = null, explicit = false)
     private val album = Album(albumRef, "Record", emptyList(), cover = null, year = null, trackCount = 1, tracks = listOf(song))
     private val actions = CatalogActions(
-        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> }
+        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onOpen = {}, onPlay = { _, _, _, _ -> }, onPlaySection = { _, _, _, _ -> }, onToggleLike = { _, _ -> }
     )
 
     private val add get() = context.getString(R.string.fav_add)
@@ -77,7 +77,7 @@ class ItemHeartsScreensTest {
         compose.setContent { CompositionLocalProvider(LocalItemHearts provides hearts) { content() } }
     }
 
-    private fun albumPage(account: AccountId? = jellyfin, ref: MediaRef = albumRef) = @Composable {
+    private fun albumPage(account: AccountId = jellyfin, ref: MediaRef = albumRef) = @Composable {
         CatalogPageScreen(
             CatalogPageState(CatalogPage.Album(ref.id, "Record", account), album = album.copy(ref = ref), isLoading = false),
             null, false, emptySet(), 0.dp, actions, downloadedItems = NoDownloadedItems, foldedGroups = emptySet()
@@ -123,18 +123,18 @@ class ItemHeartsScreensTest {
     }
 
     @Test
-    fun aYandexPageWithoutAnAccountIsTheContextsAndTakesTheHeartWhenItCan() {
+    fun aYandexPageNamesItsOwnAccountOnHeartTap() {
         val hearts = FakeItemHearts(setOf(FavKind.ALBUM))
         val ref = MediaRef("yandex", "album", "5")
-        show(hearts, albumPage(account = null, ref = ref))
+        show(hearts, albumPage(account = yandex, ref = ref))
         assertEquals(1, heartsAdd())
         compose.onNodeWithContentDescription(add).performClick()
-        assertEquals(listOf(Triple<AccountId?, MediaRef, FavKind>(null, ref, FavKind.ALBUM)), hearts.toggled)
+        assertEquals(listOf(Triple<AccountId?, MediaRef, FavKind>(yandex, ref, FavKind.ALBUM)), hearts.toggled)
     }
 
     @Test
-    fun anotherProvidersPageWithoutAnAccountNeverBorrowsTheContext() {
-        show(FakeItemHearts(setOf(FavKind.ALBUM)), albumPage(account = null))
+    fun anotherUserOfTheSameServerNeverBorrowsTheHeart() {
+        show(FakeItemHearts(setOf(FavKind.ALBUM), only = setOf(jellyfin)), albumPage(account = AccountId.jellyfin("srv", "other")))
         assertEquals(0, heartsAdd() + heartsRemove())
     }
 
@@ -153,7 +153,7 @@ class ItemHeartsScreensTest {
     private fun playlistPage(hearts: FakeItemHearts, onShown: () -> Unit = {}) = show(hearts) {
         val favourite = rememberItemFavourite(jellyfin, FavKind.PLAYLIST, playlistRef)
         PlaylistScreen(
-            opened = OpenedPlaylist(Playlist(playlistRef, "Road trip", 1, null, false), listOf(song), isLoading = false),
+            opened = OpenedPlaylist(Playlist(playlistRef, "Road trip", 1, null, false), listOf(song), isLoading = false, account = jellyfin),
             currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(), downloadedTrackIds = emptySet(), contentBottom = 0.dp,
             onBack = {}, onPlay = {}, onTrackClick = {}, onToggleLike = {}, onRetry = {}, onRename = {}, onDelete = {}, favourite = favourite
         )

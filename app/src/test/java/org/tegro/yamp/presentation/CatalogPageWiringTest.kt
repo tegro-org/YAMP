@@ -87,7 +87,7 @@ class CatalogPageWiringTest {
     private fun badges() = compose.onAllNodes(hasContentDescription(downloadedLabel)).fetchSemanticsNodes().size
 
     private fun actions(onSetGroupFolded: (AccountId, String, String, Boolean) -> Unit) = CatalogActions(
-        onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> },
+        onBack = {}, onRetry = {}, onOpen = {}, onPlay = { _, _, _, _ -> }, onPlaySection = { _, _, _, _ -> }, onToggleLike = { _, _ -> },
         onSetGroupFolded = onSetGroupFolded
     )
 

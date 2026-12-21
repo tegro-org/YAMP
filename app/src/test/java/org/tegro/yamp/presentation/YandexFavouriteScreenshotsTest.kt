@@ -121,7 +121,7 @@ class YandexFavouriteScreenshotsTest {
     )
     private val liked = setOf(album.tracks[0].id)
     private val actions = CatalogActions(
-        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> }
+        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onOpen = {}, onPlay = { _, _, _, _ -> }, onPlaySection = { _, _, _, _ -> }, onToggleLike = { _, _ -> }
     )
 
     private val artistRef = MediaRef("yandex", "artist", "7")
@@ -161,7 +161,7 @@ class YandexFavouriteScreenshotsTest {
             CompositionLocalProvider(LocalItemHearts provides hearts(on = setOf(likedPlaylistRef))) {
                 val favourite = rememberItemFavourite(account, FavKind.PLAYLIST, likedPlaylistRef)
                 PlaylistScreen(
-                    opened = OpenedPlaylist(likedPlaylist, album.tracks, isLoading = false),
+                    opened = OpenedPlaylist(likedPlaylist, album.tracks, isLoading = false, account = account),
                     currentTrackId = null, isPlaying = false, likedTrackIds = liked, downloadedTrackIds = emptySet(), contentBottom = 0.dp,
                     onBack = {}, onPlay = {}, onTrackClick = {}, onToggleLike = {}, onRetry = {}, onRename = {}, onDelete = {},
                     ops = emptySet(), favourite = favourite
@@ -190,7 +190,7 @@ class YandexFavouriteScreenshotsTest {
         CompositionLocalProvider(LocalItemHearts provides hearts) {
             val favourite = rememberItemFavourite(account, FavKind.PLAYLIST, ref)
             PlaylistScreen(
-                opened = OpenedPlaylist(Playlist(ref, "Mine", 5, null, false), album.tracks, isLoading = false),
+                opened = OpenedPlaylist(Playlist(ref, "Mine", 5, null, false), album.tracks, isLoading = false, account = account),
                 currentTrackId = null, isPlaying = false, likedTrackIds = liked, downloadedTrackIds = emptySet(), contentBottom = 0.dp,
                 onBack = {}, onPlay = {}, onTrackClick = {}, onToggleLike = {}, onRetry = {}, onRename = {}, onDelete = {},
                 ops = emptySet(), favourite = favourite

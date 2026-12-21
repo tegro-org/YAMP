@@ -1,9 +1,7 @@
 package org.tegro.yamp.data.favourites
 
 import kotlinx.coroutines.flow.MutableStateFlow
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.tegro.yamp.domain.account.AccountId
@@ -11,7 +9,6 @@ import org.tegro.yamp.domain.media.Track
 import org.tegro.yamp.domain.provider.FavKind
 import org.tegro.yamp.domain.provider.Favorites
 import org.tegro.yamp.domain.provider.Outcome
-import org.tegro.yamp.domain.queue.MediaRef
 import org.tegro.yamp.domain.queue.TrackRef
 
 /**
@@ -39,25 +36,14 @@ class TrackHeartsTest {
 
     private val tracks = setOf(FavKind.TRACK)
 
-    /** The accounts that have favourites, the account in context, and the accounts the refs of other providers name. */
-    private fun hearts(favourites: Map<AccountId, Favorites?>, context: AccountId? = yandexA) = ProviderTrackHearts(
-        favoritesOf = { favourites[it] },
-        contextAccount = { context },
-        accountOfRef = { ref ->
-            when (ref.providerType) {
-                "jellyfin" -> jellyfin
-                "local" -> device
-                else -> null
-            }
-        }
-    )
+    private fun hearts(favourites: Map<AccountId, Favorites?>) = ProviderTrackHearts { favourites[it] }
 
     @Test
-    fun `a Yandex track without an account asks the account in context`() {
-        assertTrue(hearts(mapOf(yandexA to Fav(tracks))).canHeart(yandexTrack))
-        assertFalse("its provider has no favourites", hearts(mapOf(yandexA to null)).canHeart(yandexTrack))
-        assertFalse("none for tracks", hearts(mapOf(yandexA to Fav(setOf(FavKind.ALBUM)))).canHeart(yandexTrack))
-        assertFalse("no account in context", hearts(mapOf(yandexA to Fav(tracks)), context = null).canHeart(yandexTrack))
+    fun `a Yandex track requires a named provider with track favourites`() {
+        assertTrue(hearts(mapOf(yandexA to Fav(tracks))).canHeart(yandexTrack, yandexA))
+        assertFalse("its provider has no favourites", hearts(mapOf(yandexA to null)).canHeart(yandexTrack, yandexA))
+        assertFalse("none for tracks", hearts(mapOf(yandexA to Fav(setOf(FavKind.ALBUM)))).canHeart(yandexTrack, yandexA))
+        assertFalse("no account in context", hearts(mapOf(yandexA to Fav(tracks))).canHeart(yandexTrack, null))
     }
 
     @Test
@@ -69,25 +55,26 @@ class TrackHeartsTest {
     }
 
     @Test
-    fun `a Jellyfin track is decided by the account its ref names`() {
-        assertTrue(hearts(mapOf(jellyfin to Fav(tracks))).canHeart(jellyfinTrack))
-        assertFalse("an old server: favourites that cannot take tracks", hearts(mapOf(jellyfin to Fav(emptySet()))).canHeart(jellyfinTrack))
-        assertFalse("no favourites yet", hearts(mapOf(jellyfin to null, yandexA to Fav(tracks))).canHeart(jellyfinTrack))
-        assertFalse("the context's capability is not the track's", hearts(mapOf(yandexA to Fav(tracks))).canHeart(jellyfinTrack))
+    fun `a Jellyfin track is decided by the named user, not the shared server`() {
+        assertTrue(hearts(mapOf(jellyfin to Fav(tracks))).canHeart(jellyfinTrack, jellyfin))
+        assertFalse("an old server: favourites that cannot take tracks", hearts(mapOf(jellyfin to Fav(emptySet()))).canHeart(jellyfinTrack, jellyfin))
+        assertFalse("no favourites yet", hearts(mapOf(jellyfin to null, yandexA to Fav(tracks))).canHeart(jellyfinTrack, jellyfin))
+        assertFalse("the context's capability is not the track's", hearts(mapOf(yandexA to Fav(tracks))).canHeart(jellyfinTrack, jellyfin))
         assertTrue("a page names its account", hearts(mapOf(jellyfin to Fav(tracks))).canHeart(jellyfinTrack, jellyfin))
     }
 
     @Test
     fun `a This device track gets a heart as soon as its provider has favourites`() {
-        assertFalse(hearts(mapOf(device to null)).canHeart(localTrack))
-        assertTrue(hearts(mapOf(device to Fav(tracks))).canHeart(localTrack))
+        assertFalse(hearts(mapOf(device to null)).canHeart(localTrack, device))
+        assertTrue(hearts(mapOf(device to Fav(tracks))).canHeart(localTrack, device))
     }
 
     @Test
     fun `a track of an account that is not signed in has no heart and a radio station neither`() {
-        val noAccountForRefs = ProviderTrackHearts({ Fav(tracks) }, { yandexA }, { null })
-        assertFalse(noAccountForRefs.canHeart(jellyfinTrack))
-        assertFalse(noAccountForRefs.canHeart(track("radio", "station")))
+        val h = hearts(mapOf(jellyfin to Fav(tracks)))
+        assertFalse(h.canHeart(jellyfinTrack, null))
+        assertFalse(h.canHeart(jellyfinTrack, AccountId.jellyfin("srv", "sam")))
+        assertFalse(h.canHeart(track("radio", "station"), jellyfin))
     }
 
     @Test
@@ -96,27 +83,7 @@ class TrackHeartsTest {
         assertTrue(hearts(byAccount).canHeartIn(yandexA))
         assertFalse(hearts(byAccount).canHeartIn(jellyfin))
         assertTrue(hearts(byAccount).canHeartIn(device))
-        assertTrue("no account: the context's", hearts(byAccount).canHeartIn(null))
-        assertFalse(hearts(byAccount, context = null).canHeartIn(null))
-    }
-
-    @Test
-    fun `a menu opened from the player finds the account of another provider's track`() {
-        val h = hearts(emptyMap())
-        assertEquals(jellyfin, h.otherAccountOf(jellyfinTrack))
-        assertEquals(device, h.otherAccountOf(localTrack))
-        assertNull("a Yandex track is the context's", h.otherAccountOf(yandexTrack))
-    }
-
-    @Test
-    fun `the account a heart writes to`() {
-        val context = { yandexA }
-        val ofRef = { ref: MediaRef -> if (ref.providerType == "jellyfin") jellyfin else null }
-        assertEquals(yandexB, heartAccountOf(yandexTrack.ref.ref, yandexB, context, ofRef))
-        assertEquals(yandexA, heartAccountOf(yandexTrack.ref.ref, null, context, ofRef))
-        assertEquals(jellyfin, heartAccountOf(jellyfinTrack.ref.ref, null, context, ofRef))
-        assertNull(heartAccountOf(localTrack.ref.ref, null, context, ofRef))
-        assertNull(heartAccountOf(null, null, context, ofRef))
+        assertFalse(hearts(byAccount).canHeartIn(null))
     }
 
     @Test

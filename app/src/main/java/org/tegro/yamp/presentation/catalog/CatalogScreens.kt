@@ -93,16 +93,13 @@ import org.tegro.yamp.utils.russianQuantityString
 class CatalogActions(
     val onBack: () -> Unit,
     val onRetry: () -> Unit,
-    val onOpenArtist: (id: String, name: String) -> Unit,
-    val onOpenAlbum: (id: String, title: String) -> Unit,
-    val onPlay: (tracks: List<Track>, trackId: String?, shuffle: Boolean) -> Unit,
+    val onOpen: (CatalogPage) -> Unit,
+    val onPlay: (page: CatalogPage, tracks: List<Track>, index: Int?, shuffle: Boolean) -> Unit,
+    val onPlaySection: (page: CatalogPage, tracks: List<Track>, index: Int?, shuffle: Boolean) -> Unit,
     /** The heart of a row on a page of [AccountId] (5a-5): that account's like. */
-    val onToggleLike: (Track, AccountId?) -> Unit,
+    val onToggleLike: (Track, AccountId) -> Unit,
     /** A group header of an Albums / Artists / Playlists page was tapped (5c-1): [account]'s [kind] page's [group] is folded or opened. Required: a no-op default hid the unwired call in 5c-1. */
     val onSetGroupFolded: (account: AccountId, kind: String, group: String, folded: Boolean) -> Unit,
-    val onAddToEnd: (List<Track>) -> Unit = {},
-    /** Any page of the stack — a Jellyfin page names its account (step 22). */
-    val onOpen: (CatalogPage) -> Unit = {},
     /** The browse list on top wants its next page. */
     val onLoadMore: () -> Unit = {},
     /** What [account]'s playlists support (its `PlaylistEdit.supports`): the Playlists page's «+», row menu and hint. */
@@ -115,9 +112,7 @@ class CatalogActions(
     val onCreatePlaylist: (AccountId, String) -> Unit = { _, _ -> },
     /** The Liked page's download button and its progress dialog's Cancel: that account's downloads only (5a-5). */
     val onDownloadLikes: (AccountId) -> Unit = {},
-    val onCancelDownload: (AccountId) -> Unit = {},
-    /** The Downloaded page's Songs section and its Play / Shuffle: exactly these tracks, in the page's account (5a-6). */
-    val onPlaySection: (tracks: List<Track>, trackId: String?, shuffle: Boolean) -> Unit = { _, _, _ -> }
+    val onCancelDownload: (AccountId) -> Unit = {}
 )
 
 /** The page on top of the catalog stack: an artist or an album. Back returns to the previous page. */
@@ -147,8 +142,10 @@ fun CatalogPageScreen(
     downloadedTrackIds: Set<String> = emptySet()
 ) {
     // Whatever is held or tapped on this page acts on the page's account (5a-5); its rows badge the complete downloads
-    CompositionLocalProvider(LocalTrackAccount provides state.page.account, LocalDownloadedItems provides downloadedItems) {
-        CatalogPageContent(state, currentTrackId, isPlaying, likedTrackIds, contentBottom, actions, folderPins, accountTags, folderActions, viewMode, downloadedTrackIds, foldedGroups)
+    androidx.compose.runtime.key(state.page) {
+        CompositionLocalProvider(LocalTrackAccount provides state.page.account, LocalDownloadedItems provides downloadedItems) {
+            CatalogPageContent(state, currentTrackId, isPlaying, likedTrackIds, contentBottom, actions, folderPins, accountTags, folderActions, viewMode, downloadedTrackIds, foldedGroups)
+        }
     }
 }
 
@@ -168,7 +165,7 @@ private fun CatalogPageContent(
     foldedGroups: Set<String>
 ) {
     if (state.page is CatalogPage.Browse) {
-        val tag = accountTags.firstOrNull { it.key == state.page.account?.value }
+        val tag = accountTags.firstOrNull { it.key == state.page.account.value }
         if (state.page.kind == BrowseKind.DOWNLOADED) {
             DownloadedPage(state, contentBottom, actions, currentTrackId, isPlaying, tag?.name, tag?.takeIf { accountTags.size > 1 }, likedTrackIds)
             return
@@ -205,17 +202,17 @@ private fun CatalogPageContent(
     val jellyfin = state.page.isOtherService
     val hearts = org.tegro.yamp.presentation.main.components.LocalTrackHearts.current
     val tracks = state.artist?.popularTracks ?: state.album?.tracks ?: state.playlist?.tracks.orEmpty()
-    // A Jellyfin page opens its artists and albums on the same server; a Yandex page as before
+    // A child inherits its parent's user, even on a server with multiple signed-in users.
     val openArtist: (String, String) -> Unit = { id, name ->
-        state.page.account?.let { actions.onOpen(CatalogPage.Artist(id, name, it)) } ?: actions.onOpenArtist(id, name)
+        actions.onOpen(CatalogPage.Artist(id, name, state.page.account))
     }
     val openAlbum: (String, String) -> Unit = { id, title ->
-        state.page.account?.let { actions.onOpen(CatalogPage.Album(id, title, it)) } ?: actions.onOpenAlbum(id, title)
+        actions.onOpen(CatalogPage.Album(id, title, state.page.account))
     }
     val pageTitle = state.artist?.artist?.name?.ifEmpty { null } ?: state.album?.title?.ifEmpty { null }
         ?: state.playlist?.title?.ifEmpty { null } ?: state.page.title
     // "Album" / "Artist" / "Playlist" above the title (user, 2026-11-30): what kind of page this is
-    val accountName = state.page.account?.let { acc -> accountTags.firstOrNull { it.key == acc.value }?.name }
+    val accountName = accountTags.firstOrNull { it.key == state.page.account.value }?.name
     val headerCount = state.album?.let { it.tracks.size.takeIf { n -> n > 0 } ?: it.trackCount }
         ?: state.playlist?.let { it.tracks.size.takeIf { n -> n > 0 } ?: it.trackCount }
     val pageKind = stringResource(
@@ -277,7 +274,7 @@ private fun CatalogPageContent(
                         trailing = {
                             HeaderButtons(favourite) {
                                 if (pageTarget != null && mediaMenu != null) MediaMenuButton { mediaMenu.open(pageTarget) }
-                                else if (tracks.isNotEmpty() && !jellyfin) ListMenuButton(tracks, state.page.title, actions.onAddToEnd, radioSeedOf(state.page))
+                                else if (tracks.isNotEmpty() && !jellyfin) ListMenuButton(tracks, state.page, radioSeedOf(state.page))
                             }
                         }
                     )
@@ -303,12 +300,12 @@ private fun CatalogPageContent(
                         if (tracks.isNotEmpty()) {
                             Spacer(Modifier.width(16.dp))
                             org.tegro.yamp.presentation.hifi.MetalPillButton(
-                                stringResource(R.string.cd_slushat), { actions.onPlay(tracks, null, false) },
+                                stringResource(R.string.cd_slushat), { actions.onPlay(state.page, tracks, null, false) },
                                 Modifier.widthIn(min = 150.dp), icon = Icons.Default.PlayArrow, height = 44.dp
                             )
                             Spacer(Modifier.width(10.dp))
                             org.tegro.yamp.presentation.hifi.GlassPillButton(
-                                stringResource(R.string.cd_peremeshat), { actions.onPlay(tracks, null, true) },
+                                stringResource(R.string.cd_peremeshat), { actions.onPlay(state.page, tracks, null, true) },
                                 Modifier.widthIn(min = 170.dp), icon = Icons.Default.Shuffle, height = 44.dp
                             )
                         }
@@ -328,7 +325,7 @@ private fun CatalogPageContent(
                     trailing = {
                         HeaderButtons(favourite) {
                             if (pageTarget != null && mediaMenu != null) MediaMenuButton { mediaMenu.open(pageTarget) }
-                            else if (tracks.isNotEmpty() && !jellyfin) ListMenuButton(tracks, state.page.title, actions.onAddToEnd, radioSeedOf(state.page))
+                            else if (tracks.isNotEmpty() && !jellyfin) ListMenuButton(tracks, state.page, radioSeedOf(state.page))
                         }
                     }
                 )
@@ -357,10 +354,10 @@ private fun CatalogPageContent(
                 if (tracks.isNotEmpty()) {
                     Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         PlayButton(Icons.Default.PlayArrow, stringResource(R.string.cd_slushat), primary = true, Modifier.weight(1f)) {
-                            actions.onPlay(tracks, null, false)
+                            actions.onPlay(state.page, tracks, null, false)
                         }
                         PlayButton(Icons.Default.Shuffle, stringResource(R.string.cd_peremeshat), primary = false, Modifier.weight(1f)) {
-                            actions.onPlay(tracks, null, true)
+                            actions.onPlay(state.page, tracks, null, true)
                         }
                     }
                 }
@@ -383,9 +380,9 @@ private fun CatalogPageContent(
                 // S4 / 5a-2: every track list — an opened playlist, an album, an artist's popular tracks — flows in as many
                 // columns as the page's width takes (ListColumns; portrait phone: one). The head sits above the list, so
                 // the plain rule applies, not the beside-a-panel one.
-                itemsIndexed(tracks.chunked(trackColumns), key = { _, row -> row.joinToString("|") { "t" + it.id } }, contentType = { _, _ -> "track_row" }) { index, row ->
+                itemsIndexed(tracks.chunked(trackColumns), key = { i, row -> "${pageAccount.value}|$i|${row.first().ref.value}" }, contentType = { _, _ -> "track_row" }) { index, row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                        row.forEach { track ->
+                        row.forEachIndexed { column, track ->
                             Box(Modifier.weight(1f).padding(horizontal = 8.dp).appearOnce(appearance, track.id, index)) {
                                 // The heart follows the track's own account's favourites (5b); a provider without them: none
                                 TrackItem(
@@ -393,7 +390,7 @@ private fun CatalogPageContent(
                                     isPlaying = isPlaying && track.id == currentTrackId,
                                     isLiked = track.id in likedTrackIds,
                                     onToggleLike = { actions.onToggleLike(track, state.page.account) },
-                                    onClick = { actions.onPlay(tracks, track.id, false) },
+                                    onClick = { actions.onPlay(state.page, tracks, index * trackColumns + column, false) },
                                     showLike = hearts.canHeart(track, state.page.account)
                                 )
                             }
@@ -491,7 +488,7 @@ private fun SectionTitle(text: String) {
 }
 
 @Composable
-internal fun Cover(uri: String?, placeholder: ImageVector, shape: Shape, size: Dp) {
+internal fun Cover(uri: String?, placeholder: ImageVector, shape: Shape, size: Dp, owner: AccountId? = LocalTrackAccount.current) {
     Box(
         modifier = Modifier
             .size(size)
@@ -501,7 +498,7 @@ internal fun Cover(uri: String?, placeholder: ImageVector, shape: Shape, size: D
     ) {
         Icon(placeholder, contentDescription = null, tint = Color.White.copy(alpha = 0.35f), modifier = Modifier.size(size / 3))
         AsyncImage(
-            model = ImageRequest.Builder(LocalContext.current).cover(uri, CoverSize.Medium).build(),
+            model = ImageRequest.Builder(LocalContext.current).cover(uri, CoverSize.Medium, owner).build(),
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize()
@@ -527,13 +524,13 @@ internal fun HeaderButtons(favourite: org.tegro.yamp.presentation.media.ItemFavo
 
 /** "⋮" in the header: the whole list to the end of the queue, or to a chosen queue. */
 @Composable
-private fun ListMenuButton(tracks: List<Track>, title: String, onAddToEnd: (List<Track>) -> Unit, radioSeed: RadioSeed? = null) {
+private fun ListMenuButton(tracks: List<Track>, page: CatalogPage, radioSeed: RadioSeed? = null) {
     var open by remember { mutableStateOf(false) }
     Box {
         GlassCircleButton(onClick = { open = true }, contentDescription = stringResource(R.string.cd_playlist_menu)) {
             Icon(Icons.Default.MoreVert, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
         }
-        AddToQueueMenu(expanded = open, onDismiss = { open = false }, tracks = tracks, title = title, onAddToEnd = onAddToEnd, radioSeed = radioSeed)
+        AddToQueueMenu(expanded = open, onDismiss = { open = false }, tracks = tracks, title = page.title, account = page.account, radioSeed = radioSeed)
     }
 }
 

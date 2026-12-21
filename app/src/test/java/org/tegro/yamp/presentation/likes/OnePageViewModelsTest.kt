@@ -29,7 +29,6 @@ import org.tegro.yamp.data.dto.UserPlaylistDto
 import org.tegro.yamp.data.folders.FolderPins
 import org.tegro.yamp.data.likes.TwoAccountsFixture
 import org.tegro.yamp.data.player.PlayRequests
-import org.tegro.yamp.data.provider.yandex.YandexPlaylists
 import org.tegro.yamp.data.provider.yandex.toPlaylist
 import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.queue.MediaRef
@@ -78,7 +77,7 @@ class OnePageViewModelsTest {
     private fun catalog(saved: SavedStateHandle = SavedStateHandle()) = CatalogViewModel(
         f.catalog, RecordingCatalogPlayer(played), PlayRequests(), f.registry, f.jellyfin,
         FolderPins { context.getSharedPreferences("onepage_pins", Context.MODE_PRIVATE) },
-        downloads, f.accountContext, MutableStateFlow(true), plusMissing, saved
+        downloads, MutableStateFlow(true), plusMissing, saved
     )
 
     private fun page(kind: BrowseKind, account: AccountId, title: String = kind.name) = CatalogPage.Browse(kind, title, account)
@@ -169,18 +168,20 @@ class OnePageViewModelsTest {
     // region Row 4: what plays, and its label
 
     @Test
-    fun theContextsLikedPagePlaysAsItsOwnPageDid() = runBlocking {
+    fun firstAccountsLikedPageAlsoPlaysInItsOwnQueue() = runBlocking {
         f.liked[f.a.uid] = listOf("1", "4")
         f.synced()
         val vm = catalog()
         vm.openLikes(f.idA, BrowseKind.FAVOURITES, listOf("1", "4"))
         val tracks = vm.top().tracks!!
 
-        vm.play(tracks)
-        vm.play(tracks, shuffle = true)
-        vm.play(tracks, "4")
+        vm.play(vm.top().page, tracks)
+        vm.play(vm.top().page, tracks, shuffle = true)
+        vm.play(vm.top().page, tracks, 1)
 
-        assertEquals(listOf("all liked, shuffle false", "all liked, shuffle true", "context: 1, 4 from 4 · LIBRARY"), played.toList())
+        assertEquals("in ${f.idA.value}: 1, 4 from 1 · LIBRARY", played.first())
+        assertTrue(played[1].startsWith("in ${f.idA.value}:"))
+        assertEquals("in ${f.idA.value}: 1, 4 from 4 · LIBRARY", played.last())
     }
 
     @Test
@@ -191,8 +192,8 @@ class OnePageViewModelsTest {
         vm.openLikes(f.idB, BrowseKind.FAVOURITES, listOf("2", "6"))
         val tracks = vm.top().tracks!!
 
-        vm.play(tracks)
-        vm.play(tracks, "6")
+        vm.play(vm.top().page, tracks)
+        vm.play(vm.top().page, tracks, 1)
 
         assertEquals(
             listOf("in ${f.idB.value}: 2, 6 from 2 · LIBRARY", "in ${f.idB.value}: 2, 6 from 6 · LIBRARY"),
@@ -208,17 +209,17 @@ class OnePageViewModelsTest {
         downloads.savedIds.value = setOf("4", "6")
         val vm = catalog()
         vm.openLikes(f.idA, BrowseKind.DOWNLOADED, listOf("4"))
-        vm.play(vm.top().tracks!!, "4")
-        vm.play(vm.top().tracks!!)
+        vm.play(vm.top().page, vm.top().tracks!!, 0)
+        vm.play(vm.top().page, vm.top().tracks!!)
         vm.closeAll()
         vm.openLikes(f.idB, BrowseKind.DOWNLOADED, listOf("6"))
-        vm.play(vm.top().tracks!!, "6")
-        vm.play(vm.top().tracks!!)
+        vm.play(vm.top().page, vm.top().tracks!!, 0)
+        vm.play(vm.top().page, vm.top().tracks!!)
 
         assertEquals(
             listOf(
-                "context: 1, 4, 5 from 4 · LIBRARY",
-                "context: 4 from 4 · LIBRARY",
+                "in ${f.idA.value}: 1, 4, 5 from 4 · LIBRARY",
+                "in ${f.idA.value}: 4 from 4 · LIBRARY",
                 "in ${f.idB.value}: 2, 6 from 6 · LIBRARY",
                 "in ${f.idB.value}: 6 from 6 · LIBRARY"
             ),
@@ -231,18 +232,19 @@ class OnePageViewModelsTest {
         f.twoJellyfinUsers()
         val vm = catalog()
         vm.open(CatalogPage.Playlist("301:1003", "Mine", f.idA))
-        vm.play(listOf(f.track("7")))
+        vm.play(vm.top().page, listOf(f.track("7")))
         vm.closeAll()
         vm.open(CatalogPage.Playlist("302:2003", "Theirs", f.idB))
-        vm.play(listOf(f.track("8")), "8")
+        vm.play(vm.top().page, listOf(f.track("8"), f.track("8")), 1)
         vm.closeAll()
         vm.open(page(BrowseKind.DOWNLOADED, f.sam.id))
-        vm.play(listOf(f.track("9")), "9")
+        val song = f.track("9").copy(ref = org.tegro.yamp.domain.queue.TrackRef.of("jellyfin@${f.sam.serverId}", "9"))
+        vm.play(vm.top().page, listOf(song), 0)
 
         assertEquals(
             listOf(
-                "context: 7 from 7 · LIBRARY",
-                "in ${f.idB.value}: 8 from 8 · LIBRARY",
+                "in ${f.idA.value}: 7 from 7 · LIBRARY",
+                "in ${f.idB.value}: 8, 8 from 8 at 1 · LIBRARY",
                 // Not the library's label: as Jellyfin lists always did
                 "in ${f.sam.id.value}: 9 from 9"
             ),
@@ -268,15 +270,16 @@ class OnePageViewModelsTest {
     }
 
     @Test
-    fun jellyfinHasTheButtonAndThisDeviceNothingAboutDownloads() {
+    fun jellyfinHasTheButtonAndAnUnavailableSourceCannotReplaceItsPage() {
         f.jellyfin.add(f.alex)
         val vm = catalog()
         vm.open(page(BrowseKind.FAVOURITES, f.alex.id))
         f.await("button") { vm.top().download != null }
 
-        // Not signed in as a provider here: the page must still not offer a download
+        // This fixture has no local source. Invalid navigation must not rebind the visible page.
         vm.open(page(BrowseKind.FAVOURITES, AccountId.local()))
-        assertNull(vm.top().download)
+        assertEquals(f.alex.id, vm.top().page.account)
+        assertEquals(1, vm.stack.value.size)
     }
 
     @Test
@@ -403,6 +406,26 @@ class OnePageViewModelsTest {
     }
 
     @Test
+    fun restoredPlayerPageKeepsItsOwnerAboveAnotherLibraryAndDropsOnlyAnUnavailableChild() {
+        val saved = SavedStateHandle()
+        val first = catalog(saved)
+        first.showTab(library)
+        val parent = page(BrowseKind.PLAYLISTS, f.idB)
+        val child = CatalogPage.Album("5", "Record", f.idA)
+        first.open(parent)
+        first.open(child, fromPlayer = true)
+        f.auth.allAccounts.value = listOf(f.b, f.a)
+        val restored = catalog(saved)
+        restored.showTab(library)
+        assertEquals(listOf(parent, child), restored.stack.value.map { it.page })
+        assertTrue(restored.top().fromPlayer)
+        f.auth.allAccounts.value = listOf(f.b)
+        val afterRemoval = catalog(saved)
+        afterRemoval.showTab(library)
+        assertEquals(listOf(parent), afterRemoval.stack.value.map { it.page })
+    }
+
+    @Test
     fun aSavedPageOfASignedOutAccountOrAnUnknownKindIsTheRoot() {
         val saved = SavedStateHandle()
         val first = catalog(saved)
@@ -447,10 +470,10 @@ class OnePageViewModelsTest {
     }
 
     @Test
-    fun aRowTappedBeforeTheAccountsAreKnownOpensTheContexts() {
+    fun aRowWithAnUnknownAccountCannotUseAnotherAccount() {
         val vm = catalog()
         vm.open(CatalogPage.Browse(BrowseKind.FAVOURITES, "Liked", AccountId.yandex("")))
-        assertEquals(f.idA, vm.top().page.account)
+        assertTrue(vm.stack.value.isEmpty())
     }
 
     // endregion
@@ -461,17 +484,12 @@ class OnePageViewModelsTest {
         val dto = UserPlaylistDto(uid = JsonPrimitive(f.a.uid.toLong()), kind = JsonPrimitive(1003), title = "Mine", trackCount = 1, revision = 5)
         f.cache.saveUserPlaylists(f.idA.value, listOf(dto))
         f.cache.savePlaylistTracks(f.idA.value, "1003", 5, listOf(trackDto("1")))
-        f.playlists.resetForAccountChange()
-        f.playlists.loadCached()
+        f.playlists.forget(f.idA)
+        f.playlists.playlistsFor(f.idA)
     }
 
     private fun playlistsViewModel() = PlaylistsViewModel(
-        context.resources, YandexPlaylists(f.playlists),
-        object : PlaylistAccounts {
-            override fun provider(account: AccountId) = f.registry.provider(account)
-            override fun signedIn() = f.registry.all()
-            override fun context() = f.playlists.contextAccount()
-        }
+        context.resources, PlaylistAccounts(f.registry::provider)
     )
 
     /** The page only needs the list's entry: the tracks, the offline copy and a failure's reason are the screen's. */
@@ -491,7 +509,7 @@ class OnePageViewModelsTest {
     }
 
     @Test
-    fun theOpenedPlaylistStaysWhenTheContextMovesToAnotherAccount() = runBlocking {
+    fun theOpenedPlaylistStaysWhenAnotherAccountLoads() = runBlocking {
         seedPlaylist()
         f.offline = true
         val playlists = playlistsViewModel()
@@ -499,8 +517,8 @@ class OnePageViewModelsTest {
         playlists.open(mine, f.idA)
         f.await("tracks") { playlists.opened.value?.tracks?.size == 1 }
 
-        f.auth.switchAccount(f.b.uid)
-        f.playlists.loadCached()
+        f.auth.allAccounts.value = listOf(f.b, f.a)
+        f.playlists.playlistsFor(f.idB)
 
         f.await("still open") { playlists.opened.value?.let { !it.isLoading && it.tracks.size == 1 } == true }
         assertNotNull(playlists.opened.value)
@@ -538,10 +556,10 @@ class OnePageViewModelsTest {
             f.await("page loaded") { !vm.top().isLoading }
             played.clear()
 
-            vm.playSection(listOf(track("6"), track("7")), "7")
-            vm.playSection(listOf(track("6"), track("7")), null, shuffle = false)
+            vm.playSection(vm.top().page, listOf(track("6"), track("7")), 1)
+            vm.playSection(vm.top().page, listOf(track("6"), track("7")), null, shuffle = false)
 
-            val where = if (account == f.accountContext.current()) "context" else "in ${account.value}"
+            val where = "in ${account.value}"
             assertEquals(
                 listOf("$where: 6, 7 from 7 · LIBRARY", "$where: 6, 7 from 6 · LIBRARY"),
                 played.toList()

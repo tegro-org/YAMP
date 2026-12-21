@@ -19,7 +19,7 @@ import org.tegro.yamp.domain.queue.TrackRef
 
 /**
  * docs/favourites.md §7 (step 3b), the one rule behind every header heart and ⋮ row of an album, artist or playlist: the item's own
- * account's provider says so by its capability for that kind; the context account only for a page that names none.
+ * account's provider says so by its capability for that kind; an unknown owner has no heart.
  */
 class ItemHeartsTest {
     private val yandex = AccountId.yandex("301")
@@ -45,8 +45,8 @@ class ItemHeartsTest {
         yandex to Provider(setOf(FavKind.TRACK)),
         local to Provider(setOf(FavKind.TRACK, FavKind.ALBUM))
     )
-    private fun hearts(context: AccountId? = yandex) =
-        ProviderItemHearts({ providers[it] }, { context }, { account, item, kind -> flips += Triple(account, item, kind) }, { account, item, kind -> removes += Triple(account, item, kind) })
+    private fun hearts() =
+        ProviderItemHearts({ providers[it] }, { account, item, kind -> flips += Triple(account, item, kind) }, { account, item, kind -> removes += Triple(account, item, kind) })
 
     @Test
     fun theCapabilityOfTheItemsOwnAccountDecidesPerKind() {
@@ -60,11 +60,8 @@ class ItemHeartsTest {
     }
 
     @Test
-    fun aPageThatNamesNoAccountIsTheContextsAndAnotherAccountIsNever() {
-        val h = hearts(context = jellyfin)
-        assertTrue(h.canHeart(null, FavKind.ALBUM))
-        assertFalse("an explicit account is not replaced by the context", h.canHeart(yandex, FavKind.ALBUM))
-        assertFalse("no context, no account: nothing to write to", hearts(context = null).canHeart(null, FavKind.ALBUM))
+    fun aPageThatNamesNoAccountHasNoHeart() {
+        assertFalse(hearts().canHeart(null, FavKind.ALBUM))
     }
 
     @Test
@@ -86,23 +83,23 @@ class ItemHeartsTest {
     }
 
     @Test
-    fun aFlipGoesToTheNamedAccountOrTheContext() {
-        val h = hearts(context = yandex)
+    fun aFlipGoesToTheNamedAccountOnly() {
+        val h = hearts()
         h.toggle(jellyfin, album, FavKind.ALBUM)
         h.toggle(null, MediaRef("yandex", "album", "9"), FavKind.ALBUM)
-        assertEquals(listOf(Triple(jellyfin, album, FavKind.ALBUM), Triple(yandex, MediaRef("yandex", "album", "9"), FavKind.ALBUM)), flips)
-        hearts(context = null).toggle(null, album, FavKind.ALBUM)
-        assertEquals("no account at all: nothing is sent", 2, flips.size)
+        assertEquals(listOf(Triple(jellyfin, album, FavKind.ALBUM)), flips)
+        hearts().toggle(null, album, FavKind.ALBUM)
+        assertEquals("no account at all: nothing is sent", 1, flips.size)
     }
 
     @Test
-    fun aRemovalGoesToTheNamedAccountOrTheContextAndIsNotAFlip() {
-        val h = hearts(context = yandex)
+    fun aRemovalGoesToTheNamedAccountOnlyAndIsNotAFlip() {
+        val h = hearts()
         h.remove(jellyfin, album, FavKind.ALBUM)
         h.remove(null, MediaRef("yandex", "album", "9"), FavKind.ALBUM)
-        assertEquals(listOf(Triple(jellyfin, album, FavKind.ALBUM), Triple(yandex, MediaRef("yandex", "album", "9"), FavKind.ALBUM)), removes)
-        hearts(context = null).remove(null, album, FavKind.ALBUM)
-        assertEquals("no account at all: nothing is sent", 2, removes.size)
+        assertEquals(listOf(Triple(jellyfin, album, FavKind.ALBUM)), removes)
+        hearts().remove(null, album, FavKind.ALBUM)
+        assertEquals("no account at all: nothing is sent", 1, removes.size)
         assertTrue("a removal is not a flip", flips.isEmpty())
     }
 }

@@ -93,12 +93,24 @@ fun MediaMenuHost(
     scope: kotlinx.coroutines.CoroutineScope,
     onDismiss: () -> Unit,
     /** The album's artist page (the album menu's "Open artist"), in the account the album was held in. */
-    onOpenArtist: (org.tegro.yamp.domain.queue.MediaRef, String, org.tegro.yamp.domain.account.AccountId?) -> Unit = { _, _, _ -> }
+    onOpenArtist: (org.tegro.yamp.domain.queue.MediaRef, String, org.tegro.yamp.domain.account.AccountId) -> Unit
 ) {
     val vm: MediaActionsViewModel = hiltViewModel()
     val downloadsVm: org.tegro.yamp.presentation.download.DownloadsViewModel = hiltViewModel()
     val downloadStates by downloadsVm.states.collectAsStateWithLifecycle()
-    val account = vm.accountOf(target)
+    val account = target.account
+    val queues: org.tegro.yamp.presentation.queues.QueueSwitcherViewModel = hiltViewModel()
+    val directory by queues.state.collectAsStateWithLifecycle()
+    val mark = directory.tagOf(account.value)?.takeIf { directory.multiAccount }
+    if (!vm.available(target)) {
+        val message = stringResource(R.string.media_load_failed)
+        androidx.compose.runtime.LaunchedEffect(target) {
+            vm.dismissArtist()
+            onDismiss()
+            scope.launch { snackbar.showSnackbar(message) }
+        }
+        return
+    }
     val downloadMenu = itemDownloadMenu(target, account, downloadStates)
     // 5b: the favourite row follows the item's own account's capability for its kind (hidden where it has none)
     val favKind = target.favKind()
@@ -107,11 +119,12 @@ fun MediaMenuHost(
     val switcher = LocalQueueSwitcher.current
     val resources = androidx.compose.ui.platform.LocalResources.current
     var menuOpen by remember(target) { mutableStateOf(true) }
-    val fits = remember(target) { vm.fitsActiveQueue(target) }
+    // Keep the destination the user saw, including while an artist's releases load.
+    val destination = remember(target) { vm.destination(target) }?.takeIf { it.id == directory.activeId }
     val failed = stringResource(R.string.media_load_failed)
     val say: (String) -> Unit = { text -> scope.launch { snackbar.showSnackbar(text) } }
     val onAddTo: (List<org.tegro.yamp.domain.media.Track>, String) -> Unit = { tracks, title ->
-        switcher?.open(QueueSwitcherRequest.AddTo(tracks, title, target.account?.value))
+        switcher?.open(QueueSwitcherRequest.AddTo(tracks, title, account.value))
     }
     val onDone: (Int) -> Unit = { count ->
         val counted = resources.getQuantityTextOrPlural(count)
@@ -138,7 +151,7 @@ fun MediaMenuHost(
         playlistsVm.loadPickerFor(target.ref, target.account)
         picking = true
     }
-    androidx.compose.runtime.LaunchedEffect(loaded, chosen, newTitle) {
+    androidx.compose.runtime.LaunchedEffect(target, loaded, chosen, newTitle) {
         val tracks = loaded ?: return@LaunchedEffect
         when {
             chosen != null -> playlistsVm.addTracks(chosen!!, tracks, target.account)
@@ -149,8 +162,8 @@ fun MediaMenuHost(
     }
     if (picking && !naming) {
         MediaPlaylistPicker(
-            title = target.title,
-            playlists = pickerPlaylists.orEmpty(),
+            title = listOfNotNull(mark?.name, target.title).joinToString(" · "),
+            playlists = pickerPlaylists?.takeIf { it.account == account }?.playlists,
             canCreate = playlistsVm.canCreatePlaylist(target.ref, target.account),
             onNew = { naming = true },
             onPick = { picking = false; chosen = it; if (loaded == null) say(resources.getString(R.string.media_loading)) },
@@ -188,7 +201,9 @@ fun MediaMenuHost(
     if (menuOpen) {
         MediaMenuSheet(
             target = target,
-            rows = mediaMenuRows(target, fits, playlistsVm.canAddToPlaylist(target.ref, target.account), downloadMenu, favourite?.on),
+            rows = mediaMenuRows(target, destination != null, playlistsVm.canAddToPlaylist(target.ref, target.account), downloadMenu, favourite?.on),
+            destinationName = destination?.takeIf { it.account != account.value }?.name,
+            mark = mark,
             download = downloadMenu,
             onDismiss = { menuOpen = false; if (dialog == null) onDismiss() },
             onRow = { row ->
@@ -199,7 +214,7 @@ fun MediaMenuHost(
                         onDismiss()
                     }
                     MediaMenuRow.START_RADIO -> {
-                        switcher?.open(QueueSwitcherRequest.StartRadio(RadioSeed(target.ref, target.title), account = target.account?.value))
+                        switcher?.open(QueueSwitcherRequest.StartRadio(RadioSeed(target.ref, target.title), account = account.value))
                         onDismiss()
                     }
                     MediaMenuRow.PIN, MediaMenuRow.UNPIN -> {
@@ -207,9 +222,9 @@ fun MediaMenuHost(
                         onDismiss()
                     }
                     MediaMenuRow.DOWNLOAD -> {
-                        if (target.isArtist) vm.chooseArtist(target, MediaAction.DOWNLOAD)
+                        if (target.isArtist) vm.chooseArtist(target, MediaAction.DOWNLOAD, destination)
                         else {
-                            account?.let { downloadsVm.downloadItem(downloadSpec(target, it, null)) }
+                            downloadsVm.downloadItem(downloadSpec(target, account, null))
                             onDismiss()
                         }
                     }
@@ -218,7 +233,7 @@ fun MediaMenuHost(
                         onDismiss()
                     }
                     MediaMenuRow.REMOVE_DOWNLOAD -> {
-                        val origin = downloadStates.firstOrNull { it.origin.account == account?.value && it.origin.type == target.downloadType() && it.origin.itemRef == target.ref.value }?.origin
+                        val origin = downloadStates.firstOrNull { it.origin.account == account.value && it.origin.type == target.downloadType() && it.origin.itemRef == target.ref.value }?.origin
                         origin?.let(downloadsVm::askRemove)
                         onDismiss()
                     }
@@ -229,19 +244,19 @@ fun MediaMenuHost(
                     MediaMenuRow.RENAME -> renaming = true
                     MediaMenuRow.DELETE -> deleting = true
                     MediaMenuRow.ADD_TO_PLAYLIST -> {
-                        if (target.isArtist) vm.chooseArtist(target, MediaAction.ADD_TO_PLAYLIST)
+                        if (target.isArtist) vm.chooseArtist(target, MediaAction.ADD_TO_PLAYLIST, destination)
                         else {
-                            vm.albumAction(target, MediaAction.ADD_TO_PLAYLIST, onAddTo, onDone, { onFailed(it); onDismiss() }, onAddToPlaylist)
+                            vm.albumAction(target, MediaAction.ADD_TO_PLAYLIST, destination, onAddTo, onDone, { onFailed(it); onDismiss() }, onAddToPlaylist)
                             startPicking()
                         }
                     }
                     else -> {
                         val action = row.action()
                         if (action != null) {
-                            if (target.isArtist) vm.chooseArtist(target, action)
+                            if (target.isArtist) vm.chooseArtist(target, action, destination)
                             else {
                                 if (action != MediaAction.ADD_TO_QUEUE && action != MediaAction.PLAY_NOW && action != MediaAction.SHUFFLE) say(resources.getString(R.string.media_loading))
-                                vm.albumAction(target, action, onAddTo, onDone, onFailed)
+                                vm.albumAction(target, action, destination, onAddTo, onDone, onFailed, onAddToPlaylist)
                                 onDismiss()
                             }
                         }
@@ -250,7 +265,7 @@ fun MediaMenuHost(
             }
         )
     }
-    dialog?.let { state ->
+    dialog?.takeIf { it.target == target }?.let { state ->
         ArtistAddDialog(
             state = state,
             onConfirm = { choice, extras ->
@@ -262,13 +277,13 @@ fun MediaMenuHost(
                         extras -> org.tegro.yamp.data.cache.Downloads.EXPAND_EXTRAS
                         else -> org.tegro.yamp.data.cache.Downloads.EXPAND_ALBUMS
                     }
-                    account?.let { downloadsVm.downloadItem(downloadSpec(state.target, it, expand)) }
+                    downloadsVm.downloadItem(downloadSpec(state.target, account, expand))
                     onDismiss()
                 } else if (state.action == MediaAction.ADD_TO_PLAYLIST) {
                     vm.artistAction(choice, extras, onAddTo, onDone, { onFailed(it); onDismiss() }, onAddToPlaylist)
                     startPicking()
                 } else {
-                    vm.artistAction(choice, extras, onAddTo, onDone, onFailed)
+                    vm.artistAction(choice, extras, onAddTo, onDone, onFailed, onAddToPlaylist)
                     onDismiss()
                 }
             },
@@ -286,7 +301,7 @@ fun MediaMenuHost(
  */
 @Composable
 fun rememberPlaylistHold(
-    account: org.tegro.yamp.domain.account.AccountId?,
+    account: org.tegro.yamp.domain.account.AccountId,
     ops: Set<org.tegro.yamp.domain.provider.PlaylistOp>,
     /** False for a playlist the account cannot edit (another user's, which it liked): its menu keeps the rows that are not edits. */
     editable: (org.tegro.yamp.domain.media.Playlist) -> Boolean = { true }
@@ -330,7 +345,9 @@ internal fun MediaMenuSheet(
     rows: List<MediaMenuRow>,
     onDismiss: () -> Unit,
     onRow: (MediaMenuRow) -> Unit,
-    download: ItemDownloadMenu = ItemDownloadMenu.Hidden
+    download: ItemDownloadMenu = ItemDownloadMenu.Hidden,
+    destinationName: String? = null,
+    mark: org.tegro.yamp.presentation.account.AccountTag? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
@@ -344,7 +361,7 @@ internal fun MediaMenuSheet(
     ) {
         org.tegro.yamp.presentation.hifi.AppScale(appDensity) {
             BackHandler { scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() } }
-            MediaMenuContent(target, rows, download, onRow)
+            MediaMenuContent(target, rows, download, destinationName, mark, onRow)
         }
     }
 }
@@ -355,6 +372,8 @@ internal fun MediaMenuContent(
     target: MediaTarget,
     rows: List<MediaMenuRow>,
     download: ItemDownloadMenu = ItemDownloadMenu.Hidden,
+    destinationName: String? = null,
+    mark: org.tegro.yamp.presentation.account.AccountTag? = null,
     onRow: (MediaMenuRow) -> Unit
 ) {
     // Scrolls when the landscape sheet is shorter than the rows (2026-11-30): a folder's menu has more rows than fit
@@ -367,7 +386,8 @@ internal fun MediaMenuContent(
                 uri = target.cover,
                 placeholder = if (target.isArtist) Icons.Rounded.Person else if (target.isPlaylist) Icons.AutoMirrored.Rounded.PlaylistPlay else Icons.Rounded.Album,
                 shape = if (target.isArtist) CircleShape else RoundedCornerShape(12.dp),
-                size = 56.dp
+                size = 56.dp,
+                owner = target.account
             )
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
@@ -376,7 +396,10 @@ internal fun MediaMenuContent(
                     color = Color.White, fontWeight = FontWeight.Bold, fontSize = 19.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
-                    target.provider?.let {
+                    if (mark != null) {
+                        org.tegro.yamp.presentation.account.AccountMark(mark, 16.dp)
+                        Text(" ${mark.name} · ", color = HiFi.TextSecondary, fontSize = 13.sp, maxLines = 1)
+                    } else target.provider?.let {
                         ProviderBadge(it)
                         Spacer(Modifier.width(6.dp))
                     }
@@ -388,8 +411,8 @@ internal fun MediaMenuContent(
             when (row) {
                 MediaMenuRow.OPEN_ARTIST -> MenuRow(Icons.Rounded.Person, stringResource(R.string.track_menu_artist, target.artistName.orEmpty()).removeSuffix(": ")) { onRow(row) }
                 MediaMenuRow.PLAY_NOW -> MenuRow(Icons.Rounded.PlayArrow, stringResource(R.string.media_play_now), stringResource(R.string.media_play_now_sub)) { onRow(row) }
-                MediaMenuRow.PLAY_NEXT -> MenuRow(Icons.Rounded.SkipNext, stringResource(R.string.track_context_menu_igrat_sleduyuschim)) { onRow(row) }
-                MediaMenuRow.ADD_TO_END -> MenuRow(Icons.AutoMirrored.Rounded.PlaylistPlay, stringResource(R.string.track_menu_add_to_end)) { onRow(row) }
+                MediaMenuRow.PLAY_NEXT -> MenuRow(Icons.Rounded.SkipNext, stringResource(R.string.track_context_menu_igrat_sleduyuschim), destinationName) { onRow(row) }
+                MediaMenuRow.ADD_TO_END -> MenuRow(Icons.AutoMirrored.Rounded.PlaylistPlay, stringResource(R.string.track_menu_add_to_end), destinationName) { onRow(row) }
                 MediaMenuRow.ADD_TO_QUEUE -> MenuRow(Icons.Rounded.Layers, stringResource(R.string.track_menu_add_to_queue)) { onRow(row) }
                 MediaMenuRow.ADD_TO_PLAYLIST -> MenuRow(Icons.AutoMirrored.Rounded.PlaylistAdd, stringResource(R.string.track_context_menu_dobavit_v_pleylist)) { onRow(row) }
                 MediaMenuRow.START_RADIO -> MenuRow(Icons.Rounded.Sensors, stringResource(R.string.radio_start)) { onRow(row) }

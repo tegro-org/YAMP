@@ -161,7 +161,7 @@ class PlaylistGroupsViewModelTest {
     private fun catalog() = CatalogViewModel(
         f.catalog, RecordingCatalogPlayer(mutableListOf()), PlayRequests(), f.registry, f.jellyfin,
         FolderPins { context.getSharedPreferences("plgroups_pins", Context.MODE_PRIVATE) },
-        FakeCatalogDownloads(), f.accountContext, MutableStateFlow(true), MutableStateFlow(emptySet()), SavedStateHandle()
+        FakeCatalogDownloads(), MutableStateFlow(true), MutableStateFlow(emptySet()), SavedStateHandle()
     )
 
     private fun CatalogViewModel.browse() = stack.value.last().browse

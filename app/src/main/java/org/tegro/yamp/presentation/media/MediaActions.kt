@@ -14,8 +14,7 @@ import org.tegro.yamp.domain.queue.service
 
 /**
  * An album or an artist the actions menu is about (tasks/todo.md "Album / artist actions", canvas `am-*`): from a
- * long press wherever they are listed, or the ⋮ of their page. Its account is the page's or list's (5a-5), else found
- * from the ref (D78, D84).
+ * long press wherever they are listed, or the ⋮ of their page. Its account is the page's or list's.
  */
 data class MediaTarget(
     val ref: MediaRef,
@@ -26,9 +25,9 @@ data class MediaTarget(
     val isArtist: Boolean,
     /**
      * Whose item it is: the page or list it was held on (5a-5), a folder's (Phase 4b: its pin is kept there). Its tracks
-     * load, play and go to playlists there. Null: found from the ref.
+     * load, play and go to playlists there.
      */
-    val account: org.tegro.yamp.domain.account.AccountId? = null,
+    val account: org.tegro.yamp.domain.account.AccountId,
     /** A folder pinned to the top of its level (the menu offers Unpin). */
     val pinned: Boolean = false,
     /** An album's artist for "Open artist": the first listed artist with a page, as the subtitle links it. */
@@ -46,7 +45,7 @@ data class MediaTarget(
     val isFolder: Boolean get() = ref.kind == KIND_FOLDER
 
     companion object {
-        fun of(album: Album, albumWord: String, account: org.tegro.yamp.domain.account.AccountId? = null): MediaTarget {
+        fun of(album: Album, albumWord: String, account: org.tegro.yamp.domain.account.AccountId): MediaTarget {
             val artist = album.artists.firstOrNull { it.ref != null && it.name.isNotBlank() }
             return MediaTarget(
                 ref = album.ref,
@@ -61,7 +60,7 @@ data class MediaTarget(
             )
         }
 
-        fun of(artist: Artist, artistWord: String, account: org.tegro.yamp.domain.account.AccountId? = null): MediaTarget =
+        fun of(artist: Artist, artistWord: String, account: org.tegro.yamp.domain.account.AccountId): MediaTarget =
             MediaTarget(artist.ref, artist.name, artistWord, artist.cover?.key, isArtist = true, account = account)
 
         /** A folder of [account]'s tree; [subtitle] = "Folder · 97 tracks". */
@@ -69,7 +68,7 @@ data class MediaTarget(
             MediaTarget(folder.ref, folder.title, subtitle, folder.cover?.key, isArtist = false, account = account, pinned = pinned)
 
         /** A playlist of [account]'s page; [subtitle] = "Playlist · 42 tracks"; [ops] = what that account's capability supports. */
-        fun of(playlist: org.tegro.yamp.domain.media.Playlist, subtitle: String, account: org.tegro.yamp.domain.account.AccountId?, ops: Set<PlaylistOp>): MediaTarget =
+        fun of(playlist: org.tegro.yamp.domain.media.Playlist, subtitle: String, account: org.tegro.yamp.domain.account.AccountId, ops: Set<PlaylistOp>): MediaTarget =
             MediaTarget(
                 playlist.ref, playlist.title, subtitle, playlist.cover?.key, isArtist = false, account = account,
                 playlist = playlist, playlistOps = ops

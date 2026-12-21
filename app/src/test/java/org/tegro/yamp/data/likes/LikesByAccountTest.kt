@@ -15,7 +15,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.tegro.yamp.data.account.syncLikesOfOthers
+import org.tegro.yamp.data.account.syncAccountLikes
 import org.tegro.yamp.data.provider.yandex.toYandexTrack
 import org.tegro.yamp.domain.provider.Outcome
 import org.tegro.yamp.domain.provider.ProviderError
@@ -24,7 +24,7 @@ import org.tegro.yamp.domain.queue.TrackRef
 /**
  * docs/one-page-per-section.md rows 8–10: every account's likes are synced, each account has its own loading and failed
  * state, the offline queue goes out for every account (also after a restart), and an account without Plus (451) is told
- * apart without hanging or keeping a heart the service refused. A is in context, B is not.
+ * apart without hanging or keeping a heart the service refused.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
@@ -43,16 +43,16 @@ class LikesByAccountTest {
 
     @Test
     fun theOtherAccountsLikesAreSyncedWithItsOwnTokenAndShownLive() = runBlocking {
-        f.library.loadCached()
+        f.library.loadCached(f.idA)
         val seen = mutableListOf<Set<TrackRef>>()
         coroutineScope {
             val collecting = async { favoritesB.likedIds.first { it.isNotEmpty() }.also { seen += it } }
-            syncLikesOfOthers(listOf(f.idA, f.idB), context = f.idA, blocks = { false }) { f.library.refreshLikes(it, 0L) }
+            syncAccountLikes(listOf(f.idB), blocks = { false }) { f.library.refreshLikes(it, 0L) }
             collecting.await()
         }
         assertEquals(ids("2"), seen.single())
-        assertEquals("only the account out of context", listOf("GET /users/302/likes/tracks · token-b"), f.requests.filter { "/likes/" in it })
-        assertTrue("the screens' list is the context's: untouched", f.library.likedIds.value.isEmpty())
+        assertEquals(listOf("GET /users/302/likes/tracks · token-b"), f.requests.filter { "/likes/" in it })
+        assertTrue(f.library.likedIdsOf(f.idA).isEmpty())
     }
 
     @Test
@@ -60,11 +60,11 @@ class LikesByAccountTest {
         val asked = mutableListOf<String>()
         val third = org.tegro.yamp.domain.account.AccountId.yandex("303")
         val blocked = org.tegro.yamp.domain.account.AccountId.yandex("304")
-        syncLikesOfOthers(listOf(f.idA, f.idB, blocked, third), context = f.idA, blocks = { it == blocked }) {
+        syncAccountLikes(listOf(f.idA, f.idB, blocked, third), blocks = { it == blocked }) {
             asked += it.value
             if (it == f.idB) throw java.io.IOException("offline")
         }
-        assertEquals(listOf(f.idB.value, third.value), asked)
+        assertEquals(listOf(f.idA.value, f.idB.value, third.value), asked)
     }
 
     @Test
@@ -78,10 +78,10 @@ class LikesByAccountTest {
     }
 
     @Test
-    fun theContextAccountSyncsAsBefore() = runBlocking {
-        f.library.loadCached()
-        assertTrue(f.library.syncLikes())
-        assertEquals(setOf("1"), f.library.likedIds.value)
+    fun anExplicitSyncOnlyLoadsTheRequestedAccount() = runBlocking {
+        f.library.loadCached(f.idA)
+        assertTrue(f.library.syncLikes(f.idA))
+        assertEquals(setOf("1"), f.library.likedIdsOf(f.idA))
         assertFalse(f.library.isSyncingLikes.value)
         assertFalse(f.library.likesSyncFailed.value)
         assertTrue(f.requests.contains("GET /users/301/likes/tracks · token-a"))
@@ -93,13 +93,14 @@ class LikesByAccountTest {
 
     @Test
     fun eachAccountHasItsOwnLoadedAndFailedState() = runBlocking {
-        f.library.loadCached()
-        f.library.syncLikes()
+        f.library.loadCached(f.idA)
+        f.library.syncLikes(f.idA)
         f.offline = true
 
         assertFalse("never read: not 'nothing liked'", favoritesB.isLoaded())
         assertEquals(Outcome.Err(ProviderError.Network), favoritesB.refresh(0L))
-        assertFalse("B's failure is not the shown account's", f.library.likesSyncFailed.value)
+        assertFalse("B's failure is not A's", f.library.likesSyncFailed(f.idA))
+        assertTrue(f.library.likesSyncFailed(f.idB))
         assertTrue("it is worth another try when the network is back", f.library.likesWaitForNetwork())
 
         f.offline = false
@@ -109,17 +110,15 @@ class LikesByAccountTest {
     }
 
     @Test
-    fun theShownFlagsFollowTheAccountInContext() = runBlocking {
-        f.library.loadCached()
+    fun aSuccessfulRefreshOfBDoesNotClearAsFailure() = runBlocking {
+        f.library.loadCached(f.idA)
         f.offline = true
-        f.library.syncLikes()
+        f.library.syncLikes(f.idA)
         assertTrue(f.library.likesSyncFailed.value)
-
-        f.auth.switchAccount(f.b.uid)
-        f.library.loadCached()
-        assertFalse("A's failure stays A's", f.library.likesSyncFailed.value)
-        f.auth.switchAccount(f.a.uid)
-        f.library.loadCached()
+        f.offline = false
+        f.library.syncLikes(f.idB)
+        assertFalse(f.library.likesSyncFailed(f.idB))
+        assertTrue(f.library.likesSyncFailed(f.idA))
         assertTrue(f.library.likesSyncFailed.value)
     }
 
@@ -137,7 +136,7 @@ class LikesByAccountTest {
         assertEquals(1, f.cache.loadPendingReactions(f.idB.value).size)
         assertEquals(1, f.cache.loadPendingReactions(f.idA.value).size)
 
-        // The app starts again, A still in context
+        // The app starts again
         val restarted = f.newLibrary()
         f.offline = false
         f.requests.clear()

@@ -128,7 +128,7 @@ class FoldersLibraryCarScreenshotsTest {
         Track(TrackRef.of(server, id), title, listOf(ArtistBrief(null, artist)), null, 250_000L, null, explicit = false)
 
     private val folderActions = FolderActions(onPlay = { _, _, _ -> }, onOpen = {}, onJump = {}, onPlayTracks = { _, _, _ -> })
-    private val actions = CatalogActions(onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> })
+    private val actions = CatalogActions(onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onOpen = {}, onPlay = { _, _, _, _ -> }, onPlaySection = { _, _, _, _ -> }, onToggleLike = { _, _ -> })
 
     private fun rootState() = CatalogPageState(page = FolderPage(null, "Folders", account), folder = FolderLevel(rootFolders, emptyList()), isLoading = false)
 
@@ -231,7 +231,7 @@ class FoldersLibraryCarScreenshotsTest {
         account, "Home Media", "Jellyfin",
         mapOf(LibraryRow.LIKED to 87, LibraryRow.PLAYLISTS to 9, LibraryRow.ALBUMS to 486, LibraryRow.ARTISTS to 212, LibraryRow.DOWNLOADED to 64, LibraryRow.FOLDERS to 34)
     )
-    private val ySection = AccountLibrary(yandexAccount, "Anna", "Yandex", mapOf(LibraryRow.ALBUMS to 140, LibraryRow.ARTISTS to 58), inContext = true)
+    private val ySection = AccountLibrary(yandexAccount, "Anna", "Yandex", mapOf(LibraryRow.ALBUMS to 140, LibraryRow.ARTISTS to 58))
     /** A second Yandex account, out of context: its rows carry its own counts (likes, playlists, downloads too). */
     private val y2Tag = AccountTag(AccountId.yandex("200").value, "Boris", "B", Color(0xFF3FA88A))
     private val y2Section = AccountLibrary(
@@ -335,7 +335,7 @@ class FoldersLibraryCarScreenshotsTest {
     /** The phone menu's rows keep their order with the new ones: nothing else moved. */
     @Test
     fun menuRowOrderIsStable() {
-        val album = MediaTarget(MediaRef("yandex", "album", "1"), "A", "Album", null, isArtist = false)
+        val album = MediaTarget(MediaRef("yandex", "album", "1"), "A", "Album", null, isArtist = false, account = AccountId.yandex("1001"))
         org.junit.Assert.assertEquals(MediaMenuRow.PLAY_NOW, mediaMenuRows(album, true).first())
     }
 }

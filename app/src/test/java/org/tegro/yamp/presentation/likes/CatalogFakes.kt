@@ -15,16 +15,10 @@ import org.tegro.yamp.data.download.AccountDownloads
 internal class RecordingCatalogPlayer(private val played: MutableList<String>) : CatalogPlayer {
     private fun label(source: PlaylistSource) = if (source == PlaylistSource.SEARCH) "" else " · $source"
 
-    override fun playInAccount(account: AccountId, tracks: List<Track>, startId: String?, source: PlaylistSource) {
-        played += "in ${account.value}: ${tracks.joinToString { it.ref.id }} from $startId${label(source)}"
-    }
-
-    override fun playTrack(trackId: String, tracks: List<Track>, source: PlaylistSource) {
-        played += "context: ${tracks.joinToString { it.ref.id }} from $trackId${label(source)}"
-    }
-
-    override fun playAllLiked(shuffle: Boolean) {
-        played += "all liked, shuffle $shuffle"
+    override fun playInAccount(account: AccountId, tracks: List<Track>, startIndex: Int, source: PlaylistSource) {
+        val start = tracks[startIndex].ref
+        val occurrence = if (tracks.count { it.ref == start } > 1) " at $startIndex" else ""
+        played += "in ${account.value}: ${tracks.joinToString { it.ref.id }} from ${start.id}$occurrence${label(source)}"
     }
 }
 

@@ -391,17 +391,15 @@ class LocalFavoritesTest {
     fun theHeartsOfTheAppAppearForEveryKindOfTheDeviceByCapabilityAndFlipThroughItsProvider() = runBlocking {
         val device = AccountId.local()
         val trackHearts = ProviderTrackHearts(
-            favoritesOf = { if (it == device) provider.favorites else null },
-            contextAccount = { null },
-            accountOfRef = { ref -> device.takeIf { ref.providerType == "local" } }
+            favoritesOf = { if (it == device) provider.favorites else null }
         )
         val a = trackOf(SD, "Music/Hollow Pines/Copper Sky/01.mp3")
-        assertTrue("a row of This device, by the account its ref names", trackHearts.canHeart(a))
+        assertFalse(trackHearts.canHeart(a, null))
         assertTrue(trackHearts.canHeart(a, device))
         assertTrue(trackHearts.canHeartIn(device))
 
         val flips = mutableListOf<Triple<AccountId, MediaRef, FavKind>>()
-        val itemHearts = ProviderItemHearts({ if (it == device) provider.favorites else null }, { null }, { account, item, kind -> flips += Triple(account, item, kind) }, { _, _, _ -> })
+        val itemHearts = ProviderItemHearts({ if (it == device) provider.favorites else null }, { account, item, kind -> flips += Triple(account, item, kind) }, { _, _, _ -> })
         FavKind.entries.forEach { assertTrue("a heart for $it", itemHearts.canHeart(device, it)) }
         val sky = albumOf("Copper Sky")
         favs.set(sky.ref, FavKind.ALBUM, true)

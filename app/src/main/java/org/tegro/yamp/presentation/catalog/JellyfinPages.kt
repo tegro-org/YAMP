@@ -148,7 +148,7 @@ fun BrowsePageScreen(
     val download = state.download?.takeIf {
         page.kind == BrowseKind.FAVOURITES && tracks.isNotEmpty() && !state.isLoading && !state.noPlus
     }
-    var showProgress by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var showProgress by androidx.compose.runtime.saveable.rememberSaveable(page) { mutableStateOf(false) }
     LaunchedEffect(state.download?.state) {
         if (state.download?.state == org.tegro.yamp.data.download.DownloadQueueState.IDLE) showProgress = false
     }
@@ -170,7 +170,7 @@ fun BrowsePageScreen(
     val inset = 16.dp - side
     val ops = remember(page.account, state.browse) { if (playlistsPage) actions.playlistOps(page.account) else emptySet() }
     val canCreate = PlaylistOp.CREATE in ops
-    var naming by remember { mutableStateOf(false) }
+    var naming by remember(page) { mutableStateOf(false) }
     if (naming) {
         org.tegro.yamp.presentation.main.components.PlaylistNameDialog(
             title = stringResource(R.string.playlist_new),
@@ -215,11 +215,11 @@ fun BrowsePageScreen(
                         val playModifier = if (weighted) Modifier.weight(1f) else Modifier.widthIn(min = 150.dp)
                         val shuffleModifier = if (weighted) Modifier.weight(1f) else Modifier.widthIn(min = 170.dp)
                         org.tegro.yamp.presentation.hifi.MetalPillButton(
-                            stringResource(R.string.library_listen), { actions.onPlay(tracks, null, false) }, playModifier,
+                            stringResource(R.string.library_listen), { actions.onPlay(page, tracks, null, false) }, playModifier,
                             icon = Icons.Rounded.PlayArrow, height = if (weighted) 48.dp else 44.dp
                         )
                         org.tegro.yamp.presentation.hifi.GlassPillButton(
-                            stringResource(R.string.library_shuffle), { actions.onPlay(tracks, null, true) }, shuffleModifier,
+                            stringResource(R.string.library_shuffle), { actions.onPlay(page, tracks, null, true) }, shuffleModifier,
                             icon = Icons.Rounded.Shuffle, height = if (weighted) 48.dp else 44.dp
                         )
                     }
@@ -280,7 +280,7 @@ fun BrowsePageScreen(
                                 Modifier.fillMaxWidth().padding(start = inset, end = inset, top = if (rowIndex == 0) 12.dp else 24.dp),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                row.forEach { track ->
+                                row.forEachIndexed { column, track ->
                                     MediaCard(
                                         title = track.title.ifEmpty { stringResource(R.string.bez_nazvaniya) },
                                         subtitle = track.artists.joinToString { it.name },
@@ -288,7 +288,7 @@ fun BrowsePageScreen(
                                         placeholder = Icons.Rounded.Album,
                                         width = cards.cardWidth,
                                         playing = isPlaying && track.ref.id == currentTrackId,
-                                        onClick = { actions.onPlay(tracks, track.ref.id, false) }
+                                        onClick = { actions.onPlay(page, tracks, rowIndex * cards.columns + column, false) }
                                     )
                                 }
                             }
@@ -297,7 +297,7 @@ fun BrowsePageScreen(
                         itemsIndexed(tracks.chunked(rowColumns), key = { _, row -> row.joinToString("|") { it.ref.value } }, contentType = { _, _ -> "track_row" }) { rowIndex, rowItems ->
                             val appear = if (rowColumns == 1) Modifier.appearOnce(appearance, rowItems.first().ref.value, rowIndex) else Modifier
                             Row(appear.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                                rowItems.forEach { track ->
+                                rowItems.forEachIndexed { column, track ->
                                     Box(Modifier.weight(1f)) {
                                         org.tegro.yamp.presentation.main.components.TrackItem(
                                             track = track,
@@ -305,7 +305,7 @@ fun BrowsePageScreen(
                                             isLiked = state.hearts && track.ref.id in likedTrackIds,
                                             isDownloaded = badges && track.ref.id in downloadedTrackIds,
                                             onToggleLike = { actions.onToggleLike(track, page.account) },
-                                            onClick = { actions.onPlay(tracks, track.ref.id, false) },
+                                            onClick = { actions.onPlay(page, tracks, rowIndex * rowColumns + column, false) },
                                             showLike = state.hearts
                                         )
                                     }

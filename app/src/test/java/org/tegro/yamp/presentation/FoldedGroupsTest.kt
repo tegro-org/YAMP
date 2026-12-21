@@ -96,7 +96,7 @@ class FoldedGroupsTest {
         assertEquals(n, fetchSemanticsNodes().size)
 
     private fun actions(taps: Taps = Taps()) = CatalogActions(
-        onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> },
+        onBack = {}, onRetry = {}, onOpen = {}, onPlay = { _, _, _, _ -> }, onPlaySection = { _, _, _, _ -> }, onToggleLike = { _, _ -> },
         onSetGroupFolded = { account, kind, group, folded -> taps.calls += listOf(account, kind, group, folded) }
     )
 
@@ -120,7 +120,7 @@ class FoldedGroupsTest {
                 CatalogPageScreen(
                     state(BrowseGroups(2, 3)), null, false, emptySet(), 0.dp,
                     CatalogActions(
-                        onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> },
+                        onBack = {}, onRetry = {}, onOpen = {}, onPlay = { _, _, _, _ -> }, onPlaySection = { _, _, _, _ -> }, onToggleLike = { _, _ -> },
                         onSetGroupFolded = { account, kind, group, f ->
                             val key = SettingsRepository.groupFoldKey(account.value, kind, group)
                             folded = if (f) folded + key else folded - key

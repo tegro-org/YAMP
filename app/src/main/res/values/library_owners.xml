@@ -1,0 +1,7 @@
+<resources>
+    <string name="library_section_empty">No tracks to play in this account</string>
+    <string name="library_section_unavailable">This account’s music is unavailable</string>
+    <string name="history_signed_out">Signed out</string>
+    <string name="history_unknown_owner">Unknown account</string>
+    <string name="library_refresh_failed">Couldn’t refresh this library</string>
+</resources>

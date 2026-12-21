@@ -122,7 +122,7 @@ class LocalBrowseGroupsTest {
     private fun catalog() = CatalogViewModel(
         f.catalog, RecordingCatalogPlayer(mutableListOf()), PlayRequests(), registry, f.jellyfin,
         FolderPins { context.getSharedPreferences("localgroups_pins", Context.MODE_PRIVATE) },
-        FakeCatalogDownloads(), f.accountContext, MutableStateFlow(true), MutableStateFlow(emptySet()), SavedStateHandle()
+        FakeCatalogDownloads(), MutableStateFlow(true), MutableStateFlow(emptySet()), SavedStateHandle()
     )
 
     private fun CatalogViewModel.titles() = stack.value.last().browse?.items?.map { (it as BrowseItem.OfAlbum).album.title }
@@ -130,6 +130,14 @@ class LocalBrowseGroupsTest {
     private fun favourite(title: String, on: Boolean) = runBlocking {
         val album = (provider.browse.albums(null) as org.tegro.yamp.domain.provider.Outcome.Ok).value.items.first { it.title == title }
         provider.favorites.set(album.ref, FavKind.ALBUM, on)
+    }
+
+    @Test
+    fun theDevicesFavouritesNeverOfferACloudDownload() {
+        val vm = catalog()
+        vm.open(CatalogPage.Browse(BrowseKind.FAVOURITES, "Favourites", AccountId.local()))
+        f.await("local favourites") { vm.stack.value.last().tracks != null }
+        org.junit.Assert.assertNull(vm.stack.value.last().download)
     }
 
     @Test
@@ -172,11 +180,10 @@ class LocalBrowseGroupsTest {
                 override suspend fun remove(trackId: String, by: AccountId?) = Unit
                 override suspend fun download(trackId: String, account: AccountId?) = Unit
             },
-            { registry.provider(it)?.favorites },
-            { null }
+            { registry.provider(it)?.favorites }
         )
         val hearts = org.tegro.yamp.data.favourites.ProviderItemHearts(
-            { registry.provider(it)?.favorites }, { null }, { account, item, kind -> reactions.toggleFavourite(item, kind, account) },
+            { registry.provider(it)?.favorites }, { account, item, kind -> reactions.toggleFavourite(item, kind, account) },
             { account, item, kind -> reactions.setFavourite(item, kind, account, on = false) }
         )
         val vm = catalog()

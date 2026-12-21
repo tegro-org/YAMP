@@ -38,21 +38,22 @@ internal fun CatalogPlaylistPage(
     val loaded = state.playlist
     val opened by playlistsVm.opened.collectAsStateWithLifecycle()
     var seen by remember(page) { mutableStateOf(false) }
-    LaunchedEffect(loaded?.ref) {
+    LaunchedEffect(page.account, loaded?.ref) {
         loaded?.let { playlistsVm.open(it.copy(tracks = emptyList()), page.account) }
     }
-    DisposableEffect(loaded?.ref) {
+    DisposableEffect(page.account, loaded?.ref) {
         onDispose {
             val ref = loaded?.ref
-            if (ref != null && playlistsVm.opened.value?.playlist?.ref == ref) playlistsVm.close()
+            val current = playlistsVm.opened.value
+            if (ref != null && current?.account == page.account && current.playlist.ref == ref) playlistsVm.close()
         }
     }
-    val shown = opened?.takeIf { loaded != null && it.playlist.ref == loaded.ref }
+    val shown = opened?.takeIf { loaded != null && it.account == page.account && it.playlist.ref == loaded.ref }
     if (shown != null) seen = true
     // Deleted from this page: the page has nothing left to show
-    LaunchedEffect(seen, shown == null) { if (seen && shown == null) actions.onBack() }
+    LaunchedEffect(page, seen, opened == null) { if (seen && opened == null) actions.onBack() }
     // Known but not open yet: its header with the rows loading, not another screen for one frame
-    val view = shown ?: loaded?.takeIf { !seen }?.let { OpenedPlaylist(it.copy(tracks = emptyList()), isLoading = true) }
+    val view = shown ?: loaded?.takeIf { !seen }?.let { OpenedPlaylist(it.copy(tracks = emptyList()), account = page.account) }
     if (view == null) {
         fallback()
         return
@@ -64,7 +65,7 @@ internal fun CatalogPlaylistPage(
     val resources = androidx.compose.ui.platform.LocalResources.current
     // Another user's playlist the account liked (Yandex) has none of the edit rows
     val ops = playlistsVm.supportsOf(page.account, playlist.ref)
-    val target = remember(playlist.ref, playlist.title, playlist.trackCount, page.account) {
+    val target = remember(playlist, ops, page.account) {
         val subtitle = resources.getString(org.tegro.yamp.R.string.media_playlist_word) + " · " +
             resources.getString(
                 listOf(org.tegro.yamp.R.string.tracks_count_one, org.tegro.yamp.R.string.tracks_count_few, org.tegro.yamp.R.string.tracks_count_many)[org.tegro.yamp.utils.russianPluralIndex(playlist.trackCount)],
@@ -86,15 +87,14 @@ internal fun CatalogPlaylistPage(
         downloadedTrackIds = if (page.account.provider == Provider.LOCAL) emptySet() else downloadedTrackIds,
         contentBottom = contentBottom,
         onBack = actions.onBack,
-        onPlay = { shuffle -> actions.onPlay(view.tracks, null, shuffle) },
-        onTrackClick = { id -> actions.onPlay(view.tracks, id, false) },
+        onPlay = { shuffle -> actions.onPlay(page, view.tracks, null, shuffle) },
+        onTrackClick = { index -> actions.onPlay(page, view.tracks, index, false) },
         onToggleLike = { actions.onToggleLike(it, page.account) },
         onRetry = { playlistsVm.open(playlist, page.account) },
         onRename = { playlistsVm.rename(playlist, it, page.account) },
         onDelete = { playlistsVm.delete(playlist, page.account) },
         onReorder = { shownOrder, newOrder -> playlistsVm.reorder(playlist, shownOrder, newOrder, page.account) },
         onSetPublic = { playlistsVm.setPublic(playlist, it, page.account) },
-        onAddToEnd = actions.onAddToEnd,
         accountName = accountName,
         ops = ops,
         showLike = org.tegro.yamp.presentation.main.components.LocalTrackHearts.current.canHeartIn(page.account),

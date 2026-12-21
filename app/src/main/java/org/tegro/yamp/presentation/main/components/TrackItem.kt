@@ -121,7 +121,7 @@ fun TrackItem(
         ) {
             AsyncImage(
                 // Asked for at the size it is shown: a list never decodes full-size covers
-                model = ImageRequest.Builder(context).cover(track.coverUri, CoverSize.Small).build(),
+                model = ImageRequest.Builder(context).cover(track.coverUri, CoverSize.Small, account).build(),
                 contentDescription = stringResource(R.string.cd_oblozhka),
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()

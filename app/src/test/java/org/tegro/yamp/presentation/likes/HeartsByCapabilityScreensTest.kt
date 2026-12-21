@@ -38,7 +38,8 @@ import org.tegro.yamp.presentation.history.HistoryUiState
 import org.tegro.yamp.presentation.main.HomeJellyfinActions
 import org.tegro.yamp.presentation.main.HomeJellyfinGroup
 import org.tegro.yamp.presentation.main.HomeJellyfinGroupView
-import org.tegro.yamp.presentation.main.SearchAccounts
+import org.tegro.yamp.data.provider.ComposedSearch
+import org.tegro.yamp.data.provider.Sourced
 import org.tegro.yamp.presentation.main.SearchScreen
 import org.tegro.yamp.presentation.main.components.LocalTrackHearts
 import org.tegro.yamp.presentation.main.components.TrackContextMenu
@@ -76,7 +77,7 @@ class HeartsByCapabilityScreensTest {
 
     private val hearts = mutableListOf<Pair<String, AccountId?>>()
     private val actions = CatalogActions(
-        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> },
+        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onOpen = {}, onPlay = { _, _, _, _ -> }, onPlaySection = { _, _, _, _ -> },
         onToggleLike = { t, account -> hearts += t.ref.id to account }
     )
 
@@ -87,40 +88,40 @@ class HeartsByCapabilityScreensTest {
 
     private fun heartCount() = compose.onAllNodesWithContentDescription(context.getString(R.string.cd_nravitsya)).fetchSemanticsNodes().size
 
-    private fun search(results: List<Track>, accounts: SearchAccounts, liked: Map<String, Set<String>> = emptyMap(), onLike: (Track) -> Unit = {}) = @Composable {
+    private fun search(track: Track, owner: AccountId) = @Composable {
         SearchScreen(
-            query = "song", onQueryChange = {}, results = results, weeklyHits = emptyList(), trendTracks = emptyList(),
-            isSearching = false, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(),
-            onTrackClick = { _, _, _ -> }, onToggleLike = onLike, accounts = accounts, likedIdsByAccount = liked
+            query = "song", onQueryChange = {}, found = ComposedSearch(tracks = listOf(Sourced(track, owner))), charts = null,
+            isSearching = false, currentTrackId = null, isPlaying = false, playingAccount = null,
+            onTrackClick = { _, _, _ -> }, onToggleLike = { t, account -> hearts += t.ref.id to account },
+            accountTags = emptyList(), likedIdsByAccount = emptyMap(), onLoadMoreHits = {}, onLoadMoreTrends = {},
+            onArtistClick = { _, _ -> }, onAlbumClick = { _, _ -> }, onSubmit = {}, onClearHistory = {}, onRemoveFromHistory = {}
         )
     }
 
     @Test
     fun aJellyfinSearchResultGetsAHeartWhenItsProviderSaysSoAndNoneWhenItDoesNot() {
-        val accounts = SearchAccounts(tracks = listOf(jellyfin))
-        show(says(setOf(jellyfin)), search(listOf(jellyfinSong), accounts))
+        show(says(setOf(jellyfin)), search(jellyfinSong, jellyfin))
         assertEquals(1, heartCount())
     }
 
     @Test
     fun aJellyfinSearchResultWithoutTrackFavouritesHasNoHeart() {
-        show(says(), search(listOf(jellyfinSong), SearchAccounts(tracks = listOf(jellyfin))))
+        show(says(), search(jellyfinSong, jellyfin))
         assertEquals(0, heartCount())
     }
 
     @Test
-    fun aYandexSearchResultStillActsOnTheContextAndGoesOutWithoutAnAccount() {
-        val tapped = mutableListOf<Track>()
-        show(says(setOf(yandex)), search(listOf(yandexSong), SearchAccounts(tracks = listOf(yandex)), onLike = { tapped += it }))
+    fun aYandexSearchResultsHeartCarriesItsAccount() {
+        show(says(setOf(yandex)), search(yandexSong, yandex))
         assertEquals(1, heartCount())
         compose.onAllNodesWithContentDescription(context.getString(R.string.cd_nravitsya)).onFirst().performClick()
-        assertEquals(listOf(yandexSong), tapped)
+        assertEquals(listOf("5" to yandex as AccountId?), hearts)
     }
 
     private fun history() = @Composable {
-        val state = HistoryUiState(days = listOf(DaySection(DayKey.Today, listOf(HistoryRow(1, jellyfinSong, null, jellyfin)))), loading = false)
+        val state = HistoryUiState(days = listOf(DaySection(DayKey.Today, listOf(HistoryRow(1, jellyfinSong, null, jellyfin, true)))), loading = false)
         HistoryScreen(
-            state = state, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(), downloadedTrackIds = emptySet(),
+            state = state, currentTrackId = null, isPlaying = false, playingAccount = null, likedIdsByAccount = emptyMap(),
             contentBottom = 0.dp, onBack = {}, onOpened = {}, onSelectFilter = {}, onTrackClick = { _, _ -> },
             onToggleLike = { t, account -> hearts += t.ref.id to account }, onClear = {}
         )

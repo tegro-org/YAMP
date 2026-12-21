@@ -52,7 +52,7 @@ class BrowseGroupHeartsTest {
     private val yandex = AccountId.yandex("301")
     private val opened = mutableListOf<CatalogPage>()
     private val actions = CatalogActions(
-        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> },
+        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onPlay = { _, _, _, _ -> }, onPlaySection = { _, _, _, _ -> }, onToggleLike = { _, _ -> },
         onOpen = { opened += it }
     )
 

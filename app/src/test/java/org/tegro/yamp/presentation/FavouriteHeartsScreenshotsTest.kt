@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import org.tegro.yamp.presentation.queues.LocalQueueSwitcher
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -121,7 +122,7 @@ class FavouriteHeartsScreenshotsTest {
     private val server = "jellyfin@srv1"
     private val lumen = ArtistBrief(MediaRef(server, "artist", "ar1"), "Lumen Lane")
     private val actions = CatalogActions(
-        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> }
+        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onOpen = {}, onPlay = { _, _, _, _ -> }, onPlaySection = { _, _, _, _ -> }, onToggleLike = { _, _ -> }
     )
 
     private val albumRef = MediaRef(server, "album", "a1")
@@ -213,10 +214,10 @@ class FavouriteHeartsScreenshotsTest {
 
     // `p5-playlist-heart`, `p5-playlist-menu-heart`
     private fun openedPlaylist(h: FakeItemHearts) = show {
-        CompositionLocalProvider(LocalItemHearts provides h) {
+        CompositionLocalProvider(LocalItemHearts provides h, LocalQueueSwitcher provides SampleQueueSwitcher(account)) {
             val favourite = rememberItemFavourite(account, FavKind.PLAYLIST, playlistRef)
             PlaylistScreen(
-                opened = OpenedPlaylist(playlist, nightDrive.tracks, isLoading = false),
+                opened = OpenedPlaylist(playlist, nightDrive.tracks, isLoading = false, account = account),
                 currentTrackId = null, isPlaying = false, likedTrackIds = liked, downloadedTrackIds = emptySet(), contentBottom = 0.dp,
                 onBack = {}, onPlay = {}, onTrackClick = {}, onToggleLike = {}, onRetry = {}, onRename = {}, onDelete = {},
                 ops = setOf(PlaylistOp.RENAME, PlaylistOp.MOVE, PlaylistOp.SET_PUBLIC, PlaylistOp.DELETE), favourite = favourite

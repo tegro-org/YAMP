@@ -18,7 +18,7 @@ import org.tegro.yamp.data.provider.yandex.toYandexTrack
 /**
  * The Yandex likes as they behave through the offline queue (Phase 5b step 1: the queue moved from `list_items` to the shared
  * `pending_favourites` table). Characterization: these pass on the old storage and must pass on the new one. The queue is read
- * in its saved form ("LIKE:9"), oldest first. A (301) is in context, B (302) is not; the service starts with A: 1 and B: 2.
+ * in its saved form ("LIKE:9"), oldest first. The service starts with A: 1 and B: 2.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
@@ -29,9 +29,9 @@ class YandexLikesQueueTest {
 
     @After fun after() = runBlocking { f.clean() }
 
-    private fun like(track: String, liked: Boolean, account: org.tegro.yamp.domain.account.AccountId? = null, library: org.tegro.yamp.data.provider.yandex.repository.LibraryRepository = f.library): Throwable? {
+    private fun like(track: String, liked: Boolean, account: org.tegro.yamp.domain.account.AccountId = f.idA): Throwable? {
         val done = CompletableDeferred<Throwable?>()
-        library.changeLike(f.track(track).toYandexTrack(), liked, account) { done.complete(it) }
+        f.library.changeLike(f.track(track).toYandexTrack(), liked, account) { done.complete(it) }
         return runBlocking { done.await() }
     }
 
@@ -44,10 +44,10 @@ class YandexLikesQueueTest {
         synced()
         assertNull(like("9", true))
         assertEquals(listOf("9", "1"), f.liked[f.a.uid])
-        assertEquals(setOf("9", "1"), f.library.likedIds.value)
+        assertEquals(setOf("9", "1"), f.library.likedIdsOf(f.idA))
         assertNull(like("9", false))
         assertEquals(listOf("1"), f.liked[f.a.uid])
-        assertEquals(setOf("1"), f.library.likedIds.value)
+        assertEquals(setOf("1"), f.library.likedIdsOf(f.idA))
         assertEquals(
             listOf("POST /users/301/likes/tracks/add-multiple · token-a", "POST /users/301/likes/tracks/remove · token-a"),
             f.writes()
@@ -58,13 +58,13 @@ class YandexLikesQueueTest {
     @Test
     fun dislikeOnlineUnlikesTheLikeFirstAndQueuesNothing() {
         synced()
-        assertTrue(f.library.dislike(f.track("1").toYandexTrack()))
+        assertTrue(f.library.dislike(f.track("1").toYandexTrack(), f.idA))
         f.await("dislike") { f.requests.any { "/dislikes/tracks/add-multiple" in it } }
         assertEquals(
             listOf("POST /users/301/likes/tracks/remove · token-a", "POST /users/301/dislikes/tracks/add-multiple · token-a"),
             f.writes()
         )
-        assertEquals("the heart is gone at once", emptySet<String>(), f.library.likedIds.value)
+        assertEquals("the heart is gone at once", emptySet<String>(), f.library.likedIdsOf(f.idA))
         assertTrue(queue().isEmpty())
     }
 
@@ -73,7 +73,7 @@ class YandexLikesQueueTest {
         synced()
         f.offline = true
         assertNull("no connection is not a refusal", like("9", true))
-        assertEquals(setOf("9", "1"), f.library.likedIds.value)
+        assertEquals(setOf("9", "1"), f.library.likedIdsOf(f.idA))
         assertEquals(listOf("LIKE:9"), queue())
         assertEquals("nothing reached the service", listOf("1"), f.liked[f.a.uid])
     }
@@ -94,10 +94,10 @@ class YandexLikesQueueTest {
     fun aDislikeWithoutANetworkIsQueuedAndTheHeartIsGone() {
         synced()
         f.offline = true
-        assertTrue(f.library.dislike(f.track("1").toYandexTrack()))
+        assertTrue(f.library.dislike(f.track("1").toYandexTrack(), f.idA))
         f.await("queued") { queue().isNotEmpty() }
         assertEquals(listOf("DISLIKE:1"), queue())
-        assertEquals(emptySet<String>(), f.library.likedIds.value)
+        assertEquals(emptySet<String>(), f.library.likedIdsOf(f.idA))
     }
 
     @Test
@@ -130,7 +130,7 @@ class YandexLikesQueueTest {
     fun aDislikeInTheQueueSendsTheUnlikeThenTheDislike() = runBlocking {
         synced()
         f.offline = true
-        f.library.dislike(f.track("1").toYandexTrack())
+        f.library.dislike(f.track("1").toYandexTrack(), f.idA)
         f.await("queued") { queue().isNotEmpty() }
         f.offline = false
         f.requests.clear()
@@ -178,9 +178,9 @@ class YandexLikesQueueTest {
         synced()
         f.refused += f.a.token
         assertNotNull(like("9", true))
-        assertEquals(setOf("1"), f.library.likedIds.value)
+        assertEquals(setOf("1"), f.library.likedIdsOf(f.idA))
         assertNotNull(like("1", false))
-        assertEquals("a refused unlike puts the heart back", setOf("1"), f.library.likedIds.value)
+        assertEquals("a refused unlike puts the heart back", setOf("1"), f.library.likedIdsOf(f.idA))
         assertTrue(queue().isEmpty())
     }
 
@@ -205,8 +205,30 @@ class YandexLikesQueueTest {
     fun theUndoOfADislikeWithoutANetworkQueuesTheLikeAgain() {
         synced()
         f.offline = true
-        f.library.undoDislike(f.track("1").toYandexTrack(), wasLiked = true)
+        f.library.undoDislike(f.track("1").toYandexTrack(), wasLiked = true, account = f.idA)
         f.await("queued") { queue().isNotEmpty() }
         assertEquals(listOf("LIKE:1"), queue())
+    }
+
+    @Test
+    fun developerListInvalidationPreservesAPendingUnlikeAndTheWave() = runBlocking {
+        f.synced()
+        f.offline = true
+        assertNull(like("2", false, f.idB))
+        val owner = f.idB.value
+        val tracks = listOf(f.track("42").toYandexTrack())
+        f.cache.saveWaveQueue(owner, tracks)
+        f.cache.saveRecentTrackIds(owner, listOf("42"))
+        f.cache.savePlaylistTracks(owner, "7", 1, tracks)
+        f.library.invalidateLists(f.idB)
+        assertEquals(listOf("UNLIKE:2"), queue(f.idB))
+        assertEquals(listOf("42"), f.cache.loadWaveQueue(owner).map { it.idString })
+        assertEquals(listOf("42"), f.cache.loadRecentTrackIds(owner))
+        assertTrue(f.cache.loadLastPlaylistTracks(owner, "7").isEmpty())
+        assertNull(f.cache.loadLikesRevision(owner))
+        assertEquals(setOf("1"), f.library.likedIdsOf(f.idA))
+        f.offline = false
+        f.library.flushAllPendingReactions()
+        assertEquals(listOf("POST /users/302/likes/tracks/remove · token-b"), f.writes())
     }
 }

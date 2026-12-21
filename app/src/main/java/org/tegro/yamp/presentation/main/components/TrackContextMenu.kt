@@ -104,9 +104,7 @@ fun interface TrackMenuLauncher {
 val LocalTrackMenu = staticCompositionLocalOf<TrackMenuLauncher?> { null }
 
 /**
- * The account the listed tracks belong to (5a-5): a library page's, its playlist's, a History row's. Their menus —
- * the heart, "Add to playlist", the radio picker, "Open album / artist" — act on it. Null (the player's surfaces,
- * Search for Yandex, the context's own lists): the account in context or the queue's, as each action had it.
+ * The account of the displayed page, row or queue. Missing ownership never selects a substitute account.
  */
 val LocalTrackAccount = staticCompositionLocalOf<org.tegro.yamp.domain.account.AccountId?> { null }
 
@@ -145,6 +143,8 @@ fun TrackContextMenu(
      * "Add to end"; "Add to queue…" offers the track's own account's queues.
      */
     fitsActiveQueue: Boolean = true,
+    ownerName: String? = null,
+    destinationName: String? = null,
     /** The track's own account can take it into a playlist (Yandex; a signed-in Jellyfin server). */
     canAddToPlaylist: Boolean = track.ref.service == org.tegro.yamp.domain.account.Provider.YANDEX,
     /** The account can create a playlist: the picker's «+» row. */
@@ -230,8 +230,11 @@ fun TrackContextMenu(
                 )
             }
             Text(
-                text = if (picking) stringResource(R.string.track_context_menu_dobavit_v_pleylist)
-                else track.artists.joinToString { it.name },
+                text = listOfNotNull(
+                    ownerName,
+                    if (picking) stringResource(R.string.track_context_menu_dobavit_v_pleylist)
+                    else track.artists.joinToString { it.name }.ifBlank { null }
+                ).joinToString(" · "),
                 color = Color.White.copy(alpha = 0.6f),
                 fontSize = 13.sp,
                 maxLines = 1,
@@ -262,12 +265,12 @@ fun TrackContextMenu(
                         onDismiss()
                     }
                 }
-                if (fitsActiveQueue) ContextMenuItem(Icons.Default.SkipNext, stringResource(R.string.track_context_menu_igrat_sleduyuschim)) {
+                if (fitsActiveQueue) ContextMenuItem(Icons.Default.SkipNext, stringResource(R.string.track_context_menu_igrat_sleduyuschim), note = destinationName) {
                     onPlayNext()
                     onDismiss()
                 }
                 if (!track.isRadio) {
-                    if (fitsActiveQueue) ContextMenuItem(Icons.AutoMirrored.Rounded.PlaylistPlay, stringResource(R.string.track_menu_add_to_end)) {
+                    if (fitsActiveQueue) ContextMenuItem(Icons.AutoMirrored.Rounded.PlaylistPlay, stringResource(R.string.track_menu_add_to_end), note = destinationName) {
                         onAddToEnd()
                         onDismiss()
                     }
@@ -376,7 +379,7 @@ internal fun PlaylistPickerRow(playlist: Playlist, onClick: () -> Unit) {
             PickerTile {
                 Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null, tint = Color.White.copy(alpha = 0.35f), modifier = Modifier.size(22.dp))
                 AsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current).cover(playlist.coverUri, CoverSize.Small).build(),
+                    model = ImageRequest.Builder(LocalContext.current).cover(playlist.coverUri, CoverSize.Small, LocalTrackAccount.current).build(),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()

@@ -2,7 +2,6 @@ package org.tegro.yamp.data.favourites
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
-import org.tegro.yamp.data.account.AccountContext
 import org.tegro.yamp.data.player.TrackReactions
 import org.tegro.yamp.data.provider.ProviderRegistry
 import org.tegro.yamp.domain.account.AccountId
@@ -19,7 +18,7 @@ import javax.inject.Singleton
  * not disabled, when the account has no favourites or not for that kind (an old Jellyfin server, Yandex until it gets albums). The
  * track version is [TrackHearts].
  *
- * [account] is the page's or list's own; null only for a Yandex page, which is the context account's (D56).
+ * A page with no known owner has no personal actions.
  */
 interface ItemHearts {
     /** [account]'s provider can favourite [kind]. In memory only. */
@@ -48,20 +47,18 @@ interface ItemHearts {
 @Singleton
 class ProviderItemHearts internal constructor(
     private val favoritesOf: (AccountId) -> Favorites?,
-    private val contextAccount: () -> AccountId?,
     private val flip: (AccountId, MediaRef, FavKind) -> Unit,
     private val unfavourite: (AccountId, MediaRef, FavKind) -> Unit
 ) : ItemHearts {
     @Inject
-    constructor(registry: ProviderRegistry, accounts: AccountContext, reactions: TrackReactions) : this(
+    constructor(registry: ProviderRegistry, reactions: TrackReactions) : this(
         { registry.provider(it)?.favorites },
-        { accounts.current() },
         { account, item, kind -> reactions.toggleFavourite(item, kind, account) },
         { account, item, kind -> reactions.setFavourite(item, kind, account, on = false) }
     )
 
     private fun favoritesIn(account: AccountId?, kind: FavKind): Favorites? =
-        (account ?: contextAccount())?.let(favoritesOf)?.takeIf { it.can(kind) }
+        account?.let(favoritesOf)?.takeIf { it.can(kind) }
 
     override fun canHeart(account: AccountId?, kind: FavKind): Boolean = favoritesIn(account, kind) != null
 
@@ -72,13 +69,11 @@ class ProviderItemHearts internal constructor(
         favoritesIn(account, kind)?.favouriteIds(kind) ?: emptyFlow()
 
     override fun toggle(account: AccountId?, item: MediaRef, kind: FavKind) {
-        val owner = account ?: contextAccount() ?: return
-        flip(owner, item, kind)
+        if (canHeart(account, kind, item) && account != null) flip(account, item, kind)
     }
 
     override fun remove(account: AccountId?, item: MediaRef, kind: FavKind) {
-        val owner = account ?: contextAccount() ?: return
-        unfavourite(owner, item, kind)
+        if (canHeart(account, kind, item) && account != null) unfavourite(account, item, kind)
     }
 }
 

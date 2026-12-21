@@ -90,7 +90,7 @@ class PlaylistGroupsScreenshotsTest {
     private val device = AccountId.local()
     private val yandex = AccountId.yandex("301")
     private val actions = CatalogActions(
-        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> },
+        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onOpen = {}, onPlay = { _, _, _, _ -> }, onPlaySection = { _, _, _, _ -> }, onToggleLike = { _, _ -> },
         playlistOps = { PlaylistOp.entries.toSet() }
     )
 

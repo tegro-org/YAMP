@@ -97,13 +97,15 @@ class AlbumMenuScreenshotsTest {
 
     private val yandexAlbum = MediaTarget(
         MediaRef(MediaRef.PROVIDER_YANDEX, "album", "1"), "Дикие травы", "Альбом · Мельница · 2009", null, isArtist = false,
+        account = org.tegro.yamp.domain.account.AccountId.yandex("1001"),
         artistRef = MediaRef(MediaRef.PROVIDER_YANDEX, "artist", "9"), artistName = "Мельница"
     )
     private val jellyfinAlbum = MediaTarget(
         MediaRef("jellyfin@srv", "album", "a1"), "YAMP Test FLAC", "Альбом · Kevin MacLeod", null, isArtist = false,
+        account = org.tegro.yamp.domain.account.AccountId.jellyfin("srv", "u"),
         artistRef = MediaRef("jellyfin@srv", "artist", "ar1"), artistName = "Kevin MacLeod"
     )
-    private val artist = MediaTarget(MediaRef(MediaRef.PROVIDER_YANDEX, "artist", "9"), "Мельница", "Исполнитель", null, isArtist = true)
+    private val artist = MediaTarget(MediaRef(MediaRef.PROVIDER_YANDEX, "artist", "9"), "Мельница", "Исполнитель", null, isArtist = true, account = yandexAlbum.account)
 
     private fun album(id: String, year: Int, tracks: Int, kind: AlbumKind = AlbumKind.ALBUM) =
         Album(MediaRef(MediaRef.PROVIDER_YANDEX, "album", id), "A$id", emptyList(), null, year, tracks, kind = kind)
@@ -141,14 +143,14 @@ class AlbumMenuScreenshotsTest {
 
     @Test
     fun artistAddDialog() {
-        show { ArtistAddDialog(ArtistDialogState(artist, MediaAction.ADD_TO_END, page), { _, _ -> }, {}) }
+        show { ArtistAddDialog(ArtistDialogState(artist, MediaAction.ADD_TO_END, null, page), { _, _ -> }, {}) }
         snap("media_artist_add")
     }
 
     /** The switch on: own releases counted, the appearances named without a number. */
     @Test
     fun artistAddDialogWithExtras() {
-        show { ArtistAddDialog(ArtistDialogState(artist, MediaAction.ADD_TO_END, page), { _, _ -> }, {}) }
+        show { ArtistAddDialog(ArtistDialogState(artist, MediaAction.ADD_TO_END, null, page), { _, _ -> }, {}) }
         compose.onNode(isToggleable()).performClick()
         repeat(10) {
             compose.mainClock.advanceTimeBy(100)
@@ -159,7 +161,7 @@ class AlbumMenuScreenshotsTest {
 
     @Test
     fun artistPlayDialog() {
-        show { ArtistAddDialog(ArtistDialogState(artist, MediaAction.PLAY_NOW, page), { _, _ -> }, {}) }
+        show { ArtistAddDialog(ArtistDialogState(artist, MediaAction.PLAY_NOW, null, page), { _, _ -> }, {}) }
         snap("media_artist_play")
     }
 

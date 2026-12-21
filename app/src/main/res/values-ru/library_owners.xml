@@ -1,0 +1,7 @@
+<resources>
+    <string name="library_section_empty">В этом аккаунте нет треков для воспроизведения</string>
+    <string name="library_section_unavailable">Музыка этого аккаунта недоступна</string>
+    <string name="history_signed_out">Вы вышли из аккаунта</string>
+    <string name="history_unknown_owner">Неизвестный аккаунт</string>
+    <string name="library_refresh_failed">Не удалось обновить медиатеку</string>
+</resources>

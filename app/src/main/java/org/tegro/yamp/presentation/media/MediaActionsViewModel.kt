@@ -7,22 +7,20 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import org.tegro.yamp.data.account.AccountContext
 import org.tegro.yamp.data.player.PlayRequests
 import org.tegro.yamp.data.player.PlaybackController
 import org.tegro.yamp.data.player.PlaybackJournal
 import org.tegro.yamp.data.player.PlaylistSource
 import org.tegro.yamp.data.provider.ProviderRegistry
 import org.tegro.yamp.domain.account.AccountId
-import org.tegro.yamp.domain.account.Provider
 import org.tegro.yamp.domain.media.Track
 import org.tegro.yamp.domain.provider.ArtistPage
 import org.tegro.yamp.domain.provider.MusicProvider
-import org.tegro.yamp.domain.provider.Catalog
 import org.tegro.yamp.domain.provider.Outcome
 import org.tegro.yamp.domain.provider.ProviderError
 import org.tegro.yamp.domain.provider.artistTracks
 import org.tegro.yamp.domain.queue.MediaRef
+import org.tegro.yamp.domain.queue.PlayQueue
 import org.tegro.yamp.domain.queue.fitsQueueOf
 import javax.inject.Inject
 
@@ -30,37 +28,28 @@ import javax.inject.Inject
 data class ArtistDialogState(
     val target: MediaTarget,
     val action: MediaAction,
+    val destination: PlayQueue?,
     val page: ArtistPage? = null,
     val failed: Boolean = false
 )
 
 /** The accounts the album / artist actions act in. */
-internal interface MediaAccounts {
+internal fun interface MediaAccounts {
     /** [account]'s provider; null when it is not signed in. */
     fun provider(account: AccountId): MusicProvider?
-
-    /** The Yandex account in context. */
-    fun context(): AccountId?
-
-    /** The account a non-Yandex [ref] names: "This device", or the first signed-in one on its server (D78). */
-    fun ofRef(ref: MediaRef): AccountId?
 }
 
 /** What the album / artist actions ask the player to do. */
 internal interface MediaPlayer {
-    /** The active queue's account; null with no queue or a queue of none. */
-    fun activeAccount(): AccountId?
-    fun hasQueue(): Boolean
+    fun activeQueue(): PlayQueue?
     fun playInAccount(account: AccountId, tracks: List<Track>)
-    fun playFrom(tracks: List<Track>)
-    fun playNextTracks(tracks: List<Track>)
-    fun addToEnd(tracks: List<Track>)
+    suspend fun playNextTracks(tracks: List<Track>, source: AccountId, expectedId: Long): Boolean
+    suspend fun addToEnd(tracks: List<Track>, source: AccountId, expectedId: Long): Boolean
 }
 
 /**
  * Album / artist actions (tasks/todo.md "Album / artist actions"): loads the tracks through the item's account — the
- * page's or list's it was held on (5a-5), else found from the ref (Yandex: the context account; Jellyfin: an account
- * on its server, D78) — and hands them to the queue in one operation: play now, play next, add to end, or the
+ * page's or list's it was held on — and hands them to the queue in one operation: play now, play next, add to end, or the
  * "Add to queue…" picker.
  */
 @HiltViewModel
@@ -76,28 +65,20 @@ class MediaActionsViewModel internal constructor(
     @Inject
     constructor(
         registry: ProviderRegistry,
-        accountContext: AccountContext,
         playbackController: PlaybackController,
         playRequests: PlayRequests,
         journal: PlaybackJournal,
         folderPins: org.tegro.yamp.data.folders.FolderPins
     ) : this(
-        object : MediaAccounts {
-            override fun provider(account: AccountId) = registry.provider(account)
-            override fun context() = accountContext.current()
-            override fun ofRef(ref: MediaRef) = accountContext.accountOf(ref)
-        },
+        MediaAccounts(registry::provider),
         object : MediaPlayer {
-            override fun activeAccount() = playbackController.activeQueue.value?.queue?.account?.let(::AccountId)
-            override fun hasQueue() = playbackController.activeQueue.value != null
-            override fun playInAccount(account: AccountId, tracks: List<Track>) = playbackController.playInAccount(account, tracks, null)
-            override fun playFrom(tracks: List<Track>) = playbackController.playFrom(tracks, PlaylistSource.SEARCH, null)
-            override fun playNextTracks(tracks: List<Track>) {
-                playbackController.playNextTracks(tracks)
-            }
-            override fun addToEnd(tracks: List<Track>) {
-                playbackController.addToEnd(tracks)
-            }
+            override fun activeQueue() = playbackController.activeQueue.value?.queue
+            override fun playInAccount(account: AccountId, tracks: List<Track>) =
+                playbackController.playInAccount(account, tracks, null, PlaylistSource.SEARCH)
+            override suspend fun playNextTracks(tracks: List<Track>, source: AccountId, expectedId: Long) =
+                playbackController.playNextTracks(tracks, source, expectedId).await()
+            override suspend fun addToEnd(tracks: List<Track>, source: AccountId, expectedId: Long) =
+                playbackController.addToEnd(tracks, source, expectedId).await()
         },
         playRequests::userStarted,
         { title, line -> journal.record(PlaybackJournal.Kind.TAP, title, line) },
@@ -106,24 +87,22 @@ class MediaActionsViewModel internal constructor(
 
     /** Pin / Unpin a folder (Phase 4b) in its account's list. */
     fun togglePin(target: MediaTarget) {
-        val account = accountOf(target) ?: return
-        folderPins.toggle(account, org.tegro.yamp.data.folders.PinnedFolder(target.ref.id, target.title, target.cover))
+        if (provider(target) == null) return
+        folderPins.toggle(target.account, org.tegro.yamp.data.folders.PinnedFolder(target.ref.id, target.title, target.cover))
     }
 
     private val _artistDialog = MutableStateFlow<ArtistDialogState?>(null)
     val artistDialog: StateFlow<ArtistDialogState?> = _artistDialog.asStateFlow()
 
-    /** Whether the active queue can take [target]'s tracks (D84): "Play next" and "Add to end" show only then. */
-    fun fitsActiveQueue(target: MediaTarget): Boolean {
-        if (!player.hasQueue()) return true
-        val activeAccount = player.activeAccount()
-        // A playlist knows its account: another Yandex account's list does not fit the active queue of a different one
-        if (otherAccountsPlaylist(target, activeAccount)) return false
-        return target.ref.fitsQueueOf(activeAccount)
+    fun destination(target: MediaTarget): PlayQueue? = player.activeQueue()?.takeIf {
+        it.acceptsAdditions &&
+            target.ref.fitsQueueOf(it.account?.let(::AccountId), target.account)
     }
 
-    private fun otherAccountsPlaylist(target: MediaTarget, active: AccountId?): Boolean =
-        target.isPlaylist && target.account != null && active != null && target.account != active
+    private fun provider(target: MediaTarget) =
+        if (target.ref.fitsQueueOf(target.account)) accounts.provider(target.account) else null
+
+    fun available(target: MediaTarget): Boolean = provider(target) != null
 
     /**
      * An album's action at once; an artist's after the dialog ([chooseArtist] opens it). [onAddTo] opens the queue
@@ -133,34 +112,42 @@ class MediaActionsViewModel internal constructor(
     fun albumAction(
         target: MediaTarget,
         action: MediaAction,
+        destination: PlayQueue?,
         onAddTo: (List<Track>, String) -> Unit,
         onDone: (Int) -> Unit,
         onFailed: (ProviderError?) -> Unit,
-        onAddToPlaylist: (List<Track>) -> Unit = {}
+        onAddToPlaylist: (List<Track>) -> Unit
     ) {
+        val source = provider(target) ?: return onFailed(null)
         viewModelScope.launch {
             val loaded = when {
-                target.isFolder -> folderTracks(target)
-                target.isPlaylist -> playlistTracks(target)
-                else -> albumTracks(target.ref, accountOf(target))
+                target.isFolder -> source.folders?.tracks(target.ref)
+                target.isPlaylist -> source.library?.playlistTracks(target.ref)
+                else -> albumTracks(target.ref, source)
             }
             val tracks = (loaded as? Outcome.Ok)?.value
-            if (tracks.isNullOrEmpty()) onFailed((loaded as? Outcome.Err)?.error)
-            else apply(target, action, tracks, onAddTo, onDone, onAddToPlaylist)
+            if (tracks.isNullOrEmpty() || provider(target) !== source) onFailed((loaded as? Outcome.Err)?.error)
+            else apply(target, action, destination, tracks, onAddTo, onDone, onAddToPlaylist, onFailed)
         }
     }
 
-    fun chooseArtist(target: MediaTarget, action: MediaAction) {
-        _artistDialog.value = ArtistDialogState(target, action)
+    private var artistProvider: MusicProvider? = null
+
+    fun chooseArtist(target: MediaTarget, action: MediaAction, destination: PlayQueue?) {
+        val source = provider(target)
+        val pending = ArtistDialogState(target, action, destination)
+        artistProvider = source
+        _artistDialog.value = pending
         viewModelScope.launch {
-            val page = catalogOf(accountOf(target))?.artist(target.ref)
-            _artistDialog.value = _artistDialog.value?.takeIf { it.target == target }?.let { state ->
-                if (page is Outcome.Ok) state.copy(page = page.value) else state.copy(failed = true)
-            }
+            val page = source?.catalog?.artist(target.ref)
+            if (_artistDialog.value !== pending) return@launch
+            _artistDialog.value = if (page is Outcome.Ok && provider(target) === source) pending.copy(page = page.value)
+            else pending.copy(failed = true)
         }
     }
 
     fun dismissArtist() {
+        artistProvider = null
         _artistDialog.value = null
     }
 
@@ -174,29 +161,35 @@ class MediaActionsViewModel internal constructor(
         onAddTo: (List<Track>, String) -> Unit,
         onDone: (Int) -> Unit,
         onFailed: (ProviderError?) -> Unit,
-        onAddToPlaylist: (List<Track>) -> Unit = {}
+        onAddToPlaylist: (List<Track>) -> Unit
     ) {
         val state = _artistDialog.value ?: return
         val page = state.page ?: return
-        _artistDialog.value = null
-        val account = accountOf(state.target)
+        val source = artistProvider
+        dismissArtist()
+        if (source == null || provider(state.target) !== source) return onFailed(null)
         viewModelScope.launch {
             val tracks = when (choice) {
                 ArtistChoice.POPULAR -> page.popularTracks
-                ArtistChoice.ALBUMS -> artistTracks(page, withExtras) { (albumTracks(it, account) as? Outcome.Ok)?.value }
+                ArtistChoice.ALBUMS -> artistTracks(page, withExtras) { (albumTracks(it, source) as? Outcome.Ok)?.value }
             }
-            if (tracks.isEmpty()) onFailed(null) else apply(state.target, state.action, tracks, onAddTo, onDone, onAddToPlaylist)
+            if (tracks.isEmpty() || provider(state.target) !== source) onFailed(null)
+            else apply(state.target, state.action, state.destination, tracks, onAddTo, onDone, onAddToPlaylist, onFailed)
         }
     }
 
-    private fun apply(
+    private suspend fun apply(
         target: MediaTarget,
         action: MediaAction,
+        destination: PlayQueue?,
         tracks: List<Track>,
         onAddTo: (List<Track>, String) -> Unit,
         onDone: (Int) -> Unit,
-        onAddToPlaylist: (List<Track>) -> Unit
+        onAddToPlaylist: (List<Track>) -> Unit,
+        onFailed: (ProviderError?) -> Unit
     ) {
+        val account = target.account
+        if (tracks.any { !it.ref.fitsQueueOf(account) }) return onFailed(null)
         val what = when {
             target.isArtist -> "artist"
             target.isFolder -> "folder"
@@ -207,19 +200,16 @@ class MediaActionsViewModel internal constructor(
         when (action) {
             MediaAction.PLAY_NOW, MediaAction.SHUFFLE -> {
                 onUserStarted()
-                val account = accountOf(target)
                 val queue = if (action == MediaAction.SHUFFLE) tracks.shuffled() else tracks
-                // Another service's, or another Yandex account's (not the context): its own queue
-                if (account != null && (account.provider != Provider.YANDEX || account != accounts.context())) player.playInAccount(account, queue)
-                else player.playFrom(queue)
+                player.playInAccount(account, queue)
             }
-            MediaAction.PLAY_NEXT -> {
-                player.playNextTracks(tracks)
-                onDone(tracks.size)
-            }
-            MediaAction.ADD_TO_END -> {
-                player.addToEnd(tracks)
-                onDone(tracks.size)
+            MediaAction.PLAY_NEXT, MediaAction.ADD_TO_END -> {
+                if (destination == null || !target.ref.fitsQueueOf(destination.account?.let(::AccountId), account)) {
+                    return onFailed(null)
+                }
+                val success = if (action == MediaAction.PLAY_NEXT) player.playNextTracks(tracks, account, destination.id)
+                else player.addToEnd(tracks, account, destination.id)
+                if (success) onDone(tracks.size)
             }
             MediaAction.ADD_TO_QUEUE -> onAddTo(tracks, target.title)
             MediaAction.ADD_TO_PLAYLIST -> onAddToPlaylist(tracks)
@@ -228,24 +218,10 @@ class MediaActionsViewModel internal constructor(
         }
     }
 
-    /** Every track under a folder, subfolders included, in folder order (Phase 4b). */
-    private suspend fun folderTracks(target: MediaTarget): Outcome<List<Track>>? =
-        accountOf(target)?.let(accounts::provider)?.folders?.tracks(target.ref)
-
-    /** A playlist's tracks through its page's account (5a-4: any account's playlists have this menu). */
-    private suspend fun playlistTracks(target: MediaTarget): Outcome<List<Track>>? =
-        accountOf(target)?.let(accounts::provider)?.library?.playlistTracks(target.ref)
-
-    private suspend fun albumTracks(ref: MediaRef, account: AccountId?): Outcome<List<Track>>? =
-        when (val album = catalogOf(account)?.album(ref)) {
+    private suspend fun albumTracks(ref: MediaRef, source: MusicProvider): Outcome<List<Track>>? =
+        when (val album = source.catalog?.album(ref)) {
             is Outcome.Ok -> Outcome.Ok(album.value.tracks)
             is Outcome.Err -> album
             null -> null
         }
-
-    private fun catalogOf(account: AccountId?): Catalog? = account?.let(accounts::provider)?.catalog
-
-    /** The target's own account, else (Yandex) the context account (D56), (other services) the one its ref names (D78). */
-    fun accountOf(target: MediaTarget): AccountId? = target.account
-        ?: if (target.ref.providerType == MediaRef.PROVIDER_YANDEX) accounts.context() else accounts.ofRef(target.ref)
 }

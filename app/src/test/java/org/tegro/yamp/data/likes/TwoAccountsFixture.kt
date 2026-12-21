@@ -12,7 +12,6 @@ import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.tegro.yamp.data.account.AccountContext
-import org.tegro.yamp.data.network.AuthInterceptor
 import org.tegro.yamp.data.network.TrackUrlResolver
 import org.tegro.yamp.data.network.YandexClientsImpl
 import org.tegro.yamp.data.player.fakes.FakeAuthRepository
@@ -35,7 +34,7 @@ import org.tegro.yamp.domain.model.UserAccount
 import org.tegro.yamp.domain.queue.TrackRef
 
 /**
- * Two signed-in Yandex accounts — [a] in context, [b] not — and two users on one Jellyfin server, over one fake
+ * Two signed-in Yandex accounts and two users on one Jellyfin server, over one fake
  * service that keeps each account's likes apart and notes every request with the token that made it (5a-5).
  */
 class TwoAccountsFixture(prefix: String) {
@@ -115,10 +114,10 @@ class TwoAccountsFixture(prefix: String) {
     private fun changed() = """{"result":{"revision":${revision.incrementAndGet()}}}"""
 
     val auth = FakeAuthRepository(a).apply { allAccounts.value = listOf(a, b) }
-    private val http = OkHttpClient.Builder().addInterceptor(AuthInterceptor { null }).addInterceptor(service).build()
+    private val http = OkHttpClient.Builder().addInterceptor(service).build()
     val jellyfin = JellyfinAccountStore { context.getSharedPreferences("${prefix}_jellyfin", Context.MODE_PRIVATE) }
     val accountContext = AccountContext(auth, jellyfin = jellyfin)
-    val clients = YandexClientsImpl(http, json, auth, accountContext, context)
+    val clients = YandexClientsImpl(http, json, auth, context)
     val cache = PlaylistCacheManager(context, json)
     val library = newLibrary()
     val playlists = UserPlaylistsRepository(clients, auth, library, cache)
@@ -156,9 +155,10 @@ class TwoAccountsFixture(prefix: String) {
         jellyfin.accounts.value.forEach { jellyfin.remove(it.id) }
     }
 
-    /** Both accounts' likes read, the screens showing [a]'s. */
+    /** Both accounts' likes read. */
     suspend fun synced() {
-        library.loadCached()
+        library.loadCached(idA)
+        library.loadCached(idB)
         library.syncLikes(idA)
         library.syncLikes(idB)
         requests.clear()
@@ -179,8 +179,8 @@ class TwoAccountsFixture(prefix: String) {
     }
 
     object NoLinks : TrackUrlResolver {
-        override fun qualityOf(trackId: String) = null
-        override fun offeredOf(trackId: String): String? = null
+        override fun qualityOf(trackId: String, account: AccountId?) = null
+        override fun offeredOf(trackId: String, account: AccountId?): String? = null
         override fun getResolvedUrl(trackId: String, account: AccountId?): String? = null
         override suspend fun getOrFetchUrl(trackId: String, account: AccountId?): String? = null
         override suspend fun resolveOrdinaryStream(trackId: String, account: AccountId?) = null

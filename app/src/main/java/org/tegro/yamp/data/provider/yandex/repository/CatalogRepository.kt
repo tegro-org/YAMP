@@ -14,27 +14,30 @@ import javax.inject.Singleton
 class CatalogRepository @Inject constructor(
     private val clients: YandexClients
 ) {
-    /** The account context's API; calls name their own account from Phase 2a step 4 on. */
-    private val api: YandexMusicApi get() = clients.current()
+    /** Retrofit proxies have identity, not value equality. A replacement login gets a new API. */
+    private class Key(val account: AccountId, val api: YandexMusicApi, val id: String) {
+        override fun equals(other: Any?): Boolean =
+            other is Key && account == other.account && id == other.id && api === other.api
 
-    private val artists = lruMap<String, ArtistBriefDto>()
-    private val albums = lruMap<String, AlbumDto>()
-
-    /** [account]: whose API asks (a provider's own, step 10); null: the account context. */
-    private fun apiFor(account: AccountId?): YandexMusicApi = account?.let(clients::api) ?: api
+        override fun hashCode() = 31 * (31 * account.hashCode() + id.hashCode()) + System.identityHashCode(api)
+    }
+    private val artists = lruMap<Key, ArtistBriefDto>()
+    private val albums = lruMap<Key, AlbumDto>()
 
     /** The artist's page with every release, own and appearances. Throws on a network error. */
-    suspend fun artist(id: String, account: AccountId? = null): ArtistBriefDto =
-        synchronized(artists) { artists[id] } ?: loadArtist(id, apiFor(account))
-            .also { synchronized(artists) { artists[id] = it } }
+    suspend fun artist(id: String, account: AccountId): ArtistBriefDto {
+        val key = Key(account, clients.api(account), id)
+        return synchronized(artists) { artists[key] } ?: loadArtist(id, key.api)
+            .also { synchronized(artists) { artists[key] = it } }
+    }
 
     /**
      * The artist as the service has it now, for a download's refresh (docs/downloads.md, all-or-nothing): never from the session
      * copy, the release lists read to their end by paging, and whether they were: false when a list was cut short (the service
      * counts more releases than were listed, a page came back empty, the page cap was hit). Throws when any request fails.
      */
-    suspend fun artistFresh(id: String, account: AccountId? = null): Pair<ArtistBriefDto, Boolean> {
-        val api = apiFor(account)
+    suspend fun artistFresh(id: String, account: AccountId): Pair<ArtistBriefDto, Boolean> {
+        val api = clients.api(account)
         val brief = api.getArtistBriefInfo(id).result ?: error("Empty artist " + id)
         val lists = brief.copy(popularTracks = brief.popularTracks.distinctBy { it.idString }).withAllReleasesStrict(
             direct = { page -> api.getArtistDirectAlbums(id, page, ARTIST_PAGE_SIZE).result ?: error("No albums of artist " + id) },
@@ -52,9 +55,11 @@ class CatalogRepository @Inject constructor(
     }
 
     /** Throws on a network error. */
-    suspend fun album(id: String, account: AccountId? = null, fresh: Boolean = false): AlbumDto =
-        synchronized(albums) { albums[id].takeUnless { fresh } } ?: (apiFor(account).getAlbumWithTracks(id).result ?: error("Empty album " + id))
-            .also { synchronized(albums) { albums[id] = it } }
+    suspend fun album(id: String, account: AccountId, fresh: Boolean = false): AlbumDto {
+        val key = Key(account, clients.api(account), id)
+        return synchronized(albums) { albums[key].takeUnless { fresh } } ?: (key.api.getAlbumWithTracks(id).result ?: error("Empty album " + id))
+            .also { synchronized(albums) { albums[key] = it } }
+    }
 
     private fun <K, V> lruMap(): MutableMap<K, V> = object : LinkedHashMap<K, V>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<K, V>?) = size > CACHE_SIZE

@@ -88,7 +88,7 @@ class LocalFavouriteScreenshotsTest {
     }
 
     private val actions = CatalogActions(
-        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onOpenArtist = { _, _ -> }, onOpenAlbum = { _, _ -> }, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> }
+        onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onOpen = {}, onPlay = { _, _, _, _ -> }, onPlaySection = { _, _, _, _ -> }, onToggleLike = { _, _ -> }
     )
 
     private val quiet = ArtistBrief(MediaRef("local", "artist", "ar1"), "The Quiet Coast")
@@ -168,7 +168,7 @@ class LocalFavouriteScreenshotsTest {
             CompositionLocalProvider(LocalItemHearts provides hearts) {
                 val favourite = rememberItemFavourite(device, FavKind.PLAYLIST, playlistRef)
                 PlaylistScreen(
-                    opened = OpenedPlaylist(Playlist(playlistRef, "Road trip", 6, null, false), favouriteTracks, isLoading = false),
+                    opened = OpenedPlaylist(Playlist(playlistRef, "Road trip", 6, null, false), favouriteTracks, isLoading = false, account = device),
                     currentTrackId = null, isPlaying = false, likedTrackIds = setOf(favouriteTracks[0].id), downloadedTrackIds = emptySet(),
                     contentBottom = 0.dp, onBack = {}, onPlay = {}, onTrackClick = {}, onToggleLike = {}, onRetry = {}, onRename = {}, onDelete = {},
                     ops = PlaylistOp.entries.toSet() - PlaylistOp.SET_PUBLIC, favourite = favourite
