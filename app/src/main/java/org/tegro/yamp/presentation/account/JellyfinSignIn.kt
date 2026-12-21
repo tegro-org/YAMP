@@ -199,6 +199,7 @@ fun JellyfinSignInSheet(state: JellyfinSignInUiState, actions: JellyfinSignInAct
                     JellyfinSignInUiState.Failure.WRONG_CREDENTIALS -> R.string.jellyfin_error_credentials
                     JellyfinSignInUiState.Failure.CODE_EXPIRED -> R.string.jellyfin_error_code
                     JellyfinSignInUiState.Failure.UNREACHABLE -> R.string.jellyfin_unreachable
+                    JellyfinSignInUiState.Failure.STORAGE -> R.string.settings_accounts_unreadable
                 }
                 StatusLine(Icons.Default.Error, stringResource(text), HiFi.Danger)
             }

@@ -13,6 +13,7 @@ import javax.inject.Singleton
 /** What a completed Jellyfin sign-in led to. */
 sealed interface JellyfinAdded {
     data class Added(val account: JellyfinAccount) : JellyfinAdded
+    data object StorageUnavailable : JellyfinAdded
 
     /** The same server + user is already signed in: nothing stored, nothing created twice (D78). */
     data class Duplicate(val existing: JellyfinAccount) : JellyfinAdded
@@ -39,6 +40,7 @@ class JellyfinAccountSession @Inject constructor(
     private val io = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
 
     fun add(signedIn: SignedIn): JellyfinAdded {
+        if (!store.accountsReadable) return JellyfinAdded.StorageUnavailable
         val account = JellyfinAccount(
             serverUrl = signedIn.serverUrl,
             serverId = signedIn.serverId,
@@ -59,7 +61,7 @@ class JellyfinAccountSession @Inject constructor(
 
     /**
      * Sign-out (D62): the account's queues stay, hidden under "Removed accounts" with its name; when one of them is
-     * active, playback leaves it for a staying account (Yandex first, else another Jellyfin one). The token, the HTTP
+     * active, playback leaves it for a remaining queue, paused. The token, the HTTP
      * cache and its database go, and its downloads no other signed-in account of the same server saved (gap b).
      */
     fun signOut(id: AccountId) {

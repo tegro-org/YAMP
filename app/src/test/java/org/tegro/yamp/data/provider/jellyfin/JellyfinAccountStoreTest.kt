@@ -38,6 +38,15 @@ class JellyfinAccountStoreTest {
     }
 
     @Test
+    fun unreadableLoginsAreNotOverwrittenByANewSignIn() {
+        prefs.edit().putString("jellyfin_accounts_json", "incomplete").commit()
+        val store = JellyfinAccountStore { prefs }
+        assertFalse(store.accountsReadable)
+        assertFalse(store.add(account()))
+        assertEquals("incomplete", prefs.getString("jellyfin_accounts_json", null))
+    }
+
+    @Test
     fun accountsSurviveARestartAndSignOutDropsTheToken() {
         JellyfinAccountStore { prefs }.add(account())
         val reopened = JellyfinAccountStore { prefs }

@@ -23,7 +23,14 @@ open class JellyfinAccountStore internal constructor(private val prefs: () -> Sh
 
     private val json = Json { ignoreUnknownKeys = true }
     private val serializer = ListSerializer(JellyfinAccount.serializer())
-    private val _accounts = MutableStateFlow(read())
+    val accountsReadable: Boolean
+    private val _accounts: MutableStateFlow<List<JellyfinAccount>>
+
+    init {
+        val initial = read()
+        accountsReadable = initial != null
+        _accounts = MutableStateFlow(initial.orEmpty())
+    }
 
     /** In the order they were added. */
     val accounts: StateFlow<List<JellyfinAccount>> = _accounts.asStateFlow()
@@ -35,7 +42,7 @@ open class JellyfinAccountStore internal constructor(private val prefs: () -> Sh
     /** Adds [account]; false (nothing stored) when the same server + user is already signed in. */
     @Synchronized
     fun add(account: JellyfinAccount): Boolean {
-        if (_accounts.value.any { it.id == account.id }) return false
+        if (!accountsReadable || _accounts.value.any { it.id == account.id }) return false
         write(_accounts.value + account)
         return true
     }
@@ -56,8 +63,17 @@ open class JellyfinAccountStore internal constructor(private val prefs: () -> Sh
         return gone
     }
 
-    private fun read(): List<JellyfinAccount> =
-        prefs().getString(KEY, null)?.let { runCatching { json.decodeFromString(serializer, it) }.getOrNull() }.orEmpty()
+    private fun read(): List<JellyfinAccount>? {
+        val storage = prefs()
+        if (!storage.contains(KEY)) return emptyList()
+        val raw = storage.getString(KEY, null) ?: return null
+        return try {
+            json.decodeFromString(serializer, raw)
+        } catch (_: kotlinx.serialization.SerializationException) {
+            android.util.Log.e("JellyfinAccountStore", "Unreadable account directory; leaving it intact")
+            null
+        }
+    }
 
     private fun write(accounts: List<JellyfinAccount>) {
         prefs().edit { if (accounts.isEmpty()) remove(KEY) else putString(KEY, json.encodeToString(serializer, accounts)) }

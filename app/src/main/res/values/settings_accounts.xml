@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_accounts_unreadable">Could not read saved accounts. No account was added. Restart the app and try again.</string>
+</resources>

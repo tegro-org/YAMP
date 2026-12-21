@@ -49,7 +49,9 @@ class JellyfinClients @Inject constructor(
             val http = shared.newBuilder()
                 .cache(Cache(cacheDir(account), CACHE_BYTES))
                 .build()
-            JellyfinApiFactory.create(http, stored.serverUrl, info) { store.token(account) }
+            JellyfinApiFactory.create(http, stored.serverUrl, info) {
+                store.account(account)?.takeIf { it.addedAt == stored.addedAt }?.token
+            }
         }
     }
 
