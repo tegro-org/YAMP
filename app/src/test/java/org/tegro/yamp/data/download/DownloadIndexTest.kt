@@ -84,6 +84,10 @@ class DownloadIndexTest {
         assertEquals(emptySet<String>(), downloads.downloadedTrackIds.value)
 
         backfillOf(index, downloads, FakeLikes(), FakeDownloadAccounts()).run()
+        assertFalse(downloads.isTrackDownloaded("5"))
+        assertTrue(File(tracks, "5.mp3").exists())
+        val likes = FakeLikes().apply { lists[anna] = listOf("5") }
+        backfillOf(index, downloads, likes, FakeDownloadAccounts(yandex = listOf(anna))).run()
 
         assertTrue(downloads.isKnownDownloaded("5"))
         assertEquals(10L, downloads.cacheSizeBytes.value)

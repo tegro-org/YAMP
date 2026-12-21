@@ -138,11 +138,11 @@ internal fun DownloadedPage(
                         val play = if (weighted) Modifier.weight(1f) else Modifier.widthIn(min = 150.dp)
                         val shuffle = if (weighted) Modifier.weight(1f) else Modifier.widthIn(min = 170.dp)
                         org.tegro.yamp.presentation.hifi.MetalPillButton(
-                            stringResource(R.string.library_listen), { actions.onPlaySection(everything, null, false) }, play,
+                            stringResource(R.string.library_listen), { actions.onPlaySection(page, everything, null, false) }, play,
                             icon = Icons.Rounded.PlayArrow, height = if (weighted) 48.dp else 44.dp
                         )
                         org.tegro.yamp.presentation.hifi.GlassPillButton(
-                            stringResource(R.string.library_shuffle), { actions.onPlaySection(everything, null, true) }, shuffle,
+                            stringResource(R.string.library_shuffle), { actions.onPlaySection(page, everything, null, true) }, shuffle,
                             icon = Icons.Rounded.Shuffle, height = if (weighted) 48.dp else 44.dp
                         )
                     }
@@ -185,7 +185,7 @@ internal fun DownloadedPage(
                             )
                         }
                         trackRows("likes", shown, columns, state.hearts, likedTrackIds, currentTrackId, isPlaying, onToggleLike = { actions.onToggleLike(it, account) }) { id ->
-                            actions.onPlay(state.tracks.orEmpty(), id, false)
+                            actions.onPlay(page, state.tracks.orEmpty(), id, false)
                         }
                     }
                     if (sections.songs.isNotEmpty()) {
@@ -196,7 +196,7 @@ internal fun DownloadedPage(
                             )
                         }
                         trackRows("songs", sections.songs, columns, state.hearts, likedTrackIds, currentTrackId, isPlaying, onToggleLike = { actions.onToggleLike(it, account) }) { id ->
-                            actions.onPlaySection(sections.songs, id, false)
+                            actions.onPlaySection(page, sections.songs, id, false)
                         }
                     }
                     sections.groups.forEach { (type, groups) ->
@@ -236,13 +236,13 @@ private fun LazyListScope.trackRows(
     currentTrackId: String?,
     isPlaying: Boolean,
     onToggleLike: (Track) -> Unit,
-    onTap: (String) -> Unit
+    onTap: (Int) -> Unit
 ) {
     val rows = tracks.chunked(columns)
     items(rows.size, key = { "$section:" + rows[it].joinToString("|") { t -> t.ref.value } }, contentType = { "track_row" }) { index ->
         val row = rows[index]
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            row.forEach { track ->
+            row.forEachIndexed { column, track ->
                 Box(Modifier.weight(1f)) {
                     TrackItem(
                         track = track,
@@ -250,7 +250,7 @@ private fun LazyListScope.trackRows(
                         isLiked = hearts && track.ref.id in likedTrackIds,
                         isDownloaded = true,
                         onToggleLike = { onToggleLike(track) },
-                        onClick = { onTap(track.ref.id) },
+                        onClick = { onTap(index * columns + column) },
                         showLike = hearts
                     )
                 }

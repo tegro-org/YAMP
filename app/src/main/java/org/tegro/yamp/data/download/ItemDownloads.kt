@@ -32,6 +32,7 @@ import org.tegro.yamp.domain.account.Provider
 import org.tegro.yamp.domain.provider.Outcome
 import org.tegro.yamp.domain.queue.MediaRef
 import org.tegro.yamp.domain.queue.TrackRef
+import org.tegro.yamp.domain.queue.fitsQueueOf
 import org.tegro.yamp.domain.repository.SettingsRepository
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -204,12 +205,16 @@ class ItemDownloads internal constructor(
      * Tracks already on the device count at once, and a finished item absorbs earlier single songs. The worker is started.
      * Null when a Plus-blocked account asked (refused, nothing written).
      */
-    suspend fun start(spec: ItemSpec, tracks: List<DownloadTrack>, replace: Boolean, requeue: Boolean, userAsked: Boolean): Long? {
-        if (plusGate.blocks(spec.account)) return null
-        val originId = index.ensureOrigin(spec.hold(), spec.subtitle, spec.coverUrl)
-        val change = if (replace) index.setMembers(originId, tracks, queue = true, requeue = requeue)
-        else index.addMembers(originId, tracks, queue = true, requeue = requeue)
-        change?.released?.takeIf { it.isNotEmpty() }?.let { cleanup.released(it) }
+    suspend fun start(
+        spec: ItemSpec, tracks: List<DownloadTrack>, replace: Boolean, requeue: Boolean, userAsked: Boolean,
+        generation: Long = activity.generation(spec.account), expectedId: Long? = null
+    ): Long? {
+        if (spec.itemRef.isNotEmpty() && MediaRef.parse(spec.itemRef)?.fitsQueueOf(spec.account) != true) return null
+        if (tracks.any { TrackRef.parse(it.ref)?.fitsQueueOf(spec.account) != true }) return null
+        val (originId, change) = index.startItem(spec, tracks, replace, requeue, expectedId) {
+            eligible(spec.account, generation)
+        } ?: return null
+        change.released.takeIf { it.isNotEmpty() }?.let { cleanup.released(it) }
         endFirstRuns()
         enqueue(userAsked)
         coverSync()
@@ -274,8 +279,9 @@ class ItemDownloads internal constructor(
     suspend fun membersOf(originId: Long): List<StoredTrackEntity> = index.memberRows(originId)
 
     /** «Retry» of a failed song: it goes to the end of the queue and the worker starts. */
-    suspend fun retry(trackId: String) {
-        if (index.requeueOne(trackId)) enqueue(true)
+    suspend fun retry(originId: Long, trackId: String) {
+        val account = index.originById(originId)?.account?.let(::AccountId) ?: return
+        if (eligible(account) && index.requeueOne(originId, account, trackId)) enqueue(true)
     }
 
     /** About how many bytes removing the item frees: its downloaded members that no other item holds (other accounts' likes not counted). */
@@ -311,7 +317,7 @@ class ItemDownloads internal constructor(
         for (origin in wanted) {
             currentCoroutineContext().ensureActive()
             val owner = AccountId(origin.account)
-            if (activity.isLeaving(owner) || owner !in accounts.yandex() + accounts.jellyfin() || plusGate.blocks(owner)) continue
+            if (!eligible(owner)) continue
             refreshOrigin(origin, owner, requeue)
         }
     }
@@ -319,9 +325,12 @@ class ItemDownloads internal constructor(
     // Whatever one item's refresh runs into must not keep the others from theirs: logged, the item stays as it is
     @Suppress("TooGenericExceptionCaught")
     private suspend fun refreshOrigin(origin: DownloadOriginEntity, owner: AccountId, requeue: Boolean) {
-        val ref = MediaRef.parse(origin.itemRef) ?: return
+        val generation = activity.generation(owner)
+        val ref = MediaRef.parse(origin.itemRef)?.takeIf { it.fitsQueueOf(owner) } ?: return
         try {
-            when (val answer = expansion.expand(owner, origin.type, ref, origin.expand, fresh = true)) {
+            val answer = expansion.expand(owner, origin.type, ref, origin.expand, fresh = true)
+            if (!eligible(owner, generation)) return
+            when (answer) {
                 is Expansion.Failed -> Log.i(TAG, "Refresh of ${origin.type} ${origin.title} skipped: ${answer.error ?: "no answer"}")
                 Expansion.Gone -> {
                     val released = index.removeOrigin(origin.id)
@@ -332,7 +341,8 @@ class ItemDownloads internal constructor(
                     val got = answer.value
                     start(
                         ItemSpec(owner, origin.type, origin.itemRef, got.title ?: origin.title, origin.subtitle, got.coverUrl, origin.expand),
-                        got.tracks.map { it.toDownloadTrack() }, replace = got.complete, requeue = requeue, userAsked = false
+                        got.tracks.map { it.toDownloadTrack() }, replace = got.complete, requeue = requeue, userAsked = false,
+                        generation = generation, expectedId = origin.id
                     )
                 }
             }
@@ -393,36 +403,31 @@ class ItemDownloads internal constructor(
         return DownloadOutcome(done = done, failed = failed)
     }
 
+    internal fun eligible(account: AccountId, generation: Long = activity.generation(account)): Boolean =
+        accounts.contains(account) && !activity.isLeaving(account) && activity.generation(account) == generation && !plusGate.blocks(account)
+
+    internal suspend fun eligibleHolder(id: String, account: AccountId, generation: Long): Boolean =
+        account.value in index.accountsHolding(id) && eligible(account, generation)
+
+    /** fetchAccount is a preference among real holders, never a reason to fetch on its own. */
+    internal suspend fun eligibleHolders(row: StoredTrackEntity, refused: Set<AccountId>): List<AccountId> =
+        index.accountsHolding(row.trackId).map(::AccountId)
+            .filter { it !in refused && eligible(it) && TrackRef.parse(row.ref)?.fitsQueueOf(it) == true }
+            .sortedBy { it.value != row.fetchAccount }
+
     /** One file, in its turn. Who wants it is asked now: an unlike, a Cancel or a removal made while it waited counts. */
     @Suppress("TooGenericExceptionCaught")
     private suspend fun attempt(first: StoredTrackEntity, refused: MutableSet<AccountId>, announce: suspend (String, String) -> Unit): FileResult {
         val id = first.trackId
         val row = index.rowOf(id)?.takeIf { it.state == Downloads.PENDING } ?: return FileResult.SKIPPED
-        val holders = index.accountsHolding(id).map(::AccountId).filter { !activity.isLeaving(it) && it in accounts.yandex() + accounts.jellyfin() }
-        if (holders.isEmpty()) return FileResult.PASSED
-        // A Plus-blocked account is passed over; the row is fetched when any account that wants it can
-        val able = holders.filter { !plusGate.blocks(it) && it !in refused }
-        if (able.isEmpty()) return FileResult.PASSED
-        val ordered = able.sortedBy { if (it == accounts.context()) 0 else 1 }
+        val ordered = eligibleHolders(row, refused)
+        if (ordered.isEmpty()) return FileResult.PASSED
         val origins = index.originsHolding(id).toSet()
         _current.value = Current(id, origins, row.title, row.artist)
         downloads.setDownloadProgress(DownloadProgressInfo(0, 0, row.title, row.artist))
         announce(row.title, row.artist)
-        var failedAny = false
         try {
-            for (account in ordered) {
-                when (val link = linkFor(row, account)) {
-                    // HTTP 451: this account is skipped for the run, the row stays queued, never failed
-                    DownloadLink.Refused -> refused += account
-                    DownloadLink.None -> failedAny = true
-                    is DownloadLink.Stream -> return fetched(row, account, link)
-                    is DownloadLink.Direct -> return fetched(row, account, link)
-                }
-            }
-            if (!failedAny) return FileResult.PASSED
-            if (!online()) return FileResult.OFFLINE
-            index.markFailed(id)
-            return FileResult.FAILED
+            return fetchFromHolders(row, ordered, refused)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -435,19 +440,43 @@ class ItemDownloads internal constructor(
         }
     }
 
-    private suspend fun fetched(row: StoredTrackEntity, account: AccountId, link: DownloadLink): FileResult {
+    private suspend fun fetchFromHolders(row: StoredTrackEntity, ordered: List<AccountId>, refused: MutableSet<AccountId>): FileResult {
+        var failedAny = false
+        for (account in ordered) {
+            val generation = activity.generation(account)
+            if (!eligibleHolder(row.trackId, account, generation)) continue
+            val link = linkFor(row, account)
+            if (!eligibleHolder(row.trackId, account, generation)) continue
+            when (link) {
+                // HTTP 451: skip this account for the run, leaving the file queued.
+                DownloadLink.Refused -> refused += account
+                DownloadLink.None -> failedAny = true
+                is DownloadLink.Stream, is DownloadLink.Direct -> {
+                    val result = fetched(row, account, generation, link)
+                    if (result != FileResult.SKIPPED) return result
+                }
+            }
+        }
+        if (!failedAny) return FileResult.PASSED
+        if (!online()) return FileResult.OFFLINE
+        index.markFailed(row.trackId)
+        return FileResult.FAILED
+    }
+
+    private suspend fun fetched(row: StoredTrackEntity, account: AccountId, generation: Long, link: DownloadLink): FileResult {
         val id = row.trackId
         val saved = when (link) {
             is DownloadLink.Stream -> downloads.downloadTrack(
                 id, link.stream.url, link.stream.quality, account = account, snapshot = snapshotOf(row),
-                storedKey = storedKeyOf(account, id, link.stream.quality), stillWanted = { index.hasRow(id) }
+                storedKey = storedKeyOf(account, id, link.stream.quality), stillWanted = { eligibleHolder(id, account, generation) }
             )
             is DownloadLink.Direct -> downloads.downloadTrack(
                 id, link.url, link.quality, headers = link.headers, http = jellyfinClients.downloads, account = account,
-                cacheKey = link.cacheKey, snapshot = snapshotOf(row), storedKey = link.cacheKey, stillWanted = { index.hasRow(id) }
+                cacheKey = link.cacheKey, snapshot = snapshotOf(row), storedKey = link.cacheKey, stillWanted = { eligibleHolder(id, account, generation) }
             )
             else -> false
         }
+        if (!saved && !eligibleHolder(id, account, generation)) return FileResult.SKIPPED
         return finished(id, saved)
     }
 

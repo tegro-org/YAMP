@@ -145,6 +145,30 @@ class ItemDownloadsTest {
     private fun state(origin: Long) = items.itemsNow().first { it.id == origin }
 
     @Test
+    fun aStaleConfirmationCannotCreateAnItemForANewSessionOfTheSameUser() = runBlocking {
+        val captured = activity.generation(f.idA)
+        activity.leaving(listOf(f.idA))
+        activity.left(listOf(f.idA))
+        assertNull(items.start(ItemSpec.likes(f.idA), tracks("1"), false, true, true, generation = captured))
+        assertTrue(items.itemsNow().isEmpty())
+    }
+
+    @Test
+    fun aSharedRetryUsesTheRequestingHolderThenFallsBackToAnotherRealHolder() = runBlocking {
+        album(f.idA, "yandex:album:1", "1", "2")
+        val other = album(f.idB, "yandex:album:2", "1", "2")
+        unwilling += setOf("1", "2")
+        items.drain()
+        unwilling.clear()
+        items.retry(other, "1")
+        items.drain()
+        items.retry(other, "2")
+        blockedKeys.value = setOf(f.idB.value)
+        items.drain()
+        assertEquals(listOf("boris/1", "anna/2"), fetched.toList())
+    }
+
+    @Test
     fun theQueueIsFirstComeFirstServedOverEveryAccountAndKindOfItemOneFileAtATime() = runBlocking {
         album(f.idA, "yandex:album:1", "1", "2")
         items.start(spec(f.idB, Downloads.PLAYLIST, "yandex:playlist:9"), tracks("3"), replace = true, requeue = true, userAsked = true)
@@ -334,12 +358,14 @@ class ItemDownloadsTest {
 
         unwilling.clear()
         val before = queued.get()
-        items.retry("2")
+        items.retry(origin + 1L, "2")
+        assertEquals("not this origin's member", before, queued.get())
+        items.retry(origin, "2")
         assertEquals("the worker starts", before + 1, queued.get())
         items.drain()
         assertEquals(listOf(Downloads.DONE, Downloads.DONE, Downloads.DONE), items.membersOf(origin).map { it.state })
         // A song that did not fail is not queued again
-        items.retry("1")
+        items.retry(origin, "1")
         assertEquals(before + 1, queued.get())
     }
 
@@ -537,7 +563,7 @@ class ItemDownloadsTest {
         items.drain()
         val edits = MutableSharedFlow<AccountId>(extraBufferCapacity = 4)
         val triggers = DownloadTriggers(
-            LikedDownloads(f.library, f.auth, f.accountContext, downloads, resolver, org.tegro.yamp.data.player.SoundMode(kotlinx.coroutines.flow.flowOf(false), {}, { true }, object : org.tegro.yamp.data.player.AccountQualitySource {
+            LikedDownloads(f.library, f.auth, downloads, resolver, org.tegro.yamp.data.player.SoundMode(kotlinx.coroutines.flow.flowOf(false), {}, { true }, object : org.tegro.yamp.data.player.AccountQualitySource {
                 override fun chosen(account: String, metered: Boolean): Boolean? = null
                 override fun isMetered() = false
             }), f.registry, FakeSettingsRepository(), plusGate, activity, index, cleanup, items),
@@ -554,7 +580,7 @@ class ItemDownloadsTest {
     }
 
     private fun triggersWith(coverSync: (CoverSyncWhy) -> Unit, online: () -> kotlinx.coroutines.flow.Flow<Boolean>, settleMs: Long) = DownloadTriggers(
-        LikedDownloads(f.library, f.auth, f.accountContext, downloads, resolver, org.tegro.yamp.data.player.SoundMode(kotlinx.coroutines.flow.flowOf(false), {}, { true }, object : org.tegro.yamp.data.player.AccountQualitySource {
+        LikedDownloads(f.library, f.auth, downloads, resolver, org.tegro.yamp.data.player.SoundMode(kotlinx.coroutines.flow.flowOf(false), {}, { true }, object : org.tegro.yamp.data.player.AccountQualitySource {
             override fun chosen(account: String, metered: Boolean): Boolean? = null
             override fun isMetered() = false
         }), f.registry, FakeSettingsRepository(), plusGate, activity, index, cleanup, items),

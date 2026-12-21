@@ -28,12 +28,8 @@ data class BackfillResult(
  * - **Yandex:** a file that a signed-in account's saved likes contain becomes a member of that account's `LIKES` origin
  *   (every account that likes it); a Jellyfin file becomes a member of the `FAVOURITES` origin of each signed-in account
  *   its `.owner` names. Nothing else is invented: the backfill makes no `SONG` or item origin, so there is nothing to absorb.
- * - **Orphans** (no account holds the file) get a row with no member. They are not decided here: the startup cleanup finds a
- *   row with no member and no like and moves it into the Playback cache (Yandex MP3 / AAC, under the context account) or
- *   deletes it (Yandex FLAC, a file with no known quality, a Jellyfin file of an older build, no signed-in account, the
- *   cache off). One path serves the backfill, a crash, and a delete cut short. An account whose saved likes are missing gets
- *   no special treatment: its files are orphans (user, 2026-12-07; accepted risk). A likes list that cannot be *read* is
- *   different: it defers the whole pass to the next start.
+ * - **Orphans** stay on disk, outside the index and its startup cleanup. Neither a login nor the file itself proves whose
+ *   download this was. An unreadable list defers the whole pass; a missing account's sidecar stays for a later recovery.
  * - **Idempotent and crash-safe.** The write is one transaction that only inserts what is missing (a row, an origin, a
  *   member), so a pass killed at any point leaves either nothing or everything, and a second pass adds nothing. The sets of
  *   files are re-listed each start, not flagged once: a file that was fetched when the process died, a card put in later, a
@@ -55,6 +51,7 @@ internal class DownloadIndexBackfill(
     private val deleteTemps: () -> Unit = {}
 ) {
     suspend fun run(): BackfillResult {
+        if (!accounts.readable) return BackfillResult(deferred = true)
         deleteTemps()
         val result = adopt()
         retireOwners()
@@ -88,7 +85,6 @@ internal class DownloadIndexBackfill(
             }
         }
         val jellyfin = accounts.jellyfin().toSet()
-        val context = accounts.context() ?: accounts.yandex().firstOrNull()
         val meta = snapshots(found.keys.toList())
 
         // Held files first, each account's in the order of its likes; orphans after
@@ -113,12 +109,17 @@ internal class DownloadIndexBackfill(
                 heldBy = yandexLikes.filter { id in it.value }.keys.toList()
                 type = Downloads.LIKES
             }
-            val fetchAccount = heldBy.firstOrNull() ?: if (isJellyfin) null else context
-            if (heldBy.isEmpty()) orphans++ else liked++
+            val server = heldBy.map { it.id.substringBefore('/') }.distinct().singleOrNull()
+            if (heldBy.isEmpty() || (isJellyfin && server == null)) {
+                orphans++
+                continue
+            }
+            val fetchAccount = heldBy.singleOrNull()
+            liked++
             holds[id] = heldBy.map { DownloadHold(it.value, type) }
-            val snapshot = meta[id]
+            val snapshot = meta[id].takeUnless { isJellyfin }
             rows += StoredTrackEntity(
-                account = "", trackId = id, ref = snapshot?.ref ?: refOf(id, isJellyfin, owners.firstOrNull()), kind = Downloads.KIND,
+                account = "", trackId = id, ref = if (isJellyfin) "jellyfin@$server:track:$id" else snapshot?.ref ?: "yandex:track:$id", kind = Downloads.KIND,
                 location = location, state = Downloads.DONE, bytes = file.length(), fetchAccount = fetchAccount?.value,
                 title = snapshot?.title?.ifEmpty { null } ?: id, artist = snapshot?.artist.orEmpty(), album = snapshot?.album,
                 coverUrl = snapshot?.coverUrl, durationMs = snapshot?.durationMs,
@@ -133,12 +134,6 @@ internal class DownloadIndexBackfill(
     private fun keyOf(account: AccountId?, trackId: String, quality: TrackPreloadManager.StreamQuality?): String? {
         if (account == null || quality == null || quality.isLossless) return null
         return StreamCache.key(account.value, trackId, "${quality.codec}-${quality.bitrateKbps}")
-    }
-
-    private fun refOf(trackId: String, jellyfin: Boolean, owner: String?): String = when {
-        !jellyfin -> "yandex:track:$trackId"
-        owner != null -> "jellyfin@${owner.removePrefix("jellyfin:").substringBefore('/')}:track:$trackId"
-        else -> "jellyfin:track:$trackId"
     }
 
     /** A Jellyfin item id is a GUID in hex; a Yandex track id is a number (`id` or `id:album`). */

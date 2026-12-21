@@ -26,9 +26,13 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import org.tegro.yamp.data.account.PlusGate
 import org.tegro.yamp.data.cache.OriginCoverWrite
 import org.tegro.yamp.data.diagnostics.DiagnosticLog
 import org.tegro.yamp.data.cache.TrackCoverWrite
+import org.tegro.yamp.domain.account.AccountId
+import org.tegro.yamp.domain.queue.TrackRef
+import org.tegro.yamp.domain.queue.fitsQueueOf
 import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -57,7 +61,7 @@ data class CoverSyncResult(val stored: Int, val reused: Int, val failed: Int, va
 /**
  * Gives every download its local cover (5c-2, docs/phase-5c-download-covers-and-badges.md §3, §4): capture of new downloads and the
  * backfill of old ones are this one run. It finds the rows and origins that have a cover URL and no `coverHash`, stores each distinct
- * URL once through [CoverStore], writes the hashes (one transaction per batch), and lets a row with no cover of its own take its
+ * owner and URL once through [CoverStore], writes the hashes (one transaction per batch), and lets a row with no cover of its own take its
  * origin's. A URL that fails is skipped and found again by the next run. It never touches an audio file, never fails a download and
  * is not counted by the banner's [DownloadStatus]. Blocking on the network: run it off the main thread ([CoverSyncWorker]).
  */
@@ -65,12 +69,15 @@ data class CoverSyncResult(val stored: Int, val reused: Int, val failed: Int, va
 class CoverSync internal constructor(
     private val index: DownloadIndex,
     private val store: CoverStore,
+    private val session: (AccountId) -> Long? = { 0L },
     /** One line of the journal (tag `COVERS`, no URL, token or id ever); may be called from any thread but the main one. */
     private val journal: (String) -> Unit = {}
 ) {
     @Inject
-    constructor(index: DownloadIndex, store: CoverStore, log: DiagnosticLog) :
-        this(index, store, { log.event(StoredCovers.JOURNAL_TAG, it) })
+    constructor(index: DownloadIndex, store: CoverStore, log: DiagnosticLog, accounts: DownloadAccounts, activity: DownloadActivity, gate: PlusGate) :
+        this(index, store, { owner ->
+            activity.generation(owner).takeIf { accounts.contains(owner) && !activity.isLeaving(owner) && !gate.blocks(owner) }
+        }, { log.event(StoredCovers.JOURNAL_TAG, it) })
 
     /**
      * One run. Its journal lines: `run start (pull): 14 rows without a hash` (all download rows and items with a NULL hash; of those
@@ -101,25 +108,36 @@ class CoverSync internal constructor(
         }
     }
 
-    /** The state of one [run]: the URLs seen (a URL is fetched once whatever its rows) and the counts. */
+    private data class Resource(val account: AccountId, val generation: Long, val url: String)
+
     private inner class Run {
-        private val resolved = HashMap<String, String>()
-        private val attempted = HashSet<String>()
+        private val attempted = HashSet<Resource>()
         var stored = 0
         var reused = 0
         var failed = 0
         var rows = 0
 
-        /** One batch of distinct URLs, origins first: fetched, then their hashes written in one transaction. False when nothing is left. */
+        private fun resource(owner: String, url: String?): Resource? {
+            val account = AccountId(owner)
+            val generation = session(account) ?: return null
+            return Resource(account, generation, url ?: return null).takeUnless { it in attempted }
+        }
+
+        /** Bound before deduplication: two users on one server may have different image permissions. */
         suspend fun nextBatch(): Boolean {
             val found = index.coverCandidates()
-            val origins = found.origins.filter { it.coverUrl !in attempted }
-            val tracks = found.tracks.filter { it.coverUrl !in attempted }
-            val urls = (origins.mapNotNull { it.coverUrl } + tracks.mapNotNull { it.coverUrl }).distinct().take(BATCH_URLS)
-            if (urls.isEmpty()) return false
-            urls.forEach { fetch(it) }
-            val originWrites = origins.mapNotNull { origin -> hashFor(origin.coverUrl, urls)?.let { (url, hash) -> OriginCoverWrite(origin.id, url, hash) } }
-            val trackWrites = tracks.mapNotNull { row -> hashFor(row.coverUrl, urls)?.let { (url, hash) -> TrackCoverWrite(row.trackId, url, hash) } }
+            val origins = found.origins.mapNotNull { origin -> resource(origin.account, origin.coverUrl)?.let { it to origin.id } }
+            val tracks = found.tracks.mapNotNull { row ->
+                val ref = TrackRef.parse(row.ref) ?: return@mapNotNull null
+                found.holders[row.trackId].orEmpty().sortedBy { it != row.fetchAccount }.firstNotNullOfOrNull { holder ->
+                    if (!ref.fitsQueueOf(AccountId(holder))) null else resource(holder, row.coverUrl)
+                }?.let { it to row.trackId }
+            }
+            val batch = (origins.map { it.first } + tracks.map { it.first }).distinct().take(BATCH_URLS)
+            if (batch.isEmpty()) return false
+            val resolved = batch.associateWith { fetch(it) }.filterKeys { session(it.account) == it.generation }
+            val originWrites = origins.mapNotNull { (key, id) -> resolved[key]?.let { OriginCoverWrite(id, key.url, it) } }
+            val trackWrites = tracks.mapNotNull { (key, id) -> resolved[key]?.let { TrackCoverWrite(id, key.url, it, key.account.value) } }
             rows += index.writeCovers(trackWrites, originWrites)
             lostFiles((originWrites.map { it.hash } + trackWrites.map { it.hash }).distinct())
             return true
@@ -136,21 +154,18 @@ class CoverSync internal constructor(
             failed += lost.size
         }
 
-        private suspend fun fetch(url: String) {
+        private suspend fun fetch(resource: Resource): String? {
             currentCoroutineContext().ensureActive()
-            attempted += url
-            val saved = store.save(url)
+            attempted += resource
+            if (session(resource.account) != resource.generation) return null
+            val saved = store.save(resource.url, resource.account)
             if (saved == null) {
                 failed++
             } else {
-                resolved[url] = saved.hash
                 if (saved.created) stored++ else reused++
             }
+            return saved?.hash
         }
-
-        /** The URL and its image hash when [url] is in this batch and was stored. */
-        private fun hashFor(url: String?, batch: List<String>): Pair<String, String>? =
-            url?.takeIf { it in batch }?.let { u -> resolved[u]?.let { u to it } }
     }
 
     private companion object {

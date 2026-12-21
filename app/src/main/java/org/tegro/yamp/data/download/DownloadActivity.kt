@@ -9,7 +9,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
+import org.tegro.yamp.data.provider.jellyfin.JellyfinAccountStore
 import org.tegro.yamp.domain.account.AccountId
+import org.tegro.yamp.domain.account.Provider
+import org.tegro.yamp.domain.repository.AuthRepository
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -20,9 +23,15 @@ import javax.inject.Singleton
  * outlives the process.
  */
 @Singleton
-class DownloadActivity internal constructor(private val open: () -> SharedPreferences) {
+class DownloadActivity internal constructor(
+    private val session: (AccountId) -> Any? = { null },
+    private val open: () -> SharedPreferences
+) {
     @Inject
-    constructor(@ApplicationContext context: Context) : this({ context.getSharedPreferences(FILE, Context.MODE_PRIVATE) })
+    constructor(@ApplicationContext context: Context, auth: AuthRepository, jellyfin: JellyfinAccountStore) : this(
+        { account -> if (account.provider == Provider.JELLYFIN) jellyfin.account(account)?.addedAt else auth.session(account) },
+        { context.getSharedPreferences(FILE, Context.MODE_PRIVATE) }
+    )
 
     private val prefs by lazy { open() }
 
@@ -78,10 +87,25 @@ class DownloadActivity internal constructor(private val open: () -> SharedPrefer
     }
 
     private val leaving = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val generations = mutableMapOf<AccountId, Long>()
+    private val observed = mutableMapOf<AccountId, Any?>()
+
+    /** Invalidates in-flight reads even if the same ID signs straight back in. */
+    @Synchronized
+    fun generation(account: AccountId): Long {
+        val login = session(account)
+        if (observed.put(account, login) != login) generations[account] = (generations[account] ?: 0L) + 1L
+        return generations[account] ?: 0L
+    }
 
     /** [accounts] are being signed out: nothing more is fetched for them, and their likes keep no file. */
+    @Synchronized
     fun leaving(accounts: Collection<AccountId>) {
-        accounts.forEach { leaving.add(it.value) }
+        accounts.forEach {
+            leaving.add(it.value)
+            generations[it] = (generations[it] ?: 0L) + 1L
+            observed.remove(it)
+        }
     }
 
     /** The sign-out is over (the accounts are gone from the list, or stayed after all). */

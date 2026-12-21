@@ -8,14 +8,12 @@ import java.io.File
 /** The signed-in accounts, as the test says. */
 internal class FakeDownloadAccounts(
     var yandex: List<AccountId> = emptyList(),
-    var jellyfin: List<AccountId> = emptyList(),
-    var context: AccountId? = yandex.firstOrNull()
+    var jellyfin: List<AccountId> = emptyList()
 ) : DownloadAccounts {
     override fun yandex(): List<AccountId> = yandex
 
     override fun jellyfin(): List<AccountId> = jellyfin
 
-    override fun context(): AccountId? = context
 }
 
 /** Saved likes by account; a null list is one that could not be read, an account not named has never saved any. */

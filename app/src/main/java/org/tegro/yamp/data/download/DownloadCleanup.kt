@@ -34,12 +34,13 @@ fun interface LikesReader {
 
 /** The signed-in accounts, by service. */
 interface DownloadAccounts {
+    val readable: Boolean get() = true
+
     fun yandex(): List<AccountId>
 
     fun jellyfin(): List<AccountId>
 
-    /** The Yandex account in context: the one an orphaned file moves into the cache for. */
-    fun context(): AccountId?
+    fun contains(account: AccountId): Boolean = account in yandex() || account in jellyfin()
 }
 
 /** The files of a download, and what the cleanup needs to hand them to the Playback cache. */
@@ -302,6 +303,7 @@ class DownloadCleanup internal constructor(
     private suspend fun likeHeld(trackIds: List<String>, ignore: Set<AccountId>): Set<String> {
         if (trackIds.isEmpty()) return emptySet()
         val wanted = trackIds.toSet()
+        if (!accounts.readable) return wanted
         val held = mutableSetOf<String>()
         for (account in accounts.yandex() + accounts.jellyfin()) {
             if (account in ignore || leaving(account)) continue

@@ -417,8 +417,13 @@ interface DownloadDao {
     fun songOriginsHeldByLikes(): List<Long>
 
     /** One failed row goes to the end of the queue: its «Retry». */
-    @Query("UPDATE stored_tracks SET state = 'PENDING', updatedAt = :now WHERE kind = 'DOWNLOAD' AND state = 'FAILED' AND trackId = :trackId")
-    fun requeueOne(trackId: String, now: Long): Int
+    @Query(
+        "UPDATE stored_tracks SET state = 'PENDING', updatedAt = :now, fetchAccount = :account " +
+            "WHERE kind = 'DOWNLOAD' AND state = 'FAILED' AND trackId = :trackId AND EXISTS (" +
+            "SELECT 1 FROM download_members m JOIN download_origins o ON o.id = m.originId " +
+            "WHERE m.originId = :originId AND m.trackId = :trackId AND o.account = :account)"
+    )
+    fun requeueOne(originId: Long, account: String, trackId: String, now: Long): Int
 
     /** Every failed row that some origin holds goes to the end of the queue (app start, pull-to-refresh). */
     @Query(

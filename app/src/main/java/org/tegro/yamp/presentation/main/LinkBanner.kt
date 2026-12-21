@@ -16,7 +16,9 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.scan
 import kotlinx.coroutines.flow.stateIn
 import org.tegro.yamp.data.player.LinkProblem
+import org.tegro.yamp.data.player.PlayingItem
 import org.tegro.yamp.data.queue.ActiveQueue
+import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.account.Provider
 import org.tegro.yamp.domain.media.Track
 import org.tegro.yamp.domain.queue.QueuePolicy
@@ -40,6 +42,9 @@ enum class LinkBannerState {
 
 /** Where a closed banner was closed: the queue it was closed for and the network episode ([epoch] counts presence changes). */
 data class BannerStamp(val queueId: Long?, val epoch: Int)
+
+/** Capture this snapshot in all three callbacks, including when two queues show identical text. */
+data class LinkBannerSnapshot(val state: LinkBannerState, val item: PlayingItem?, val stamp: BannerStamp)
 
 /**
  * The banner's state (the rule, pure). It shows only while there is a [problem] and the music cannot go on without a link: the playing
@@ -86,40 +91,46 @@ fun nextTrackOf(queue: ActiveQueue?): Track? {
 class LinkBannerModel(
     scope: CoroutineScope,
     problem: Flow<LinkProblem?>,
-    current: Flow<Track?>,
+    current: Flow<PlayingItem?>,
     queue: Flow<ActiveQueue?>,
     networkPresent: Flow<Boolean>,
-    private val available: (Track) -> Boolean,
+    private val available: (Track, AccountId?) -> Boolean,
     /** Emits when what [available] says may have changed. */
     availabilityMoved: Flow<*>,
     context: kotlin.coroutines.CoroutineContext = Dispatchers.Default
 ) {
-    private val next: Flow<Track?> = queue.map(::nextTrackOf).distinctUntilChanged()
-
     /** Counts the network's presence changes; the first value of the flow is the first episode. */
     private val epoch: StateFlow<Int> = networkPresent.distinctUntilChanged().scan(0) { n, _ -> n + 1 }
         .stateIn(scope, SharingStarted.Eagerly, 0)
 
-    private val queueId: StateFlow<Long?> = queue.map { it?.queue?.id }.distinctUntilChanged()
-        .stateIn(scope, SharingStarted.Eagerly, null)
-
     private val dismissed = MutableStateFlow<BannerStamp?>(null)
 
-    private val stamp: Flow<BannerStamp> = combine(queueId, epoch, ::BannerStamp).distinctUntilChanged()
+    private val selected = combine(queue, epoch) { q, episode -> q to BannerStamp(q?.queue?.id, episode) }
+        .stateIn(scope, SharingStarted.Eagerly, null to BannerStamp(null, 0))
 
     init {
         // Another queue or another network episode: the earlier ✕ is spent (it does not come back with the old queue either)
-        stamp.onEach { now -> if (dismissed.value != null && dismissed.value != now) dismissed.value = null }.launchIn(scope)
+        selected.onEach { (_, now) -> if (dismissed.value != null && dismissed.value != now) dismissed.value = null }.launchIn(scope)
     }
 
-    val state: StateFlow<LinkBannerState> = combine(
-        problem, current, combine(next, stamp, ::Pair), dismissed, availabilityMoved.map { }.onStart { emit(Unit) }
-    ) { p, cur, (following, now), gone, _ ->
-        linkBannerState(p, cur, following, available, gone, now)
-    }.distinctUntilChanged().flowOn(context).stateIn(scope, SharingStarted.Eagerly, LinkBannerState.Hidden)
+    val snapshot: StateFlow<LinkBannerSnapshot> = combine(
+        problem, current, selected, dismissed, availabilityMoved.map { }.onStart { emit(Unit) }
+    ) { p, cur, (q, now), gone, _ ->
+        val item = cur?.takeIf {
+            q != null && it.account != null && it.queueId == now.queueId && it.account.value == q.queue.account &&
+                it.entryId == q.cursorEntry?.entryId && it.track.ref == q.cursorTrack?.ref
+        }
+        val state = linkBannerState(p, item?.track, nextTrackOf(q), { available(it, item?.account) }, gone, now)
+        LinkBannerSnapshot(state, item, now)
+    }.distinctUntilChanged().flowOn(context).stateIn(
+        scope, SharingStarted.Eagerly, LinkBannerSnapshot(LinkBannerState.Hidden, null, BannerStamp(null, 0))
+    )
+
+    val state: StateFlow<LinkBannerState> = snapshot.map { it.state }
+        .stateIn(scope, SharingStarted.Eagerly, LinkBannerState.Hidden)
 
     /** The ✕: hidden for the current queue until it changes or the network does. */
-    fun dismiss() {
-        dismissed.value = BannerStamp(queueId.value, epoch.value)
+    fun dismiss(shown: LinkBannerSnapshot) {
+        if (shown == snapshot.value && shown.stamp == selected.value.second) dismissed.value = shown.stamp
     }
 }

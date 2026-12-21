@@ -54,7 +54,7 @@ import org.tegro.yamp.domain.account.AccountId
 import java.io.File
 
 /**
- * docs/one-page-per-section.md rows 15–20 with two Yandex accounts, A in context and B not: every account downloads by
+ * docs/one-page-per-section.md rows 15–20 with two Yandex accounts: every account downloads by
  * its own switch, one file per track kept while any account likes it, "Cancel" and progress per account, a refused
  * account (451) skipped, and what is already on the device is neither fetched again nor deleted.
  */
@@ -141,7 +141,7 @@ class LikedDownloadsTest {
             ItemExpansion { null }, settings, PlaybackGate.Open, { true }, { }
         )
         liked = LikedDownloads(
-            f.library, f.auth, f.accountContext, downloads, resolver, soundMode, f.registry, settings,
+            f.library, f.auth, downloads, resolver, soundMode, f.registry, settings,
             plusGate, activity, index, cleanup, items
         )
     }
@@ -186,7 +186,7 @@ class LikedDownloadsTest {
         switches(a = true, b = true)
         val done = liked.run(auto())
 
-        assertEquals("the context's first; the shared track once", listOf("anna/1", "anna/3", "boris/2"), fetched.toList())
+        assertEquals("FIFO; the shared track once", listOf("anna/1", "anna/3", "boris/2"), fetched.toList())
         assertEquals(listOf("1", "2", "3"), saved())
         assertEquals(DownloadOutcome(done = 3, failed = 0), done)
         assertEquals(1, mostAtOnce.get())
@@ -333,7 +333,7 @@ class LikedDownloadsTest {
         val restarted = DownloadActivity { prefs }
         assertTrue("the numbers outlive the process", restarted.isCancelled(f.idB, queued.sequence))
         assertEquals(DownloadOutcome(0, 0), LikedDownloads(
-            f.library, f.auth, f.accountContext, downloads, resolver, soundMode, f.registry, settings, plusGate, restarted, index, cleanup, items
+            f.library, f.auth, downloads, resolver, soundMode, f.registry, settings, plusGate, restarted, index, cleanup, items
         ).run(queued))
         assertTrue(asked.isEmpty())
     }
@@ -360,9 +360,14 @@ class LikedDownloadsTest {
     }
 
     @Test
-    fun aSingleTrackQueuedByTheVersionBeforeIsTheContexts() = runBlocking {
+    fun aLegacyUnnamedTrackOnlyReconcilesEnabledAccountsThatLikeIt() = runBlocking {
+        switches(a = false, b = true)
         liked.run(DownloadRequest(trackId = "1"))
-        assertEquals(listOf("anna/1"), fetched.toList())
+        assertTrue(items.itemsNow().isEmpty())
+        liked.run(DownloadRequest(trackId = "3"))
+        assertEquals(listOf("boris/3"), fetched.toList())
+        assertTrue(members(f.idA).isEmpty())
+        assertEquals(listOf("3"), members(f.idB))
     }
 
     // Row 19
@@ -393,11 +398,10 @@ class LikedDownloadsTest {
                 override suspend fun remove(trackId: String, by: AccountId?) = liked.removeUnlessLiked(trackId, by)
                 override suspend fun download(trackId: String, account: AccountId?) = Unit
             },
-            { f.registry.provider(it)?.favorites },
-            { f.idA }
+            favoritesOf = { f.registry.provider(it)?.favorites }
         )
 
-        reactions.toggleLike(f.track("3"))
+        reactions.toggleLike(f.track("3"), f.idA)
         f.await("unliked in A") { f.writes().size == 1 }
         Thread.sleep(100)
         assertEquals("B likes it", listOf("1", "2", "3"), saved())
@@ -498,12 +502,11 @@ class LikedDownloadsTest {
     }
 
     @Test
-    fun theOfflineMixStillTakesTheContextsDownloadedLikes() = runBlocking {
+    fun theOfflineMixOnlyTakesTheRequestedOwnersDownloadedLikes() = runBlocking {
         liked.run(manual())
-        // What the player's offline mix filters: the context's likes (MainViewModel hands them over) that are on disk
-        val mix = f.library.likedTracks.value.map { it.idString }.filter { downloads.isKnownDownloaded(it) }
+        val mix = f.library.likedTracksOf(f.idA).map { it.idString }.filter { downloads.isKnownDownloaded(it) }
         assertEquals(listOf("1", "3"), mix)
-        assertFalse("2" in f.library.likedIds.value)
+        assertFalse("2" in f.library.likedIdsFlow(f.idA).first())
     }
 
     // 5a-6 steps 2 and 3: the downloads are in the index, and an unlike goes through the keep rule

@@ -29,6 +29,8 @@ import org.tegro.yamp.data.cache.DownloadHold
 import org.tegro.yamp.data.cache.DownloadTrack
 import org.tegro.yamp.data.cache.Downloads
 import org.tegro.yamp.data.cache.StoredTrackEntity
+import org.tegro.yamp.data.provider.jellyfin.ImageOwner
+import org.tegro.yamp.domain.account.AccountId
 import java.io.File
 import java.io.IOException
 
@@ -89,6 +91,41 @@ class CoverSyncTest {
     private fun hashOf(id: String) = db.downloads().row(id)!!.coverHash
 
     private fun files() = dir.list()?.sorted().orEmpty()
+
+    @Test
+    fun identicalUrlsAreFetchedOncePerOwnerButEqualBytesAreStoredOnlyOnce() = runBlocking {
+        val a = AccountId.jellyfin("home", "a")
+        val b = AccountId.jellyfin("home", "b")
+        val owners = mutableListOf<AccountId?>()
+        respond = { request ->
+            owners += request.tag(ImageOwner::class.java)?.account
+            ok(request)
+        }
+        val image = url(1)
+        val first = DownloadHold(a.value, Downloads.ALBUM, "jellyfin@home:album:7", "Album")
+        val second = first.copy(account = b.value)
+        index.ensureOrigin(first, null, image)
+        index.ensureOrigin(second, null, image)
+        index.recordFile(row("1", image).copy(ref = "jellyfin@home:track:1", fetchAccount = b.value), listOf(first, second))
+        assertEquals(CoverSyncResult(1, 1, 0, 3), sync.run())
+        assertEquals(listOf(a, b).toSet(), owners.toSet())
+        assertEquals(2, owners.size)
+        assertEquals(1, files().size)
+    }
+
+    @Test
+    fun aStaleFetcherIsNotAHolderAndCannotAuthorizeACover() = runBlocking {
+        val a = AccountId.jellyfin("home", "a")
+        val b = AccountId.jellyfin("home", "b")
+        val image = url(1)
+        val hold = DownloadHold(b.value, Downloads.ALBUM, "jellyfin@home:album:7", "Album")
+        index.recordFile(row("1", image).copy(ref = "jellyfin@home:track:1", fetchAccount = a.value), listOf(hold))
+        respond = { request ->
+            assertEquals(b, request.tag(ImageOwner::class.java)?.account)
+            ok(request)
+        }
+        assertEquals(1, sync.run().rows)
+    }
 
     @Test
     fun oldAndNewRowsGetTheirHashesAndTheItemsToo() = runBlocking {

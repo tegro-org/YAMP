@@ -2,7 +2,6 @@ package org.tegro.yamp.data.download
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
-import org.tegro.yamp.data.account.AccountContext
 import org.tegro.yamp.data.network.TrackDownloadManager
 import org.tegro.yamp.data.player.SoundMode
 import org.tegro.yamp.data.provider.jellyfin.JellyfinOnDevice
@@ -10,6 +9,7 @@ import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.account.Provider
 import org.tegro.yamp.domain.media.Track
 import org.tegro.yamp.domain.queue.TrackRef
+import org.tegro.yamp.domain.queue.fitsQueueOf
 import org.tegro.yamp.domain.queue.service
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -30,10 +30,6 @@ class OfflineAvailability internal constructor(
     private val silentCopy: (trackId: String, account: AccountId?) -> Boolean,
     /** A complete copy that plays is in the Playback cache for [account]. */
     private val cached: (ref: TrackRef, account: AccountId?) -> Boolean,
-    /** The signed-in account a track belongs to (a Jellyfin server's, This device); null for Yandex. */
-    private val accountOf: (ref: TrackRef) -> AccountId?,
-    /** The account a Yandex track plays under: the context's. */
-    private val contextAccount: () -> AccountId?,
     /** Ticks when the downloaded set or the cache's complete set moves: a verdict is asked again. */
     private val changes: Flow<*>
 ) {
@@ -41,15 +37,12 @@ class OfflineAvailability internal constructor(
     constructor(
         downloads: TrackDownloadManager,
         marks: TrackMarks,
-        context: AccountContext,
         sound: SoundMode
     ) : this(
         downloaded = downloads::isKnownDownloaded,
         ownersOf = downloads::ownersOf,
         silentCopy = { id, account -> sound.compatibleFor(account) && downloads.downloadedQuality(id)?.isLossless == true },
         cached = marks::inCache,
-        accountOf = context::accountOf,
-        contextAccount = context::current,
         changes = combine(marks.downloaded, marks.cacheTick) { _, tick -> tick }
     )
 
@@ -57,15 +50,14 @@ class OfflineAvailability internal constructor(
     val moved: Flow<*> get() = changes
 
     /** Whether [track] plays with no network. Memory only; may wait a moment for the first read of the download index: not for the main thread. */
-    fun isAvailable(track: Track): Boolean {
+    fun isAvailable(track: Track, account: AccountId?): Boolean {
         val ref = track.ref
         val service = ref.service
         if (service == Provider.LOCAL) return true
-        val own = accountOf(ref)
-        val account = own ?: contextAccount()
+        if (account == null || !ref.fitsQueueOf(account)) return false
         val id = ref.id
         val saved = downloaded(id) &&
-            (service != Provider.JELLYFIN || (own != null && JellyfinOnDevice.sameServer(ownersOf(id), own))) &&
+            (service != Provider.JELLYFIN || JellyfinOnDevice.sameServer(ownersOf(id), account)) &&
             !silentCopy(id, account)
         return saved || cached(ref, account)
     }

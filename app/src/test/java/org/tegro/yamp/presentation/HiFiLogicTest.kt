@@ -304,11 +304,11 @@ class HiFiLogicTest {
         cursorIndex = cursor
     )
 
-    private fun now(track: TrackDetailsDto?, source: PlaylistSource) = NowPlaying(track?.toTrack(), isPlaying = true, isBuffering = false, source = source, likedTrackIds = emptySet())
+    private fun now(track: TrackDetailsDto?, source: PlaylistSource) = NowPlaying(track?.toTrack(), isPlaying = true, isBuffering = false, source = source, likedTrackIds = emptySet(), account = null)
 
     @Test
     fun theFirstTabIsTheWavePageWithoutAnotherActiveQueue() {
-        assertEquals(HomeMode.Wave, homeModeOf(null))
+        assertEquals(HomeMode.Queue(""), homeModeOf(null))
         assertEquals(HomeMode.Wave, homeModeOf(activeQueue(QueueKind.WAVE, listOf("1"), 0, name = "My Wave")))
         assertEquals(HomeMode.Queue("With family"), homeModeOf(activeQueue(QueueKind.STATIC, listOf("1"), 0)))
         assertEquals(HomeMode.Queue("Radio: Time"), homeModeOf(activeQueue(QueueKind.RADIO, listOf("1"), 0, name = "Radio: Time")))

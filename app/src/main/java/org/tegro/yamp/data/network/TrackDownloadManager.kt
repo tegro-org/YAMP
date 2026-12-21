@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import org.tegro.yamp.domain.account.AccountId
+import org.tegro.yamp.domain.account.Provider
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
@@ -143,8 +144,10 @@ class TrackDownloadManager @Inject constructor(
         _downloadProgress.value = progress
     }
 
-    /** The internal file, or the encrypted one on the card while the card is in. */
-    fun getLocalTrackFile(trackId: String): File? {
+    /** Unassigned legacy files stay on disk but are not playable until the index has a real download. */
+    fun getLocalTrackFile(trackId: String): File? = if (index.isDownloaded(trackId)) physicalFile(trackId) else null
+
+    private fun physicalFile(trackId: String): File? {
         val file = internalFile(trackId)
         if (file.exists() && file.length() > 0) return file
         val onCard = cardDir()?.let { cardFile(it, trackId) }
@@ -280,15 +283,15 @@ class TrackDownloadManager @Inject constructor(
             listOfNotNull(owner?.let { DownloadHold(it.value, Downloads.FAVOURITES) })
         val track = snapshot?.let { DownloadTrack(trackId, it.ref, it.title.ifEmpty { trackId }, it.artist, it.album, it.coverUrl, it.durationMs) }
         if (!fetch.fetched && index.holdFile(trackId, track, holds)) return@withContext
-        val file = getLocalTrackFile(trackId) ?: return@withContext
-        val ref = snapshot?.ref ?: if (owner != null) "jellyfin:track:$trackId" else "yandex:track:$trackId"
+        val file = physicalFile(trackId) ?: return@withContext
+        val ref = snapshot?.ref ?: if (owner != null) "jellyfin@${owner.id.substringBefore('/')}:track:$trackId" else "yandex:track:$trackId"
         // A FLAC from Yandex is stored decrypted, not what the server sent: it is never imported into the cache
         val key = storedKey.takeIf { fetch.fetched && !(fetch.lossless && it?.startsWith("yandex:") == true) }
         val row = StoredTrackEntity(
             account = "", trackId = trackId, ref = ref, kind = Downloads.KIND,
             location = if (file.extension == CardStorage.EXTENSION) Downloads.CARD else Downloads.INTERNAL,
             state = Downloads.DONE, bytes = file.length(),
-            fetchAccount = (account ?: owner ?: likedBy.firstOrNull())?.value,
+            fetchAccount = (account ?: owner ?: likedBy.singleOrNull())?.value,
             title = snapshot?.title?.ifEmpty { null } ?: trackId, artist = snapshot?.artist.orEmpty(), album = snapshot?.album,
             coverUrl = snapshot?.coverUrl, durationMs = snapshot?.durationMs, cacheKey = key, updatedAt = System.currentTimeMillis()
         )
@@ -310,6 +313,10 @@ class TrackDownloadManager @Inject constructor(
         val url = fetch.url
         var quality = fetch.quality
         if (!replace && isTrackDownloaded(trackId)) return@withContext true
+        // A legacy file can acquire its first real holder after startup. Only Yandex has shared catalogue IDs.
+        if (!replace && fetch.account?.provider == Provider.YANDEX && canAdopt(trackId, fetch.account)) {
+            return@withContext stillWanted()
+        }
 
         val toCard = downloadsToCard()
         val key = if (toCard) card?.key() else null
@@ -394,7 +401,8 @@ class TrackDownloadManager @Inject constructor(
         val request = Request.Builder().url(cleanUrl).apply { fetch.headers.forEach { (name, value) -> header(name, value) } }.build()
         val http = when {
             fetch.headers.isNotEmpty() -> (fetch.http ?: okHttpClient).newBuilder().followRedirects(false).followSslRedirects(false).build()
-            fetch.account != null && clients != null -> clients.http(fetch.account)
+            fetch.http != null -> fetch.http
+            clients != null -> clients.http(fetch.account ?: return null)
             else -> okHttpClient
         }
         return http.newCall(request).execute().use { response ->
@@ -436,6 +444,9 @@ class TrackDownloadManager @Inject constructor(
     internal fun deleteOwnerSidecar(trackId: String) {
         File(tracksDir, "$trackId.$OWNER_EXTENSION").delete()
     }
+
+    private suspend fun canAdopt(trackId: String, account: AccountId): Boolean =
+        trackId.toLongOrNull() != null && physicalFile(trackId) != null && account.value in index.accountsHolding(trackId)
 
     private fun removeOtherCopy(trackId: String, keep: File) {
         val other = if (keep.extension == CardStorage.EXTENSION) internalFile(trackId) else cardDir()?.let { cardFile(it, trackId) }

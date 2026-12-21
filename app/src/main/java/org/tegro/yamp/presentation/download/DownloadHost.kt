@@ -52,9 +52,9 @@ fun DownloadHost(vm: DownloadsViewModel, snackbar: SnackbarHostState) {
     when (val current = ask) {
         null -> Unit
         is DownloadAsk.Counting -> CountingDialog(current, vm::dismiss)
-        is DownloadAsk.Size -> SizeDialog(current, vm::confirm, vm::dismiss)
-        is DownloadAsk.CancelRun -> CancelRunDialog(current, vm::accountName, vm::stopKeep, vm::stopRemove, vm::dismiss)
-        is DownloadAsk.Remove -> RemoveDialog(current, vm::accountName, vm::confirmRemove, vm::dismiss)
+        is DownloadAsk.Size -> SizeDialog(current, { vm.confirm(current) }, vm::dismiss)
+        is DownloadAsk.CancelRun -> CancelRunDialog(current, vm::accountName, { vm.stopKeep(current) }, { vm.stopRemove(current) }, vm::dismiss)
+        is DownloadAsk.Remove -> RemoveDialog(current, vm::accountName, { vm.confirmRemove(current) }, vm::dismiss)
     }
 }
 

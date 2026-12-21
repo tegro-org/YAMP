@@ -75,8 +75,7 @@ class RoadFallbackInstrumentedTest {
         durationMs = 60_000
     )
 
-    /** The account the player keeps its cache entries under (`none` with nobody signed in). */
-    private fun accountKey(): String? = (controller.javaClass.getMethod("getPlayingAccount").invoke(controller) as org.tegro.yamp.domain.account.AccountId?)?.value
+    private fun accountKey() = requireNotNull(vm.activeQueue.value?.queue?.account)
 
     /**
      * A minute of a quiet tone: a real file for the real player, complete in the Playback cache as an MP3 192 under the
@@ -107,7 +106,7 @@ class RoadFallbackInstrumentedTest {
     }
 
     private fun play(track: TrackDetailsDto, queue: List<TrackDetailsDto>, source: PlaylistSource = PlaylistSource.SEARCH) {
-        instrumentation.runOnMainSync { vm.playTrack(track.idString, queue.map { it.toTrack() }, source) }
+        instrumentation.runOnMainSync { vm.playTrack(track.idString, queue.map { it.toTrack() }, source, account = org.tegro.yamp.domain.account.AccountId(accountKey())) }
     }
 
     private fun assertPlaysAudibly(trackId: String) {
@@ -233,7 +232,7 @@ class RoadFallbackInstrumentedTest {
                 get(controller) as TrackPreloadManager
             }
         }
-        preload.seedForTest(a.idString, STREAM, TrackPreloadManager.StreamQuality("mp3", 320))
+        preload.seedForTest(a.idString, STREAM, TrackPreloadManager.StreamQuality("mp3", 320), org.tegro.yamp.domain.account.AccountId(accountKey()))
 
         play(a, listOf(a))
         waitUntil(30_000, "the stream plays") { vm.isPlaying.value && !vm.isBuffering.value && vm.streamQuality.value?.contains("320") == true }

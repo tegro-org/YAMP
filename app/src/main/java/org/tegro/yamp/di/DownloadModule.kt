@@ -4,7 +4,6 @@ import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
-import org.tegro.yamp.data.account.AccountContext
 import org.tegro.yamp.data.download.DownloadAccounts
 import org.tegro.yamp.data.download.favouriteTrackLikes
 import org.tegro.yamp.data.favourites.FavouriteStore
@@ -85,12 +84,12 @@ object DownloadModule {
 
     @Provides
     @Singleton
-    fun provideDownloadAccounts(auth: AuthRepository, jellyfin: JellyfinAccountStore, context: AccountContext): DownloadAccounts =
+    fun provideDownloadAccounts(auth: AuthRepository, jellyfin: JellyfinAccountStore): DownloadAccounts =
         object : DownloadAccounts {
-            override fun yandex(): List<AccountId> = auth.getAllAccounts().map { it.accountId() }
+            override val readable get() = auth.accountsReadable && jellyfin.accountsReadable
+
+            override fun yandex(): List<AccountId> = auth.getAllAccounts().filter { it.hasRealUid }.map { it.accountId() }
 
             override fun jellyfin(): List<AccountId> = jellyfin.accounts.value.map { it.id }
-
-            override fun context(): AccountId? = context.current()
         }
 }

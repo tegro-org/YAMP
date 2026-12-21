@@ -28,7 +28,7 @@ import java.io.File
  * (`files/tracks/<id>.mp3` with `.quality` and `.owner` sidecars) and the saved likes of two Yandex accounts, over a v6
  * database that has the download tables empty. After the app's start (backfill, then the cache sweep's question, then the
  * leftovers) every file the accounts hold is still there with the same size, badge and Likes rows; nothing is fetched; the
- * queues are as they were; only the orphans are decided, as docs/downloads.md says.
+ * queues are as they were; files with no known owner stay on disk, unavailable.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
@@ -51,7 +51,7 @@ class DownloadsUpgradeTest {
         error("nothing may be fetched on an upgrade")
     }.build()
 
-    private val accounts = FakeDownloadAccounts(yandex = listOf(anna, boris), jellyfin = listOf(home, partner), context = anna)
+    private val accounts = FakeDownloadAccounts(yandex = listOf(anna, boris), jellyfin = listOf(home, partner))
     private val likes = FakeLikes()
     private val cache = FakeCache()
     private lateinit var index: DownloadIndex
@@ -107,16 +107,17 @@ class DownloadsUpgradeTest {
     private fun members(account: AccountId, type: String) = runBlocking { index.locked { origin(account.value, type, "")?.let { memberIds(it.id) }.orEmpty() } }
 
     private val everyFile = setOf("101", "102", "103", "104", "105", "106", "107", shared, mine, stray)
+    private val assigned = setOf("101", "102", "103", "106", shared, mine)
 
     @Test
     fun theSameSetIsReportedAfterTheBackfillAndNothingIsDeletedOrFetchedYet() = runBlocking {
         val startup = startup()
-        val sizesBefore = tracks.listFiles { f -> f.extension == "mp3" }.orEmpty().sumOf { it.length() }
+        val sizesBefore = assigned.sumOf { File(tracks, "$it.mp3").length() }
 
         val result = startup.prepare()
 
-        assertEquals(10, result.adopted)
-        assertEquals("every file is a download, as before", everyFile, downloads.downloadedTrackIds.value)
+        assertEquals(6, result.adopted)
+        assertEquals(assigned, downloads.downloadedTrackIds.value)
         assertEquals("the same total size", sizesBefore, downloads.cacheSizeBytes.value)
         assertEquals("anna's Likes row", listOf("101", "102", "106"), members(anna, Downloads.LIKES))
         assertEquals("boris's Likes row", listOf("102", "103"), members(boris, Downloads.LIKES))
@@ -133,23 +134,19 @@ class DownloadsUpgradeTest {
     }
 
     @Test
-    fun onlyTheOrphansAreDecidedImportableOnesMoveIntoTheCacheTheRestAreDeleted() = runBlocking {
+    fun unknownOwnersAreNeitherAssignedNorDeleted() = runBlocking {
         val startup = startup()
         startup.prepare()
 
         val settled = startup.settle()
 
-        assertEquals(CleanupResult(moved = 1, deleted = 3), settled)
-        assertEquals("kept: what an account likes or has as a favourite", setOf("101", "102", "103", "106", shared, mine), downloads.downloadedTrackIds.value)
-        val moved = cache.imported.single()
-        assertEquals("104", moved.trackId)
-        assertEquals("under the context account", anna.value, moved.account)
-        assertEquals("aac-128", moved.quality)
-        assertEquals(400, moved.bytes.size)
-        assertEquals("Song 104", moved.snapshot?.title)
-        assertFalse("a Yandex FLAC nobody likes is deleted", File(tracks, "105.mp3").exists())
-        assertFalse("an MP3 with no sidecar has no key to import under", File(tracks, "107.mp3").exists())
-        assertFalse("a Jellyfin file of no account", File(tracks, "$stray.mp3").exists())
+        assertEquals(CleanupResult(), settled)
+        assertEquals(assigned, downloads.downloadedTrackIds.value)
+        assertTrue(cache.imported.isEmpty())
+        for (id in everyFile - assigned) {
+            assertTrue(File(tracks, "$id.mp3").exists())
+            assertNull(downloads.getLocalTrackFile(id))
+        }
         assertEquals("a liked file with no sidecar stays", 600L, File(tracks, "106.mp3").length())
         assertEquals("the queues are as they were", listOf(1, 1), queueCounts())
         assertTrue(fetched.isEmpty())
@@ -178,12 +175,13 @@ class DownloadsUpgradeTest {
     }
 
     @Test
-    fun withTheCacheOffTheImportableOrphanIsDeletedToo() = runBlocking {
+    fun disablingTheCacheDoesNotMakeUnknownFilesDisposable() = runBlocking {
         cache.enabled = false
         val startup = startup()
         startup.prepare()
 
-        assertEquals(CleanupResult(moved = 0, deleted = 4), startup.settle())
+        assertEquals(CleanupResult(), startup.settle())
+        assertTrue(File(tracks, "104.mp3").exists())
         assertTrue(cache.imported.isEmpty())
         assertNull(runBlocking { index.rowsOf(listOf("104")) }.singleOrNull())
     }
@@ -199,7 +197,7 @@ class DownloadsUpgradeTest {
         assertTrue(everyFile.all { File(tracks, "$it.mp3").exists() })
 
         likes.lists[boris] = listOf("102", "103")
-        assertEquals(10, startup.prepare().adopted)
-        assertEquals(everyFile, downloads.downloadedTrackIds.value)
+        assertEquals(6, startup.prepare().adopted)
+        assertEquals(assigned, downloads.downloadedTrackIds.value)
     }
 }

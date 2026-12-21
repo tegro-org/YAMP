@@ -26,7 +26,7 @@ import kotlin.random.Random
 
 /**
  * The backfill on the b431 layout (files, `.quality` and `.owner` sidecars): the same set is reported, every liked file
- * joins its account's likes download, orphans get a row with no member for the startup cleanup to decide, and a run that
+ * joins its account's likes download, unassigned files stay outside cleanup, and a run that
  * is killed or repeated duplicates and loses nothing.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -98,13 +98,14 @@ class DownloadIndexBackfillTest {
 
         val result = run()
 
-        assertEquals(BackfillResult(seen = 4, adopted = 4, liked = 3, orphans = 1), result)
+        assertEquals(BackfillResult(seen = 4, adopted = 3, liked = 3, orphans = 1), result)
         assertEquals(listOf("1", "3"), members(anna))
         assertEquals(listOf("3", "2").sorted(), members(boris).sorted())
-        assertEquals(setOf("1", "2", "3", "9"), index.downloadedIds.value)
-        assertEquals(64L + 64L + 90L + 64L, index.sizeBytes.value)
-        assertEquals("the orphan is held by nobody", listOf("9"), runBlocking { index.rowsWithoutMembers() }.map { it.trackId })
-        assertEquals("fetched through the first account that likes it", anna.value, rows().getValue("3").fetchAccount)
+        assertEquals(setOf("1", "2", "3"), index.downloadedIds.value)
+        assertEquals(64L + 64L + 90L, index.sizeBytes.value)
+        assertNull(downloads.getLocalTrackFile("9"))
+        assertTrue(File(tracks, "9.mp3").exists())
+        assertNull("a shared file does not establish which account fetched it", rows().getValue("3").fetchAccount)
     }
 
     @Test
@@ -119,7 +120,7 @@ class DownloadIndexBackfillTest {
         assertEquals("yandex:301|1|mp3-320", rows().getValue("1").cacheKey)
         assertEquals("yandex:302|2|aac-192", rows().getValue("2").cacheKey)
         assertNull("a Yandex FLAC is never imported", rows().getValue("3").cacheKey)
-        assertNull("no sidecar, no key", rows().getValue("9").cacheKey)
+        assertNull("no owner, no row", rows()["9"])
         assertEquals("the sidecars stay for the player", Downloads.INTERNAL, rows().getValue("1").location)
         assertEquals(320, downloads.downloadedQuality("1")?.bitrateKbps)
         assertTrue(downloads.downloadedQuality("3")!!.isLossless)
@@ -147,11 +148,11 @@ class DownloadIndexBackfillTest {
 
         val result = run()
 
-        assertEquals(3, result.adopted)
+        assertEquals(2, result.adopted)
         assertEquals(setOf("a1b2c3d4e5f60718293a4b5c6d7e8f90", "0f9e8d7c6b5a49382716f5e4d3c2b1a0"), members(home, Downloads.FAVOURITES).toSet())
         assertEquals(setOf("a1b2c3d4e5f60718293a4b5c6d7e8f90"), members(partner, Downloads.FAVOURITES).toSet())
         assertEquals(setOf(home.value, partner.value), downloads.ownersOf("a1b2c3d4e5f60718293a4b5c6d7e8f90"))
-        assertEquals("a file with no owner is an orphan", listOf("ffeeddccbbaa99887766554433221100"), runBlocking { index.rowsWithoutMembers() }.map { it.trackId })
+        assertNull("a file with no owner stays unassigned", rows()["ffeeddccbbaa99887766554433221100"])
         assertEquals("jellyfin@srv1:track:a1b2c3d4e5f60718293a4b5c6d7e8f90", rows().getValue("a1b2c3d4e5f60718293a4b5c6d7e8f90").ref)
         assertNull("a Jellyfin file of an older build is not importable", rows().getValue("0f9e8d7c6b5a49382716f5e4d3c2b1a0").cacheKey)
         assertTrue("the sidecar is read once, then gone", tracks.list().orEmpty().none { it.endsWith(".owner") })
@@ -168,7 +169,7 @@ class DownloadIndexBackfillTest {
 
         val second = run()
 
-        assertEquals(BackfillResult(), second)
+        assertEquals(BackfillResult(seen = 1, orphans = 1), second)
         assertEquals(before, rows())
         assertEquals(membersBefore, members(anna) to members(boris))
         assertEquals(2, runBlocking { index.locked { origins() } }.size)
@@ -183,7 +184,7 @@ class DownloadIndexBackfillTest {
         assertTrue(runCatching { runBlocking { killed.run() } }.isFailure)
 
         assertTrue("nothing half written", rows().isEmpty())
-        assertEquals(2, run().adopted)
+        assertEquals(1, run().adopted)
         assertEquals(listOf("1"), members(anna))
     }
 
@@ -216,7 +217,7 @@ class DownloadIndexBackfillTest {
         assertTrue("nothing is decided, so nothing is written", rows().isEmpty())
 
         likes.lists[boris] = listOf("2", "3")
-        assertEquals(2, run().adopted)
+        assertEquals(1, run().adopted)
     }
 
     @Test
@@ -226,7 +227,8 @@ class DownloadIndexBackfillTest {
 
         run()
 
-        assertEquals("accepted risk: its file is an orphan", listOf("1"), runBlocking { index.rowsWithoutMembers() }.map { it.trackId })
+        assertNull(rows()["1"])
+        assertTrue(File(tracks, "1.mp3").exists())
     }
 
     @Test

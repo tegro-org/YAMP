@@ -1,6 +1,8 @@
 package org.tegro.yamp.presentation.hifi
 
 import org.tegro.yamp.utils.CoverSize
+import org.tegro.yamp.utils.cover
+import org.tegro.yamp.domain.account.AccountId
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -65,7 +67,8 @@ fun HiFiBackdrop(
     coverUrl: String? = null,
     glowCenter: Offset = Offset(0.5f, 0.24f),
     intensity: Float = 1f,
-    bottomFade: Boolean = true
+    bottomFade: Boolean = true,
+    owner: AccountId? = null
 ) {
     val lite = LocalHiFiLite.current
     val liveBlur = !lite && coverUrl != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
@@ -78,7 +81,7 @@ fun HiFiBackdrop(
             val context = LocalContext.current
             AsyncImage(
                 // The small cover, shared with the mini-player and the rows: it is blurred anyway
-                model = ImageRequest.Builder(context).data(coverUrl).size(CoverSize.Small.px).memoryCacheKey(CoverSize.Small.memoryKey(coverUrl)).build(),
+                model = ImageRequest.Builder(context).cover(coverUrl, CoverSize.Small, owner).build(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier

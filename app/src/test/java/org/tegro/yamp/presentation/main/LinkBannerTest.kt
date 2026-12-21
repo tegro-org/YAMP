@@ -9,7 +9,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import org.tegro.yamp.data.player.LinkProblem
+import org.tegro.yamp.data.player.PlayingItem
 import org.tegro.yamp.data.queue.ActiveQueue
+import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.media.Track
 import org.tegro.yamp.domain.queue.PlayQueue
 import org.tegro.yamp.domain.queue.QueueEntry
@@ -89,7 +91,7 @@ class LinkBannerTest {
     private fun queue(size: Int, cursor: Int, kind: QueueKind = QueueKind.STATIC, repeat: RepeatMode = RepeatMode.ALL, id: Long = 1L): ActiveQueue {
         val tracks = (0 until size).map { yandex("t$it") }
         return ActiveQueue(
-            PlayQueue(id, "Q", kind, repeat = repeat),
+            PlayQueue(id, "Q", kind, repeat = repeat, account = "yandex:1"),
             tracks.mapIndexed { i, t -> QueueEntry(100L + i, id, i, i, t.ref, t.title, "A") }, tracks, cursor
         )
     }
@@ -112,7 +114,7 @@ class LinkBannerTest {
 
     private class Inputs {
         val problem = MutableStateFlow<LinkProblem?>(LinkProblem(network = false))
-        val current = MutableStateFlow<Track?>(null)
+        val current = MutableStateFlow<PlayingItem?>(null)
         val queue = MutableStateFlow<ActiveQueue?>(null)
         val network = MutableStateFlow(false)
         val offline = MutableStateFlow<Set<String>>(emptySet())
@@ -120,13 +122,38 @@ class LinkBannerTest {
     }
 
     private fun kotlinx.coroutines.test.TestScope.model(inputs: Inputs) = LinkBannerModel(
-        backgroundScope, inputs.problem, inputs.current, inputs.queue, inputs.network, { it.ref.id in inputs.offline.value }, inputs.moved,
+        backgroundScope, inputs.problem, inputs.current, inputs.queue, inputs.network, { track, _ -> track.ref.id in inputs.offline.value }, inputs.moved,
         EmptyCoroutineContext
     )
 
     private fun Inputs.play(queue: ActiveQueue) {
         this.queue.value = queue
-        current.value = queue.cursorTrack
+        current.value = PlayingItem(queue.cursorTrack!!, AccountId(queue.queue.account!!), queue.queue.id, queue.cursorEntry!!.entryId)
+    }
+
+    @Test
+    fun identicalTracksUseThePlayingOwnerAndAnOldDismissCannotHideANewQueue() = runTest {
+        val inputs = Inputs()
+        val requested = mutableListOf<Pair<String, AccountId?>>()
+        val model = LinkBannerModel(
+            backgroundScope, inputs.problem, inputs.current, inputs.queue, inputs.network,
+            { t, owner -> requested += t.ref.id to owner; owner == AccountId.yandex("2") && t.ref.id == "t0" },
+            inputs.moved, EmptyCoroutineContext
+        )
+        inputs.play(queue(2, 0))
+        runCurrent()
+        val first = model.snapshot.value
+        val second = queue(2, 0, id = 2).let { it.copy(queue = it.queue.copy(account = "yandex:2")) }
+        inputs.queue.value = second
+        runCurrent()
+        assertEquals(LinkBannerState.Hidden, model.state.value)
+        requested.clear()
+        inputs.play(second)
+        runCurrent()
+        model.dismiss(first)
+        runCurrent()
+        assertEquals(LinkBannerState.NextTrack, model.state.value)
+        assertEquals(listOf("t0", "t1").map { it to AccountId.yandex("2") }, requested)
     }
 
     @Test
@@ -159,7 +186,7 @@ class LinkBannerTest {
         val model = model(inputs)
         inputs.play(queue(5, 1))
         runCurrent()
-        model.dismiss()
+        model.dismiss(model.snapshot.value)
         runCurrent()
         assertEquals(LinkBannerState.Hidden, model.state.value)
         // The cursor moves, the problem comes and goes with the same queue and the same network: still closed
@@ -177,7 +204,7 @@ class LinkBannerTest {
         val model = model(inputs)
         inputs.play(queue(5, 1, id = 1L))
         runCurrent()
-        model.dismiss()
+        model.dismiss(model.snapshot.value)
         runCurrent()
         inputs.play(queue(5, 1, id = 2L))
         runCurrent()
@@ -193,7 +220,7 @@ class LinkBannerTest {
         val model = model(inputs)
         inputs.play(queue(5, 1))
         runCurrent()
-        model.dismiss()
+        model.dismiss(model.snapshot.value)
         runCurrent()
         assertEquals(LinkBannerState.Hidden, model.state.value)
         // The network appears and goes again: a new offline episode

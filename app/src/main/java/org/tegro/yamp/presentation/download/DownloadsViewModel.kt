@@ -20,6 +20,7 @@ import org.tegro.yamp.data.account.SignedInAccounts
 import org.tegro.yamp.data.cache.DownloadOriginEntity
 import org.tegro.yamp.data.cache.DownloadTrack
 import org.tegro.yamp.data.cache.Downloads
+import org.tegro.yamp.data.download.DownloadActivity
 import org.tegro.yamp.data.download.DownloadPlan
 import org.tegro.yamp.data.download.DownloadPlanner
 import org.tegro.yamp.data.download.Expansion
@@ -28,13 +29,12 @@ import org.tegro.yamp.data.download.ItemExpansion
 import org.tegro.yamp.data.download.ItemSpec
 import org.tegro.yamp.data.download.ItemState
 import org.tegro.yamp.data.download.LikedDownloads
-import org.tegro.yamp.data.download.LikesTrigger
 import org.tegro.yamp.data.download.toDownloadTrack
 import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.account.Provider
 import org.tegro.yamp.domain.media.Track
 import org.tegro.yamp.domain.queue.MediaRef
-import org.tegro.yamp.domain.queue.service
+import org.tegro.yamp.domain.queue.fitsQueueOf
 import javax.inject.Inject
 
 /** What the screens say about a download that did not start. */
@@ -67,7 +67,7 @@ class DownloadsViewModel @Inject constructor(
     private val likes: LikedDownloads,
     private val plusGate: PlusGate,
     private val accounts: SignedInAccounts,
-    private val context: org.tegro.yamp.data.account.AccountContext
+    private val activity: DownloadActivity
 ) : ViewModel() {
     /** Every item with its counts and phase, for the menus that name their download. */
     val states: StateFlow<List<ItemState>> = items.items
@@ -94,9 +94,9 @@ class DownloadsViewModel @Inject constructor(
         }.launchIn(viewModelScope)
     }
 
-    /** The account a track's menu acts for: the row's or page's, else the one its ref names (Yandex: the context's). */
-    fun accountFor(track: Track, given: AccountId?): AccountId? = given
-        ?: if (track.ref.service == Provider.YANDEX) context.current() else context.accountOf(track.ref)
+    /** A ref can reject a wrong server, never supply a missing owner. */
+    fun accountFor(track: Track, given: AccountId?): AccountId? =
+        given?.takeIf { track.ref.fitsQueueOf(it) && accounts.isSignedIn(it.value) }
 
     /** The name an account goes by in the dialogs. */
     fun accountName(account: AccountId): String = accounts.current().firstOrNull { it.id == account }?.displayName ?: account.id
@@ -105,14 +105,14 @@ class DownloadsViewModel @Inject constructor(
 
     /** Downloads an album, artist, playlist or folder of [account]: the popup counts it first. */
     fun downloadItem(spec: ItemSpec) {
-        if (!allowed(spec.account)) return
-        val ref = MediaRef.parse(spec.itemRef) ?: return
+        val generation = activity.generation(spec.account)
+        if (!allowed(spec.account, generation)) return
+        val ref = MediaRef.parse(spec.itemRef)?.takeIf { it.fitsQueueOf(spec.account) } ?: return fail(DownloadMessage.LOAD_FAILED)
+        dismiss()
         _ask.value = DownloadAsk.Counting(spec.title)
         counting = viewModelScope.launch {
             when (val answer = expansion.expand(spec.account, spec.type, ref, spec.expand, fresh = false)) {
-                is Expansion.Found -> offer(spec.title, spec.account, answer.value.tracks.map { it.toDownloadTrack() }) { tracks ->
-                    items.start(spec, tracks, replace = answer.value.complete, requeue = true, userAsked = true)
-                }
+                is Expansion.Found -> offer(spec, generation, answer.value.tracks.map { it.toDownloadTrack() }, replace = answer.value.complete)
                 else -> fail(DownloadMessage.LOAD_FAILED)
             }
         }
@@ -120,40 +120,57 @@ class DownloadsViewModel @Inject constructor(
 
     /** Downloads one song of [account] (its track menu). */
     fun downloadSong(account: AccountId, track: Track) {
-        if (!allowed(account)) return
+        val generation = activity.generation(account)
+        if (!allowed(account, generation)) return
+        if (!track.ref.fitsQueueOf(account)) return fail(DownloadMessage.LOAD_FAILED)
+        dismiss()
         val title = track.title
         val spec = ItemSpec(account, Downloads.SONG, track.ref.value, title, track.artists.joinToString { it.name }.ifEmpty { null }, null)
         counting = viewModelScope.launch {
-            offer(title, account, listOf(track.toDownloadTrack())) { tracks -> items.start(spec, tracks, replace = true, requeue = true, userAsked = true) }
+            offer(spec, generation, listOf(track.toDownloadTrack()), replace = true)
         }
     }
 
     /** The header button: [account]'s likes / favourites as one item. */
     fun downloadLikes(account: AccountId) {
-        if (!allowed(account)) return
+        val generation = activity.generation(account)
+        if (!allowed(account, generation)) return
+        dismiss()
         _ask.value = DownloadAsk.Counting(accountName(account))
         counting = viewModelScope.launch {
             val tracks = likes.likedOf(account)
             if (tracks == null) fail(DownloadMessage.LOAD_FAILED)
-            else offer(accountName(account), account, tracks) { likes.syncLikes(account, LikesTrigger.USER) }
+            else offer(ItemSpec.likes(account), generation, tracks, replace = false)
         }
     }
 
     /** «Download all collection»: the likes of every account, one popup with the totals. */
     fun downloadAll(title: String) {
-        val every = likes.signedIn().filter { !plusGate.blocks(it) && it.provider != Provider.LOCAL }
+        val every = likes.signedIn().filter { items.eligible(it) }.associateWith(activity::generation)
+        dismiss()
         _ask.value = DownloadAsk.Counting(title)
         counting = viewModelScope.launch {
-            val lists = every.mapNotNull { account -> likes.likedOf(account)?.let { account to it } }
+            val lists = every.keys.mapNotNull { account -> likes.likedOf(account)?.let { account to it } }
             if (lists.isEmpty()) return@launch fail(DownloadMessage.NOTHING)
             val plan = planner.plan(lists)
-            show(title, plan) { every.forEach { likes.syncLikes(it, LikesTrigger.USER) } }
+            show(title, plan) {
+                lists.forEach { (owner, tracks) -> start(ItemSpec.likes(owner), every.getValue(owner), tracks, replace = false) }
+            }
         }
     }
 
-    private suspend fun offer(title: String, account: AccountId, tracks: List<DownloadTrack>, start: suspend (List<DownloadTrack>) -> Unit) {
+    private suspend fun offer(spec: ItemSpec, generation: Long, tracks: List<DownloadTrack>, replace: Boolean) {
         if (tracks.isEmpty()) return fail(DownloadMessage.NOTHING)
-        show(title, planner.plan(listOf(account to tracks))) { start(tracks) }
+        if (!items.eligible(spec.account, generation)) return fail(DownloadMessage.LOAD_FAILED)
+        val title = spec.title.ifEmpty { accountName(spec.account) }
+        show(title, planner.plan(listOf(spec.account to tracks))) { start(spec, generation, tracks, replace) }
+    }
+
+    private suspend fun start(spec: ItemSpec, generation: Long, tracks: List<DownloadTrack>, replace: Boolean) {
+        if (!allowed(spec.account, generation)) return
+        if (items.start(spec, tracks, replace, requeue = true, userAsked = true, generation = generation) == null) {
+            _messages.tryEmit(DownloadMessage.LOAD_FAILED)
+        }
     }
 
     private fun show(title: String, plan: DownloadPlan, start: suspend () -> Unit) {
@@ -167,17 +184,20 @@ class DownloadsViewModel @Inject constructor(
     }
 
     /** A Plus-blocked account is refused with the existing message, and nothing is written. */
-    private fun allowed(account: AccountId): Boolean {
+    private fun allowed(account: AccountId, generation: Long): Boolean {
         if (account.provider == Provider.LOCAL) return false
         if (plusGate.blocks(account)) {
             _messages.tryEmit(DownloadMessage.REFUSED)
             return false
         }
-        return true
+        if (items.eligible(account, generation)) return true
+        _messages.tryEmit(DownloadMessage.LOAD_FAILED)
+        return false
     }
 
     /** The popup's Download. */
-    fun confirm() {
+    fun confirm(shown: DownloadAsk.Size) {
+        if (_ask.value !== shown) return
         val start = onConfirm
         onConfirm = null
         _ask.value = null
@@ -195,6 +215,7 @@ class DownloadsViewModel @Inject constructor(
 
     /** Cancel of the items [ids]: in a first run it asks, later it just stops (Stop keeps the file in progress). */
     fun cancel(ids: Collection<Long>) {
+        dismiss()
         val states = items.itemsNow().filter { it.id in ids }
         val (asking, later) = states.partition { it.cancelAsks }
         viewModelScope.launch { later.forEach { items.stop(it.id) } }
@@ -205,15 +226,15 @@ class DownloadsViewModel @Inject constructor(
     fun cancelLikes(account: AccountId) = cancel(items.likesOf(listOf(account)).map { it.id })
 
     /** «Stop and keep what's downloaded». */
-    fun stopKeep() {
-        val prompt = _ask.value as? DownloadAsk.CancelRun ?: return
+    fun stopKeep(prompt: DownloadAsk.CancelRun) {
+        if (_ask.value !== prompt) return
         _ask.value = null
         viewModelScope.launch { prompt.items.forEach { items.stop(it.id) } }
     }
 
     /** «Remove all downloaded songs»: the item goes (a likes item also switches its account's auto-download off). */
-    fun stopRemove() {
-        val prompt = _ask.value as? DownloadAsk.CancelRun ?: return
+    fun stopRemove(prompt: DownloadAsk.CancelRun) {
+        if (_ask.value !== prompt) return
         _ask.value = null
         viewModelScope.launch { prompt.items.forEach { items.remove(it.id) } }
     }
@@ -222,12 +243,13 @@ class DownloadsViewModel @Inject constructor(
 
     /** «Remove download» of an item or a single song: confirmed first. */
     fun askRemove(origin: DownloadOriginEntity) {
-        val state = items.itemsNow().firstOrNull { it.id == origin.id } ?: return
-        viewModelScope.launch { _ask.value = DownloadAsk.Remove(state, nameOf(origin), items.freedBytes(origin.id)) }
+        val state = items.itemsNow().firstOrNull { it.id == origin.id && it.origin.account == origin.account } ?: return
+        dismiss()
+        counting = viewModelScope.launch { _ask.value = DownloadAsk.Remove(state, nameOf(origin), items.freedBytes(origin.id)) }
     }
 
-    fun confirmRemove() {
-        val ask = _ask.value as? DownloadAsk.Remove ?: return
+    fun confirmRemove(ask: DownloadAsk.Remove) {
+        if (_ask.value !== ask) return
         _ask.value = null
         viewModelScope.launch { items.remove(ask.item.id) }
     }

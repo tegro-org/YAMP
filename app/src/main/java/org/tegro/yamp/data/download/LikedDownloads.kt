@@ -3,7 +3,6 @@ package org.tegro.yamp.data.download
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.withLock
-import org.tegro.yamp.data.account.AccountContext
 import org.tegro.yamp.data.account.PlusGate
 import org.tegro.yamp.data.cache.DownloadTrack
 import org.tegro.yamp.data.network.DownloadProgressInfo
@@ -35,7 +34,7 @@ data class DownloadRequest(
     val auto: Boolean = false,
     /** Re-download saved tracks the server now offers in a better quality. */
     val upgrade: Boolean = false,
-    /** One liked track of [account] (a new like); null account: the context's. */
+    /** Older builds could omit the owner. Only enabled lists actually containing this track qualify. */
     val trackId: String? = null,
     /** The run's number, against which an account's "Cancel" of an older build is read ([DownloadActivity]). */
     val sequence: Long = 0L
@@ -84,7 +83,6 @@ enum class LikesTrigger {
 class LikedDownloads internal constructor(
     private val library: LibraryRepository,
     private val auth: AuthRepository,
-    private val context: AccountContext,
     private val downloads: TrackDownloadManager,
     private val resolver: DownloadResolver,
     private val soundMode: SoundMode,
@@ -100,7 +98,6 @@ class LikedDownloads internal constructor(
     constructor(
         library: LibraryRepository,
         auth: AuthRepository,
-        context: AccountContext,
         downloads: TrackDownloadManager,
         preload: TrackPreloadManager,
         soundMode: SoundMode,
@@ -111,7 +108,7 @@ class LikedDownloads internal constructor(
         index: DownloadIndex,
         cleanup: DownloadCleanup,
         items: ItemDownloads
-    ) : this(library, auth, context, downloads, preloadResolver(preload), soundMode, registry, settings, plusGate, activity, index, cleanup, items)
+    ) : this(library, auth, downloads, preloadResolver(preload), soundMode, registry, settings, plusGate, activity, index, cleanup, items)
 
     /**
      * Work queued by an older build (a likes run, one account's, one liked track) is a likes reconcile for what it names, then
@@ -121,11 +118,11 @@ class LikedDownloads internal constructor(
         // A cold process reads the developer option before the Plus gate is asked
         plusGate.awaitReady()
         if (request.upgrade) return upgradeAll(onFile)
-        // One liked track (an older build's work for a new like) is the context's unless an account is named
-        val named = request.account?.let(::listOf) ?: if (request.trackId != null) listOfNotNull(context.current()) else signedIn()
+        val named = request.account?.let(::listOf) ?: signedIn()
+        val automatic = request.auto || (request.account == null && request.trackId != null)
         for (account in named) {
             if (activity.isCancelled(account, request.sequence)) continue
-            syncLikes(account, if (request.auto) LikesTrigger.CHANGED else LikesTrigger.USER, only = request.trackId)
+            syncLikes(account, if (automatic) LikesTrigger.CHANGED else LikesTrigger.USER, only = request.trackId)
         }
         return items.drain { current, total, title, _ -> onFile(current, total, title) }
     }
@@ -135,15 +132,17 @@ class LikedDownloads internal constructor(
      * and are queued; with it off nothing is added. A list that could not be read changes nothing.
      */
     suspend fun syncLikes(account: AccountId, trigger: LikesTrigger, only: String? = null) {
-        if (activity.isLeaving(account) || account !in signedIn() || plusGate.blocks(account)) return
+        val generation = activity.generation(account)
+        if (!items.eligible(account, generation)) return
         val user = trigger == LikesTrigger.USER
         if (!user && !settings.autoDownloadFor(account.value)) return
         val liked = likedOf(account)?.let { all -> if (only == null) all else all.filter { it.trackId == only } } ?: return
+        if (!items.eligible(account, generation) || (only != null && liked.isEmpty())) return
         // Favourites of a Jellyfin account come from its server only: a fresh list also takes back what it no longer has
         if (account.provider == Provider.JELLYFIN && trigger == LikesTrigger.START && only == null) cleanup.reconcileLikes(account, liked)
         items.start(
             ItemSpec.likes(account), liked, replace = false,
-            requeue = trigger != LikesTrigger.CHANGED, userAsked = user
+            requeue = trigger != LikesTrigger.CHANGED, userAsked = user, generation = generation
         )
     }
 
@@ -168,14 +167,19 @@ class LikedDownloads internal constructor(
                 else -> null
             }
         }
-        else -> runCatching { library.likedTracksOf(account).map { it.toTrack().toDownloadTrack() } }.getOrNull()
+        Provider.YANDEX -> runCatching {
+            val tracks = library.likedTracksOf(account)
+            val ids = library.likedIdsOrNull(account) ?: return@runCatching null
+            tracks.map { it.toTrack().toDownloadTrack() }.takeIf { list -> list.mapTo(HashSet()) { it.trackId } == ids }
+        }
+            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull()
+        else -> null
     }
 
     /** Every signed-in Yandex and Jellyfin account. */
-    fun signedIn(): List<AccountId> {
-        val yandex = (listOfNotNull(context.current()) + auth.getAllAccounts().map { it.accountId() }).distinct()
-        return yandex.filter { id -> auth.getAllAccounts().any { it.accountId() == id } } + registry.jellyfin().map { it.account }
-    }
+    fun signedIn(): List<AccountId> =
+        (auth.getAllAccounts().filter { it.hasRealUid }.map { it.accountId() } + registry.jellyfin().map { it.account })
+            .distinct().filterNot(activity::isLeaving)
 
     // --- the quality upgrade ---
 
@@ -188,9 +192,7 @@ class LikedDownloads internal constructor(
         try {
             for ((at, row) in rows.withIndex()) {
                 currentCoroutineContext().ensureActive()
-                val holders = (index.accountsHolding(row.trackId) + listOfNotNull(row.fetchAccount)).distinct().map(::AccountId)
-                    .filter { it in signedIn() && !activity.isLeaving(it) && !plusGate.blocks(it) && it !in refused }
-                    .sortedBy { if (it == context.current()) 0 else 1 }
+                val holders = items.eligibleHolders(row, refused)
                 if (holders.isEmpty()) continue
                 downloads.setDownloadProgress(DownloadProgressInfo(at, rows.size, row.title, row.artist))
                 onFile(at, rows.size, row.title)
@@ -217,20 +219,24 @@ class LikedDownloads internal constructor(
         val asked = mutableSetOf<Pair<Boolean, Boolean>>()
         var failed = false
         for (account in accounts) {
+            val generation = activity.generation(account)
+            if (!items.eligibleHolder(id, account, generation)) continue
             val mode = soundMode.compatibleFor(account) to soundMode.economyFor(account)
             if (mode in asked) continue
             when (val link = resolver.resolve(id, account)) {
                 DownloadLink.Refused -> refused.add(account)
                 DownloadLink.None, is DownloadLink.Direct -> failed = true
                 is DownloadLink.Stream -> {
+                    if (!items.eligibleHolder(id, account, generation)) continue
                     asked.add(mode)
                     val stream = link.stream
                     val saved = downloads.downloadedQuality(id) ?: stream.bestMp3
                     // A FLAC file is silent on a device in compatible sound, so the ordinary one is an upgrade
-                    val silentFile = saved?.isLossless == true && soundMode.isCompatible()
+                    val silentFile = saved?.isLossless == true && soundMode.isCompatible(account)
                     if (saved != null && !silentFile && !StreamVariants.isBetter(stream.quality, saved)) continue
                     val replaced = downloads.downloadTrack(
-                        id, stream.url, stream.quality, replace = true, account = account, storedKey = storedKeyOf(account, id, stream.quality)
+                        id, stream.url, stream.quality, replace = true, account = account, storedKey = storedKeyOf(account, id, stream.quality),
+                        stillWanted = { items.eligibleHolder(id, account, generation) }
                     )
                     return if (replaced) Upgraded.DONE else Upgraded.FAILED
                 }
@@ -257,8 +263,10 @@ class LikedDownloads internal constructor(
      * likes download. A failed or saved list never gets here.
      */
     suspend fun reconcileLikes(account: AccountId) {
-        if (activity.isLeaving(account) || account !in signedIn()) return
-        cleanup.reconcileLikes(account, library.likedTracksOf(account).map { it.toTrack().toDownloadTrack() })
+        val generation = activity.generation(account)
+        if (!items.eligible(account, generation)) return
+        val liked = likedOf(account) ?: return
+        if (items.eligible(account, generation)) cleanup.reconcileLikes(account, liked)
     }
 
     /** The key a Yandex MP3 / AAC file may later move into the cache under; never a FLAC (stored decrypted, not what was sent). */

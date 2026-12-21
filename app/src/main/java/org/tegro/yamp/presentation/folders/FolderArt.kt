@@ -28,6 +28,7 @@ import coil3.request.ImageRequest
 import org.tegro.yamp.presentation.hifi.HiFi
 import org.tegro.yamp.utils.CoverSize
 import org.tegro.yamp.utils.cover
+import org.tegro.yamp.presentation.main.components.LocalTrackAccount
 
 /**
  * A folder's art (canvas `fd-covers`): its image when it has one, else the drawn placeholder — a steel plate with a
@@ -128,7 +129,7 @@ fun FolderArt(name: String, cover: String?, size: Dp, modifier: Modifier = Modif
         FolderPlaceholder(name, size, radius = radius, height = height)
         if (cover != null) {
             AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current).cover(cover, if (size >= 160.dp) CoverSize.Large else CoverSize.Medium).build(),
+                model = ImageRequest.Builder(LocalContext.current).cover(cover, if (size >= 160.dp) CoverSize.Large else CoverSize.Medium, LocalTrackAccount.current).build(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()

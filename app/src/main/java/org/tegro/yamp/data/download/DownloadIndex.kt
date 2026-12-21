@@ -77,6 +77,9 @@ class DownloadIndex internal constructor(
     /** The tracks that are `DONE` and whose file can be read now (any account's: the badge is device-wide). */
     val downloadedIds: StateFlow<Set<String>> = _downloadedIds.asStateFlow()
 
+    private val _availabilityVersion = MutableStateFlow(0)
+    internal val availabilityVersion = _availabilityVersion.asStateFlow()
+
     private val _sizeBytes = MutableStateFlow(0L)
 
     /** Σ bytes of those tracks: the Downloads total, files held by a like alone included. */
@@ -145,6 +148,7 @@ class DownloadIndex internal constructor(
             val present = rows.filter { it.location != Downloads.CARD || mounted }
             onLoaded(present)
             locations = present.associate { it.trackId to it.location }
+            val previousOwners = owners
             owners = dao.jellyfinOwners().groupBy({ it.trackId }, { it.account }).mapValues { it.value.toSet() }
             val members = dao.accountMembers().filter { it.trackId in locations }
             held = members.groupBy({ it.account }, { it.trackId }).mapValues { it.value.toSet() }
@@ -159,6 +163,7 @@ class DownloadIndex internal constructor(
             _sizeBytes.value = present.sumOf { it.bytes }
             _cardOut.value = rows.size - present.size
             _downloadedIds.value = present.mapTo(HashSet()) { it.trackId }
+            if (previousOwners != owners) _availabilityVersion.update { it + 1 }
             _coverRefs.value = dao.coverRefs()
             val referenced = dao.coverHashes().toHashSet()
             if (onCoversDropped != null) droppedCovers += knownCovers - referenced
@@ -262,6 +267,8 @@ class DownloadIndex internal constructor(
     /** A complete file: its row and the [holds] it now has, in one transaction (absorption included). */
     suspend fun recordFile(row: StoredTrackEntity, holds: List<DownloadHold>) {
         write { recordDone(row, holds, clock()) }
+        // Replacing a lossless file can change playability without changing the set of track IDs.
+        _availabilityVersion.update { it + 1 }
     }
 
     /** [holds] join a file that is already `DONE` (nothing was fetched); false when no `DONE` row is there to join. */
@@ -351,11 +358,24 @@ class DownloadIndex internal constructor(
     suspend fun ensureOrigin(hold: DownloadHold, subtitle: String?, coverUrl: String?): Long =
         write { ensureOrigin(hold, subtitle, coverUrl, clock()) }
 
+    /** Sign-out and removal cannot race the eligibility check or recreate a stale refresh's origin. */
+    internal suspend fun startItem(
+        spec: ItemSpec, tracks: List<DownloadTrack>, replace: Boolean, requeue: Boolean,
+        expectedId: Long?, eligible: () -> Boolean
+    ): Pair<Long, MembersChange>? = write {
+        if (!eligible()) return@write null
+        if (expectedId != null && origin(spec.account.value, spec.type, spec.itemRef)?.id != expectedId) return@write null
+        val now = clock()
+        val id = ensureOrigin(spec.hold(), spec.subtitle, spec.coverUrl, now)
+        val change = if (replace) setMembers(id, tracks, now, true, requeue) else addMembers(id, tracks, now, true, requeue)
+        change?.let { id to it }
+    }
+
     // --- covers (5c-2): `CoverSync`'s reads and writes ---
 
     /** The download rows and the origins that have a cover URL and no local image yet. */
     suspend fun coverCandidates(): CoverCandidates = withContext(Dispatchers.IO) {
-        CoverCandidates(dao.originsWithoutCover(), dao.tracksWithoutCover())
+        CoverCandidates(dao.originsWithoutCover(), dao.tracksWithoutCover(), dao.coverHolders().groupBy({ it.trackId }, { it.account }))
     }
 
     /** How many download rows and items have no local image yet (with or without a cover URL). */
@@ -407,7 +427,8 @@ class DownloadIndex internal constructor(
     suspend fun memberRows(originId: Long): List<StoredTrackEntity> = withContext(Dispatchers.IO) { dao.memberRows(originId) }
 
     /** One failed row goes to the end of the queue («Retry»). True when it was failed. */
-    suspend fun requeueOne(trackId: String): Boolean = write { requeueOne(trackId, clock()) } > 0
+    suspend fun requeueOne(originId: Long, account: AccountId, trackId: String): Boolean =
+        write { requeueOne(originId, account.value, trackId, clock()) } > 0
 
     /** Failed rows some item holds go to the end of the queue. How many. */
     suspend fun requeueFailed(): Int = write { requeueFailed(clock()) }
@@ -427,7 +448,11 @@ class DownloadIndex internal constructor(
 }
 
 /** What [DownloadIndex.coverCandidates] found: origins first, so the rows that have no cover of their own can take theirs. */
-data class CoverCandidates(val origins: List<DownloadOriginEntity>, val tracks: List<StoredTrackEntity>)
+data class CoverCandidates(
+    val origins: List<DownloadOriginEntity>,
+    val tracks: List<StoredTrackEntity>,
+    val holders: Map<String, List<String>>
+)
 
 /** An index over an in-memory database that never leaves the process: for what is built without Hilt (tests). */
 internal fun inMemoryDownloadIndex(context: Context, cardMounted: () -> Boolean = { false }): DownloadIndex {
