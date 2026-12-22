@@ -105,8 +105,12 @@ internal fun HomeTab(
     onPlayFolder: (org.tegro.yamp.domain.account.AccountId, String, Boolean) -> Unit,
     /** The hero scrolled off (the mini player comes back). */
     onHeroHidden: (Boolean) -> Unit = {},
+    /** A message for the snackbar (a Play of a group's favourites that could not read them). */
+    onMessage: (String) -> Unit,
     homeVm: HomeJellyfinViewModel = hiltViewModel()
 ) {
+    val resources = androidx.compose.ui.platform.LocalResources.current
+    LaunchedEffect(homeVm) { homeVm.messages.collect { onMessage(resources.getString(it)) } }
     val queue by viewModel.currentPlaylist.collectAsStateWithLifecycle()
     val wavePreview by viewModel.wavePreview.collectAsStateWithLifecycle()
     val isFetchingWave by viewModel.isFetchingMoreQueue.collectAsStateWithLifecycle()
@@ -274,9 +278,13 @@ internal fun LibraryTab(
     historyVm: org.tegro.yamp.presentation.history.HistoryViewModel = hiltViewModel(),
     /** Opens a page of the catalog stack: an account's browse list or its Folders (gap (e)). */
     onOpenPage: (org.tegro.yamp.presentation.catalog.CatalogPage) -> Unit,
+    /** A message for the snackbar (a section's Play / Shuffle that could not read its tracks). */
+    onMessage: (String) -> Unit,
     jellyfinVm: org.tegro.yamp.presentation.catalog.JellyfinLibraryViewModel = hiltViewModel(),
     downloadsVm: org.tegro.yamp.presentation.download.DownloadsViewModel = hiltViewModel()
 ) {
+    val resources = androidx.compose.ui.platform.LocalResources.current
+    LaunchedEffect(jellyfinVm) { jellyfinVm.messages.collect { onMessage(resources.getString(it)) } }
     val downloadAllTitle = androidx.compose.ui.res.stringResource(org.tegro.yamp.R.string.settings_download_all)
     val sections by jellyfinVm.sections.collectAsStateWithLifecycle()
     val refreshing by jellyfinVm.refreshing.collectAsStateWithLifecycle()

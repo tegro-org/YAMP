@@ -117,6 +117,7 @@
     <string name="fav_msg_forbidden">This account can’t change favourites on the server. The heart is back as it was</string>
     <string name="fav_msg_unsupported">This server does not support favourites. The heart is back as it was</string>
     <string name="fav_msg_failed">Couldn’t change favourites. Check the connection</string>
+    <string name="library_play_failed">Couldn’t load the tracks. Check the connection and tap again</string>
     <string name="fav_add">Add to favourites</string>
     <string name="fav_remove">Remove from favourites</string>
     <string name="browse_group_favourites">Favourites · %1$d</string>

@@ -29,6 +29,21 @@ data class ComposedSearch(
 )
 
 /**
+ * What of this result still belongs to a signed-in account ([signedIn], by [AccountId]): every track, artist and album row of an
+ * account that was removed meanwhile is dropped, so no row can start a queue under a removed account's key (Phase 11 B6). The
+ * provider badges are recomputed from the rows that stay (badges only while they really mix accounts, as [ProviderComposition.search]
+ * sets them). A result with nothing to drop is returned as it is. Pure.
+ */
+fun ComposedSearch.onlySignedIn(signedIn: Set<AccountId>): ComposedSearch {
+    val keptTracks = tracks.filter { it.account in signedIn }
+    val keptArtists = artists.filter { it.account in signedIn }
+    val keptAlbums = albums.filter { it.account in signedIn }
+    if (keptTracks.size == tracks.size && keptArtists.size == artists.size && keptAlbums.size == albums.size) return this
+    val accounts = (keptTracks.map { it.account } + keptArtists.map { it.account } + keptAlbums.map { it.account }).toSet()
+    return copy(tracks = keptTracks, artists = keptArtists, albums = keptAlbums, showBadges = accounts.size >= 2)
+}
+
+/**
  * Builds Search, Library and Home from provider sections (C7, D19, D21, D75; docs/phase-3-providers.md step 16).
  *
  * The composed providers are, in this order: the search account's Yandex provider (the first signed-in Yandex account in the

@@ -458,7 +458,8 @@ fun MainScreen(
                                 onOpenTab = navigate,
                                 onOpenPage = { catalogVm.open(it) },
                                 onPlayFolder = catalogVm::playFolder,
-                                onHeroHidden = { homeHeroHidden = it }
+                                onHeroHidden = { homeHeroHidden = it },
+                                onMessage = { text -> mediaScope.launch { snackbar.showSnackbar(text) } }
                             )
                             MainTab.SEARCH -> SearchTab(viewModel, searchVm, catalogVm, now)
                             MainTab.LIBRARY -> LibraryTab(
@@ -467,7 +468,8 @@ fun MainScreen(
                                 onOpenCrashLog = { showCrashLog = true },
                                 onAddAccount = { showAddAccount = true },
                                 onOpenLocal = { localFlow = org.tegro.yamp.presentation.sources.LocalStart.SOURCES },
-                                onOpenPage = { catalogVm.open(it) }
+                                onOpenPage = { catalogVm.open(it) },
+                                onMessage = { text -> mediaScope.launch { snackbar.showSnackbar(text) } }
                             )
                             MainTab.RADIO -> RadioTab(viewModel, radioVm, now)
                             MainTab.PLAYER -> Unit

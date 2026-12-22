@@ -59,7 +59,7 @@ class LibrarySectionsTest {
     }
 
     private fun viewModel(): JellyfinLibraryViewModel = JellyfinLibraryViewModel(
-        f.jellyfin, f.registry, f.auth,
+        f.jellyfin, f.registry::provider, f.auth,
         TrackDownloadManager(context, HttpOnlyClients(OkHttpClient())),
         PlayRequests(),
         SignedInAccounts(f.auth, f.jellyfin, AccountOrderStore { context.getSharedPreferences("libsec_order", Context.MODE_PRIVATE) }),

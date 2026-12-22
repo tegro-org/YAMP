@@ -43,6 +43,12 @@ import org.tegro.yamp.data.provider.yandex.repository.UserPlaylistsRepository
 import org.tegro.yamp.data.network.AccountTokenInterceptor
 import org.tegro.yamp.di.DispatcherProvider
 import org.tegro.yamp.domain.account.Provider
+import org.tegro.yamp.domain.provider.Outcome
+import org.tegro.yamp.domain.provider.ProviderError
+import org.tegro.yamp.presentation.FakeFolders
+import org.tegro.yamp.presentation.FavouritesProvider
+import org.tegro.yamp.presentation.favTrack
+import kotlinx.coroutines.launch
 
 /**
  * The Library tab's view model, built the way the app builds it, with a signed-in Jellyfin account. It once crashed
@@ -90,11 +96,12 @@ class JellyfinLibraryViewModelTest {
 
     @After
     fun tearDown() {
+        collecting?.cancel()
         jellyfinStore.accounts.value.forEach { jellyfinStore.remove(it.id) }
     }
 
     private fun viewModel(): JellyfinLibraryViewModel = JellyfinLibraryViewModel(
-        jellyfinStore, registry, auth,
+        jellyfinStore, registry::provider, auth,
         TrackDownloadManager(context, HttpOnlyClients(OkHttpClient())),
         PlayRequests(),
         SignedInAccounts(auth, jellyfinStore, AccountOrderStore { context.getSharedPreferences("jlvm_order", Context.MODE_PRIVATE) }),
@@ -150,6 +157,197 @@ class JellyfinLibraryViewModelTest {
 
         assertFalse(vm.sections.value.single().canCreatePlaylist)
     }
+
+    // region Play / Shuffle of a section (Phase 11 B7)
+
+    private class Played(val account: org.tegro.yamp.domain.account.AccountId, val ids: List<String>)
+
+    private val played = mutableListOf<Played>()
+    private val playRequests = PlayRequests()
+    private val messages = mutableListOf<Int>()
+    private var collecting: kotlinx.coroutines.Job? = null
+    private val localId = org.tegro.yamp.domain.account.AccountId.local()
+    private val jfA = org.tegro.yamp.domain.account.AccountId.jellyfin("srv1", "a")
+    private val jfB = org.tegro.yamp.domain.account.AccountId.jellyfin("srv1", "b")
+
+    /** The view model over [providers] (by account), as the Library builds it; what it plays and says is in [played] and [messages]. */
+    private fun playing(vararg providers: org.tegro.yamp.domain.provider.MusicProvider): JellyfinLibraryViewModel {
+        val byAccount = providers.associateBy { it.account }
+        val vm = JellyfinLibraryViewModel(
+            jellyfinStore, { byAccount[it] }, auth,
+            TrackDownloadManager(context, HttpOnlyClients(OkHttpClient())),
+            playRequests,
+            SignedInAccounts(auth, jellyfinStore, AccountOrderStore { context.getSharedPreferences("jlvm_order", Context.MODE_PRIVATE) }),
+            MutableStateFlow(LocalOverview()),
+            { kotlinx.coroutines.flow.flowOf(true) },
+            { account, tracks, _ -> played += Played(account, tracks.map { it.ref.id }) }
+        )
+        collecting = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined).launch { vm.messages.collect { messages += it } }
+        return vm
+    }
+
+    private fun idle() = shadowOf(Looper.getMainLooper()).idle()
+
+    private fun ids(vararg id: String) = id.toList()
+
+    @Test
+    fun aSlowReadOfAnEarlierTapDoesNotReplaceANewerTap() {
+        val slow = kotlinx.coroutines.CompletableDeferred<Outcome<List<org.tegro.yamp.domain.media.Track>>>()
+        val vm = playing(
+            FavouritesProvider(jfA, { slow.await() }),
+            FavouritesProvider(jfB, { Outcome.Ok(listOf(favTrack("b1"))) })
+        )
+
+        vm.playFavourites(jfA, shuffle = false)
+        vm.playFavourites(jfB, shuffle = false)
+        slow.complete(Outcome.Ok(listOf(favTrack("a1"))))
+        idle()
+
+        assertEquals(listOf(jfB), played.map { it.account })
+        assertEquals(ids("b1"), played.single().ids)
+    }
+
+    @Test
+    fun anOlderReadThatIgnoresItsCancellationDoesNotPlayEither() {
+        val slow = kotlinx.coroutines.CompletableDeferred<Outcome<List<org.tegro.yamp.domain.media.Track>>>()
+        val vm = playing(
+            FavouritesProvider(jfA, { kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { slow.await() } }),
+            FavouritesProvider(jfB, { Outcome.Ok(listOf(favTrack("b1"))) })
+        )
+
+        vm.playFavourites(jfA, shuffle = false)
+        vm.playFavourites(jfB, shuffle = true)
+        slow.complete(Outcome.Ok(listOf(favTrack("a1"))))
+        idle()
+
+        assertEquals(listOf(jfB), played.map { it.account })
+        assertTrue("the older read's failure is not announced either", messages.isEmpty())
+    }
+
+    @Test
+    fun aFailedReadPlaysNothingAndSaysSoOnce() {
+        val vm = playing(FavouritesProvider(jfA, { Outcome.Err(ProviderError.Network) }))
+
+        vm.playFavourites(jfA, shuffle = false)
+        idle()
+        assertTrue(played.isEmpty())
+        assertEquals(listOf(org.tegro.yamp.R.string.library_play_failed), messages)
+        assertEquals("a failed read is not a start", null, playRequests.starts.value)
+
+        vm.playFavourites(jfA, shuffle = true)
+        idle()
+        assertTrue(played.isEmpty())
+        assertEquals("a tap again asks again and says it again", 2, messages.size)
+    }
+
+    @Test
+    fun aSuccessfullyEmptyListOfAnotherProviderDoesNothingQuietly() {
+        val vm = playing(FavouritesProvider(jfA, { Outcome.Ok(emptyList()) }))
+
+        vm.playFavourites(jfA, shuffle = false)
+        idle()
+
+        assertTrue(played.isEmpty())
+        assertTrue(messages.isEmpty())
+        assertEquals(null, playRequests.starts.value)
+    }
+
+    @Test
+    fun aListPlaysWithoutItsUnavailableTracksAndCountsAsAStart() {
+        val vm = playing(FavouritesProvider(jfA, { Outcome.Ok(listOf(favTrack("a1"), favTrack("gone", available = false), favTrack("a2"))) }))
+
+        vm.playFavourites(jfA, shuffle = false)
+        idle()
+
+        assertEquals(ids("a1", "a2"), played.single().ids)
+        assertTrue(playRequests.starts.value != null)
+    }
+
+    @Test
+    fun thisDeviceWithoutFavouritesPlaysAllItsFilesInFolderOrder() {
+        val folders = FakeFolders(mapOf("f1" to listOf(favTrack("a"), favTrack("b")), "f2" to listOf(favTrack("c"))), rootTracks = listOf(favTrack("d")))
+        val vm = playing(FavouritesProvider(localId, { Outcome.Ok(emptyList()) }, folders))
+
+        vm.playFavourites(localId, shuffle = false)
+        idle()
+
+        assertEquals(ids("a", "b", "c", "d"), played.single().ids)
+        assertTrue(messages.isEmpty())
+    }
+
+    @Test
+    fun thisDeviceWithFavouritesPlaysThemNotAllFiles() {
+        val folders = FakeFolders(mapOf("f1" to listOf(favTrack("a"), favTrack("b"))))
+        val vm = playing(FavouritesProvider(localId, { Outcome.Ok(listOf(favTrack("b"))) }, folders))
+
+        vm.playFavourites(localId, shuffle = false)
+        idle()
+
+        assertEquals(ids("b"), played.single().ids)
+    }
+
+    @Test
+    fun aFailedReadOfThisDevicesFavouritesPlaysNothingNotAllFiles() {
+        val folders = FakeFolders(mapOf("f1" to listOf(favTrack("a"))))
+        val vm = playing(FavouritesProvider(localId, { Outcome.Err(ProviderError.Network) }, folders))
+
+        vm.playFavourites(localId, shuffle = false)
+        idle()
+
+        assertTrue(played.isEmpty())
+        assertEquals(listOf(org.tegro.yamp.R.string.library_play_failed), messages)
+    }
+
+    @Test
+    fun aFailingFolderOfThisDevicePlaysNoPartialList() {
+        val folders = FakeFolders(mapOf("f1" to listOf(favTrack("a")), "broken" to null), rootTracks = listOf(favTrack("d")))
+        val vm = playing(FavouritesProvider(localId, { Outcome.Ok(emptyList()) }, folders))
+
+        vm.playFavourites(localId, shuffle = false)
+        idle()
+
+        assertTrue(played.isEmpty())
+        assertEquals(listOf(org.tegro.yamp.R.string.library_play_failed), messages)
+        assertEquals(null, playRequests.starts.value)
+    }
+
+    @Test
+    fun anUnreadableRootOfThisDevicePlaysNothing() {
+        val vm = playing(FavouritesProvider(localId, { Outcome.Ok(emptyList()) }, FakeFolders(emptyMap(), rootFails = true)))
+
+        vm.playFavourites(localId, shuffle = false)
+        idle()
+
+        assertTrue(played.isEmpty())
+        assertEquals(1, messages.size)
+    }
+
+    @Test
+    fun shuffleFollowsTheSameRules() {
+        val ok = FakeFolders(mapOf("f1" to listOf(favTrack("a"), favTrack("b"), favTrack("c"))))
+        val vm = playing(
+            FavouritesProvider(localId, { Outcome.Ok(emptyList()) }, ok),
+            FavouritesProvider(jfA, { Outcome.Err(ProviderError.Network) }),
+            FavouritesProvider(jfB, { Outcome.Ok(listOf(favTrack("b1"), favTrack("b2"))) })
+        )
+
+        vm.playFavourites(jfA, shuffle = true)
+        idle()
+        assertTrue("a failed read plays nothing", played.isEmpty())
+        assertEquals(1, messages.size)
+
+        vm.playFavourites(localId, shuffle = true)
+        idle()
+        assertEquals("all the files, in some order", ids("a", "b", "c"), played.last().ids.sorted())
+
+        vm.playFavourites(jfB, shuffle = true)
+        idle()
+        assertEquals(ids("b1", "b2"), played.last().ids.sorted())
+        assertEquals(2, played.size)
+        assertEquals(1, messages.size)
+    }
+
+    // endregion
 
     /** The controller's link store is not used by these calls. */
     private object NoLinks : org.tegro.yamp.data.network.TrackUrlResolver {

@@ -5,7 +5,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import org.tegro.yamp.data.provider.yandex.toTrack
 import org.tegro.yamp.domain.media.Track
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import org.tegro.yamp.data.account.SignedInAccounts
+import org.tegro.yamp.data.provider.onlySignedIn
 import org.tegro.yamp.data.provider.yandex.repository.LibraryRepository
 import org.tegro.yamp.data.repository.SearchHistoryRepository
 import org.tegro.yamp.data.provider.ComposedSearch
@@ -23,22 +26,42 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-/** The search tab: search as you type, recent searches, and the charts shown before a query. */
+/**
+ * The search tab: search as you type, recent searches, and the charts shown before a query.
+ *
+ * What [found] shows is what the query found, minus the rows of an account that is no longer signed in (Phase 11 B6): removing an
+ * account in Settings takes its rows off the open list at once, and a result that arrives for an account removed during the request
+ * never shows.
+ */
 @HiltViewModel
-class SearchViewModel @Inject constructor(
-    private val composition: ProviderComposition,
+class SearchViewModel internal constructor(
+    /** Searches every composed provider ([ProviderComposition.search]). */
+    private val search: suspend (String) -> Outcome<ComposedSearch>,
     private val historyRepository: SearchHistoryRepository,
     private val libraryRepository: LibraryRepository,
     /** The search account of the charts: the first Yandex in the user's order (§3.3). */
-    private val accountContext: org.tegro.yamp.data.account.AccountContext
+    private val accountContext: org.tegro.yamp.data.account.AccountContext,
+    private val signedIn: SignedInAccounts
 ) : ViewModel() {
+
+    // A narrow seam instead of the composition itself, so a test can drive the search (as JellyfinLibraryViewModel does)
+    @Inject
+    constructor(
+        composition: ProviderComposition,
+        historyRepository: SearchHistoryRepository,
+        libraryRepository: LibraryRepository,
+        accountContext: org.tegro.yamp.data.account.AccountContext,
+        signedIn: SignedInAccounts
+    ) : this(composition::search, historyRepository, libraryRepository, accountContext, signedIn)
 
     private val _query = MutableStateFlow("")
     val query: StateFlow<String> = _query.asStateFlow()
 
     private val _found = MutableStateFlow(ComposedSearch())
-    /** What matches the query, each item with the account that found it (D115). */
-    val found: StateFlow<ComposedSearch> = _found.asStateFlow()
+    /** What matches the query, each item with the account that found it (D115), the rows of removed accounts left out. */
+    val found: StateFlow<ComposedSearch> = combine(_found, signedIn.accounts) { result, accounts ->
+        result.onlySignedIn(accounts.map { it.id }.toSet())
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, _found.value.onlySignedIn(signedIn.accounts.value.map { it.id }.toSet()))
 
     private val _isSearching = MutableStateFlow(false)
     val isSearching: StateFlow<Boolean> = _isSearching.asStateFlow()
@@ -70,7 +93,7 @@ class SearchViewModel @Inject constructor(
                 try {
                     delay(300L) // typing pause
                     _isSearching.value = true
-                    when (val found = composition.search(trimmed)) {
+                    when (val found = search(trimmed)) {
                         is Outcome.Ok -> _found.value = found.value
                         is Outcome.Err -> Log.e("SearchViewModel", "Search error: ${found.error}")
                     }

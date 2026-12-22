@@ -3,7 +3,12 @@ package org.tegro.yamp.presentation.catalog
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
@@ -15,11 +20,13 @@ import kotlinx.coroutines.launch
 import org.tegro.yamp.data.network.TrackDownloadManager
 import org.tegro.yamp.data.player.PlayRequests
 import org.tegro.yamp.data.player.PlaybackController
+import org.tegro.yamp.R
 import org.tegro.yamp.data.provider.ProviderRegistry
 import org.tegro.yamp.data.provider.jellyfin.JellyfinAccountStore
 import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.account.Provider
 import org.tegro.yamp.domain.media.Album
+import org.tegro.yamp.domain.provider.Outcome
 import org.tegro.yamp.domain.provider.PlaylistOp
 import org.tegro.yamp.domain.provider.getOrNull
 import org.tegro.yamp.domain.account.accountId
@@ -127,7 +134,8 @@ internal fun downloadedCountOf(likedIds: Collection<String>, saved: Set<String>,
 @HiltViewModel
 class JellyfinLibraryViewModel internal constructor(
     private val accounts: JellyfinAccountStore,
-    private val registry: ProviderRegistry,
+    /** [account]'s provider (the registry's); null when it is not signed in. */
+    private val providerOf: (AccountId) -> org.tegro.yamp.domain.provider.MusicProvider?,
     private val authRepository: AuthRepository,
     private val downloads: TrackDownloadManager,
     private val playRequests: PlayRequests,
@@ -157,7 +165,7 @@ class JellyfinLibraryViewModel internal constructor(
         localOverview: org.tegro.yamp.data.provider.local.LocalOverviewModel,
         libraryRepository: org.tegro.yamp.data.provider.yandex.repository.LibraryRepository
     ) : this(
-        accounts, registry, authRepository, downloads, playRequests, signedIn,
+        accounts, registry::provider, authRepository, downloads, playRequests, signedIn,
         localOverview.overview,
         { account -> yandexLikesRead(account, libraryRepository) },
         { account, tracks, source -> playbackController.playInAccount(account, tracks, null, source) }
@@ -227,7 +235,7 @@ class JellyfinLibraryViewModel internal constructor(
         changeWatchers.keys.filter { it !in current }.forEach { changeWatchers.remove(it)?.cancel() }
         countedLikes.keys.retainAll(current.toSet())
         current.filter { it !in changeWatchers }.forEach { account ->
-            val provider = registry.provider(account) ?: return@forEach
+            val provider = providerOf(account) ?: return@forEach
             changeWatchers[account] = viewModelScope.launch {
                 // a scan ticks the signal in bursts: one count after it settles
                 // A likes sync or a heart changes the account's likes: those rows count again (5a-5)
@@ -266,7 +274,7 @@ class JellyfinLibraryViewModel internal constructor(
     }
 
     private suspend fun load(account: AccountId) {
-        val provider = registry.provider(account) ?: return
+        val provider = providerOf(account) ?: return
         val canCreate = provider.playlistEdit?.supports?.contains(PlaylistOp.CREATE) == true
         _sections.update { list -> list.map { if (it.account == account) it.copy(canCreatePlaylist = canCreate) else it } }
         val counts = provider.browse?.counts()?.getOrNull()
@@ -303,28 +311,64 @@ class JellyfinLibraryViewModel internal constructor(
     private fun put(account: AccountId, counts: Map<LibraryRow, Int>) =
         _sections.update { list -> list.map { if (it.account == account) it.copy(counts = it.counts + counts) else it } }
 
+    private var playJob: Job? = null
+
+    private val _messages = MutableSharedFlow<Int>(extraBufferCapacity = 4)
+    /** A string resource to tell the user (a snackbar): a Play / Shuffle that could not read its tracks. Retry is another tap. */
+    val messages: SharedFlow<Int> = _messages.asSharedFlow()
+
     /**
      * A section's "Play" / "Shuffle" (Phase 11 §3.6), for exactly that [account]: its liked tracks (Yandex), its favourites
-     * (Jellyfin) — for "This device" without favourites, its whole library in folder order — in the account's own queue, labelled
+     * (Jellyfin) — for "This device" with no favourites, its whole library in folder order — in the account's own queue, labelled
      * as the Library's. The account's own provider answers, never another account's list.
+     *
+     * The last tap wins: a tap cancels the read of an earlier one, so a slow read cannot replace a newer tap (Phase 11 B7). A read
+     * that failed plays nothing and says so ([messages]); only a successful empty list is "nothing to play".
      */
     fun playFavourites(account: AccountId, shuffle: Boolean) {
-        viewModelScope.launch {
-            val provider = registry.provider(account)
-            val liked = provider?.library?.likedTracks()?.getOrNull().orEmpty().ifEmpty {
-                if (account.provider == Provider.LOCAL) allLocal(provider) else emptyList()
-            }.filter { it.available }
-            if (liked.isEmpty()) return@launch
+        playJob?.cancel()
+        playJob = viewModelScope.launch {
+            val read = favouritesOf(account)
+            // An older read that does not honour its cancellation must not play
+            ensureActive()
+            val tracks = when (read) {
+                is Outcome.Err -> {
+                    _messages.tryEmit(R.string.library_play_failed)
+                    return@launch
+                }
+                is Outcome.Ok -> read.value.filter { it.available }
+            }
+            if (tracks.isEmpty()) return@launch
             playRequests.userStarted()
-            playInAccount(account, if (shuffle) liked.shuffled() else liked, org.tegro.yamp.data.player.PlaylistSource.LIBRARY)
+            playInAccount(account, if (shuffle) tracks.shuffled() else tracks, org.tegro.yamp.data.player.PlaylistSource.LIBRARY)
         }
     }
 
-    /** Every track of "This device": each root folder's, in folder order. */
-    private suspend fun allLocal(provider: org.tegro.yamp.domain.provider.MusicProvider?): List<org.tegro.yamp.domain.media.Track> {
-        val folders = provider?.folders ?: return emptyList()
-        val root = folders.root().getOrNull() ?: return emptyList()
-        return root.folders.flatMap { folders.tracks(it.ref).getOrNull().orEmpty() } + root.tracks
+    /**
+     * [account]'s favourites. "This device" with a successfully empty list reads all its files instead; a read that failed is an
+     * error, never an empty list.
+     */
+    private suspend fun favouritesOf(account: AccountId): Outcome<List<org.tegro.yamp.domain.media.Track>> {
+        val provider = providerOf(account)
+        val liked = provider?.library?.likedTracks() ?: return Outcome.Ok(emptyList())
+        if (liked !is Outcome.Ok || liked.value.isNotEmpty() || account.provider != Provider.LOCAL) return liked
+        return allLocal(provider)
+    }
+
+    /** Every track of "This device": each root folder's, in folder order. A folder that fails to read fails the whole read: no partial list. */
+    private suspend fun allLocal(provider: org.tegro.yamp.domain.provider.MusicProvider): Outcome<List<org.tegro.yamp.domain.media.Track>> {
+        val folders = provider.folders ?: return Outcome.Ok(emptyList())
+        val root = when (val level = folders.root()) {
+            is Outcome.Ok -> level.value
+            is Outcome.Err -> return level
+        }
+        val tracks = root.folders.flatMap { folder ->
+            when (val read = folders.tracks(folder.ref)) {
+                is Outcome.Ok -> read.value
+                is Outcome.Err -> return read
+            }
+        }
+        return Outcome.Ok(tracks + root.tracks)
     }
 
     private companion object {

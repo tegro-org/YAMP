@@ -46,7 +46,12 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
@@ -63,6 +68,7 @@ import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.account.Provider
 import org.tegro.yamp.domain.media.Album
 import org.tegro.yamp.domain.media.Track
+import org.tegro.yamp.domain.provider.Outcome
 import org.tegro.yamp.domain.provider.getOrNull
 import org.tegro.yamp.presentation.account.AccountMark
 import org.tegro.yamp.presentation.account.AccountTag
@@ -101,14 +107,31 @@ data class HomeJellyfinGroup(
 
 /** Home's Jellyfin groups, one per signed-in Jellyfin account, in the accounts' order (Settings → Accounts, D90). */
 @HiltViewModel
-class HomeJellyfinViewModel @Inject constructor(
+class HomeJellyfinViewModel internal constructor(
     accounts: JellyfinAccountStore,
     pins: FolderPins,
-    private val registry: ProviderRegistry,
+    /** [account]'s provider (the registry's); null when it is not signed in. */
+    private val providerOf: (AccountId) -> org.tegro.yamp.domain.provider.MusicProvider?,
     private val catalog: PlayRequests,
-    private val playbackController: PlaybackController,
+    /** Starts a queue of [tracks] in [account], at the track with id `from` when given (the player's `playInAccount`). */
+    private val playInAccount: (AccountId, List<Track>, String?) -> Unit,
     signedIn: org.tegro.yamp.data.account.SignedInAccounts
 ) : ViewModel() {
+
+    // Narrow seams instead of the registry and the player themselves, so a test can build this view model
+    @Inject
+    constructor(
+        accounts: JellyfinAccountStore,
+        pins: FolderPins,
+        registry: ProviderRegistry,
+        catalog: PlayRequests,
+        playbackController: PlaybackController,
+        signedIn: org.tegro.yamp.data.account.SignedInAccounts
+    ) : this(
+        accounts, pins, registry::provider, catalog,
+        { account, tracks, from -> playbackController.playInAccount(account, tracks, from) },
+        signedIn
+    )
 
     private val loaded = MutableStateFlow<Map<String, HomeJellyfinGroup>>(emptyMap())
     private val _groups = MutableStateFlow<List<HomeJellyfinGroup>>(emptyList())
@@ -135,7 +158,7 @@ class HomeJellyfinViewModel @Inject constructor(
     }
 
     private suspend fun load(account: AccountId) {
-        val provider = registry.provider(account) ?: return
+        val provider = providerOf(account) ?: return
         val recent = provider.browse?.recentAlbums(RECENT)?.getOrNull()
         val liked = provider.library?.likedTracks()?.getOrNull()
         loaded.update { map ->
@@ -148,13 +171,33 @@ class HomeJellyfinViewModel @Inject constructor(
         }
     }
 
-    /** The favourites card's Play / Shuffle: all of the account's favourites, in its own queue. */
+    private var playJob: Job? = null
+
+    private val _messages = MutableSharedFlow<Int>(extraBufferCapacity = 4)
+    /** A string resource to tell the user (a snackbar): a Play / Shuffle that could not read its favourites. Retry is another tap. */
+    val messages: SharedFlow<Int> = _messages.asSharedFlow()
+
+    /**
+     * The favourites card's Play / Shuffle: all of the account's favourites, in its own queue. The last tap wins: a tap cancels the
+     * read of an earlier one (Phase 11 B7). A read that failed plays nothing and says so ([messages]); a successful empty list does
+     * nothing.
+     */
     fun playFavourites(account: AccountId, shuffle: Boolean, from: Track? = null) {
-        viewModelScope.launch {
-            val liked = registry.provider(account)?.library?.likedTracks()?.getOrNull().orEmpty()
+        playJob?.cancel()
+        playJob = viewModelScope.launch {
+            val read = providerOf(account)?.library?.likedTracks() ?: return@launch
+            // An older read that does not honour its cancellation must not play
+            ensureActive()
+            val liked = when (read) {
+                is Outcome.Err -> {
+                    _messages.tryEmit(R.string.library_play_failed)
+                    return@launch
+                }
+                is Outcome.Ok -> read.value
+            }
             if (liked.isEmpty()) return@launch
             catalog.userStarted()
-            playbackController.playInAccount(account, if (shuffle) liked.shuffled() else liked, from?.ref?.id)
+            playInAccount(account, if (shuffle) liked.shuffled() else liked, from?.ref?.id)
         }
     }
 
