@@ -42,8 +42,12 @@ class FakeAuthRepository(
         activeAccount.value = activeAccount.value?.let { active -> allAccounts.value.firstOrNull { it.uid == active.uid } ?: active }
         return true
     }
+    /** Every uid [switchAccount] was asked for: the playback controller no longer calls it (Phase 11 step 4). */
+    val switched = mutableListOf<String>()
+
     /** Makes another of [allAccounts] the active one, as the real store does. */
     override fun switchAccount(uid: String): Boolean {
+        switched += uid
         val target = allAccounts.value.firstOrNull { it.uid == uid } ?: return false
         activeAccount.value = target
         return true

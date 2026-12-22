@@ -54,8 +54,8 @@ class TrackPreloadManager @Inject constructor(
 
     private fun hasPlus(account: AccountId?): Boolean {
         val id = accountOf(account) ?: return false
-        return authRepository.getAllAccounts().firstOrNull { it.accountId() == id }?.hasPlus
-            ?: (authRepository.getActiveAccount()?.takeIf { it.accountId() == id }?.hasPlus == true)
+        // The account of the item being resolved: its own record, never a stored "active account" standing in for it
+        return authRepository.getAllAccounts().firstOrNull { it.accountId() == id }?.hasPlus == true
     }
 
     private data class CachedTrackUrl(val url: String, val fetchedAtMs: Long)

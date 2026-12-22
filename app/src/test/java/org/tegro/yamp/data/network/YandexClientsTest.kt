@@ -71,10 +71,10 @@ class YandexClientsTest {
     }
 
     @Test
-    fun theContextFollowsTheActiveAccountAsBefore() {
+    fun theContextWithNoQueueIsTheFirstAccountAndNoStoredActiveAccountMovesIt() {
         assertEquals("OAuth token-1", authorizationOf(clients.current()))
         auth.activeAccount.value = second
-        assertEquals("OAuth token-2", authorizationOf(clients.current()))
+        assertEquals("the stored active account decides nothing (D114)", "OAuth token-1", authorizationOf(clients.current()))
     }
 
     @Test

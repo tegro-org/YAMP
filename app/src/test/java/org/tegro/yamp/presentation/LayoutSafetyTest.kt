@@ -306,6 +306,21 @@ class LayoutSafetyTest {
         }
     }
 
+    /**
+     * Phase 11 step 4 (D114, D115): playback follows the queue's account and the wave has an explicit owner; the controller
+     * neither reads nor writes the auth store's stored "active account", its token, or a "default" wave folder.
+     */
+    @Test
+    fun theControllerNeverReadsOrWritesTheStoredActiveAccount() {
+        val controller = File(sourceDir, "data/player/PlaybackController.kt").readText()
+        listOf("getActiveAccount", "authRepository.activeAccount", "switchAccount", "getToken", "isAuthorized", "activeUserFolder", "\"default\"").forEach { retired ->
+            assertTrue("PlaybackController must not use $retired", !controller.contains(retired))
+        }
+        assertTrue("the wave has one explicit owner", controller.contains("private var waveOwner: AccountId?"))
+        val manager = File(sourceDir, "data/network/TrackPreloadManager.kt").readText()
+        assertTrue("TrackPreloadManager must not fall back to the stored active account", !manager.contains("getActiveAccount"))
+    }
+
     @Test
     fun testMultiAccountArchitectureComponentsExist() {
         val authRepoFile = File(sourceDir, "data/repository/AuthRepositoryImpl.kt").readText()

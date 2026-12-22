@@ -4,6 +4,7 @@ import android.util.Log
 import org.tegro.yamp.data.provider.yandex.cache.PlaylistCacheManager
 import org.tegro.yamp.data.dto.TrackDetailsDto
 import org.tegro.yamp.data.network.TrackUrlResolver
+import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.data.provider.yandex.network.YandexMusicApi
 import org.tegro.yamp.data.provider.yandex.queue.RotorStations
 import kotlinx.coroutines.CancellationException
@@ -57,22 +58,21 @@ internal class RecentlyPlayed(private val limit: Int) {
  * take them while the wave plays.
  */
 internal class WaveQueue(
-    /** Whose API: read per call, so the account in force at that moment is used. */
-    private val apiOf: () -> YandexMusicApi,
+    /** The account the wave is for (the wave owner, Phase 11 step 4); null: nobody's, nothing is fetched. Read at the start of each fetch. */
+    private val owner: () -> AccountId?,
+    /** [owner]'s API. */
+    private val apiOf: (AccountId) -> YandexMusicApi,
     private val cacheManager: PlaylistCacheManager,
     private val preloadManager: TrackUrlResolver,
     private val scope: CoroutineScope,
     private val recent: RecentlyPlayed,
     private val isOffline: () -> Boolean,
-    private val userFolder: () -> String,
     /** Tracks the user does not want in the wave (explicit, when asked) never join it. */
     private val keep: (TrackDetailsDto) -> Boolean = { true },
     /** After a fetch: how many tracks the station offered and how many of them were heard lately (the journal). */
     private val onGathered: (offered: Int, heard: Int) -> Unit = { _, _ -> },
     private val onFresh: (List<TrackDetailsDto>) -> Unit
 ) {
-    private val api: YandexMusicApi get() = apiOf()
-
     private val _tracks = MutableStateFlow<List<TrackDetailsDto>>(emptyList())
     val tracks: StateFlow<List<TrackDetailsDto>> = _tracks.asStateFlow()
 
@@ -154,7 +154,8 @@ internal class WaveQueue(
 
     /** Fetches more of the wave; [onFetched] learns whether new tracks were added. */
     fun fetchMore(onFetched: ((Boolean) -> Unit)? = null) {
-        if (isOffline()) {
+        val owner = owner()
+        if (owner == null || isOffline()) {
             onFetched?.invoke(false)
             return
         }
@@ -169,7 +170,7 @@ internal class WaveQueue(
                 val from = station
                 val queued = _tracks.value.map { it.idString }.toSet()
                 val gathered = withContext(Dispatchers.IO) {
-                    gather(_tracks.value.lastOrNull()?.idString, queued, recent::age) { queue -> ask(from, queue) }
+                    gather(_tracks.value.lastOrNull()?.idString, queued, recent::age) { queue -> ask(owner, from, queue) }
                 }
                 // The station changed meanwhile: these tracks belong to the old one
                 if (fetchingFor != generation) return@launch
@@ -184,8 +185,8 @@ internal class WaveQueue(
                     hasNew = true
                     onFresh(fresh)
                     // Only My Wave is kept between launches; a wave by a track is not
-                    if (station == MY_WAVE) cacheManager.saveWaveQueue(userFolder(), _tracks.value)
-                    preloadManager.preloadTracks(fresh.take(5).map { it.idString })
+                    if (station == MY_WAVE) cacheManager.saveWaveQueue(owner.value, _tracks.value)
+                    preloadManager.preloadTracks(fresh.take(5).map { it.idString }, owner)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -209,8 +210,8 @@ internal class WaveQueue(
     }
 
     /** One request to [from] (a null [queue]: from the station's start); a failure is null, cancellation is not swallowed. */
-    private suspend fun ask(from: String, queue: String?): RotorStations.Answer? = try {
-        api.getStationTracks(from, queue = queue).result?.let { answer ->
+    private suspend fun ask(owner: AccountId, from: String, queue: String?): RotorStations.Answer? = try {
+        apiOf(owner).getStationTracks(from, queue = queue).result?.let { answer ->
             RotorStations.Answer(answer.sequence.mapNotNull { it.track }.filter(keep), answer.batchId)
         }
     } catch (e: CancellationException) {

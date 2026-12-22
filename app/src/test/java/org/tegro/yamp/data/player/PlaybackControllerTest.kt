@@ -200,6 +200,8 @@ class PlaybackControllerTest {
     fun tearDown() {
         // Nothing may still touch Dispatchers.Main while it is reset
         await { controllers.forEach { it.shutdown() } }
+        // The cache database outlives a test: the lists a test saved for the two accounts are not the next one's
+        forgetSavedLists()
         managerScopes.forEach { it.cancel() }
         db.close()
         Dispatchers.resetMain()
@@ -242,14 +244,15 @@ class PlaybackControllerTest {
         offlineDownloads: org.tegro.yamp.data.download.OfflineDownloads = this.downloaded
     ): PlaybackController {
         val legacyImport = LegacySessionImport(store, cacheManager, RoomQueueStore(db.queueDao(), db.dao()), QueueTrackBridge(db.dao(), json))
+        val signedIn = org.tegro.yamp.data.account.SignedInAccounts(auth, jellyfin ?: noJellyfin(), accountOrder, local)
         val controller = PlaybackController(
             context, clients, auth, engine,
             TrackDownloadManager(context, client), resolver, cacheManager, org.tegro.yamp.data.provider.radio.FmRadio(context, RadioRepository(context)),
             queueManager, legacyImport, db.dao(),
             settings, NetworkMonitor(context), cache,
             journal, DiagnosticLog(context, settings), history,
-            org.tegro.yamp.data.account.AccountContext(auth, queueManager, jellyfin, local),
-            org.tegro.yamp.data.account.SignedInAccounts(auth, jellyfin ?: noJellyfin(), accountOrder, local),
+            org.tegro.yamp.data.account.AccountContext(auth, queueManager, jellyfin, local, signedIn, plusGate),
+            signedIn,
             org.tegro.yamp.data.provider.StreamResolvers { account ->
                 account?.let(otherStreams) ?: org.tegro.yamp.data.provider.yandex.YandexStreamResolver(resolver, dispatchers, { null }, account)
             },
@@ -410,7 +413,7 @@ class PlaybackControllerTest {
     }
 
     @Test
-    fun jellyfinAndFmKeepPlayingWhileAYandexAccountHasNoPlusAndFmStopsOnlyUnderABlockedActiveAccount() {
+    fun jellyfinAndFmKeepPlayingWhileAYandexAccountHasNoPlusAndYandexMusicIsRefused() {
         withoutPlus()
         val (controller, home, jellyfinTracks) = jellyfinSetup("controller_jellyfin_plus")
         val station = org.tegro.yamp.data.provider.radio.FmRadio(context, RadioRepository(context)).stations().first()
@@ -422,25 +425,35 @@ class PlaybackControllerTest {
         engine.calls.clear()
         controller.playRadioStation(station)
         controller.settle()
-        assertEquals("FM plays: the active account is Jellyfin", station.streamUrl, engine.played.last().url)
+        assertEquals("FM plays: the active queue is Jellyfin's", station.streamUrl, engine.played.last().url)
 
-        // The Yandex account is the active one: its queue (and FM through it) is refused
+        // A Yandex list moves to the Yandex account's own queue, which is refused
         engine.calls.clear()
         controller.playTrack("1", playlist("1"), PlaylistSource.LIBRARY)
         controller.settle()
         assertTrue("its music does not start", engine.played.isEmpty())
     }
 
+    /** FM and the standby have no queue and no gate (D76, D101); with a blocked account's queue active they are refused. */
     @Test
-    fun fmDoesNotStartUnderABlockedActiveAccount() {
+    fun fmNeedsNoQueueAndNoGateButIsRefusedWhileABlockedAccountsQueueIsActive() {
         withoutPlus()
-        val controller = controller()
+        val manager = manager()
+        val controller = controller(queueManager = manager)
         val station = org.tegro.yamp.data.provider.radio.FmRadio(context, RadioRepository(context)).stations().first()
 
         controller.playRadioStation(station)
         controller.settle()
+        assertEquals("no queue, no gate", station.streamUrl, engine.played.last().url)
 
-        assertTrue(engine.played.isEmpty())
+        val queue = await { manager.create("Main", account = anna.value) }
+        controller.switchQueue(queue.id)
+        controller.settle()
+        engine.calls.clear()
+        controller.playRadioStation(station)
+        controller.settle()
+
+        assertTrue("the active queue's account is the gate", engine.played.isEmpty())
     }
 
 
@@ -2998,22 +3011,75 @@ class PlaybackControllerTest {
         assertEquals("yandex:2002", controller.queues.value.single { it.queue.kind == QueueKind.RADIO }.queue.account)
     }
 
-    /** Making a queue of another account active takes the user into that account; playback is not reset. */
+    /** The wave previews of both accounts, saved as a past run left them: "a1" for Anna, "r1" for Rock. */
+    private fun savedWaves() = await {
+        // The cache database outlives a test: what an earlier one saved for the two accounts is not this test's
+        cacheManager.clearUserCache(anna.value)
+        cacheManager.clearUserCache(rockId.value)
+        cacheManager.saveWaveQueue(anna.value, listOf(dto("a1")))
+        cacheManager.saveWaveQueue(rockId.value, listOf(dto("r1")))
+    }
+
+    /** Nothing saved for the two accounts: no wave, nothing heard. */
+    private fun forgetSavedLists() = await {
+        cacheManager.clearUserCache(anna.value)
+        cacheManager.clearUserCache(rockId.value)
+    }
+
+    private fun PlaybackController.accountsEntered(): MutableList<org.tegro.yamp.domain.account.AccountId> {
+        val entered = mutableListOf<org.tegro.yamp.domain.account.AccountId>()
+        CoroutineScope(SupervisorJob() + dispatcher).also { managerScopes += it }.launch { accountEntered.collect { entered += it } }
+        return entered
+    }
+
+    /**
+     * Making a queue of another Yandex account active moves the wave state (the wave, what was heard, the tuning) to that
+     * account by id, and tells the screens; no stored account is switched. Playback is not reset.
+     */
     @Test
-    fun switchingToAQueueOfAnotherAccountSwitchesTheContext() {
+    fun switchingToAQueueOfAnotherAccountMovesTheWaveStateAndSwitchesNoStoredAccount() {
         auth.allAccounts.value = listOf(auth.activeAccount.value!!, second)
+        savedWaves()
         val manager = manager()
         val controller = controller(queueManager = manager)
+        val entered = controller.accountsEntered()
         controller.playing("1", playlist("1", "2"))
+        assertEquals("cold start with no queue: the first account in order owns the wave", listOf("a1"), controller.wavePreview.value.ids)
         val rock = await { manager.create("Rock", account = "yandex:2002") }
 
         controller.switchQueue(rock.id)
         controller.settle()
 
-        assertEquals("2002", auth.activeAccount.value?.uid)
-        controller.switchQueue(controller.queues.value.single { it.queue.account == "yandex:1001" && it.queue.name != "Rock" }.queue.id)
+        assertEquals("the wave is Rock's now", listOf("r1"), controller.wavePreview.value.ids)
+        assertEquals(listOf(rockId), entered)
+        controller.switchQueue(controller.queues.value.single { it.queue.account == anna.value && it.queue.name != "Rock" }.queue.id)
         controller.settle()
+        assertEquals("and Anna's again", listOf("a1"), controller.wavePreview.value.ids)
+        assertEquals(listOf(rockId, anna), entered)
+        assertTrue("the auth store is never asked to switch", auth.switched.isEmpty())
         assertEquals("1001", auth.activeAccount.value?.uid)
+    }
+
+    /** A Jellyfin queue changes nothing of the wave: it stays its last Yandex owner's. */
+    @Test
+    fun aJellyfinQueueLeavesTheWaveWithItsOwner() {
+        auth.allAccounts.value = listOf(auth.activeAccount.value!!, second)
+        savedWaves()
+        val (home, store) = jellyfinStore("wave_owner_jellyfin")
+        val manager = manager()
+        val controller = controller(queueManager = manager, jellyfin = store)
+        val entered = controller.accountsEntered()
+        val rock = await { manager.create("Rock", account = rockId.value) }
+        controller.switchQueue(rock.id)
+        controller.settle()
+        val jellyfinQueue = await { manager.create("Home", account = home.id.value) }
+
+        controller.switchQueue(jellyfinQueue.id)
+        controller.settle()
+
+        assertEquals(listOf("r1"), controller.wavePreview.value.ids)
+        assertEquals("nothing entered by a Jellyfin queue", listOf(rockId), entered)
+        assertTrue(auth.switched.isEmpty())
     }
 
     /** A radio refills under its own account, even when another account's queue was active before it. */
@@ -3067,7 +3133,8 @@ class PlaybackControllerTest {
         val waves = controller.queues.value.filter { it.queue.kind == QueueKind.WAVE && it.queue.account == "yandex:2002" }
         assertEquals(1, waves.size)
         assertTrue(waves.single().isActive)
-        assertEquals("2002", auth.activeAccount.value?.uid)
+        assertEquals("the stored account is not the queue's to switch", "1001", auth.activeAccount.value?.uid)
+        assertTrue(auth.switched.isEmpty())
     }
 
     // endregion
@@ -3132,7 +3199,7 @@ class PlaybackControllerTest {
         val rock = await { manager.create("Rock", account = "yandex:2002") }
         controller.switchQueue(rock.id)
         controller.settle()
-        assertEquals("2002", auth.activeAccount.value?.uid)
+        assertTrue(auth.switched.isEmpty())
         assertEquals(1, clients.sent.size)
         clients.gate.countDown()
         clients.awaitSent(4)
@@ -3149,6 +3216,170 @@ class PlaybackControllerTest {
         controller.settle()
         clients.awaitSent(2)
         assertEquals(listOf("yandex:2002 radioStarted", "yandex:2002 trackStarted"), clients.sent.toList())
+    }
+
+    /**
+     * The wave's feedback goes as the account of the wave queue it was heard in (D57), whichever account the context rule
+     * would name: Anna is first in the order and holds the newest queue, Rock's wave plays.
+     */
+    @Test
+    fun waveFeedbackCarriesTheQueuesAccountNotTheContexts() {
+        auth.allAccounts.value = listOf(auth.activeAccount.value!!, second)
+        forgetSavedLists()
+        val clients = PerAccountClients()
+        val manager = manager()
+        val controller = controller(queueManager = manager, clients = clients)
+        stations["user:onyourwave"] = ArrayDeque(listOf(listOf("fc1", "fc2", "fc3")))
+        val annasQueue = await { manager.create("Main", account = anna.value) }
+        touched(annasQueue.id, 3_000_000_000_000)
+
+        controller.playMyVibeOf(rockId)
+        controller.settle()
+        await { controller.currentTrack.first { it?.idString == "fc1" } }
+        clients.awaitSent(2)
+        controller.playNext()
+        controller.settle()
+        clients.awaitSent(4)
+
+        assertEquals(
+            listOf("radioStarted", "trackStarted", "skip", "trackStarted").map { "yandex:2002 $it" },
+            clients.sent.toList()
+        )
+        assertTrue(auth.switched.isEmpty())
+    }
+
+    /** A Jellyfin queue is active; My Wave (Home, the widget) starts the wave of the most recently updated Yandex queue's account. */
+    @Test
+    fun withAJellyfinQueueActiveMyWaveIsTheMostRecentYandexAccountsWave() {
+        auth.allAccounts.value = listOf(auth.activeAccount.value!!, second)
+        savedWaves()
+        playlist("r1", "a1")
+        val (home, store) = jellyfinStore("my_wave_after_jellyfin")
+        val manager = manager()
+        val controller = controller(queueManager = manager, jellyfin = store)
+        val annasQueue = await { manager.create("Main", account = anna.value) }
+        val rocksQueue = await { manager.create("Rock", account = rockId.value) }
+        val jellyfinQueue = await { manager.create("Home", account = home.id.value) }
+        touched(annasQueue.id, 1_000_000_000_000)
+        touched(rocksQueue.id, 2_000_000_000_000)
+        controller.switchQueue(jellyfinQueue.id)
+        controller.settle()
+        assertEquals("Anna's wave, the first in order, until a Yandex queue says otherwise", listOf("a1"), controller.wavePreview.value.ids)
+
+        controller.playMyVibe()
+        controller.settle()
+
+        val now = controller.activeQueue.value!!.queue
+        assertEquals(QueueKind.WAVE, now.kind)
+        assertEquals("the most recently updated Yandex queue's account", rockId.value, now.account)
+        assertEquals("r1", engine.played.last().trackId)
+        assertTrue("no stored account was switched", auth.switched.isEmpty())
+    }
+
+    /** The saved session is read first; the wave state is then the active queue's account's (a Yandex one's), silently. */
+    @Test
+    fun coldStartWithTwoYandexAccountsLoadsTheActiveQueuesAccountsWaveState() {
+        auth.allAccounts.value = listOf(auth.activeAccount.value!!, second)
+        savedWaves()
+        await {
+            cacheManager.saveWaveQueue(rockId.value, listOf(dto("r1"), dto("r2")))
+            cacheManager.saveRecentTrackIds(rockId.value, listOf("r1"))
+        }
+        val manager = manager()
+        controller(queueManager = manager)
+        val rocksQueue = await { manager.create("Rock", account = rockId.value) }
+        await { manager.switchTo(rocksQueue.id, null) }
+
+        val restarted = controller(FakePlayerRepository(context))
+
+        assertEquals(rocksQueue.id, restarted.activeQueue.value?.queue?.id)
+        // Rock's wave without what Rock heard lately; nothing of Anna's
+        assertEquals(listOf("r2"), restarted.wavePreview.value.ids)
+        assertTrue(auth.switched.isEmpty())
+    }
+
+    /** A Jellyfin queue is the saved one: the wave state still belongs to a Yandex account, the most recent one's, by rule. */
+    @Test
+    fun coldStartWithAJellyfinQueueLoadsTheMostRecentYandexQueuesAccountsWaveState() {
+        auth.allAccounts.value = listOf(auth.activeAccount.value!!, second)
+        savedWaves()
+        val (home, store) = jellyfinStore("cold_start_jellyfin")
+        val manager = manager()
+        controller(queueManager = manager, jellyfin = store)
+        val annasQueue = await { manager.create("Main", account = anna.value) }
+        val rocksQueue = await { manager.create("Rock", account = rockId.value) }
+        val jellyfinQueue = await { manager.create("Home", account = home.id.value) }
+        touched(annasQueue.id, 1_000_000_000_000)
+        touched(rocksQueue.id, 2_000_000_000_000)
+        await { manager.switchTo(jellyfinQueue.id, null) }
+
+        val restarted = controller(FakePlayerRepository(context), jellyfin = store)
+
+        assertEquals(jellyfinQueue.id, restarted.activeQueue.value?.queue?.id)
+        assertEquals("Rock's: its queue was updated last", listOf("r1"), restarted.wavePreview.value.ids)
+        assertTrue(auth.switched.isEmpty())
+    }
+
+    /** The wave's owner signs out while a Jellyfin queue plays (no queue of its own to fall back from): the wave moves on. */
+    @Test
+    fun theWaveMovesToAStayingAccountWhenItsOwnerSignsOutDuringAJellyfinQueue() {
+        auth.allAccounts.value = listOf(auth.activeAccount.value!!, second)
+        savedWaves()
+        val (home, store) = jellyfinStore("owner_signs_out")
+        val manager = manager()
+        val controller = controller(queueManager = manager, jellyfin = store)
+        val jellyfinQueue = await { manager.create("Home", account = home.id.value) }
+        controller.switchQueue(jellyfinQueue.id)
+        controller.settle()
+        assertEquals("Anna, the first in order, owns the wave", listOf("a1"), controller.wavePreview.value.ids)
+
+        auth.allAccounts.value = listOf(second)
+        controller.settle()
+
+        assertEquals("Rock's wave now", listOf("r1"), controller.wavePreview.value.ids)
+    }
+
+    /** Nothing is read for an account that is not there: with Jellyfin only the wave has no owner and nothing is made for "default". */
+    @Test
+    fun coldStartWithJellyfinOnlyMakesNoQueueForAnyYandexOwner() {
+        auth.activeAccount.value = null
+        auth.allAccounts.value = emptyList()
+        val (home, store) = jellyfinStore("cold_start_jellyfin_only")
+
+        val controller = controller(jellyfin = store)
+        controller.primeWave()
+        controller.settle()
+
+        assertTrue("only Jellyfin's queue", controller.queues.value.all { it.queue.account == home.id.value })
+        assertTrue(controller.queues.value.none { it.queue.kind == QueueKind.WAVE })
+    }
+
+    /**
+     * What was heard lately is a Yandex account's: recorded under the queue's account, a Yandex track only. A Jellyfin track
+     * never lands in the Yandex account's list.
+     */
+    @Test
+    fun recentlyPlayedIsRecordedUnderTheQueuesAccountAndOnlyForYandexTracks() {
+        auth.allAccounts.value = listOf(auth.activeAccount.value!!, second)
+        forgetSavedLists()
+        val (controller, home, jellyfinTracks) = jellyfinSetup("recent_by_account")
+
+        controller.playInAccount(anna, playlist("1", "2"), "1")
+        controller.settle()
+        eventuallyAsync("Anna's list holds the track") { cacheManager.loadRecentTrackIds(anna.value) == listOf("1") }
+
+        controller.playInAccount(home.id, jellyfinTracks, "j1")
+        controller.settle()
+        controller.playNext()
+        controller.settle()
+        assertEquals("a Jellyfin queue is playing", "j2", controller.currentTrack.value?.idString)
+        assertEquals("no Jellyfin track in the Yandex list", listOf("1"), await { cacheManager.loadRecentTrackIds(anna.value) })
+        assertEquals(emptyList<String>(), await { cacheManager.loadRecentTrackIds(rockId.value) })
+
+        controller.playInAccount(rockId, playlist("7", "8"), "7")
+        controller.settle()
+        eventuallyAsync("Rock's list holds its track") { cacheManager.loadRecentTrackIds(rockId.value) == listOf("7") }
+        assertEquals("Anna's list is left as it was", listOf("1"), await { cacheManager.loadRecentTrackIds(anna.value) })
     }
 
     /** [account]'s wave queue holding [ids], its cursor on the first at 12 s, while another queue plays. */
@@ -3179,7 +3410,8 @@ class PlaybackControllerTest {
         controller.settle()
 
         assertEquals(wave, controller.activeQueue.value?.queue?.id)
-        assertEquals(uid, auth.activeAccount.value?.uid)
+        assertEquals("yandex:$uid", controller.activeQueue.value?.queue?.account)
+        assertTrue(auth.switched.isEmpty())
         val started = engine.played.single()
         assertEquals("the next one, not the saved one", "c$uid-2", started.trackId)
         assertEquals(0L, started.positionMs)
@@ -3222,6 +3454,7 @@ class PlaybackControllerTest {
 
         assertEquals(mine, controller.activeQueue.value?.queue?.id)
         assertEquals("1001", auth.activeAccount.value?.uid)
+        assertTrue(auth.switched.isEmpty())
     }
 
     // endregion
@@ -3339,7 +3572,9 @@ class PlaybackControllerTest {
         val (home, store) = jellyfinStore(prefs)
         accountOrder.set(listOf(first.value) + listOf(anna.value, home.id.value, rockId.value).filter { it != first.value })
         val controller = controller(jellyfin = store)
-        controller.playing("1", playlist("1", "2"))
+        // Anna's own queue: with none active, a start goes to the first account in the user's order, not to a stored "active" one
+        controller.playInAccount(anna, playlist("1", "2"), "1")
+        controller.settle()
 
         controller.leaveAccount(anna)
         controller.settle()
@@ -3624,6 +3859,16 @@ class PlaybackControllerTest {
     }
 
     /** The reactions go out on the main dispatcher and the sets come back on another thread. */
+    /** [eventually] for a condition that itself suspends (a read of the cache). */
+    private fun eventuallyAsync(what: String, done: suspend () -> Boolean) = await {
+        val deadline = System.currentTimeMillis() + 8_000
+        while (!done()) {
+            check(System.currentTimeMillis() < deadline) { "timed out: $what" }
+            kotlinx.coroutines.delay(10)
+            time.scheduler.runCurrent()
+        }
+    }
+
     private fun eventually(what: String, done: () -> Boolean) = await {
         val deadline = System.currentTimeMillis() + 8_000
         while (!done()) {

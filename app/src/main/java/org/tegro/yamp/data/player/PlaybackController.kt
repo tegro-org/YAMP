@@ -141,9 +141,6 @@ class PlaybackController @Inject internal constructor(
     /** What each account has downloaded: its offline mix holds its own cache and downloads (docs/downloads.md, "The offline mix"). */
     private val offlineDownloads: org.tegro.yamp.data.download.OfflineDownloads = org.tegro.yamp.data.download.OfflineDownloads.None
 ) {
-    /** The account context's API (the active queue's account, D56): My Wave and its tuning. */
-    private val api: YandexMusicApi get() = clients.api(contextAccount)
-
     private val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, e ->
             Log.e(TAG, "Unhandled playback coroutine error", e)
@@ -313,19 +310,19 @@ class PlaybackController @Inject internal constructor(
      * the account's WAVE queue, which is the wave the user plays; the wave's own list stays for the preview.
      */
     private val wave = WaveQueue(
-        apiOf = { api },
+        owner = { waveOwner },
+        apiOf = { clients.api(it) },
         cacheManager = cacheManager,
         preloadManager = preloadManager,
         scope = scope,
         recent = recentPlayedTrackIds,
         isOffline = ::isOffline,
-        userFolder = { activeUserFolder },
         keep = { !(skipExplicit.value && it.isExplicit) },
         onGathered = { offered, heard ->
             if (offered > 0) journal.record(PlaybackJournal.Kind.WAVE, detail = "offered $offered, heard $heard")
         },
         // Appended to the wave queue as it is now: tracks the user removed or moved stay that way
-        onFresh = { fresh -> queueOp { queueManager.appendFetched(waveQueueId(), fresh.map { it.toTrack() }) } }
+        onFresh = { fresh -> queueOp { waveQueueId()?.let { queueManager.appendFetched(it, fresh.map { t -> t.toTrack() }) } } }
     )
 
     /**
@@ -497,11 +494,24 @@ class PlaybackController @Inject internal constructor(
     /** Completes once the saved session (if any) has been loaded from the queue store. */
     private val sessionRestored = kotlinx.coroutines.CompletableDeferred<Unit>()
 
-    /** The account the user is in: the active queue's (D56), else the active account. */
+    /**
+     * The Yandex account a call with none of its own is for ([AccountContext.current], derived on each read; nothing stored):
+     * the active queue's account while it is a signed-in Yandex one, else the most recently updated Yandex queue's, else
+     * the first account in the user's order that may play. What plays is never decided by it while a queue is active:
+     * that is the queue's account.
+     */
     private val contextAccount: AccountId? get() = accountContext.current()
 
-    private val activeUserFolder: String
-        get() = contextAccount?.value ?: "default"
+    /**
+     * The Yandex account whose My Wave, tuning and recently played the controller holds — one instance of each, not one per
+     * account. Set when the state is taken over ([takeWaveOwner]): by a Yandex queue becoming active, a wave start, the
+     * cold start and a sign-out; null until then (no Yandex account). Never "the context".
+     */
+    @Volatile
+    private var waveOwner: AccountId? = null
+
+    /** Whether the wave state in memory (recently played, saved wave) was read for [waveOwner]. Queue operations only. */
+    private var waveStateLoaded = false
 
     /**
      * The account the playing track's link is resolved under (docs/phase-2a-accounts.md §4): the playing queue's
@@ -568,14 +578,22 @@ class PlaybackController @Inject internal constructor(
     private fun refOf(trackId: String): TrackRef =
         active?.tracks?.firstOrNull { it.idString == trackId }?.ref ?: TrackRef.yandex(trackId)
 
-    /** The account a queue made now is bound to (D57): the one the user is in. */
-    private val accountForNew: String? get() = contextAccount?.value
+    /**
+     * The Yandex account a start of Yandex music with no queue of its own goes to: the context rule ([contextAccount]); when
+     * every account is refused for want of Plus, still the first one in the user's order, so the refusal names it (D101).
+     */
+    private val yandexForNew: AccountId?
+        get() = contextAccount ?: signedInAccounts.current().firstOrNull { it.id.provider == org.tegro.yamp.domain.account.Provider.YANDEX }?.id
+
+    /** The account a queue made now is bound to (D57): the active queue's, else the context rule of [AccountContext.current]. */
+    private val accountForNew: String?
+        get() = active?.queue?.account?.takeIf { accountContext.signedInAnyProvider(it) } ?: yandexForNew?.value
 
     /**
-     * The account the Plus gate looks at (D101): the active queue's — a queue holds its own account's tracks (D84) —
-     * and for an FM station on air the same one (D76: FM is account-less and only a blocked active account stops it).
+     * The account the Plus gate looks at (D101): the active queue's — a queue holds its own account's tracks (D84). No
+     * queue, no gate: an FM station on air with no queue (or a standby) is account-less (D76).
      */
-    private fun gateAccount(): AccountId? = active?.queue?.account?.let(::AccountId) ?: contextAccount
+    private fun gateAccount(): AccountId? = active?.queue?.account?.let(::AccountId)
 
     /**
      * The Plus gate (D101): true when [account]'s music is refused. The refusal is told once (journal `STOP no-plus`,
@@ -628,11 +646,14 @@ class PlaybackController @Inject internal constructor(
     init {
         playerRepository.trackEndedEvent.onEach { onTrackEnded() }.launchIn(scope)
         watchTheNextTrack()
-        // A queue of another account became active: the user is now in that account (D56)
+        // A queue of another Yandex account became active: the wave state is that account's now (D56)
         queueManager.active.map { it?.queue?.account }.distinctUntilChanged().onEach { followQueueAccount(it) }.launchIn(scope)
         // A sign-in, a sign-out or a source removed can change whose the playing entry is, without a change of queue
-        combine(authRepository.activeAccount, authRepository.allAccounts, signedInAccounts.accounts) { _, _, _ -> }
-            .onEach { refreshPlayingAccount() }
+        combine(authRepository.allAccounts, signedInAccounts.accounts) { _, _ -> }
+            .onEach {
+                refreshPlayingAccount()
+                releaseWaveOwnerIfGone()
+            }
             .launchIn(scope)
         playerRepository.prepareNextTrackEvent.onEach { prepareNextTrackInQueue() }.launchIn(scope)
         plusGate.blocked.drop(1).onEach { stopWhenNoPlus() }.launchIn(scope)
@@ -764,7 +785,7 @@ class PlaybackController @Inject internal constructor(
         // The first queue operation: everything the user asks for waits for the restore
         queueOp {
             try {
-                loadUserState(activeUserFolder, restoreSession = true)
+                restoreSession()
             } finally {
                 sessionRestored.complete(Unit)
             }
@@ -959,13 +980,20 @@ class PlaybackController @Inject internal constructor(
         lastQueueOp?.join()
     }
 
-    /** [account]: that Yandex account's wave (the user is taken into it first); null: the one in context. */
+    /**
+     * [account]: that Yandex account's wave (the user is taken into it first); null: the wave of the account in context
+     * ([AccountContext.current]: the active Yandex queue's, else the most recent Yandex queue's) — also while a Jellyfin or
+     * "This device" queue plays. The wave takes that account over as its owner.
+     */
     fun playMyVibe(account: AccountId? = null) {
         returnPoint = null
         pickOp("My Wave") {
-            account?.let {
-                enterAccountNow(it)
+            if (account != null) {
+                enterAccountNow(account)
+                adoptWaveOwner(account)
                 resetSeededWaveNow()
+            } else {
+                adoptWaveOwner(yandexForNew ?: return@pickOp)
             }
             playMyVibeNow()
         }
@@ -982,7 +1010,7 @@ class PlaybackController @Inject internal constructor(
             val waveId = queueManager.waveQueue(account.value, waveName).id
             if (active?.queue?.id != waveId) queueManager.switchTo(waveId, progress.value.takeIf { active != null && liveStation.value == null })
             // What was heard and the saved wave are the account's before it starts, as for the account in context
-            loadUserState(account.value, restoreSession = false)
+            adoptWaveOwner(account)
             active?.let { followWaveStation(it) }
             playMyVibeNow()
         }
@@ -1415,10 +1443,7 @@ class PlaybackController @Inject internal constructor(
 
     private val _accountEntered = MutableSharedFlow<AccountId>(extraBufferCapacity = 4)
 
-    /** The account whose wave state and lists are loaded; null until the first active queue is seen. */
-    private var followedAccount: String? = null
-
-    /** The user moved into another signed-in account (a queue of it became active): its lists are to be shown. */
+    /** The wave state moved to another signed-in Yandex account (a queue of it became active, or its wave was started): its lists are to be shown. */
     val accountEntered: SharedFlow<AccountId> = _accountEntered.asSharedFlow()
 
     /**
@@ -1451,27 +1476,73 @@ class PlaybackController @Inject internal constructor(
     fun ensureWaveQueue(account: AccountId) = queueOp { queueManager.waveQueue(account.value, waveName) }
 
     /**
-     * The active queue's account is the one the user is in: the active account follows it, so the screens show
-     * that account's likes and playlists, and the wave state is that account's. Playback is not touched.
+     * A queue of a signed-in Yandex account became active: the wave, what was heard lately and the tuning are that
+     * account's now, loaded by id. No stored account is switched; playback is not touched. A Jellyfin or "This device" queue
+     * changes nothing here (the wave keeps its owner). The cold start decides for the restored queue ([restoreSession]).
      */
     private fun followQueueAccount(account: String?) {
         val target = accountContext.signedIn(account) ?: return
-        val user = authRepository.getAllAccounts().firstOrNull { it.accountId() == target } ?: return
-        val previous = followedAccount
-        followedAccount = target.value
-        val activeUid = authRepository.getActiveAccount()?.uid
-        // The restored session already is in the active account; the same account again changes nothing
-        if (previous == null && activeUid == user.uid || previous == target.value) return
-        if (activeUid != user.uid) authRepository.switchAccount(user.uid)
+        if (!sessionRestored.isCompleted) return
+        if (!takeWaveOwner(target)) return
+        queueOp {
+            loadUserState(target)
+            active?.let { followWaveStation(it) }
+        }
+    }
+
+    /**
+     * Makes [owner] the wave's account: what is held for the previous one (recently played, the wave and its seed, the
+     * tuning) is reset, and [accountEntered] tells the screens. False when it already was. Memory only; [loadUserState]
+     * reads what is saved for [owner].
+     */
+    private fun takeWaveOwner(owner: AccountId, announce: Boolean = true): Boolean {
+        if (waveOwner == owner) return false
+        waveOwner = owner
+        waveStateLoaded = false
+        resetWaveState()
+        if (announce) _accountEntered.tryEmit(owner)
+        return true
+    }
+
+    private fun resetWaveState() {
         recentPlayedTrackIds.clear()
         wave.switchTo(WaveQueue.MY_WAVE)
         setWaveSeed(null)
         _waveTuning.value = WaveTuning()
+    }
+
+    /**
+     * The wave's owner is no longer a signed-in account (signed out while another service's queue played, or a provisional id
+     * the server has just named): the wave moves to the account the context rule names, or to none.
+     */
+    private fun releaseWaveOwnerIfGone() {
+        val owner = waveOwner ?: return
+        if (accountContext.signedIn(owner.value) != null) return
         queueOp {
-            loadUserState(target.value, restoreSession = false)
-            active?.let { followWaveStation(it) }
+            if (waveOwner != owner) return@queueOp
+            waveOwner = null
+            waveStateLoaded = false
+            resetWaveState()
+            settleWaveOwner(announce = true)
         }
-        _accountEntered.tryEmit(target)
+    }
+
+    /** [takeWaveOwner], then the state saved for [owner] is read (once). */
+    private suspend fun adoptWaveOwner(owner: AccountId) {
+        takeWaveOwner(owner)
+        loadUserState(owner)
+    }
+
+    /**
+     * The wave owner when none has been set by a queue: the context rule over the stored queues, without [without] (the
+     * account that is signing out); the active Yandex queue's account first. Nothing when no Yandex account stays.
+     */
+    private suspend fun settleWaveOwner(without: AccountId? = null, announce: Boolean) {
+        val owner = accountContext.signedIn(active?.queue?.account)?.takeIf { it != without }
+            ?: accountContext.currentIn(queueManager.stored(), without)
+            ?: return
+        takeWaveOwner(owner, announce)
+        loadUserState(owner)
     }
 
     /**
@@ -1492,13 +1563,13 @@ class PlaybackController @Inject internal constructor(
         leaveStation()
         // Its cached songs go with the sign-out (StreamCache.removeAccount, from the session that signs it out)
         // A later sign-in to this account loads its state again, even as the first account entered
-        followedAccount = null
-        recentPlayedTrackIds.clear()
-        wave.switchTo(WaveQueue.MY_WAVE)
-        setWaveSeed(null)
-        _waveTuning.value = WaveTuning()
+        waveOwner = null
+        waveStateLoaded = false
+        resetWaveState()
         libraryTracksByAccount = libraryTracksByAccount - account.value
         enterFallback(account, position)
+        // A staying Yandex account owns the wave now, whatever the queue that took over is
+        if (waveOwner == null) settleWaveOwner(without = account, announce = true)
     }
 
     /**
@@ -1556,13 +1627,13 @@ class PlaybackController @Inject internal constructor(
         // The cache took the saved copy of what was heard along with the wave: it is written again, so a cleared
         // cache does not bring the same tracks back
         val heard = recentPlayedTrackIds.snapshot()
-        val folder = activeUserFolder
-        if (heard.isNotEmpty()) scope.launch { cacheManager.saveRecentTrackIds(folder, heard) }
-        queueOp { queueManager.clear(waveQueueId()) }
+        val owner = waveOwner ?: return
+        if (heard.isNotEmpty()) scope.launch { cacheManager.saveRecentTrackIds(owner.value, heard) }
+        queueOp { waveQueueId()?.let { queueManager.clear(it) } }
     }
 
-    /** Silent My Wave refresh on launch: append fresh unplayed tracks and warm their URLs. */
-    fun primeWave() {
+    /** Silent My Wave refresh on launch: append fresh unplayed tracks and warm their URLs. After the restore, which names the wave's owner. */
+    fun primeWave() = queueOp {
         wave.fetchMore()
         loadWaveTuning()
     }
@@ -1571,12 +1642,13 @@ class PlaybackController @Inject internal constructor(
 
     private fun loadWaveTuning() {
         val station = wave.station
-        if (authRepository.getToken().isNullOrEmpty() || isOffline()) return
+        val owner = waveOwner ?: return
+        if (!hasToken(owner) || isOffline()) return
         scope.launch(Dispatchers.IO) {
-            val settings = runCatching { api.getStationInfo(station).result?.firstOrNull()?.settings2 }
+            val settings = runCatching { clients.api(owner).getStationInfo(station).result?.firstOrNull()?.settings2 }
                 .onFailure { Log.w(TAG, "Wave settings not loaded", it) }
                 .getOrNull() ?: return@launch
-            if (wave.station == station) _waveTuning.value = WaveTuning.fromWire(settings.diversity, settings.moodEnergy, settings.language)
+            if (wave.station == station && waveOwner == owner) _waveTuning.value = WaveTuning.fromWire(settings.diversity, settings.moodEnergy, settings.language)
         }
     }
 
@@ -1587,12 +1659,13 @@ class PlaybackController @Inject internal constructor(
     fun setWaveTuning(tuning: WaveTuning) {
         val before = _waveTuning.value
         if (tuning == before) return
+        val owner = waveOwner ?: return
         _waveTuning.value = tuning
         val station = wave.station
         scope.launch {
             val saved = withContext(Dispatchers.IO) {
                 runCatching {
-                    api.setStationSettings(
+                    clients.api(owner).setStationSettings(
                         station,
                         kotlinx.serialization.json.buildJsonObject {
                             put("diversity", kotlinx.serialization.json.JsonPrimitive(tuning.diversity.wire))
@@ -1608,7 +1681,7 @@ class PlaybackController @Inject internal constructor(
                 showMessage(context.getString(R.string.wave_tuning_failed))
                 return@launch
             }
-            if (wave.station == station) restartWaveAfterCurrent()
+            if (wave.station == station && waveOwner == owner) restartWaveAfterCurrent()
         }
     }
 
@@ -1639,14 +1712,17 @@ class PlaybackController @Inject internal constructor(
     }
 
     private suspend fun startTrackWaveNow(track: Track) {
-        if (plusRefuses(contextAccount, track.title)) return
+        // The wave of the account in context (the active Yandex queue's, else the most recent one's), as My Wave's start
+        val owner = yandexForNew ?: return
+        adoptWaveOwner(owner)
+        if (plusRefuses(owner, track.title)) return
         val left = active
         val current = currentTrackNow()
         beforeTrackWave = BeforeTrackWave(left?.queue?.id, left?.cursorEntry?.entryId, progress.value, _waveSeed.value)
         wave.switchTo(WaveQueue.trackStation(track.idString))
         setWaveSeed(track)
         _waveTuning.value = WaveTuning()
-        val waveId = waveQueueId()
+        val waveId = waveQueueId() ?: return
         if (left?.queue?.id != waveId) queueManager.switchTo(waveId, progress.value.takeIf { left != null && liveStation.value == null })
         val playsOn = liveStation.value == null && current?.idString == track.idString
         // The wave queue keeps what it played up to its cursor; the seed track follows unless it is that cursor
@@ -1666,11 +1742,12 @@ class PlaybackController @Inject internal constructor(
 
     /** The account's wave still follows a track (a "wave by track" left on): My Wave itself starts, without that seed. */
     private suspend fun resetSeededWaveNow() {
-        val waveQueue = queueManager.waveQueue(activeUserFolder, waveName)
+        val owner = waveOwner ?: return
+        val waveQueue = queueManager.waveQueue(owner.value, waveName)
         if (waveQueue.seed == null && _waveSeed.value == null) return
         setWaveSeed(null)
         beforeTrackWave = null
-        val saved = cacheManager.loadWaveQueue(activeUserFolder)
+        val saved = cacheManager.loadWaveQueue(owner.value)
         wave.switchTo(WaveQueue.MY_WAVE, saved)
         _waveTuning.value = WaveTuning()
         loadWaveTuning()
@@ -1683,12 +1760,13 @@ class PlaybackController @Inject internal constructor(
         setWaveSeed(null)
         beforeTrackWave = null
         queueOp {
+            val owner = waveOwner ?: return@queueOp
             val current = currentTrackNow()?.takeIf { !it.isRadio }
-            val saved = cacheManager.loadWaveQueue(activeUserFolder).filterNot { it.idString == current?.idString }
+            val saved = cacheManager.loadWaveQueue(owner.value).filterNot { it.idString == current?.idString }
             wave.switchTo(WaveQueue.MY_WAVE, saved)
             _waveTuning.value = WaveTuning()
             loadWaveTuning()
-            val waveId = waveQueueId()
+            val waveId = waveQueueId() ?: return@queueOp
             queueManager.restartDynamic(waveId, seed = null, keepUpToCursor = true, tracks = saved.map { it.toTrack() })
             if (active?.queue?.id == waveId && liveStation.value == null) {
                 dropNext()
@@ -1714,9 +1792,10 @@ class PlaybackController @Inject internal constructor(
     }
 
     private suspend fun undoTrackWaveNow(before: BeforeTrackWave) {
+        val owner = waveOwner ?: return
         val current = currentTrackNow()
-        val waveId = waveQueueId()
-        wave.switchTo(WaveQueue.MY_WAVE, cacheManager.loadWaveQueue(activeUserFolder))
+        val waveId = waveQueueId() ?: return
+        wave.switchTo(WaveQueue.MY_WAVE, cacheManager.loadWaveQueue(owner.value))
         _waveTuning.value = WaveTuning()
         loadWaveTuning()
         queueManager.restartDynamic(waveId, seed = null, keepUpToCursor = true, tracks = wave.tracks.value.map { it.toTrack() })
@@ -1758,7 +1837,7 @@ class PlaybackController @Inject internal constructor(
     private suspend fun startRadioNow(seed: RadioSeed, target: RadioTarget, keepHistory: Boolean, track: Track?, account: AccountId?) {
         val owner = when (target) {
             is RadioTarget.New -> account
-            // A radio of no account plays under the context, so that is whose Plus it needs
+            // A radio keeps its account (D61); one saved with none plays under the context rule, so that is whose Plus it needs
             is RadioTarget.Replace -> (queueManager.peek(target.queueId) ?: return).queue.account?.let(::AccountId) ?: contextAccount
         }
         // A radio is Yandex's: it starts on a Yandex account or not at all, never on one put in its place (D84, D101)
@@ -1969,8 +2048,8 @@ class PlaybackController @Inject internal constructor(
         return PlaylistSource.entries.firstOrNull { it.name.equals(queue.queue.origin, ignoreCase = true) } ?: PlaylistSource.NONE
     }
 
-    /** The account's My Wave queue, created empty on first use. */
-    private suspend fun waveQueueId(): Long = queueManager.waveQueue(activeUserFolder, waveName).id
+    /** The wave owner's My Wave queue, created empty on first use; null while the wave has no owner (no Yandex account). */
+    private suspend fun waveQueueId(): Long? = waveOwner?.let { queueManager.waveQueue(it.value, waveName).id }
 
     /** Replaces the active queue with [tracks] and plays [startId] (or the first); My Wave is never replaced. */
     private suspend fun playFromNow(tracks: List<Track>, origin: String?, startId: String?, crossfade: Boolean, startPositionMs: Long) {
@@ -1978,16 +2057,19 @@ class PlaybackController @Inject internal constructor(
         // Yandex tracks never go into a Jellyfin account's queue (D84): they go to the context account's own queue
         val foreign = jellyfinQueueAccount() != null && tracks.none { it.ref.provider.startsWith(JELLYFIN_PROVIDER) }
         val moves = left?.queue?.kind == QueueKind.WAVE || foreign
+        // The Yandex account a moving list goes to: the wave's own, else the most recent one's (the context rule), never the
+        // Jellyfin queue's account that [accountForNew] names
+        val movesTo = yandexForNew?.value
         // Gate the queue that is about to be replaced, before anything is touched: when the list moves it goes to the
         // context account's own queue (never another account's), otherwise it replaces the active queue
-        val owner = (if (moves) accountForNew else left?.queue?.account ?: accountForNew)?.let(::AccountId)
+        val owner = (if (moves) movesTo else left?.queue?.account ?: accountForNew)?.let(::AccountId)
         if (tracks.firstOrNull()?.ref?.service == org.tegro.yamp.domain.account.Provider.YANDEX && plusRefuses(owner)) return
         if (moves) {
             // The wave is not editable: the list goes to the user's latest own queue, or a new one
             val target = queueManager.queues.value
-                .filter { isOrdinary(it.queue) && it.queue.account == accountForNew }
+                .filter { isOrdinary(it.queue) && it.queue.account == movesTo }
                 .maxByOrNull { it.queue.updatedAt }?.queue?.id
-                ?: queueManager.create(mainName, account = accountForNew).id
+                ?: queueManager.create(mainName, account = movesTo).id
             queueManager.switchTo(target, progress.value.takeIf { liveStation.value == null })
         }
         val queue = queueManager.replaceActive(tracks, origin, startId?.let { TrackRef.yandex(it) }, nameIfNew = mainName, accountIfNew = accountForNew)
@@ -2013,7 +2095,7 @@ class PlaybackController @Inject internal constructor(
         restoredPositionMs.value = startPositionMs
 
         val trackId = track.idString
-        recordTrackPlayed(trackId)
+        recordTrackPlayed(track, queue.queue.account)
         noteInCache(track, played = true)
         // The next track is about to change: a write of another track stops; this one's may finish (D86)
         if (nextFetch.writingTrackId != trackId) nextFetch.cancel()
@@ -2026,7 +2108,7 @@ class PlaybackController @Inject internal constructor(
         if (queue.queue.kind == QueueKind.WAVE) {
             // Continuous queue auto-refill: fewer than 20 tracks left in My Wave
             if (queue.size - index <= 20) wave.fetchMore()
-            if (track.isStreamed) sendRotorFeedback(RotorFeedbackBody.TRACK_STARTED, track)
+            if (track.isStreamed) sendRotorFeedback(queue.queue.account, RotorFeedbackBody.TRACK_STARTED, track)
         } else {
             // The music went elsewhere: coming back to the wave starts its station again
             wave.leave()
@@ -2073,7 +2155,7 @@ class PlaybackController @Inject internal constructor(
         val currentId = current.idString
         if (queue.queue.kind == QueueKind.WAVE) {
             val playedSeconds = progress.value / 1000.0
-            sendRotorFeedback(if (isAuto) RotorFeedbackBody.TRACK_FINISHED else RotorFeedbackBody.SKIP, current, playedSeconds)
+            sendRotorFeedback(queue.queue.account, if (isAuto) RotorFeedbackBody.TRACK_FINISHED else RotorFeedbackBody.SKIP, current, playedSeconds)
         }
         if (queue.queue.kind == QueueKind.RADIO) sendRadioFeedback(if (isAuto) "trackFinished" else "skip", currentId, progress.value)
 
@@ -2152,12 +2234,13 @@ class PlaybackController @Inject internal constructor(
 
     /** My Wave = the account's WAVE queue: switched to, continued after its cursor, fetched when empty. */
     private suspend fun playMyVibeNow() {
-        if (plusRefuses(contextAccount, "My Wave")) return
+        val owner = waveOwner ?: return
+        if (plusRefuses(owner, "My Wave")) return
         if (isOffline()) {
             playOfflineMixNow(ReturnPoint(null, null, wave = true))
             return
         }
-        val waveId = waveQueueId()
+        val waveId = waveQueueId() ?: return
         if (active?.queue?.id != waveId) {
             queueManager.switchTo(waveId, progress.value.takeIf { active != null && liveStation.value == null })
             active?.let { followWaveStation(it) }
@@ -2199,8 +2282,9 @@ class PlaybackController @Inject internal constructor(
     }
 
     private suspend fun playWaveFromNow(trackId: String) {
-        if (plusRefuses(contextAccount, "My Wave")) return
-        val waveId = waveQueueId()
+        // The wave page shows the owner's wave: a tap on its shelf plays that one
+        if (plusRefuses(waveOwner ?: return, "My Wave")) return
+        val waveId = waveQueueId() ?: return
         if (active?.queue?.id != waveId) {
             queueManager.switchTo(waveId, progress.value.takeIf { active != null && liveStation.value == null })
             active?.let { followWaveStation(it) }
@@ -2220,10 +2304,14 @@ class PlaybackController @Inject internal constructor(
     /** The wave's station follows a WAVE queue: with a seed it is a wave by that track, otherwise My Wave. */
     private suspend fun followWaveStation(queue: ActiveQueue) {
         if (queue.queue.kind != QueueKind.WAVE) return
+        // A wave queue is its own account's (D57): that account owns the wave state from here, whether or not the queue
+        // flow has been seen yet
+        accountContext.signedIn(queue.queue.account)?.let { adoptWaveOwner(it) }
+        val owner = waveOwner ?: return
         val seed = queue.queue.seed
         val station = if (seed != null) WaveQueue.trackStation(seed) else WaveQueue.MY_WAVE
         if (wave.station != station) {
-            wave.switchTo(station, if (seed != null) queue.tracks.drop(queue.cursorIndex + 1).toYandexTracks() else cacheManager.loadWaveQueue(activeUserFolder))
+            wave.switchTo(station, if (seed != null) queue.tracks.drop(queue.cursorIndex + 1).toYandexTracks() else cacheManager.loadWaveQueue(owner.value))
             _waveTuning.value = WaveTuning()
             loadWaveTuning()
         }
@@ -2786,7 +2874,7 @@ class PlaybackController @Inject internal constructor(
     private fun cachedMixTracks(account: AccountId): List<CachedTrack> =
         playbackCache.completeTracks(account.value, soundCompatible(account)).filter { it.snapshot != null }
 
-    /** The account whose mix plays for the queue that is playing: its own account (a Jellyfin or Yandex queue's), else the context. */
+    /** The account whose mix plays for the queue that is playing: its own account (a Jellyfin or Yandex queue's), else the context rule. */
     private fun mixOwner(): AccountId? = jellyfinQueueAccount() ?: contextAccount
 
     private fun upcomingTracks(): List<Track> = active?.let { it.tracks.drop(it.cursorIndex + 1) }.orEmpty()
@@ -2924,11 +3012,10 @@ class PlaybackController @Inject internal constructor(
         val id = track.idString
         // The account the track plays under; an account of another service has no Plus to speak of
         val account = accountOf(track)
-        val hasPlus = authRepository.getAllAccounts().firstOrNull { it.accountId() == account }?.hasPlus
         return QualityDetails(
             _streamQuality.value,
             preloadManager.offeredOf(id),
-            hasPlus
+            hasPlus(account)
         )
     }
 
@@ -2999,7 +3086,7 @@ class PlaybackController @Inject internal constructor(
         leaving: ReturnPoint?,
         emptyMessage: Int = R.string.msg_offline_mix_empty,
         playingMessage: Int? = null,
-        owner: AccountId? = if (leaving?.wave == true) contextAccount else mixOwner(),
+        owner: AccountId? = if (leaving?.wave == true) waveOwner else mixOwner(),
         announce: Boolean = true
     ) {
         val mix = if (owner == null) emptyList() else OfflineMix.mixOf(
@@ -3227,6 +3314,17 @@ class PlaybackController @Inject internal constructor(
 
     private fun Boolean?.orFalse(): Boolean = this == true
 
+    /** Any Yandex account is signed in: with none there is nothing for the wave or a radio to fetch. */
+    private val signedInYandex: kotlinx.coroutines.flow.Flow<Boolean>
+        get() = authRepository.allAccounts.map { accounts -> accounts.any { it.token.isNotEmpty() } }.distinctUntilChanged()
+
+    /** [account] is a signed-in Yandex account with a token: what its API calls need. */
+    private fun hasToken(account: AccountId?): Boolean =
+        account != null && authRepository.getAllAccounts().any { it.accountId() == account && it.token.isNotEmpty() }
+
+    /** [account]'s Plus answer (null: unknown, or not a Yandex account of the list). */
+    private fun hasPlus(account: AccountId?): Boolean? = authRepository.getAllAccounts().firstOrNull { it.accountId() == account }?.hasPlus
+
     /**
      * The wave page's "next up" shelf must never stay empty. Whenever it is short (first launch, a restored
      * paused wave with nothing after the current track, a failed request) more of the wave is fetched, again
@@ -3241,7 +3339,7 @@ class PlaybackController @Inject internal constructor(
                 liveStation,
                 wave.tracks,
                 // Online and signed in: signed out there is nothing to fetch, and signing in checks again
-                networkMonitor.isConnectedFlow.combine(authRepository.isAuthorized()) { online, signedIn -> online && signedIn }
+                networkMonitor.isConnectedFlow.combine(signedInYandex) { online, signedIn -> online && signedIn }
             ) { queue, station, wave, canFetch ->
                 // The queue side counts by entry, so a track that is in the wave twice is two places
                 val waveActive = station == null && queue?.queue?.kind == QueueKind.WAVE && queue.cursorTrack != null
@@ -3270,7 +3368,7 @@ class PlaybackController @Inject internal constructor(
             combine(
                 queueManager.active,
                 liveStation,
-                networkMonitor.isConnectedFlow.combine(authRepository.isAuthorized()) { online, signedIn -> online && signedIn }
+                networkMonitor.isConnectedFlow.combine(signedInYandex) { online, signedIn -> online && signedIn }
             ) { queue, station, canFetch ->
                 val radioActive = station == null && queue?.queue?.kind == QueueKind.RADIO && queue.cursorTrack != null
                 canFetch && radioActive && PlaybackQueue.waveShelfIsShort(
@@ -3298,7 +3396,7 @@ class PlaybackController @Inject internal constructor(
         radio?.takeIf { radioQueueId == queue.queue.id && it.station == station }?.let { return it }
         dropRadioSource()
         // The radio's own account (D57): its batches and feedback, whatever account was in force before
-        val account = accountContext.signedIn(queue.queue.account) ?: contextAccount
+        val account = radioAccountOf(queue)
         return RotorStationSource(
             station = station,
             apiOf = { clients.api(account) },
@@ -3309,6 +3407,9 @@ class PlaybackController @Inject internal constructor(
             radioQueueId = queue.queue.id
         }
     }
+
+    /** The account a radio queue speaks as: its own while signed in, a radio saved with none: the context rule. */
+    private fun radioAccountOf(queue: ActiveQueue): AccountId? = accountContext.signedIn(queue.queue.account) ?: contextAccount
 
     private fun dropRadioSource() {
         radioFetch?.cancel()
@@ -3323,8 +3424,9 @@ class PlaybackController @Inject internal constructor(
      * with the same source — nothing is appended to an inactive or re-seeded radio. True when tracks landed.
      */
     private fun radioFetchAsync(): Deferred<Boolean>? {
-        if (liveStation.value != null || isOffline() || authRepository.getToken().isNullOrEmpty()) return null
+        if (liveStation.value != null || isOffline()) return null
         val queue = active ?: return null
+        if (!hasToken(radioAccountOf(queue))) return null
         val source = radioSourceOf(queue) ?: return null
         radioFetch?.takeIf { it.isActive }?.let { return it }
         val queueId = queue.queue.id
@@ -3357,8 +3459,10 @@ class PlaybackController @Inject internal constructor(
 
     /** Rotor feedback for the active radio's station (started / finished / skip), so the station learns. */
     private fun sendRadioFeedback(type: String, trackId: String, playedMs: Long = 0L) {
-        val source = active?.let { radioSourceOf(it) } ?: return
-        val plus = authRepository.getActiveAccount()?.hasPlus
+        val queue = active ?: return
+        val source = radioSourceOf(queue) ?: return
+        // The radio's own account, which the feedback goes under and whose Plus the journal line states
+        val plus = hasPlus(radioAccountOf(queue))
         scope.launch(Dispatchers.IO) {
             try {
                 source.feedback(TrackRef.yandex(trackId), type, playedMs)
@@ -3415,19 +3519,25 @@ class PlaybackController @Inject internal constructor(
         )
     }
 
-    private fun recordTrackPlayed(trackId: String) {
-        val snapshot = recentPlayedTrackIds.record(trackId) ?: return
-        val folder = activeUserFolder
-        scope.launch { cacheManager.saveRecentTrackIds(folder, snapshot) }
+    /**
+     * What was heard lately is a Yandex account's list (it keeps its wave and hits from repeating): only a Yandex track of a
+     * queue of that account is recorded, under that account. A Jellyfin or "This device" track is never put in it, and
+     * nothing is recorded while the list in memory is another account's (the queue was just switched).
+     */
+    private fun recordTrackPlayed(track: Track, queueAccount: String?) {
+        if (track.ref.service != org.tegro.yamp.domain.account.Provider.YANDEX) return
+        val owner = accountContext.signedIn(queueAccount)?.takeIf { it == waveOwner } ?: return
+        val snapshot = recentPlayedTrackIds.record(track.idString) ?: return
+        scope.launch { cacheManager.saveRecentTrackIds(owner.value, snapshot) }
     }
 
     /**
      * Tells the wave's station what happened to [track]: the first track of a start of the station also tells it the
-     * station started. Each goes with the batch the track came in (unknown for a saved list: none).
+     * station started. Each goes with the batch the track came in (unknown for a saved list: none), as the account of
+     * the wave queue it was heard in, [queueAccount] (D57).
      */
-    private fun sendRotorFeedback(type: String, track: Track, playedSeconds: Double? = null) {
-        if (authRepository.getToken().isNullOrEmpty()) return
-        val account = contextAccount
+    private fun sendRotorFeedback(queueAccount: String?, type: String, track: Track, playedSeconds: Double? = null) {
+        val account = accountContext.signedIn(queueAccount)?.takeIf(::hasToken) ?: return
         val station = wave.station
         val batchId = wave.batchOf(track.idString)
         val includeStart = type == RotorFeedbackBody.TRACK_STARTED && wave.takeStart()
@@ -3444,7 +3554,7 @@ class PlaybackController @Inject internal constructor(
     }
 
     private suspend fun deliverFeedback(account: AccountId?, item: RotorFeedbackBody) {
-        val plus = authRepository.getAllAccounts().firstOrNull { it.accountId() == account }?.hasPlus
+        val plus = hasPlus(account)
         try {
             clients.api(account).sendStationFeedback(item.station, item.body(), item.batchId)
             journal.record(PlaybackJournal.Kind.ROTOR, detail = RotorFeedbackLine.ok(item.type, plus))
@@ -3475,22 +3585,32 @@ class PlaybackController @Inject internal constructor(
     }
 
     /**
-     * Restore is read-only (DPI rule 2): the active queue comes back paused at its saved position, a station
-     * that was on air comes back paused too. The one write is the one-time import of the pre-queue session file.
+     * What was heard lately and the saved wave of [owner], read by id (once per take of the owner, [waveStateLoaded]); nothing
+     * when the wave moved to another account while this read.
      */
-    private suspend fun loadUserState(userFolder: String, restoreSession: Boolean) {
-        val savedRecent = cacheManager.loadRecentTrackIds(userFolder)
-        val cachedWave = cacheManager.loadWaveQueue(userFolder)
-        if (activeUserFolder != userFolder) return // account switched while loading
+    private suspend fun loadUserState(owner: AccountId) {
+        if (waveOwner != owner || waveStateLoaded) return
+        val savedRecent = cacheManager.loadRecentTrackIds(owner.value)
+        val cachedWave = cacheManager.loadWaveQueue(owner.value)
+        if (waveOwner != owner) return // the wave moved to another account while loading
 
         recentPlayedTrackIds.restore(savedRecent)
         // Without what was just heard, so the wave starts with something fresh
         wave.restore(cachedWave)
+        waveStateLoaded = true
+    }
 
-        if (!restoreSession) return
+    /**
+     * Restore is read-only (DPI rule 2): the active queue comes back paused at its saved position, a station
+     * that was on air comes back paused too. The one write is the one-time import of the pre-queue session file.
+     * The queue comes first; the wave state is then loaded for the account it names (a Yandex queue's own, else the
+     * context rule of [AccountContext], see [settleWaveOwner]).
+     */
+    private suspend fun restoreSession() {
         legacyImport.run(mainName = mainName, waveName = waveName)
         queueManager.load()
         leaveStrandedQueue()
+        settleWaveOwner(announce = false)
         val queue = active
         if (queue != null) {
             // A wave by a track goes on from where it was, with its own upcoming tracks

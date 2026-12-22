@@ -1,26 +1,81 @@
 package org.tegro.yamp.data.account
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
-import org.tegro.yamp.domain.model.UserAccount
+import org.tegro.yamp.domain.account.AccountId
+import org.tegro.yamp.domain.queue.PlayQueue
+import org.tegro.yamp.domain.queue.QueueKind
 
 /**
- * The Settings profile shows the context account (D56): the active queue's account, not whichever account the store
- * last made active — an "Unhide" or a re-sign-in sets that one while another account's queue is playing.
+ * The context account (Phase 11 §3.3, D116) is derived from the queues and the account list, never from a stored "active
+ * account": the active Yandex queue's account, else the most recently updated Yandex queue's, else the first Yandex account in
+ * the user's order that may play, else none.
  */
 class ContextUserTest {
-    private val anna = UserAccount(uid = "1001", login = "anna", token = "a")
-    private val rock = UserAccount(uid = "2002", login = "rock", token = "b")
+    private val anna = AccountId.yandex("1001")
+    private val rock = AccountId.yandex("2002")
+    private val boris = AccountId.yandex("3003")
+    private val home = AccountId.jellyfin("srv1", "u1")
+
+    private fun queue(id: Long, account: AccountId?, updatedAt: Long, kind: QueueKind = QueueKind.STATIC) =
+        PlayQueue(id = id, name = "q$id", kind = kind, account = account?.value, updatedAt = updatedAt)
 
     @Test
-    fun theActiveQueuesAccountWinsOverTheStoresActiveOne() {
-        // Rock was just unhidden (the store's active account) while Anna's queue is the active one
-        assertEquals(anna, contextUser("yandex:1001", listOf(anna, rock), active = rock))
+    fun theActiveQueuesAccountWinsWhateverWasUpdatedLast() {
+        val queues = listOf(queue(1, anna, 10), queue(2, rock, 99))
+
+        assertEquals(anna, contextAccountOf(anna.value, listOf(anna, rock), queues, emptySet()))
     }
 
     @Test
-    fun withoutAQueueOrWithASignedOutOnesAccountItIsTheActiveAccount() {
-        assertEquals(rock, contextUser(null, listOf(anna, rock), active = rock))
-        assertEquals("a removed account's queue gives no context", rock, contextUser("yandex:3003", listOf(anna, rock), active = rock))
+    fun withAJellyfinQueueActiveItIsTheAccountOfTheMostRecentlyUpdatedYandexQueue() {
+        val queues = listOf(queue(1, anna, 10), queue(2, rock, 30, QueueKind.WAVE), queue(3, home, 99), queue(4, anna, 20))
+
+        assertEquals(rock, contextAccountOf(home.value, listOf(anna, rock), queues, emptySet()))
+        // and with no queue active at all
+        assertEquals(rock, contextAccountOf(null, listOf(anna, rock), queues, emptySet()))
+    }
+
+    @Test
+    fun aQueueOfASignedOutAccountGivesNoContextAndIsNeverCounted() {
+        val queues = listOf(queue(1, boris, 99), queue(2, anna, 5))
+
+        assertEquals("a removed account's queue is not the active one", anna, contextAccountOf(boris.value, listOf(anna, rock), queues, emptySet()))
+        assertEquals("nor the most recent", anna, contextAccountOf(null, listOf(anna, rock), queues, emptySet()))
+    }
+
+    @Test
+    fun aTieGoesToTheAccountEarlierInTheUsersOrder() {
+        val queues = listOf(queue(1, rock, 10), queue(2, anna, 10))
+
+        assertEquals(rock, contextAccountOf(null, listOf(rock, anna), queues, emptySet()))
+        assertEquals(anna, contextAccountOf(null, listOf(anna, rock), queues, emptySet()))
+    }
+
+    @Test
+    fun withNoYandexQueueItIsTheFirstAccountInOrderThatMayPlay() {
+        val queues = listOf(queue(1, home, 50))
+
+        assertEquals(rock, contextAccountOf(home.value, listOf(rock, anna), queues, emptySet()))
+        assertEquals("no Plus is skipped (D101)", anna, contextAccountOf(home.value, listOf(rock, anna), queues, setOf(rock.value)))
+    }
+
+    @Test
+    fun theMostRecentQueueIsNotFilteredByPlusOnlyTheLastFallbackIs() {
+        val queues = listOf(queue(1, rock, 50), queue(2, anna, 10))
+
+        assertEquals(rock, contextAccountOf(null, listOf(anna, rock), queues, setOf(rock.value)))
+    }
+
+    @Test
+    fun withNoYandexAccountOrOnlyRefusedOnesThereIsNone() {
+        assertNull(contextAccountOf(null, emptyList(), listOf(queue(1, home, 5)), emptySet()))
+        assertNull(contextAccountOf(null, listOf(anna), emptyList(), setOf(anna.value)))
+    }
+
+    @Test
+    fun theUsersOrderListsKnownAccountsFirstAndTheRestAfterThem() {
+        assertEquals(listOf(rock, anna, boris), inUserOrder(listOf(anna, rock, boris), listOf(home, rock, anna)))
     }
 }
