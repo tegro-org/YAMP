@@ -110,9 +110,8 @@ class JellyfinLibraryScreenshotsTest {
             LibraryScreen(
                 settingsWindow = SettingsWindow(), accounts = accountsUi(),
                 tracks = emptyList(), isLoading = false,
-                downloadedTrackIds = emptySet(), onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
+                onTrackClick = {}, onPlayAccount = { _, _ -> },
                 onDownloadAllClick = {}, onCancelDownload = {},
-                yandex = false,
                 sections = listOf(
                     AccountLibrary(
                         account, "yamp-dev", "Home Media",
@@ -131,9 +130,8 @@ class JellyfinLibraryScreenshotsTest {
             LibraryScreen(
                 settingsWindow = SettingsWindow(), accounts = accountsUi(),
                 tracks = emptyList(), isLoading = false,
-                downloadedTrackIds = emptySet(), onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
+                onTrackClick = {}, onPlayAccount = { _, _ -> },
                 onDownloadAllClick = {}, onCancelDownload = {},
-                yandex = false,
                 sections = listOf(
                     AccountLibrary(
                         account, "yamp-dev", "Home Media",
@@ -154,12 +152,11 @@ class JellyfinLibraryScreenshotsTest {
             LibraryScreen(
                 settingsWindow = SettingsWindow(), accounts = accountsUi(),
                 tracks = emptyList(), isLoading = false,
-                downloadedTrackIds = emptySet(), onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
+                onTrackClick = {}, onPlayAccount = { _, _ -> },
                 onDownloadAllClick = {}, onCancelDownload = {},
-                yandex = false,
                 sections = listOf(
-                    AccountLibrary(account, "yamp-dev", "Home Media", mapOf(LibraryRow.ALBUMS to 486), recent = albums.take(6)),
-                    AccountLibrary(AccountId.jellyfin("srv2", "u2"), "second", "Second", mapOf(LibraryRow.ALBUMS to 12), recent = albums.take(3))
+                    AccountLibrary(account, "yamp-dev", "Home Media", mapOf(LibraryRow.LIKED to 87, LibraryRow.ALBUMS to 486), recent = albums.take(6)),
+                    AccountLibrary(AccountId.jellyfin("srv2", "u2"), "second", "Second", mapOf(LibraryRow.LIKED to 5, LibraryRow.ALBUMS to 12), recent = albums.take(3))
                 )
             )
         }

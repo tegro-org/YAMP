@@ -51,6 +51,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -157,6 +158,9 @@ fun Modifier.hifiMachined(cornerRadius: Dp, lit: () -> Float = { 0f }): Modifier
 private val WellTop = Color(0xFF090A0F)
 private val WellBottom = Color(0xFF15171F)
 
+/** The dimming of a disabled button, as the pill buttons'. */
+private const val DISABLED_ALPHA = 0.45f
+
 /** A round button in the same material as the search field, for the header of a page. */
 @Composable
 fun HiFiWellButton(
@@ -164,18 +168,22 @@ fun HiFiWellButton(
     contentDescription: String,
     modifier: Modifier = Modifier,
     size: Dp = 44.dp,
+    /** False: dimmed and not clickable (a Library section with nothing to play). */
+    enabled: Boolean = true,
     content: @Composable BoxScope.() -> Unit
 ) {
     Box(
         modifier = modifier
             .size(size)
+            .graphicsLayer { alpha = if (enabled) 1f else DISABLED_ALPHA }
             .hifiSoftShadow(CircleShape, 20.dp)
             .hifiMachined(size / 2)
             .clip(CircleShape)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics {
                 this.contentDescription = contentDescription
                 role = Role.Button
+                if (!enabled) disabled()
             },
         contentAlignment = Alignment.Center,
         content = content

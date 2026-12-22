@@ -241,7 +241,7 @@ class DownloadBadgesScreenshotsTest {
         jellyfin, "Home Media", "Jellyfin",
         mapOf(LibraryRow.LIKED to 87, LibraryRow.PLAYLISTS to 9, LibraryRow.ALBUMS to 486, LibraryRow.ARTISTS to 212, LibraryRow.DOWNLOADED to 64, LibraryRow.FOLDERS to 34)
     )
-    private val ySection = AccountLibrary(yandex, "Anna", "Yandex", mapOf(LibraryRow.ALBUMS to 140, LibraryRow.ARTISTS to 58), inContext = true)
+    private val ySection = AccountLibrary(yandex, "Anna", "Yandex", mapOf(LibraryRow.LIKED to 312, LibraryRow.PLAYLISTS to 6, LibraryRow.ALBUMS to 140, LibraryRow.ARTISTS to 58, LibraryRow.DOWNLOADED to 24))
 
     @Composable
     private fun Library(status: DownloadStatus, controlsOnLeft: Boolean = false, tabs: Boolean = true) {
@@ -249,9 +249,8 @@ class DownloadBadgesScreenshotsTest {
             LibraryScreen(
                 settingsWindow = SettingsWindow(), accounts = accountsUi(),
                 tracks = emptyList(), controlsOnLeft = controlsOnLeft, isLoading = false, downloadStatus = status,
-                downloadedTrackIds = emptySet(), onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
-                onDownloadAllClick = {}, onCancelDownload = {}, sections = listOf(ySection, jfSection), accountTags = listOf(annaTag, jfTag),
-                yandex = true, historyCount = 12
+                onTrackClick = {}, onPlayAccount = { _, _ -> },
+                onDownloadAllClick = {}, onCancelDownload = {}, sections = listOf(ySection, jfSection), accountTags = listOf(annaTag, jfTag), historyCount = 12
             )
             if (tabs) {
                 Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 8.dp).fillMaxWidth()) {

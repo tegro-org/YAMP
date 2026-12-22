@@ -401,6 +401,24 @@ class LayoutSafetyTest {
             retired.filter { (_, pattern) -> pattern.containsMatchIn(text) }.map { (name, _) -> "${file.name}: $name" }
         }.toList()
         assertTrue("a current-account lookup is back in main: $found", found.isEmpty())
+        // The Library root has a section per account (§3.4, §3.6): nothing in it is "in context", has a root account, a stand-in section
+        // or a live-list override of a section's counts
+        val libraryRetired = listOf("\\binContext\\b", "\\brootAccount\\b", "\\brootAccountNow\\b", "\\bownCounts\\b", "\\bACCOUNTS_NOT_KNOWN\\b")
+            .map { it to Regex(it) }
+        val inLibrary = File("src/main").walkTopDown().filter { it.isFile && it.extension in setOf("kt", "java", "xml") }.flatMap { file ->
+            val text = file.readText()
+            libraryRetired.filter { (_, pattern) -> pattern.containsMatchIn(text) }.map { (name, _) -> "${file.name}: $name" }
+        }.toList()
+        assertTrue("an in-context notion is back in the Library: $inLibrary", inLibrary.isEmpty())
+        // "The last used Yandex account" is a rule for My Wave elsewhere (the controller) and History's stand-in (AccountContext) only
+        val lastUsed = File("src/main").walkTopDown().filter { it.isFile && it.extension == "kt" }.filter { file ->
+            Regex("\\blastUsedYandex(In)?\\(").containsMatchIn(file.readText())
+        }.map { it.name }.toSet()
+        assertEquals("only the controller and the account rules read the last used Yandex account", setOf("AccountContext.kt", "PlaybackController.kt"), lastUsed)
+        val lastUsedLive = File("src/main").walkTopDown().filter { it.isFile && it.extension == "kt" }.filter { file ->
+            Regex("\\blastUsedYandexAccount\\b").containsMatchIn(file.readText())
+        }.map { it.name }.toSet()
+        assertEquals("the live value is History's stand-in", setOf("AccountContext.kt", "HistoryViewModel.kt"), lastUsedLive)
         // The TrackUrlResolver names its account (null: nobody), never a default that means "the current one"
         val resolver = File(sourceDir, "data/network/TrackUrlResolver.kt").readText()
         assertTrue("a link is asked for under a named account", !resolver.contains("account: AccountId? = null"))

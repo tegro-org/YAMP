@@ -1016,4 +1016,6 @@
         <item quantity="one">%1$d account</item>
         <item quantity="other">%1$d accounts</item>
     </plurals>
+    <string name="library_section_play">Play, %1$s</string>
+    <string name="library_section_shuffle">Shuffle, %1$s</string>
 </resources>

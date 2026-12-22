@@ -42,6 +42,20 @@ internal fun accountsUi(
 internal fun testYandex(uid: String = "1", name: String = "Anna", hasPlus: Boolean = true) =
     UserAccount(uid = uid, login = name.lowercase(), displayName = name, token = "t", hasPlus = hasPlus)
 
+/**
+ * The Library's only section: a Yandex account whose Liked, Playlists and Downloaded rows count as given, as the app builds it from the
+ * account's own lists (no other count known).
+ */
+internal fun yandexOnly(likes: Int, playlists: Int, downloaded: Int, account: AccountId = AccountId.yandex("1"), name: String = "Anna") =
+    org.tegro.yamp.presentation.catalog.AccountLibrary(
+        account, name, "Yandex",
+        mapOf(
+            org.tegro.yamp.presentation.catalog.LibraryRow.LIKED to likes,
+            org.tegro.yamp.presentation.catalog.LibraryRow.PLAYLISTS to playlists,
+            org.tegro.yamp.presentation.catalog.LibraryRow.DOWNLOADED to downloaded
+        )
+    )
+
 internal fun testJellyfinRow(name: String = "alex · Home Media", sub: String = "Jellyfin 10.10.3 · music.example.org"): JellyfinAccountRow {
     val account = ProviderAccount(Provider.JELLYFIN, AccountId.jellyfin("srv1", "u1"), name, null, false)
     return JellyfinAccountRow(providerAccountTags(listOf(account)).single(), sub)

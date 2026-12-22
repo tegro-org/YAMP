@@ -231,7 +231,7 @@ class FoldersLibraryCarScreenshotsTest {
         account, "Home Media", "Jellyfin",
         mapOf(LibraryRow.LIKED to 87, LibraryRow.PLAYLISTS to 9, LibraryRow.ALBUMS to 486, LibraryRow.ARTISTS to 212, LibraryRow.DOWNLOADED to 64, LibraryRow.FOLDERS to 34)
     )
-    private val ySection = AccountLibrary(yandexAccount, "Anna", "Yandex", mapOf(LibraryRow.ALBUMS to 140, LibraryRow.ARTISTS to 58), inContext = true)
+    private val ySection = AccountLibrary(yandexAccount, "Anna", "Yandex", mapOf(LibraryRow.LIKED to 312, LibraryRow.PLAYLISTS to 6, LibraryRow.ALBUMS to 140, LibraryRow.ARTISTS to 58, LibraryRow.DOWNLOADED to 24))
     /** A second Yandex account, out of context: its rows carry its own counts (likes, playlists, downloads too). */
     private val y2Tag = AccountTag(AccountId.yandex("200").value, "Boris", "B", Color(0xFF3FA88A))
     private val y2Section = AccountLibrary(
@@ -240,43 +240,43 @@ class FoldersLibraryCarScreenshotsTest {
     )
 
     @Composable
-    private fun Library(sections: List<AccountLibrary>, yandex: Boolean) = LibraryScreen(
+    private fun Library(sections: List<AccountLibrary>) = LibraryScreen(
         settingsWindow = SettingsWindow(), accounts = accountsUi(),
         tracks = emptyList(), isLoading = false,
-        downloadedTrackIds = emptySet(), onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
+        onTrackClick = {}, onPlayAccount = { _, _ -> },
         onDownloadAllClick = {}, onCancelDownload = {}, sections = sections, accountTags = listOf(annaTag, y2Tag, jfTag),
-        yandex = yandex, historyCount = 12
+        historyCount = 12
     )
 
     @Test
     fun libraryBothAccounts() {
-        show { Library(listOf(ySection, jfSection), yandex = true) }
+        show { Library(listOf(ySection, jfSection)) }
         snap("library_accounts_both")
     }
 
     @Test
     fun libraryEveryAccount() {
         // Two Yandex accounts and a Jellyfin one: a section each, the second Yandex account's with its own counts
-        show { Library(listOf(ySection, y2Section, jfSection), yandex = true) }
+        show { Library(listOf(ySection, y2Section, jfSection)) }
         snap("library_accounts_every")
     }
 
     @Test
     fun libraryYandexOnly() {
-        show { Library(listOf(ySection), yandex = true) }
+        show { Library(listOf(ySection)) }
         snap("library_accounts_yandex")
     }
 
     @Test
     fun libraryJellyfinOnly() {
-        show { Library(listOf(jfSection), yandex = false) }
+        show { Library(listOf(jfSection)) }
         snap("library_accounts_jellyfin")
     }
 
     @Test
     @Config(qualifiers = "w915dp-h412dp-land-xhdpi")
     fun libraryLandscape() {
-        show { Library(listOf(ySection, jfSection), yandex = true) }
+        show { Library(listOf(ySection, jfSection)) }
         snap("library_accounts_land")
     }
 
@@ -287,7 +287,7 @@ class FoldersLibraryCarScreenshotsTest {
         show {
             val base = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(base.density, 1.4f)) {
-                Library(listOf(ySection, jfSection), yandex = true)
+                Library(listOf(ySection, jfSection))
             }
         }
         snap("library_accounts_land_font140")
@@ -296,7 +296,7 @@ class FoldersLibraryCarScreenshotsTest {
     /** D90: three accounts in a custom order (Anna · Home Media · Boris), the Y / J badge in every section header. */
     @Test
     fun libraryInACustomOrder() {
-        show { Library(listOf(ySection, jfSection, y2Section), yandex = true) }
+        show { Library(listOf(ySection, jfSection, y2Section)) }
         snap("library_accounts_order")
     }
 
@@ -304,7 +304,7 @@ class FoldersLibraryCarScreenshotsTest {
     @Test
     @Config(qualifiers = "w1173dp-h480dp-land-hdpi")
     fun headLibraryInACustomOrder() {
-        show { Library(listOf(ySection, jfSection, y2Section), yandex = true) }
+        show { Library(listOf(ySection, jfSection, y2Section)) }
         snap("head_library_accounts_order")
     }
 
@@ -312,8 +312,48 @@ class FoldersLibraryCarScreenshotsTest {
     @Test
     @Config(qualifiers = "w882dp-h344dp-land-420dpi")
     fun libraryOnAFoldableCoverInLandscape() {
-        show { Library(listOf(ySection, jfSection, y2Section), yandex = true) }
+        show { Library(listOf(ySection, jfSection, y2Section)) }
         snap("library_accounts_foldable_cover")
+    }
+
+    // ── §3.6 (D116): each section header has its own round Play and Shuffle; Boris has nothing liked, so his pair is dimmed ──
+    private val borisNothing = y2Section.copy(counts = y2Section.counts + (LibraryRow.LIKED to 0))
+
+    @Test
+    fun librarySectionButtonsInPortrait() {
+        show { Library(listOf(ySection, borisNothing)) }
+        snap("library_sections_two")
+    }
+
+    @Test
+    @Config(qualifiers = "w915dp-h412dp-land-xhdpi")
+    fun librarySectionButtonsInTwoColumns() {
+        show { Library(listOf(ySection, jfSection)) }
+        snap("library_sections_land_two")
+    }
+
+    /** A phone on its side: three columns of about 240 dp, 44 dp buttons, the name cut first. */
+    @Test
+    @Config(qualifiers = "w800dp-h360dp-land-xhdpi")
+    fun librarySectionButtonsInThreeColumns() {
+        show { Library(listOf(ySection, borisNothing, jfSection)) }
+        snap("library_sections_land_three")
+    }
+
+    /** The head unit at 100 % interface scale (1920×720 dp): 56 dp buttons. */
+    @Test
+    @Config(qualifiers = "w1920dp-h720dp-land-mdpi")
+    fun librarySectionButtonsOnTheHeadUnitAt100() {
+        show { Library(listOf(ySection, borisNothing, jfSection)) }
+        snap("head_library_sections_100")
+    }
+
+    /** The head unit at 150 % (1173×480 dp). */
+    @Test
+    @Config(qualifiers = "w1173dp-h480dp-land-hdpi")
+    fun librarySectionButtonsOnTheHeadUnitAt150() {
+        show { Library(listOf(ySection, borisNothing, jfSection)) }
+        snap("head_library_sections_150")
     }
 
     @Test

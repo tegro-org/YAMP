@@ -130,13 +130,6 @@ class PageAccountViewModelsTest {
     }
 
     @Test
-    fun aRowOfTheLibrarysPlaceholderSectionOpensNothingNeverAnotherAccountsPage() {
-        val vm = catalog()
-        vm.open(liked(AccountId.yandex("")))
-        assertTrue(vm.stack.value.isEmpty())
-    }
-
-    @Test
     fun thePageLoadsAndPlaysInItsAccount() {
         val vm = catalog()
         vm.open(CatalogPage.Album("5", "Record", f.idB))

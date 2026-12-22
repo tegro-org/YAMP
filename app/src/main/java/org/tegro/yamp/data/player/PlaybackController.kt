@@ -1022,7 +1022,7 @@ class PlaybackController @Inject internal constructor(
         }
     }
 
-    /** Plays [account]'s liked tracks (its Library's Play / Shuffle, or the wave's last fallback). */
+    /** Plays [account]'s liked tracks: the wave's and a radio's last fallback ([playAllLikedOfQueue]). The Library's Play / Shuffle go through [playInAccount]. */
     fun playAllLikedTracks(account: AccountId, shuffle: Boolean = false) {
         val liked = libraryTracksByAccount[account.value].orEmpty()
         val playlist = if (shuffle) liked.shuffled() else liked

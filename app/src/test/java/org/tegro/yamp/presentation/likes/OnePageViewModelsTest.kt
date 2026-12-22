@@ -451,13 +451,6 @@ class OnePageViewModelsTest {
         }
     }
 
-    @Test
-    fun aRowTappedBeforeTheAccountsAreKnownOpensNothingAndGuessesNoAccount() {
-        val vm = catalog()
-        vm.open(CatalogPage.Browse(BrowseKind.FAVOURITES, "Liked", AccountId.yandex("")))
-        assertTrue(vm.stack.value.isEmpty())
-    }
-
     // endregion
 
     // region The playlist page of a Yandex account
@@ -474,8 +467,6 @@ class OnePageViewModelsTest {
         context.resources, YandexPlaylists(f.playlists),
         object : PlaylistAccounts {
             override fun provider(account: AccountId) = f.registry.provider(account)
-            override val rootAccount: kotlinx.coroutines.flow.Flow<AccountId?> = kotlinx.coroutines.flow.flowOf(f.idA)
-            override fun rootAccountNow(): AccountId? = f.idA
         }
     )
 

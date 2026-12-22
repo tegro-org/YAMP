@@ -63,13 +63,10 @@ class PlaylistsViewModelTest {
     private val device = FakePlaylistProvider(AccountId.local(), PlaylistOp.entries.toSet() - PlaylistOp.SET_PUBLIC)
 
     private val all = listOf(contextYandex, otherYandex, jellyfin, device)
-    private var contextAccount = contextYandex.account
     private var signedIn: List<MusicProvider> = all
 
     private val accounts = object : PlaylistAccounts {
         override fun provider(account: AccountId) = signedIn.firstOrNull { it.account == account }
-        override val rootAccount: kotlinx.coroutines.flow.Flow<AccountId?> = kotlinx.coroutines.flow.flowOf(contextAccount)
-        override fun rootAccountNow(): AccountId? = contextAccount
     }
 
     private fun viewModel(): PlaylistsViewModel {

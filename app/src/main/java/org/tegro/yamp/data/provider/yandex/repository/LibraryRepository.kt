@@ -200,6 +200,12 @@ class LibraryRepository @Inject constructor(
     suspend fun likesLoaded(account: AccountId): Boolean =
         syncStates.value[account.value]?.syncedAtNanos != null || cacheManager.loadLikesRevision(account.value) != null
 
+    /**
+     * [likesLoaded] as a live value: true from the account's first read (even of an empty list) — or from a saved copy of an earlier
+     * run. Follows every change of the sync state, not only of "syncing", which a fast sync can flip back before anyone looks.
+     */
+    fun likesLoadedFlow(account: AccountId): Flow<Boolean> = syncStates.map { likesLoaded(account) }.distinctUntilChanged()
+
     /** Some account's last sync failed for want of a connection: worth another try when the network is back. */
     fun likesWaitForNetwork(): Boolean = syncStates.value.values.any { it.failure is java.io.IOException }
 

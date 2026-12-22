@@ -22,7 +22,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import org.tegro.yamp.data.account.AccountContext
 import org.tegro.yamp.data.account.AccountOrderStore
 import org.tegro.yamp.data.account.SignedInAccounts
 import org.tegro.yamp.data.network.TrackDownloadManager
@@ -95,12 +94,13 @@ class JellyfinLibraryViewModelTest {
     }
 
     private fun viewModel(): JellyfinLibraryViewModel = JellyfinLibraryViewModel(
-        jellyfinStore, registry, AccountContext(auth), auth,
+        jellyfinStore, registry, auth,
         TrackDownloadManager(context, HttpOnlyClients(OkHttpClient())),
         PlayRequests(),
         SignedInAccounts(auth, jellyfinStore, AccountOrderStore { context.getSharedPreferences("jlvm_order", Context.MODE_PRIVATE) }),
         MutableStateFlow(LocalOverview()),
-        { _, _ -> }
+        { kotlinx.coroutines.flow.flowOf(true) },
+        { _, _, _ -> }
     )
 
     /** Lets what the view model posted to the main looper run, for a moment at most. */

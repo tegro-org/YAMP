@@ -14,16 +14,13 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.tegro.yamp.R
 import org.tegro.yamp.data.provider.ProviderRegistry
@@ -51,24 +48,10 @@ import javax.inject.Inject
 internal interface PlaylistAccounts {
     /** [account]'s provider; null when it is not signed in. */
     fun provider(account: AccountId): MusicProvider?
-
-    /**
-     * The account of the Library root's playlist count, a surface that has no account of its own until Phase 11 step 5 gives it
-     * one: today the last used Yandex account ([org.tegro.yamp.data.account.AccountContext.lastUsedYandex]), live. Nothing else here reads it.
-     */
-    val rootAccount: Flow<AccountId?>
-
-    /** [rootAccount]'s current value. */
-    fun rootAccountNow(): AccountId?
 }
 
-private class RegistryAccounts(
-    private val registry: ProviderRegistry,
-    private val accountContext: org.tegro.yamp.data.account.AccountContext
-) : PlaylistAccounts {
+private class RegistryAccounts(private val registry: ProviderRegistry) : PlaylistAccounts {
     override fun provider(account: AccountId): MusicProvider? = registry.provider(account)
-    override val rootAccount: Flow<AccountId?> get() = accountContext.lastUsedYandexAccount
-    override fun rootAccountNow(): AccountId? = accountContext.lastUsedYandex()
 }
 
 /** What [PlaylistsViewModel.saveQueueAsPlaylist] did; a failure has already been said to the user. */
@@ -100,18 +83,8 @@ class PlaylistsViewModel internal constructor(
     constructor(
         @ApplicationContext context: Context,
         repository: YandexPlaylists,
-        providers: ProviderRegistry,
-        accountContext: org.tegro.yamp.data.account.AccountContext
-    ) : this(context.resources, repository, RegistryAccounts(providers, accountContext))
-
-    /** The playlists of the Library root's account ([PlaylistAccounts.rootAccount]): the count on its Library row, live. */
-    val playlists: StateFlow<List<Playlist>> = accounts.rootAccount
-        .flatMapLatest { account -> account?.let { repository.entries(it) } ?: flowOf(emptyList()) }
-        .map { list -> list.map { it.playlist } }
-        .stateIn(
-            viewModelScope, SharingStarted.Eagerly,
-            accounts.rootAccountNow()?.let { repository.currentEntries(it) }.orEmpty().map { it.playlist }
-        )
+        providers: ProviderRegistry
+    ) : this(context.resources, repository, RegistryAccounts(providers))
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val messages: SharedFlow<String> = _messages

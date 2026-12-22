@@ -45,8 +45,8 @@ class AccountsSettingsTest {
     private val content: @androidx.compose.runtime.Composable (List<AccountEntry>) -> Unit = { entries ->
         window = rememberSettingsWindow()
         LibraryScreen(
-            tracks = emptyList(), isLoading = false, downloadedTrackIds = emptySet(), onTrackClick = {},
-            onPlayAllClick = {}, onShuffleClick = {}, onDownloadAllClick = {}, onCancelDownload = {},
+            tracks = emptyList(), isLoading = false, onTrackClick = {},
+            onPlayAccount = { _, _ -> }, onDownloadAllClick = {}, onCancelDownload = {},
             settingsWindow = window,
             accounts = accountsUi(entries, onAddAccount = { added++ }, onRemoveYandex = removed::add, onRemoveJellyfin = removed::add)
         )

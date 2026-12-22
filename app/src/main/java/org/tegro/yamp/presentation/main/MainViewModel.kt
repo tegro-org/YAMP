@@ -7,6 +7,7 @@ import org.tegro.yamp.domain.model.WaveTuning
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.merge
 import org.tegro.yamp.domain.account.Provider
 import kotlinx.coroutines.flow.first
@@ -52,8 +53,6 @@ import javax.inject.Inject
 class MainViewModel @Inject constructor(
     authRepository: AuthRepository,
     private val signedInAccounts: org.tegro.yamp.data.account.SignedInAccounts,
-    /** The Library root's account, a surface with no account of its own until Phase 11 step 5 (see [rootAccount]). */
-    accountContext: org.tegro.yamp.data.account.AccountContext,
     private val session: AccountSessionManager,
     private val playbackController: PlaybackController,
     private val settingsRepository: SettingsRepository,
@@ -99,21 +98,20 @@ class MainViewModel @Inject constructor(
     // region Library
 
     /**
-     * The account the Library root's own list, Play / Shuffle and loading state are for: that root has no account of its own until
-     * step 5b of Phase 11 (a section per account), so it is the last used Yandex account, live. Nothing else in this class uses it.
+     * One Yandex account's liked tracks, as the Library root shows them when that account is the only section (the Recent grid, its
+     * loading / empty / failed states): from the account's own list and sync state, never another account's. Held per account, so a
+     * return to the tab shows the last answer at once.
      */
-    private val rootAccount: StateFlow<org.tegro.yamp.domain.account.AccountId?> = accountContext.lastUsedYandexAccount
-        .stateIn(viewModelScope, SharingStarted.Eagerly, accountContext.lastUsedYandex())
+    fun likesView(account: org.tegro.yamp.domain.account.AccountId): StateFlow<AccountLikes> =
+        likesViews.getOrPut(account) {
+            accountLikes(libraryRepository, account)
+                .flowOn(kotlinx.coroutines.Dispatchers.Default)
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(LIKES_VIEW_KEEP_MS), AccountLikes())
+        }
 
-    /** Per account of [rootAccount], from the account's own state in the library (single-flight, incremental sync). */
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    private fun <T> ofRootAccount(none: T, of: (org.tegro.yamp.domain.account.AccountId) -> Flow<T>): Flow<T> =
-        rootAccount.flatMapLatest { account -> account?.let(of) ?: kotlinx.coroutines.flow.flowOf(none) }
+    private val likesViews = java.util.concurrent.ConcurrentHashMap<org.tegro.yamp.domain.account.AccountId, StateFlow<AccountLikes>>()
 
     // Library and charts live in the process-wide LibraryRepository (single-flight, incremental sync)
-    val tracks: StateFlow<List<Track>> = ofRootAccount(emptyList(), libraryRepository::likedTracksFlow)
-        .map { list -> list.map { it.toTrack() } }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     /**
      * Every account's liked ids by key, for the accounts that have favourites: a library page and a History row show
      * their own account's hearts (5a-5).
@@ -124,14 +122,12 @@ class MainViewModel @Inject constructor(
     val likeRefusals: SharedFlow<org.tegro.yamp.domain.provider.ProviderError> get() = reactions.refusals
     val popularTracks: StateFlow<List<Track>> = libraryRepository.popularTracks.map { list -> list.map { it.toTrack() } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, libraryRepository.popularTracks.value.map { it.toTrack() })
-    val isLoading: StateFlow<Boolean> = ofRootAccount(false, libraryRepository::isSyncingLikes).stateIn(viewModelScope, SharingStarted.Eagerly, false)
-    /** The likes could not be loaded; they are retried by themselves as soon as the network is back. */
-    val libraryLoadFailed: StateFlow<Boolean> = ofRootAccount(false, libraryRepository::likesSyncFailed).stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     init {
+        // A likes sync that failed for want of a connection is retried by itself as soon as the network is back
         networkMonitor.isConnectedFlow
             .onEach { online ->
-                if (online && (libraryLoadFailed.value || libraryRepository.likesWaitForNetwork())) loadLikedTracks()
+                if (online && libraryRepository.likesWaitForNetwork()) loadLikedTracks()
             }
             .launchIn(viewModelScope)
         // Once music has sounded, the wave knob's play is a resume (see waveKnob)
@@ -262,6 +258,13 @@ class MainViewModel @Inject constructor(
         viewModelScope.launch { session.syncLikes() }
     }
 
+    /** The Library tab opened: every account's likes are read when some Yandex account holds none yet (a first start, a fresh sign-in). */
+    fun loadLikedTracksIfMissing() {
+        if (signedInAccounts.current().filter { it.id.provider == Provider.YANDEX }.any { libraryRepository.heldLikedIds(it.id).isNullOrEmpty() }) {
+            loadLikedTracks()
+        }
+    }
+
     /**
      * The heart of a page, a row or a track menu, in that surface's [account]; a provider without favourites for tracks has
      * nothing to write and ignores it. What plays has [togglePlayingLike].
@@ -321,26 +324,13 @@ class MainViewModel @Inject constructor(
 
     fun loadMoreQueue() = playbackController.loadMoreQueue()
 
-    /** The Library root's Play: the liked tracks of [rootAccount] (step 5b gives each section its own button). */
-    fun playAllLikedTracks() {
-        val account = rootAccount.value ?: return
+    /**
+     * A cover of the Library's Recent grid (the only section's, so its account's): [playlist] is that account's liked list, played from
+     * [trackId] in the account's own queue, labelled as the Library's (D84).
+     */
+    fun playLikedFrom(account: org.tegro.yamp.domain.account.AccountId, trackId: String, playlist: List<Track>) {
         playRequests.userStarted()
-        playbackController.playAllLikedTracks(account)
-    }
-
-    /** The liked tracks that are on the device, in the library's order. */
-    fun playDownloaded() {
-        val downloaded = tracks.value.filter { it.id in downloadedTrackIds.value }
-        downloaded.firstOrNull()?.let {
-            playRequests.userStarted()
-            playbackController.playTrack(it.id, downloaded, PlaylistSource.LIBRARY)
-        }
-    }
-
-    fun shuffleLikedTracks() {
-        val account = rootAccount.value ?: return
-        playRequests.userStarted()
-        playbackController.playAllLikedTracks(account, shuffle = true)
+        playbackController.playInAccount(account, playlist, trackId, PlaylistSource.LIBRARY)
     }
 
     fun playHits(shuffle: Boolean = true) {
@@ -523,6 +513,22 @@ class MainViewModel @Inject constructor(
 
     // endregion
 }
+
+/** One Yandex account's liked list with its sync state: what the Library root's only section draws. [syncing] is true until the first answer. */
+data class AccountLikes(
+    val tracks: List<Track> = emptyList(),
+    val syncing: Boolean = true,
+    val failed: Boolean = false
+)
+
+private const val LIKES_VIEW_KEEP_MS = 5_000L
+
+/** [account]'s own liked list with its own sync state, live: nothing of any other account's. */
+internal fun accountLikes(library: LibraryRepository, account: org.tegro.yamp.domain.account.AccountId): Flow<AccountLikes> = combine(
+    library.likedTracksFlow(account).map { list -> list.map { it.toTrack() } },
+    library.isSyncingLikes(account),
+    library.likesSyncFailed(account)
+) { tracks, syncing, failed -> AccountLikes(tracks, syncing, failed) }
 
 /**
  * Where a tapped search result must start itself: [listed] (the account that found it) when [active] cannot take the

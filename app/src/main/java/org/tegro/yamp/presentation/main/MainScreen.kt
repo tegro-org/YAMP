@@ -462,7 +462,7 @@ fun MainScreen(
                             )
                             MainTab.SEARCH -> SearchTab(viewModel, searchVm, catalogVm, now)
                             MainTab.LIBRARY -> LibraryTab(
-                                viewModel, accountVm, playlistsVm, updateVm, crashVm, now,
+                                viewModel, accountVm, updateVm, crashVm, now,
                                 settingsWindow = settingsWindow,
                                 onOpenCrashLog = { showCrashLog = true },
                                 onAddAccount = { showAddAccount = true },

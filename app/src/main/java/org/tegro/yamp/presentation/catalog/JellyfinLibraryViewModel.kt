@@ -9,9 +9,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import org.tegro.yamp.data.account.AccountContext
 import org.tegro.yamp.data.network.TrackDownloadManager
 import org.tegro.yamp.data.player.PlayRequests
 import org.tegro.yamp.data.player.PlaybackController
@@ -68,19 +68,18 @@ fun showsAccountHeaders(sections: List<AccountLibrary>): Boolean = sections.size
 
 /**
  * The Library's sections (and the car's Music columns) in the accounts' [order] (keys, Settings → Accounts, D90);
- * an account [order] does not hold yet follows, Yandex before Jellyfin. The Yandex account in [context] is marked;
- * what [known] already counted is kept. Pure.
+ * an account [order] does not hold yet follows, Yandex before Jellyfin. What [known] already counted is kept. Every
+ * section is equal: none is marked, none is "the current one". Pure.
  */
 fun librarySections(
     yandex: List<AccountLibrary>,
-    context: AccountId?,
     jellyfin: List<AccountLibrary>,
     known: List<AccountLibrary> = emptyList(),
     order: List<String> = emptyList()
 ): List<AccountLibrary> {
     val counted = known.associateBy { it.account }
     val place = order.withIndex().associate { (i, key) -> key to i }
-    return (yandex.map { it.copy(inContext = it.account == context) } + jellyfin)
+    return (yandex + jellyfin)
         .withIndex().sortedBy { (i, section) -> place[section.account.value] ?: (order.size + i) }.map { it.value }
         .map { section -> counted[section.account]?.let { section.copy(counts = it.counts, recent = it.recent, local = it.local, canCreatePlaylist = it.canCreatePlaylist) } ?: section }
 }
@@ -96,17 +95,20 @@ data class AccountLibrary(
     val counts: Map<LibraryRow, Int> = emptyMap(),
     /** Jellyfin with one account: "Recently added" under the rows. */
     val recent: List<Album> = emptyList(),
-    /**
-     * The Yandex account in context: its Liked, Playlists and Downloaded counts are the main view models' live lists;
-     * its pages are the same catalog pages as every account's (5a-5).
-     */
-    val inContext: Boolean = false,
     /** "This device": the scan in progress and the volumes not connected (canvas `lo-lib`, the status line). */
     val local: org.tegro.yamp.data.provider.local.LocalOverview? = null,
     /** The account's playlist capability has CREATE (5a-4): its Playlists row stays at 0. */
     val canCreatePlaylist: Boolean = false
 ) {
     val rows: List<LibraryRow> get() = libraryRows(account.provider ?: Provider.YANDEX, counts, canCreatePlaylist)
+
+    /**
+     * The section's Play / Shuffle (Phase 11 §3.6) have something to play: the account's liked / favourite tracks are known to be
+     * some; "This device" also plays all its files when it has no favourites. A count not known yet (a list never read) is
+     * nothing to play yet. Pure.
+     */
+    val hasMusicToPlay: Boolean
+        get() = (counts[LibraryRow.LIKED] ?: 0) > 0 || (account.provider == Provider.LOCAL && (local?.tracks ?: 0) > 0)
 }
 
 /**
@@ -118,23 +120,27 @@ internal fun downloadedCountOf(likedIds: Collection<String>, saved: Set<String>,
     (likedIds.filter { it in saved } + itemTracks).toSet().size
 
 /**
- * The Library tab's sections, one per signed-in account (gap (e)), in the accounts' order (D90; the Yandex one in
- * context marked). Counts come from the providers (Jellyfin: the server, or its database while it
- * is away); the Yandex likes, playlists and downloads are the main view model's and are filled in by the tab.
+ * The Library tab's sections, one per signed-in account (gap (e)), in the accounts' order (D90). Every section's counts
+ * come from its own account's provider (Jellyfin: the server, or its database while it is away; Yandex: its own lists, read
+ * once its likes were read). Each section's Play / Shuffle is [playFavourites] for that account.
  */
 @HiltViewModel
 class JellyfinLibraryViewModel internal constructor(
     private val accounts: JellyfinAccountStore,
     private val registry: ProviderRegistry,
-    private val accountContext: AccountContext,
     private val authRepository: AuthRepository,
     private val downloads: TrackDownloadManager,
     private val playRequests: PlayRequests,
     private val signedIn: org.tegro.yamp.data.account.SignedInAccounts,
     /** "This device" at a glance ([org.tegro.yamp.data.provider.local.LocalOverviewModel.overview]). */
     private val localOverview: StateFlow<org.tegro.yamp.data.provider.local.LocalOverview>,
-    /** Starts a queue of [tracks] in [account] (the player's `playInAccount`). */
-    private val playInAccount: (AccountId, List<org.tegro.yamp.domain.media.Track>) -> Unit
+    /**
+     * Whether [AccountId]'s liked list was ever read, live: a Yandex account's list is empty, not zero, until its first sync (or its
+     * saved copy); every other provider answers from its own source. A list not read shows no count.
+     */
+    private val likesRead: (AccountId) -> kotlinx.coroutines.flow.Flow<Boolean>,
+    /** Starts a queue of [tracks] in [account], labelled [source] (the player's `playInAccount`). */
+    private val playInAccount: (AccountId, List<org.tegro.yamp.domain.media.Track>, org.tegro.yamp.data.player.PlaylistSource) -> Unit
 ) : ViewModel() {
 
     // Narrow seams instead of the player and the local model themselves, so a test can build this view model (the
@@ -143,19 +149,27 @@ class JellyfinLibraryViewModel internal constructor(
     constructor(
         accounts: JellyfinAccountStore,
         registry: ProviderRegistry,
-        accountContext: AccountContext,
         authRepository: AuthRepository,
         downloads: TrackDownloadManager,
         playbackController: PlaybackController,
         playRequests: PlayRequests,
         signedIn: org.tegro.yamp.data.account.SignedInAccounts,
-        localOverview: org.tegro.yamp.data.provider.local.LocalOverviewModel
+        localOverview: org.tegro.yamp.data.provider.local.LocalOverviewModel,
+        libraryRepository: org.tegro.yamp.data.provider.yandex.repository.LibraryRepository
     ) : this(
-        accounts, registry, accountContext, authRepository, downloads, playRequests, signedIn,
-        localOverview.overview, { account, tracks -> playbackController.playInAccount(account, tracks, null) }
+        accounts, registry, authRepository, downloads, playRequests, signedIn,
+        localOverview.overview,
+        { account -> yandexLikesRead(account, libraryRepository) },
+        { account, tracks, source -> playbackController.playInAccount(account, tracks, null, source) }
     )
 
-    private val _sections = MutableStateFlow<List<AccountLibrary>>(emptyList())
+    /**
+     * The sections as they are when the view model is made, so the first frame already has one per account (no placeholder);
+     * the collector below keeps them up to date.
+     */
+    private val _sections = MutableStateFlow(
+        sectionsOf(authRepository.allAccounts.value, accounts.accounts.value, signedIn.current(), localOverview.value, emptyList())
+    )
     val sections: StateFlow<List<AccountLibrary>> = _sections.asStateFlow()
 
     private val _refreshing = MutableStateFlow(false)
@@ -172,6 +186,7 @@ class JellyfinLibraryViewModel internal constructor(
 
     /** The liked ids each account was last counted with: its "Downloaded" follows the files without asking again. */
     private val countedLikes = mutableMapOf<AccountId, List<String>>()
+    private var firstCollect = true
 
     init {
         viewModelScope.launch {
@@ -181,22 +196,15 @@ class JellyfinLibraryViewModel internal constructor(
             }
         }
         viewModelScope.launch {
-            combine(authRepository.allAccounts, accountContext.lastUsedYandexAccount, accounts.accounts, signedIn.accounts) { yandex, lastUsed, jellyfin, ordered ->
-                librarySections(
-                    yandex = yandex.map { AccountLibrary(it.accountId(), it.displayName.ifBlank { it.login }, YANDEX_SERVICE) },
-                    context = lastUsed,
-                    // Then the other services: Jellyfin, and "This device" while it exists (D92)
-                    jellyfin = jellyfin.map { AccountLibrary(it.id, it.userName, it.serverName.ifBlank { JELLYFIN_SERVICE }) } +
-                        ordered.filter { it.provider == Provider.LOCAL }
-                            .map { AccountLibrary(it.id, it.displayName, it.displayName, local = localOverview.value) },
-                    known = _sections.value,
-                    order = ordered.map { it.id.value }
-                )
+            combine(authRepository.allAccounts, accounts.accounts, signedIn.accounts) { yandex, jellyfin, ordered ->
+                sectionsOf(yandex, jellyfin, ordered, localOverview.value, _sections.value)
             }.collect { sections ->
-                val fresh = sections.map { it.account } != _sections.value.map { it.account }
+                // The first collect finds the sections the view model started with: those accounts still need their counts
+                val fresh = firstCollect || sections.map { it.account } != _sections.value.map { it.account }
+                firstCollect = false
                 _sections.value = sections
                 watchChanges(sections.map { it.account })
-                // Only a changed set of accounts asks again; the context moving between them does not
+                // Only a changed set of accounts asks again
                 if (fresh) refresh()
             }
         }
@@ -226,6 +234,8 @@ class JellyfinLibraryViewModel internal constructor(
                 provider.favorites?.let { favorites ->
                     launch { favorites.likedIds.drop(1).debounce(WATCH_SETTLE_MS).collect { loadLiked(account, provider) } }
                 }
+                // A Yandex account's first read of its likes (even an empty list) turns "not known" into its count
+                if (account.provider == Provider.YANDEX) launch { likesRead(account).drop(1).collect { loadLiked(account, provider) } }
                 provider.changes.drop(1).debounce(WATCH_SETTLE_MS).collect { load(account) }
             }
         }
@@ -259,10 +269,14 @@ class JellyfinLibraryViewModel internal constructor(
         val provider = registry.provider(account) ?: return
         val canCreate = provider.playlistEdit?.supports?.contains(PlaylistOp.CREATE) == true
         _sections.update { list -> list.map { if (it.account == account) it.copy(canCreatePlaylist = canCreate) else it } }
-        provider.browse?.counts()?.getOrNull()?.let { c ->
-            put(account, mapOf(LibraryRow.ALBUMS to c.albums, LibraryRow.ARTISTS to c.artists, LibraryRow.PLAYLISTS to c.playlists, LibraryRow.GENRES to c.genres))
+        val counts = provider.browse?.counts()?.getOrNull()
+        if (counts != null) {
+            put(account, mapOf(LibraryRow.ALBUMS to counts.albums, LibraryRow.ARTISTS to counts.artists, LibraryRow.PLAYLISTS to counts.playlists, LibraryRow.GENRES to counts.genres))
+        } else if (account.provider == Provider.YANDEX) {
+            // The service did not answer (offline): the account's saved playlists, when it has any; none saved is not "0"
+            provider.library?.playlists()?.getOrNull()?.takeIf { it.isNotEmpty() }?.let { put(account, mapOf(LibraryRow.PLAYLISTS to it.size)) }
         }
-        // Yandex too: an account out of context counts its own likes (the one in context shows the main lists)
+        // Every account counts its own likes
         loadLiked(account, provider)
         if (account.provider == Provider.YANDEX) return
         provider.folders?.root()?.getOrNull()?.let { put(account, mapOf(LibraryRow.FOLDERS to it.folders.size)) }
@@ -272,6 +286,12 @@ class JellyfinLibraryViewModel internal constructor(
     }
 
     private suspend fun loadLiked(account: AccountId, provider: org.tegro.yamp.domain.provider.MusicProvider) {
+        if (!likesRead(account).first()) {
+            // Never read: its likes are not "0", they are not known yet
+            countedLikes.remove(account)
+            _sections.update { list -> list.map { if (it.account == account) it.copy(counts = it.counts - LibraryRow.LIKED - LibraryRow.DOWNLOADED) else it } }
+            return
+        }
         val liked = provider.library?.likedTracks()?.getOrNull() ?: return
         countedLikes[account] = liked.map { it.ref.id }
         put(account, mapOf(LibraryRow.LIKED to liked.size, LibraryRow.DOWNLOADED to downloadedCount(account, countedLikes.getValue(account), downloads.downloadedTrackIds.value)))
@@ -284,8 +304,9 @@ class JellyfinLibraryViewModel internal constructor(
         _sections.update { list -> list.map { if (it.account == account) it.copy(counts = it.counts + counts) else it } }
 
     /**
-     * "Play" / "Shuffle" of a Library without Yandex: the first other account's favourites, in its own queue — for
-     * "This device" without favourites, its whole library in folder order.
+     * A section's "Play" / "Shuffle" (Phase 11 §3.6), for exactly that [account]: its liked tracks (Yandex), its favourites
+     * (Jellyfin) — for "This device" without favourites, its whole library in folder order — in the account's own queue, labelled
+     * as the Library's. The account's own provider answers, never another account's list.
      */
     fun playFavourites(account: AccountId, shuffle: Boolean) {
         viewModelScope.launch {
@@ -295,7 +316,7 @@ class JellyfinLibraryViewModel internal constructor(
             }.filter { it.available }
             if (liked.isEmpty()) return@launch
             playRequests.userStarted()
-            playInAccount(account, if (shuffle) liked.shuffled() else liked)
+            playInAccount(account, if (shuffle) liked.shuffled() else liked, org.tegro.yamp.data.player.PlaylistSource.LIBRARY)
         }
     }
 
@@ -309,10 +330,42 @@ class JellyfinLibraryViewModel internal constructor(
     private companion object {
         const val RECENT = 6
         const val WATCH_SETTLE_MS = 750L
-        const val YANDEX_SERVICE = "Yandex"
-        const val JELLYFIN_SERVICE = "Jellyfin"
     }
 }
+
+/**
+ * The sections of the signed-in accounts, in the user's order ([ordered], D90): the Yandex accounts, then Jellyfin's and "This device"
+ * (D92); what [known] counted is kept. Pure apart from reading [localOverview]'s value by the caller.
+ */
+private fun sectionsOf(
+    yandex: List<org.tegro.yamp.domain.model.UserAccount>,
+    jellyfin: List<org.tegro.yamp.data.provider.jellyfin.JellyfinAccount>,
+    ordered: List<org.tegro.yamp.domain.account.ProviderAccount>,
+    localOverview: org.tegro.yamp.data.provider.local.LocalOverview,
+    known: List<AccountLibrary>
+): List<AccountLibrary> = librarySections(
+    yandex = yandex.map { AccountLibrary(it.accountId(), it.displayName.ifBlank { it.login }, YANDEX_SERVICE) },
+    // Then the other services: Jellyfin, and "This device" while it exists (D92)
+    jellyfin = jellyfin.map { AccountLibrary(it.id, it.userName, it.serverName.ifBlank { JELLYFIN_SERVICE }) } +
+        ordered.filter { it.provider == Provider.LOCAL }
+            .map { AccountLibrary(it.id, it.displayName, it.displayName, local = localOverview) },
+    known = known,
+    order = ordered.map { it.id.value }
+)
+
+private const val YANDEX_SERVICE = "Yandex"
+private const val JELLYFIN_SERVICE = "Jellyfin"
+
+/**
+ * [account]'s liked list was read: a Yandex account's, once a sync of it finished or a saved copy exists; any other provider's
+ * list is always "read" (its own server or database answers).
+ */
+internal fun yandexLikesRead(
+    account: AccountId,
+    library: org.tegro.yamp.data.provider.yandex.repository.LibraryRepository
+): kotlinx.coroutines.flow.Flow<Boolean> =
+    if (account.provider != Provider.YANDEX) kotlinx.coroutines.flow.flowOf(true)
+    else library.likesLoadedFlow(account)
 
 /** The Library tab's automatic refresh: the data is fresh while younger than this; a pull always refreshes. */
 internal const val REFRESH_TTL_MS = 5 * 60 * 1000L

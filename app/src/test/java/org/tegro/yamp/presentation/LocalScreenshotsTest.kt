@@ -234,7 +234,7 @@ class LocalScreenshotsTest {
 
     // ── 3 · Library section ──────────────────────────────────────────────────────
     private val annaTag = tags[0]
-    private val ySection = AccountLibrary(AccountId.yandex("1"), "Anna", "Yandex", mapOf(LibraryRow.ALBUMS to 140, LibraryRow.ARTISTS to 58), inContext = true)
+    private val ySection = AccountLibrary(AccountId.yandex("1"), "Anna", "Yandex", mapOf(LibraryRow.LIKED to 312, LibraryRow.PLAYLISTS to 6, LibraryRow.ALBUMS to 140, LibraryRow.ARTISTS to 58, LibraryRow.DOWNLOADED to 24))
     private val jfSection = AccountLibrary(home.id, "Home Media", "Jellyfin", mapOf(LibraryRow.LIKED to 87, LibraryRow.ALBUMS to 486, LibraryRow.FOLDERS to 34))
     private val localSection = AccountLibrary(
         AccountId.local(), "This device", "This device",
@@ -242,17 +242,17 @@ class LocalScreenshotsTest {
     )
 
     @Composable
-    private fun Library(sections: List<AccountLibrary>, yandex: Boolean) = LibraryScreen(
+    private fun Library(sections: List<AccountLibrary>) = LibraryScreen(
         settingsWindow = SettingsWindow(), accounts = accountsUi(),
         tracks = emptyList(), isLoading = false,
-        downloadedTrackIds = emptySet(), onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
+        onTrackClick = {}, onPlayAccount = { _, _ -> },
         onDownloadAllClick = {}, onCancelDownload = {}, sections = sections, accountTags = tags,
-        yandex = yandex, historyCount = 12
+        historyCount = 12
     )
 
     @Test
     fun librarySection() {
-        show { Library(listOf(ySection, jfSection, localSection), yandex = true) }
+        show { Library(listOf(ySection, jfSection, localSection)) }
         // Scrolled to the end, as canvas `lo-lib`: This device after Home Media (account order)
         val scroll = compose.onNode(androidx.compose.ui.test.hasScrollAction()).fetchSemanticsNode()
         compose.runOnUiThread { scroll.config[androidx.compose.ui.semantics.SemanticsActions.ScrollBy].action?.invoke(0f, 10_000f) }
@@ -262,14 +262,14 @@ class LocalScreenshotsTest {
 
     @Test
     fun libraryOnlyThisDevice() {
-        show { Library(listOf(localSection.copy(counts = localSection.counts - LibraryRow.LIKED)), yandex = false) }
+        show { Library(listOf(localSection.copy(counts = localSection.counts - LibraryRow.LIKED))) }
         snap("local_library_only")
     }
 
     @Test
     @Config(qualifiers = "w1173dp-h480dp-land-hdpi")
     fun headLibraryColumns() {
-        show { Library(listOf(ySection, jfSection, localSection), yandex = true) }
+        show { Library(listOf(ySection, jfSection, localSection)) }
         snap("local_head_library")
     }
 

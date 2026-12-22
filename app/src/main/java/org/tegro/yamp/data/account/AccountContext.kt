@@ -60,9 +60,8 @@ class AccountContext @Inject constructor(
     }
 
     /**
-     * [lastUsedYandex] as a live value, for the Library root (counts, its marked section) and History's stand-in rows until
-     * Phase 11 step 5b gives the root a section per account. It follows the active queue and, with no Yandex queue active, the
-     * queue list and the account order.
+     * [lastUsedYandex] as a live value, for History's stand-in rows ([standInFor]) only: the Library has a section per account
+     * and reads none of this. It follows the active queue and, with no Yandex queue active, the queue list and the account order.
      */
     val lastUsedYandexAccount: Flow<AccountId?> = combine(
         queues?.active ?: flowOf(null),

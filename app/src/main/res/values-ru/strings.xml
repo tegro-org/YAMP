@@ -623,4 +623,6 @@
         <item quantity="many">%1$d аккаунтов</item>
         <item quantity="other">%1$d аккаунта</item>
     </plurals>
+    <string name="library_section_play">Слушать, %1$s</string>
+    <string name="library_section_shuffle">Перемешать, %1$s</string>
 </resources>

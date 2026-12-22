@@ -196,10 +196,10 @@ class ScreenshotTest {
         show {
             LibraryScreen(
                 settingsWindow = SettingsWindow(), accounts = accountsUi(),
-                tracks = shown, isLoading = false, downloadedTrackIds = setOf("2"),
-                onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
+                tracks = shown, isLoading = false, onTrackClick = {}, onPlayAccount = { _, _ -> },
                 onDownloadAllClick = {}, onCancelDownload = {},
-                playlists = playlists, historyCount = 23
+                sections = listOf(yandexOnly(likes = shown.size, playlists = playlists.size, downloaded = 1)),
+                historyCount = 23
             )
         }
         snap("library")
@@ -210,10 +210,10 @@ class ScreenshotTest {
     private fun LibraryLeftHand() {
         LibraryScreen(
             settingsWindow = SettingsWindow(), accounts = accountsUi(),
-            tracks = shown, isLoading = false, downloadedTrackIds = setOf("2"),
-            onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
+            tracks = shown, isLoading = false, onTrackClick = {}, onPlayAccount = { _, _ -> },
             onDownloadAllClick = {}, onCancelDownload = {},
-            playlists = playlists, historyCount = 23, controlsOnLeft = true
+            sections = listOf(yandexOnly(likes = shown.size, playlists = playlists.size, downloaded = 1)),
+            historyCount = 23, controlsOnLeft = true
         )
     }
 
@@ -237,10 +237,10 @@ class ScreenshotTest {
         show {
             LibraryScreen(
                 settingsWindow = SettingsWindow(), accounts = accountsUi(),
-                tracks = shown, isLoading = false, downloadedTrackIds = setOf("2"),
-                onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
+                tracks = shown, isLoading = false, onTrackClick = {}, onPlayAccount = { _, _ -> },
                 onDownloadAllClick = {}, onCancelDownload = {},
-                playlists = playlists, historyCount = 23
+                sections = listOf(yandexOnly(likes = shown.size, playlists = playlists.size, downloaded = 1)),
+                historyCount = 23
             )
         }
         snap("head_library_right_hand")
@@ -779,10 +779,9 @@ class ScreenshotTest {
         show {
             LibraryScreen(
                 settingsWindow = SettingsWindow(), accounts = accountsUi(),
-                tracks = shown, isLoading = false, downloadedTrackIds = setOf("2"),
-                onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
+                tracks = shown, isLoading = false, onTrackClick = {}, onPlayAccount = { _, _ -> },
                 onDownloadAllClick = {}, onCancelDownload = {},
-                playlists = playlists
+                sections = listOf(yandexOnly(likes = shown.size, playlists = playlists.size, downloaded = 1))
             )
         }
         scrollBy(500f)
@@ -941,9 +940,9 @@ class ScreenshotTest {
             Docked("library") {
                 LibraryScreen(
                     settingsWindow = SettingsWindow(), accounts = accountsUi(),
-                    tracks = longList.map { it.toTrack() }, isLoading = false, downloadedTrackIds = emptySet(),
-                    onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
-                    onDownloadAllClick = {}, onCancelDownload = {}
+                    tracks = longList.map { it.toTrack() }, isLoading = false, onTrackClick = {}, onPlayAccount = { _, _ -> },
+                    onDownloadAllClick = {}, onCancelDownload = {},
+                    sections = listOf(yandexOnly(likes = longList.size, playlists = 0, downloaded = 0))
                 )
             }
         }
@@ -1430,9 +1429,8 @@ class ScreenshotTest {
             LibraryScreen(
                 settingsWindow = SettingsWindow(), accounts = accountsUi(),
                 tracks = emptyList(), isLoading = false,
-                downloadedTrackIds = emptySet(), onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
+                onTrackClick = {}, onPlayAccount = { _, _ -> },
                 onDownloadAllClick = {}, onCancelDownload = {},
-                yandex = false,
                 sections = listOf(
                     org.tegro.yamp.presentation.catalog.AccountLibrary(
                         org.tegro.yamp.domain.account.AccountId.local(), "This device", "This device",

@@ -100,7 +100,6 @@ import org.tegro.yamp.presentation.main.components.SettingsPage
 import org.tegro.yamp.domain.media.Track
 import org.tegro.yamp.presentation.common.coverUri
 import org.tegro.yamp.presentation.common.id
-import org.tegro.yamp.domain.media.Playlist
 import org.tegro.yamp.data.network.DownloadProgressInfo
 import org.tegro.yamp.presentation.hifi.GlassPillButton
 import org.tegro.yamp.presentation.hifi.HiFi
@@ -125,8 +124,9 @@ private val LibraryFadeStart = 56.dp
 private val LibraryFadeLength = 22.dp
 
 /**
- * "Моя музыка": play/shuffle, each account's library rows (each opens a page of the catalog stack, 5a-5), History and
- * recently added covers. Settings — the only entry to the account — sit behind the button in the header.
+ * "Моя музыка": each account's section — its library rows (each opens a page of the catalog stack, 5a-5) and its own Play /
+ * Shuffle (Phase 11 §3.6) — then History. With exactly one account there is no section header: the big Play / Shuffle and the
+ * recently added covers of that account (D58). Settings — the only entry to the account — sit behind the button in the header.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -134,15 +134,18 @@ fun LibraryScreen(
     tracks: List<Track>,
     /** The wheel side (Settings → Interface): left-hand puts the header's settings button at the left edge. */
     controlsOnLeft: Boolean = false,
+    /** The only section's likes are loading (a Yandex account alone); ignored with several sections. */
     isLoading: Boolean,
     loadFailed: Boolean = false,
     /** The audio downloads of every item and every account's likes (5c-1): the banner under the title; nothing when idle. */
     downloadStatus: DownloadStatus = DownloadStatus.Idle,
-    /** The files on the device: the context account's "Downloaded" count. */
-    downloadedTrackIds: Set<String>,
+    /** A cover of the Recent grid (the only section's liked list, [tracks]). */
     onTrackClick: (String) -> Unit,
-    onPlayAllClick: () -> Unit,
-    onShuffleClick: () -> Unit,
+    /**
+     * A section's Play / Shuffle, or the big pair of the only section: the account's liked / favourite tracks in its own queue.
+     * No default: the caller names the account's player.
+     */
+    onPlayAccount: (org.tegro.yamp.domain.account.AccountId, Boolean) -> Unit,
     onDownloadAllClick: () -> Unit,
     /** The banner's Cancel, the notification's: every download stops after its file in progress. */
     onCancelDownload: () -> Unit,
@@ -158,33 +161,19 @@ fun LibraryScreen(
     /** A refresh is in flight (the pull-to-refresh indicator). */
     isRefreshing: Boolean = false,
     hasActiveTrack: Boolean = false,
-    /** The context account's playlists: the count on its row. */
-    playlists: List<Playlist> = emptyList(),
     /** Rows of the last seven days, on the "History" row. */
     historyCount: Int = 0,
     /** The History page (D46), given the page modifier, the bottom clearance and the way back. */
     historyPage: @Composable (modifier: Modifier, contentBottom: androidx.compose.ui.unit.Dp, onBack: () -> Unit) -> Unit = { _, _, _ -> },
-    /**
-     * One section per signed-in account (gap (e), canvas `hj-lib`): its rows with its own counts. The counts of the
-     * likes, playlists and downloads of the Yandex account in context are this screen's own lists'; the rest come with
-     * the section.
-     */
+    /** One section per signed-in account (gap (e), canvas `hj-lib`): its rows with its own counts. */
     sections: List<org.tegro.yamp.presentation.catalog.AccountLibrary> = emptyList(),
     /** The accounts' markers, for the section headers. */
     accountTags: List<org.tegro.yamp.presentation.account.AccountTag> = emptyList(),
-    /** A Yandex account is signed in: Play / Shuffle play its likes (`wl-jf-library`: else a Jellyfin account's favourites). */
-    yandex: Boolean = true,
     /** A row of a section that opens a page of the catalog stack: a browse list or the Folders root. */
-    onOpenPage: (org.tegro.yamp.presentation.catalog.CatalogPage) -> Unit = {},
-    /** Play / Shuffle without Yandex: the account's favourites. */
-    onPlayFavourites: (org.tegro.yamp.domain.account.AccountId, Boolean) -> Unit = { _, _ -> }
+    onOpenPage: (org.tegro.yamp.presentation.catalog.CatalogPage) -> Unit = {}
 ) {
-    // Before the accounts are known, a signed-in Yandex account's rows show at once (its likes are already here)
-    @Suppress("NAME_SHADOWING")
-    val sections = sections.ifEmpty {
-        if (yandex) listOf(org.tegro.yamp.presentation.catalog.AccountLibrary(org.tegro.yamp.domain.account.AccountId.yandex(""), "", "Yandex", inContext = true))
-        else emptyList()
-    }
+    // Exactly one account: no headers, the big Play / Shuffle and its recent covers (D58). Two or more: a pair of buttons in each header.
+    val onlyAccount = sections.singleOrNull()
     var showProgressModal by remember { mutableStateOf(false) }
     var sectionName by rememberSaveable { mutableStateOf<String?>(null) }
     val section = librarySectionOf(sectionName)
@@ -197,7 +186,6 @@ fun LibraryScreen(
     val navigationBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val contentBottom = if (isLandscape) DockClearance + navigationBar else (if (hasActiveTrack) 168.dp else 100.dp)
     val columns = if (isLandscape) landscapeColumns(org.tegro.yamp.utils.currentWindowSizeDp().widthDp) else 2
-    val downloaded = remember(tracks, downloadedTrackIds) { tracks.filter { downloadedTrackIds.contains(it.id) } }
 
     AnimatedContent(
         targetState = section,
@@ -222,14 +210,7 @@ fun LibraryScreen(
                     .fadeUnderHeader({ with(density) { (statusBar + LibraryFadeStart).toPx() } }, with(density) { LibraryFadeLength.toPx() }),
                 contentPadding = PaddingValues(start = contentStart, end = 20.dp, top = statusBar + LibraryFadeStart + LibraryFadeLength + 2.dp, bottom = contentBottom)
             ) {
-                val firstJellyfin = sections.firstOrNull { it.account.provider != org.tegro.yamp.domain.account.Provider.YANDEX }
-                val play: (Boolean) -> Unit = { shuffle ->
-                    when {
-                        yandex -> if (shuffle) onShuffleClick() else onPlayAllClick()
-                        firstJellyfin != null -> onPlayFavourites(firstJellyfin.account, shuffle)
-                    }
-                }
-                val hasMusic = yandex || firstJellyfin != null
+                val bigButtons = onlyAccount != null && !isLandscape
                 // The download banner is the list's first item, under the title and before Play / Shuffle (5c-1); nothing while idle
                 if (downloadStatus !is DownloadStatus.Idle) {
                     item(key = "download_banner") {
@@ -244,15 +225,15 @@ fun LibraryScreen(
                             },
                             onCancel = onCancelDownload,
                             onDismiss = onDismissDownloadFailure,
-                            modifier = Modifier.padding(bottom = if (hasMusic && !isLandscape) 14.dp else 10.dp)
+                            modifier = Modifier.padding(bottom = if (bigButtons) 14.dp else 10.dp)
                         )
                     }
                 }
-                if (hasMusic && !isLandscape) {
+                if (bigButtons && onlyAccount != null) {
                     item(key = "buttons") {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            MetalPillButton(stringResource(R.string.library_listen), { play(false) }, Modifier.weight(1f), icon = Icons.Rounded.PlayArrow)
-                            GlassPillButton(stringResource(R.string.library_shuffle), { play(true) }, Modifier.weight(1f), icon = Icons.Rounded.Shuffle)
+                            MetalPillButton(stringResource(R.string.library_listen), { onPlayAccount(onlyAccount.account, false) }, Modifier.weight(1f), icon = Icons.Rounded.PlayArrow)
+                            GlassPillButton(stringResource(R.string.library_shuffle), { onPlayAccount(onlyAccount.account, true) }, Modifier.weight(1f), icon = Icons.Rounded.Shuffle)
                         }
                     }
                 }
@@ -260,23 +241,14 @@ fun LibraryScreen(
                 val openRow: (org.tegro.yamp.presentation.catalog.AccountLibrary, org.tegro.yamp.presentation.catalog.LibraryRow, String) -> Unit = { section, row, title ->
                     openLibraryRow(section.account, row, title, onOpenPage)
                 }
-                val ownCounts: (org.tegro.yamp.presentation.catalog.AccountLibrary) -> Map<org.tegro.yamp.presentation.catalog.LibraryRow, Int> = { section ->
-                    if (!section.inContext) section.counts
-                    else section.counts + mapOf(
-                        org.tegro.yamp.presentation.catalog.LibraryRow.LIKED to tracks.size,
-                        org.tegro.yamp.presentation.catalog.LibraryRow.PLAYLISTS to playlists.size,
-                        // The account's downloads as its Downloaded page counts them (likes and items): its section's count, else the likes alone
-                        org.tegro.yamp.presentation.catalog.LibraryRow.DOWNLOADED to
-                            (section.counts[org.tegro.yamp.presentation.catalog.LibraryRow.DOWNLOADED] ?: downloaded.size)
-                    )
-                }
                 if (isLandscape && sections.size > 1) {
                     // Phone on its side (canvas `hj-lib-land`): the accounts side by side, one column each
                     item(key = "sections") {
                         Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
                             sections.forEach { section ->
                                 AccountLibrarySection(
-                                    section, accountTags.firstOrNull { it.key == section.account.value }, headers, ownCounts(section),
+                                    section, accountTags.firstOrNull { it.key == section.account.value }, headers,
+                                    { shuffle -> onPlayAccount(section.account, shuffle) },
                                     Modifier.weight(1f),
                                     showRecent = settings.showRecentlyAdded,
                                     recentShelf = false,
@@ -291,8 +263,9 @@ fun LibraryScreen(
                     sections.forEachIndexed { index, section ->
                         item(key = "section:" + section.account.value) {
                             AccountLibrarySection(
-                                section, accountTags.firstOrNull { it.key == section.account.value }, headers, ownCounts(section),
-                                Modifier.padding(top = if (index == 0) (if (hasMusic && !isLandscape) 10.dp else 0.dp) else 14.dp),
+                                section, accountTags.firstOrNull { it.key == section.account.value }, headers,
+                                { shuffle -> onPlayAccount(section.account, shuffle) },
+                                Modifier.padding(top = if (index == 0) (if (bigButtons) 10.dp else 0.dp) else 14.dp),
                                 showRecent = settings.showRecentlyAdded,
                                 recentShelf = !isLandscape,
                                 recentColumns = if (isLandscape) columns else 2,
@@ -307,8 +280,8 @@ fun LibraryScreen(
                         SectionRow(Icons.Rounded.History, stringResource(R.string.history_row), historyCount) { sectionName = LibrarySection.HISTORY.name }
                     }
                 }
-                // The likes' states are Yandex's: with Jellyfin only there are none to load or to miss
-                if (yandex && sections.size <= 1) when (LoadState.of(tracks, tracks.isEmpty(), isLoading, loadFailed)) {
+                // The likes' states are a Yandex account's: with one Jellyfin or local account there are none to load or to miss
+                if (onlyAccount?.account?.provider == org.tegro.yamp.domain.account.Provider.YANDEX) when (LoadState.of(tracks, tracks.isEmpty(), isLoading, loadFailed)) {
                     LoadState.Loading -> item(key = "loading") { HiFiSkeletonRows(Modifier.padding(top = 28.dp), count = 4) }
                     LoadState.Failed -> item(key = "failed") { HiFiErrorState(onRetry = onRefresh) }
                     LoadState.Empty -> item(key = "empty") {
@@ -348,11 +321,8 @@ fun LibraryScreen(
                 }
                 // Landscape (canvas `hj-lib-land`): Play / Shuffle sit in the title row
                 val landButtons: @Composable () -> Unit = {
-                    val firstJellyfin = sections.firstOrNull { it.account.provider != org.tegro.yamp.domain.account.Provider.YANDEX }
-                    if (isLandscape && (yandex || firstJellyfin != null)) {
-                        val play: (Boolean) -> Unit = { shuffle ->
-                            if (yandex) { if (shuffle) onShuffleClick() else onPlayAllClick() } else firstJellyfin?.let { onPlayFavourites(it.account, shuffle) }
-                        }
+                    if (isLandscape && onlyAccount != null) {
+                        val play: (Boolean) -> Unit = { shuffle -> onPlayAccount(onlyAccount.account, shuffle) }
                         MetalPillButton(stringResource(R.string.library_listen), { play(false) }, Modifier.widthIn(min = 150.dp), icon = Icons.Rounded.PlayArrow, height = 44.dp)
                         Spacer(Modifier.width(10.dp))
                         // A narrow landscape (a fold's cover screen, ≈ 880 dp): Shuffle is the round icon button — its
@@ -472,15 +442,16 @@ internal fun openLibraryRow(
 }
 
 /**
- * One account's section (canvas `hj-lib`): marker, name and service over a hairline — only with more than one
- * account — then its rows with their own counts.
+ * One account's section (canvas `hj-lib`): marker, name and service over a hairline, and its own round Play and Shuffle
+ * buttons at the right edge (Phase 11 §3.6) — all only with more than one account — then its rows with the section's own
+ * counts. [onPlay] plays this account's liked / favourite tracks (true: shuffled).
  */
 @Composable
 internal fun AccountLibrarySection(
     section: org.tegro.yamp.presentation.catalog.AccountLibrary,
     tag: org.tegro.yamp.presentation.account.AccountTag?,
     header: Boolean,
-    counts: Map<org.tegro.yamp.presentation.catalog.LibraryRow, Int>,
+    onPlay: (shuffle: Boolean) -> Unit,
     modifier: Modifier = Modifier,
     /** The «Недавно добавленные» block under the rows (Jellyfin, This device), gated by the setting. */
     showRecent: Boolean = false,
@@ -494,15 +465,21 @@ internal fun AccountLibrarySection(
     val jellyfin = section.account.provider != org.tegro.yamp.domain.account.Provider.YANDEX
     Column(modifier) {
         if (header) {
-            Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
+            // 44 dp targets on the phone, 56 dp on the head unit and wide screens (DESIGN_GUIDE §5, §6); the row grows with them
+            val big = org.tegro.yamp.presentation.account.isHeadUnitWidth()
+            val target = if (big) SectionButtonBig else SectionButton
+            Row(Modifier.fillMaxWidth().height(target), verticalAlignment = Alignment.CenterVertically) {
                 tag?.let { org.tegro.yamp.presentation.account.AccountMark(it, 22.dp) }
                 Spacer(Modifier.width(10.dp))
-                // The service is the Y / J badge, not "· Yandex" text: the name gets the room (canvas `ac-order-effect`)
+                // The service is the Y / J badge, not "· Yandex" text: the name gets the room, and is cut first in a narrow column
+                // (canvas `ac-order-effect`)
                 SectionNameRule(Modifier.weight(1f)) {
                     Text(section.name, color = Color.White, fontSize = 17.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     org.tegro.yamp.presentation.common.ProviderBadge(section.account.provider ?: org.tegro.yamp.domain.account.Provider.YANDEX, size = 16.dp)
                     Box(Modifier.background(HiFi.Hairline))
                 }
+                Spacer(Modifier.width(8.dp))
+                SectionPlayButtons(section.name, target, section.hasMusicToPlay, onPlay)
             }
         }
         // "This device": one status line — a scan in progress, a stick not connected (canvas `lo-lib`)
@@ -518,11 +495,32 @@ internal fun AccountLibrarySection(
                 org.tegro.yamp.presentation.catalog.LibraryRow.DOWNLOADED -> Icons.Rounded.DownloadDone to stringResource(R.string.library_row_downloaded)
                 org.tegro.yamp.presentation.catalog.LibraryRow.FOLDERS -> Icons.Rounded.Folder to stringResource(R.string.library_row_folders)
             }
-            SectionRow(icon, title, counts[row]) { onRow(row, title) }
+            SectionRow(icon, title, section.counts[row]) { onRow(row, title) }
         }
         RecentBlock(section.recent, showRecent, recentShelf, recentColumns, recentRows, onOpenRecent)
     }
 }
+
+/** The round buttons of a section header: [name]'s liked / favourite tracks, in order or shuffled; dimmed while there is nothing to play. */
+@Composable
+private fun SectionPlayButtons(name: String, size: androidx.compose.ui.unit.Dp, playable: Boolean, onPlay: (shuffle: Boolean) -> Unit) {
+    val icon = if (size >= SectionButtonBig) 28.dp else 22.dp
+    HiFiWellButton(
+        onClick = { onPlay(false) }, contentDescription = stringResource(R.string.library_section_play, name), size = size, enabled = playable
+    ) {
+        Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.White.copy(alpha = 0.86f), modifier = Modifier.size(icon))
+    }
+    Spacer(Modifier.width(8.dp))
+    HiFiWellButton(
+        onClick = { onPlay(true) }, contentDescription = stringResource(R.string.library_section_shuffle, name), size = size, enabled = playable
+    ) {
+        Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = Color.White.copy(alpha = 0.86f), modifier = Modifier.size(icon))
+    }
+}
+
+/** A section header's button on the phone (DESIGN_GUIDE §6) and on the head unit and wide screens (§5). */
+private val SectionButton = 44.dp
+private val SectionButtonBig = 56.dp
 
 /** The «Недавно добавленные» block of an account section: a shelf or a fixed grid. */
 @Composable

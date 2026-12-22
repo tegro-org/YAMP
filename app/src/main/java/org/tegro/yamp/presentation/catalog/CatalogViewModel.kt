@@ -231,9 +231,6 @@ internal fun catalogPagesFor(
     else -> emptyList()
 }
 
-/** The account of the Library's placeholder section, shown before the accounts are known: a page of it is never opened. */
-internal val ACCOUNTS_NOT_KNOWN = AccountId.yandex("")
-
 /**
  * Artist and album pages, opened from search and the track menu, and the Jellyfin library's lists and pages
  * (step 22). They stack: artist → album → artist…, and Back returns through them.
@@ -377,11 +374,9 @@ class CatalogViewModel internal constructor(
     }
 
     /**
-     * Pushes [page]; [fromPlayer] marks a page the player's ⋮ opened, which Back closes onto the player. A row of the Library's
-     * placeholder section ([ACCOUNTS_NOT_KNOWN]), tapped before the accounts were known, opens nothing: no account is guessed.
+     * Pushes [page]; [fromPlayer] marks a page the player's ⋮ opened, which Back closes onto the player.
      */
     fun open(page: CatalogPage, fromPlayer: Boolean = false) {
-        if (page.account == ACCOUNTS_NOT_KNOWN) return
         push(page, fromPlayer)
     }
 

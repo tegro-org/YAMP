@@ -105,9 +105,9 @@ class LandscapeDockTest {
     private fun libraryPage() = docked {
         LibraryScreen(
             settingsWindow = SettingsWindow(), accounts = accountsUi(),
-            tracks = shownTracks, isLoading = false, downloadedTrackIds = emptySet(),
-            onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
-            onDownloadAllClick = {}, onCancelDownload = {}
+            tracks = shownTracks, isLoading = false, onTrackClick = {}, onPlayAccount = { _, _ -> },
+            onDownloadAllClick = {}, onCancelDownload = {},
+            sections = listOf(yandexOnly(likes = shownTracks.size, playlists = 0, downloaded = 0))
         )
     }
 

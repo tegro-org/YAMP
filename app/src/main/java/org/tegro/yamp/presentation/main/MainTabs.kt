@@ -261,7 +261,6 @@ internal fun SearchTab(
 internal fun LibraryTab(
     viewModel: MainViewModel,
     accountVm: AccountViewModel,
-    playlistsVm: PlaylistsViewModel,
     updateVm: UpdateViewModel,
     crashVm: CrashLogViewModel,
     now: NowPlaying,
@@ -283,21 +282,18 @@ internal fun LibraryTab(
     val refreshing by jellyfinVm.refreshing.collectAsStateWithLifecycle()
     val accountTags by viewModel.accountTags.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { jellyfinVm.refreshIfStale() }
-    val tracks by viewModel.tracks.collectAsStateWithLifecycle()
+    // The only section's own liked list and its sync state (a Yandex account alone: the Recent grid and its loading / empty / failed states)
+    val onlyYandex = sections.singleOrNull()?.account?.takeIf { it.provider == org.tegro.yamp.domain.account.Provider.YANDEX }
+    val likes by (onlyYandex?.let { viewModel.likesView(it) } ?: NoLikes).collectAsStateWithLifecycle()
     val likedByAccount by viewModel.likedIdsByAccount.collectAsStateWithLifecycle()
     val historyState by historyVm.state.collectAsStateWithLifecycle()
-    val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
-    val loadFailed by viewModel.libraryLoadFailed.collectAsStateWithLifecycle()
     val downloadStatus by viewModel.downloadStatus.collectAsStateWithLifecycle()
     val downloadedTrackIds by viewModel.downloadedTrackIds.collectAsStateWithLifecycle()
     val settingsState by settingsVm.state.collectAsStateWithLifecycle()
     val updateStatusMessage by updateVm.statusMessage.collectAsStateWithLifecycle()
     val crashReports by crashVm.reports.collectAsStateWithLifecycle()
-    val userPlaylists by playlistsVm.playlists.collectAsStateWithLifecycle()
 
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        if (viewModel.tracks.value.isEmpty()) viewModel.loadLikedTracks()
-    }
+    androidx.compose.runtime.LaunchedEffect(Unit) { viewModel.loadLikedTracksIfMissing() }
 
     val accounts = rememberAccountsUi(accountVm, onAddAccount = onAddAccount, onOpenLocal = onOpenLocal)
     val settings = settingsState.copy(updateStatus = updateStatusMessage, crashReports = crashReports.size)
@@ -358,15 +354,13 @@ internal fun LibraryTab(
     }
 
     LibraryScreen(
-        tracks = tracks,
+        tracks = likes.tracks,
         controlsOnLeft = viewModel.steeringWheelOnLeft.collectAsStateWithLifecycle().value,
-        isLoading = isLoading,
-        loadFailed = loadFailed,
+        isLoading = likes.syncing,
+        loadFailed = likes.failed,
         downloadStatus = downloadStatus,
-        downloadedTrackIds = downloadedTrackIds,
-        onTrackClick = { id -> viewModel.playTrack(id, tracks, PlaylistSource.LIBRARY) },
-        onPlayAllClick = { viewModel.playAllLikedTracks() },
-        onShuffleClick = { viewModel.shuffleLikedTracks() },
+        onTrackClick = { id -> onlyYandex?.let { viewModel.playLikedFrom(it, id, likes.tracks) } },
+        onPlayAccount = jellyfinVm::playFavourites,
         onDownloadAllClick = { downloadsVm.downloadAll(downloadAllTitle) },
         onCancelDownload = viewModel::stopDownloads,
         onDismissDownloadFailure = viewModel::dismissDownloadFailure,
@@ -377,7 +371,6 @@ internal fun LibraryTab(
         onRefresh = { jellyfinVm.refresh(); viewModel.loadLikedTracks(); viewModel.pullDownloads() },
         isRefreshing = refreshing,
         hasActiveTrack = now.hasTrack,
-        playlists = userPlaylists,
         historyCount = historyState.weekCount,
         historyPage = { modifier, contentBottom, onBack ->
             org.tegro.yamp.presentation.history.HistoryScreen(
@@ -398,11 +391,12 @@ internal fun LibraryTab(
         },
         sections = sections,
         accountTags = accountTags,
-        yandex = viewModel.hasYandex.collectAsStateWithLifecycle().value,
-        onOpenPage = onOpenPage,
-        onPlayFavourites = jellyfinVm::playFavourites
+        onOpenPage = onOpenPage
     )
 }
+
+/** No Yandex account alone in the Library: nothing loads, nothing is empty. */
+private val NoLikes = kotlinx.coroutines.flow.MutableStateFlow(AccountLikes(syncing = false))
 
 @Composable
 internal fun RadioTab(viewModel: MainViewModel, radioVm: RadioViewModel, now: NowPlaying) {
