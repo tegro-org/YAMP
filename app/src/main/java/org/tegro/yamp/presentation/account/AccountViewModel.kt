@@ -71,9 +71,9 @@ class AccountViewModel @Inject constructor(
     val nowMetered: StateFlow<Boolean> = qualityStore.metered
 
     /**
-     * Saves [account]'s choice for [metered] networks. When it changes what the playing account gets now, the
-     * playback follows as with the old global switch (links dropped; a lossless track playing in "compatible"
-     * restarts from its position).
+     * Saves [account]'s choice for [metered] networks. When [account] is the playing one, the playback follows as
+     * with the old global switch (links dropped; a lossless track playing in "compatible" restarts from its position);
+     * another account's edit leaves the playing queue's links and prepared next track alone.
      */
     fun setQuality(account: String, metered: Boolean, choice: SoundChoice) {
         val compatible = choice != SoundChoice.BEST
@@ -85,7 +85,7 @@ class AccountViewModel @Inject constructor(
             kotlinx.coroutines.withTimeoutOrNull(QUALITY_SAVE_WAIT_MS) {
                 qualityStore.choices.first { it[key] == compatible && (it[economyKey] == true) == economy }
             }
-            playbackController.onSoundModeChanged()
+            playbackController.onAccountSoundChanged(org.tegro.yamp.domain.account.AccountId(account))
         }
     }
 

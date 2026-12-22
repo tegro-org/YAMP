@@ -23,10 +23,12 @@ internal fun MediaPlaylistPicker(
     onNew: () -> Unit,
     onPick: (Playlist) -> Unit,
     onDismiss: () -> Unit,
+    /** Back (the arrow, the system Back) steps back to the album's or artist's menu without closing it. */
+    onBack: () -> Unit,
     /** The account can create a playlist: the «+» row. */
     canCreate: Boolean = true
 ) {
-    MenuSheet(onDismiss = onDismiss) { layout -> MediaPlaylistPickerContent(layout, title, account, playlists, onNew, onPick, canCreate) }
+    MenuSheet(onDismiss = onDismiss, onBack = onBack) { layout -> MediaPlaylistPickerContent(layout, title, account, playlists, onNew, onPick, onBack, canCreate) }
 }
 
 /** The picker's content; separate so the goldens draw it. */
@@ -38,13 +40,14 @@ internal fun MediaPlaylistPickerContent(
     playlists: List<Playlist>?,
     onNew: () -> Unit,
     onPick: (Playlist) -> Unit,
+    onBack: () -> Unit,
     canCreate: Boolean = true
 ) {
     PlaylistPickerSheetBody(
         layout = layout,
         title = title.ifEmpty { stringResource(R.string.bez_nazvaniya) },
         account = account,
-        onBack = null,
+        onBack = onBack,
         canCreate = canCreate,
         onNew = onNew,
         playlists = playlists,

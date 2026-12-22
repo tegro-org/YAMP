@@ -266,6 +266,7 @@ fun SettingsSheet(
                                     .width(300.dp)
                                     .fillMaxHeight()
                                     .verticalScroll(rememberScrollState())
+                                    .navigationBarsPadding()
                                     .padding(top = 8.dp, bottom = 16.dp)
                                     .selectableGroup()
                             ) {

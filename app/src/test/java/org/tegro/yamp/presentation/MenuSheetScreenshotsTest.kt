@@ -141,7 +141,7 @@ class MenuSheetScreenshotsTest {
     private fun AlbumMenu(tag: AccountTag?) = MediaMenuSheet(album, mediaMenuRows(album, fitsActiveQueue = true, favourite = false), tag, {}, {})
 
     @Composable
-    private fun AlbumPicker(tag: AccountTag?) = MediaPlaylistPicker(album.title, lists, tag, onNew = {}, onPick = {}, onDismiss = {})
+    private fun AlbumPicker(tag: AccountTag?) = MediaPlaylistPicker(album.title, lists, tag, onNew = {}, onPick = {}, onDismiss = {}, onBack = {})
 
     private fun phone(content: @Composable () -> Unit) = show(content = content)
     private fun head(percent: Int, content: @Composable () -> Unit) = show(percent / 100f, IntSize(1760, 720), content)
@@ -302,6 +302,27 @@ class MenuSheetScreenshotsTest {
         settle()
         compose.onNodeWithText("Road trip").assertDoesNotExist()
         compose.onNodeWithText(text(R.string.track_menu_add_to_queue)).assertExists()
+        assertEquals(0, dismissed)
+    }
+
+    /**
+     * The album's / artist's picker (MediaMenu's "Add to playlist…") has the back arrow of the track menu's picker, and the arrow and
+     * the system's Back both call onBack (MediaMenu: the menu shows again) and never onDismiss (which would close everything).
+     */
+    @Test
+    fun theAlbumPickerStepsBackAndDoesNotClose() {
+        var dismissed = 0
+        var backed = 0
+        show { MediaPlaylistPicker(album.title, lists, annaTag, onNew = {}, onPick = {}, onDismiss = { dismissed++ }, onBack = { backed++ }) }
+        val back = text(R.string.cd_nazad)
+        compose.onNodeWithText("Road trip").assertExists()
+        compose.onNodeWithContentDescription(back).assertExists()
+        compose.onNodeWithContentDescription(back).performClick()
+        settle()
+        assertEquals(1, backed)
+        androidx.test.espresso.Espresso.pressBack()
+        settle()
+        assertEquals(2, backed)
         assertEquals(0, dismissed)
     }
 

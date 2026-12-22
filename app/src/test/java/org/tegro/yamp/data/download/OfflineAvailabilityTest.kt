@@ -25,11 +25,14 @@ class OfflineAvailabilityTest {
     private var silent = emptySet<String>()
     private var cached = emptySet<String>()
 
+    /** Playback-cache copies per account (`id` to the accounts holding it); when set, [cached] is ignored. */
+    private var cachedFor: Map<String, Set<AccountId>>? = null
+
     private fun availability(jellyfinAccount: AccountId? = home) = OfflineAvailability(
         downloaded = { it in downloaded },
         ownersOf = { owners[it].orEmpty() },
         silentCopy = { id, _ -> id in silent },
-        cached = { ref, _ -> ref.id in cached },
+        cached = { ref, account -> cachedFor?.let { account in it[ref.id].orEmpty() } ?: (ref.id in cached) },
         accountOf = { ref -> jellyfinAccount.takeIf { ref.value.startsWith("jellyfin@") } },
         changes = emptyFlow<Unit>()
     )
@@ -83,5 +86,34 @@ class OfflineAvailabilityTest {
     @Test
     fun thisDeviceIsAlwaysAvailable() {
         assertTrue(availability().isAvailable(local, yandexAccount))
+    }
+
+    @Test
+    fun aJellyfinCacheCopyIsJudgedUnderThePlayingUserOfThatServer() {
+        // Only Sam played it: the copy sits under Sam, while Alex is the first user on the server
+        cachedFor = mapOf("j1" to setOf(homeToo))
+        val a = availability(home)
+        assertTrue(a.isAvailable(jellyfin, homeToo))
+        assertFalse(a.isAvailable(jellyfin, home))
+        // Nothing playing on that server: the first user, as before
+        assertFalse(a.isAvailable(jellyfin, yandexAccount))
+        assertFalse(a.isAvailable(jellyfin, null))
+        assertFalse(a.isAvailable(jellyfin, elsewhere))
+        cachedFor = mapOf("j1" to setOf(home))
+        assertTrue(a.isAvailable(jellyfin, yandexAccount))
+        assertTrue(a.isAvailable(jellyfin, elsewhere))
+    }
+
+    @Test
+    fun aDownloadIsStillMatchedByServerWhoeverPlays() {
+        downloaded = setOf("j1")
+        owners = mapOf("j1" to setOf(home.value))
+        val a = availability(home)
+        assertTrue(a.isAvailable(jellyfin, home))
+        assertTrue(a.isAvailable(jellyfin, homeToo))
+        assertTrue(a.isAvailable(jellyfin, elsewhere))
+        // Saved for another server: the playing user of this one does not change that
+        owners = mapOf("j1" to setOf(elsewhere.value))
+        assertFalse(a.isAvailable(jellyfin, homeToo))
     }
 }

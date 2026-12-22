@@ -4410,6 +4410,38 @@ class PlaybackControllerTest {
         assertEquals(before, engine.played.size)
     }
 
+    /** A Yandex track playing with its next one readied beside it; the journal of the engine is cleared. */
+    private fun playingWithNextReady(): PlaybackController {
+        val controller = controller()
+        controller.playing("1", playlist("1", "2", "3"))
+        engine.prepareNextTrackEvent.tryEmit(Unit)
+        controller.settle()
+        assertEquals("the next track is readied beside the playing one", listOf("2"), engine.prepared)
+        engine.calls.clear()
+        return controller
+    }
+
+    @Test
+    fun aQualityEditOfAnotherAccountKeepsTheReadiedNextTrack() {
+        val controller = playingWithNextReady()
+        assertEquals(org.tegro.yamp.domain.account.AccountId(account), controller.playingAccount)
+
+        controller.onAccountSoundChanged(org.tegro.yamp.domain.account.AccountId("yandex:other"))
+        controller.settle()
+
+        assertFalse("the readied next track stays", "dropStandby" in engine.names)
+    }
+
+    @Test
+    fun aQualityEditOfThePlayingAccountDropsTheReadiedNextTrack() {
+        val controller = playingWithNextReady()
+
+        controller.onAccountSoundChanged(org.tegro.yamp.domain.account.AccountId(account))
+        controller.settle()
+
+        assertTrue("the readied next track is dropped", "dropStandby" in engine.names)
+    }
+
     // endregion
 
     // region Phase 11 step 5: surfaces with no section and no queue (§3.3, D116)

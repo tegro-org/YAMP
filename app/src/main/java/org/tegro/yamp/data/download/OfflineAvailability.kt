@@ -55,18 +55,26 @@ class OfflineAvailability internal constructor(
 
     /**
      * Whether [track] plays with no network under [playing], the playing entry's account (the track's own account decides for another
-     * service's). Memory only; may wait a moment for the first read of the download index: not for the main thread.
+     * service's; a Jellyfin track on the playing account's server is judged under the playing user, else the first signed-in user of
+     * that server: the Playback cache is per user). Memory only; may wait a moment for the first read of the download index: not for the main thread.
      */
     fun isAvailable(track: Track, playing: AccountId?): Boolean {
         val ref = track.ref
         val service = ref.service
         if (service == Provider.LOCAL) return true
-        val own = accountOf(ref)
+        val own = playingOnServerOf(ref, playing) ?: accountOf(ref)
         val account = own ?: playing
         val id = ref.id
         val saved = downloaded(id) &&
             (service != Provider.JELLYFIN || (own != null && JellyfinOnDevice.sameServer(ownersOf(id), own))) &&
             !silentCopy(id, account)
         return saved || cached(ref, account)
+    }
+
+    /** [playing] when it is a Jellyfin account of the server [ref] names; else null (the caller falls back to the server's first account). */
+    private fun playingOnServerOf(ref: TrackRef, playing: AccountId?): AccountId? {
+        if (playing == null || playing.provider != Provider.JELLYFIN || ref.service != Provider.JELLYFIN) return null
+        val server = playing.id.substringBeforeLast('/')
+        return playing.takeIf { server == ref.ref.instance }
     }
 }

@@ -176,7 +176,7 @@ class AlbumMenuScreenshotsTest {
                 Box(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                         .background(HiFiDialogDefaults.Container).padding(top = 20.dp)
-                ) { org.tegro.yamp.presentation.media.MediaPlaylistPickerContent(org.tegro.yamp.presentation.hifi.rememberMenuSheetLayout(), "Дикие травы", null, lists, {}, {}) }
+                ) { org.tegro.yamp.presentation.media.MediaPlaylistPickerContent(org.tegro.yamp.presentation.hifi.rememberMenuSheetLayout(), "Дикие травы", null, lists, {}, {}, {}) }
             }
         }
         snap("media_add_to_playlist")

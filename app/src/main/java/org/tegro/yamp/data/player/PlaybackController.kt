@@ -2669,6 +2669,14 @@ class PlaybackController @Inject internal constructor(
     }
 
     /**
+     * [account]'s own sound choice changed (Settings → Accounts). Only the playing account's links and warmed-up next track came
+     * from the old mode: another account's edit leaves them alone. The global switch calls [onSoundModeChanged] directly.
+     */
+    fun onAccountSoundChanged(account: AccountId) {
+        if (account == playingAccount) onSoundModeChanged()
+    }
+
+    /**
      * The stream, unless the cache holds a complete copy of another key that is as good or better: then it starts from
      * there at once and costs no traffic. A complete copy of the stream's own key needs nothing: the player reads it from
      * disk (route 1 of [StreamCache]); a worse copy is no reason to skip the stream, which replaces it once complete.

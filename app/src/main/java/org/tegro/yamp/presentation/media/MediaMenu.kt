@@ -159,7 +159,8 @@ fun MediaMenuHost(
             account = accountTag,
             onNew = { naming = true },
             onPick = { picking = false; chosen = it; if (loaded == null) say(resources.getString(R.string.media_loading)) },
-            onDismiss = { picking = false; onDismiss() }
+            onDismiss = { picking = false; onDismiss() },
+            onBack = { picking = false; menuOpen = true }
         )
     }
     if (naming) {
