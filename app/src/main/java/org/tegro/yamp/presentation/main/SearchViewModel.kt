@@ -28,7 +28,9 @@ import javax.inject.Inject
 class SearchViewModel @Inject constructor(
     private val composition: ProviderComposition,
     private val historyRepository: SearchHistoryRepository,
-    private val libraryRepository: LibraryRepository
+    private val libraryRepository: LibraryRepository,
+    /** The search account of the charts: the first Yandex in the user's order (§3.3). */
+    private val accountContext: org.tegro.yamp.data.account.AccountContext
 ) : ViewModel() {
 
     private val _query = MutableStateFlow("")
@@ -49,9 +51,13 @@ class SearchViewModel @Inject constructor(
     val trendTracks: StateFlow<List<Track>> = libraryRepository.trendTracks.map { list -> list.map { it.toTrack() } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, libraryRepository.trendTracks.value.map { it.toTrack() })
 
-    fun loadMoreHits() = libraryRepository.loadMoreHits()
+    fun loadMoreHits() {
+        accountContext.firstYandex()?.let(libraryRepository::loadMoreHits)
+    }
 
-    fun loadMoreTrends() = libraryRepository.loadMoreTrends()
+    fun loadMoreTrends() {
+        accountContext.firstYandex()?.let(libraryRepository::loadMoreTrends)
+    }
 
     private var searchJob: Job? = null
 

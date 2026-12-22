@@ -78,7 +78,7 @@ class OnePageViewModelsTest {
     private fun catalog(saved: SavedStateHandle = SavedStateHandle()) = CatalogViewModel(
         f.catalog, RecordingCatalogPlayer(played), PlayRequests(), f.registry, f.jellyfin,
         FolderPins { context.getSharedPreferences("onepage_pins", Context.MODE_PRIVATE) },
-        downloads, f.accountContext, MutableStateFlow(true), plusMissing, saved
+        downloads, MutableStateFlow(true), plusMissing, saved
     )
 
     private fun page(kind: BrowseKind, account: AccountId, title: String = kind.name) = CatalogPage.Browse(kind, title, account)
@@ -452,10 +452,10 @@ class OnePageViewModelsTest {
     }
 
     @Test
-    fun aRowTappedBeforeTheAccountsAreKnownOpensTheContexts() {
+    fun aRowTappedBeforeTheAccountsAreKnownOpensNothingAndGuessesNoAccount() {
         val vm = catalog()
         vm.open(CatalogPage.Browse(BrowseKind.FAVOURITES, "Liked", AccountId.yandex("")))
-        assertEquals(f.idA, vm.top().page.account)
+        assertTrue(vm.stack.value.isEmpty())
     }
 
     // endregion

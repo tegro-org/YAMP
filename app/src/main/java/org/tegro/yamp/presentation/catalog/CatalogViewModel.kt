@@ -231,6 +231,9 @@ internal fun catalogPagesFor(
     else -> emptyList()
 }
 
+/** The account of the Library's placeholder section, shown before the accounts are known: a page of it is never opened. */
+internal val ACCOUNTS_NOT_KNOWN = AccountId.yandex("")
+
 /**
  * Artist and album pages, opened from search and the track menu, and the Jellyfin library's lists and pages
  * (step 22). They stack: artist → album → artist…, and Back returns through them.
@@ -244,7 +247,6 @@ class CatalogViewModel internal constructor(
     private val jellyfinAccounts: JellyfinAccountStore,
     private val folderPins: org.tegro.yamp.data.folders.FolderPins,
     private val downloads: CatalogDownloads,
-    private val accountContext: org.tegro.yamp.data.account.AccountContext,
     /** Whether there is a network: a likes page that failed asks again when it returns. */
     online: Flow<Boolean>,
     /** The Yandex accounts the service says have no Plus (`AccountId.value`). */
@@ -265,7 +267,6 @@ class CatalogViewModel internal constructor(
         downloadManager: org.tegro.yamp.data.network.TrackDownloadManager,
         itemDownloads: org.tegro.yamp.data.download.ItemDownloads,
         downloadedLibrary: org.tegro.yamp.data.download.DownloadedLibrary,
-        accountContext: org.tegro.yamp.data.account.AccountContext,
         networkMonitor: org.tegro.yamp.data.network.NetworkMonitor,
         authRepository: org.tegro.yamp.domain.repository.AuthRepository,
         savedState: SavedStateHandle
@@ -273,7 +274,7 @@ class CatalogViewModel internal constructor(
         repository,
         CatalogPlayer { account, tracks, startId, source -> playbackController.playInAccount(account, tracks, startId, source) },
         playRequests, registry, jellyfinAccounts, folderPins, AppCatalogDownloads(downloadManager, itemDownloads, downloadedLibrary),
-        accountContext, networkMonitor.isConnectedFlow,
+        networkMonitor.isConnectedFlow,
         authRepository.allAccounts.map { list -> list.filter { it.plusMissing }.map { it.accountId().value }.toSet() },
         savedState
     )
@@ -375,16 +376,14 @@ class CatalogViewModel internal constructor(
         if (ref.fitsQueueOf(from)) open(CatalogPage.Artist(ref.id, name, from))
     }
 
-    /** A row of the Library's placeholder section, tapped before the accounts were known, is the account in context's. */
-    private fun withAccount(page: CatalogPage): CatalogPage =
-        if (page is CatalogPage.Browse && page.account == AccountId.yandex("")) {
-            accountContext.current()?.let { page.copy(account = it) } ?: page
-        } else {
-            page
-        }
-
-    /** Pushes [page]; [fromPlayer] marks a page the player's ⋮ opened, which Back closes onto the player. */
-    fun open(page: CatalogPage, fromPlayer: Boolean = false) = push(withAccount(page), fromPlayer)
+    /**
+     * Pushes [page]; [fromPlayer] marks a page the player's ⋮ opened, which Back closes onto the player. A row of the Library's
+     * placeholder section ([ACCOUNTS_NOT_KNOWN]), tapped before the accounts were known, opens nothing: no account is guessed.
+     */
+    fun open(page: CatalogPage, fromPlayer: Boolean = false) {
+        if (page.account == ACCOUNTS_NOT_KNOWN) return
+        push(page, fromPlayer)
+    }
 
     private fun push(page: CatalogPage, fromPlayer: Boolean) {
         if (_stack.value.lastOrNull()?.page == page) return

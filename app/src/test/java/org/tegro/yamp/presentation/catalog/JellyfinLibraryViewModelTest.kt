@@ -65,7 +65,7 @@ class JellyfinLibraryViewModelTest {
 
     private val auth = FakeAuthRepository(null)
     private val jellyfinStore = JellyfinAccountStore { context.getSharedPreferences("jlvm_jellyfin", Context.MODE_PRIVATE) }
-    private val clients = YandexClientsImpl(OkHttpClient.Builder().addInterceptor(AccountTokenInterceptor { null }).build(), json, auth, AccountContext(auth), context)
+    private val clients = YandexClientsImpl(OkHttpClient.Builder().addInterceptor(AccountTokenInterceptor { null }).build(), json, auth, context)
     private val cache = PlaylistCacheManager(context, json)
     private val library = LibraryRepository(clients, auth, cache)
     private val dispatchers = object : DispatcherProvider {

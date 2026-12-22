@@ -32,8 +32,8 @@ class YandexStreamResolver internal constructor(
     /** The on-disk stream cache (D86): a track whose bytes are all there still plays when no link can be had. */
     private val streamCache: org.tegro.yamp.data.player.CachedStreams,
     /**
-     * Whose links these are (step 10: one resolver per account). Null: the account context at the moment of each
-     * call — the resolver used while nobody is signed in or an entry names no account.
+     * Whose links these are (step 10: one resolver per account). Null: nobody — the resolver used while no queue is
+     * active or nobody is signed in; no token is sent.
      */
     private val account: AccountId?
 ) : StreamResolver {

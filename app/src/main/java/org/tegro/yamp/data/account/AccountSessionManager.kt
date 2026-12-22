@@ -40,6 +40,8 @@ import javax.inject.Singleton
 @Singleton
 class AccountSessionManager @Inject constructor(
     private val clients: YandexClients,
+    /** The search account (the first Yandex in the user's order) that the charts are fetched through. */
+    private val accountContext: AccountContext,
     private val authRepository: AuthRepository,
     private val playbackController: PlaybackController,
     private val libraryRepository: LibraryRepository,
@@ -131,7 +133,7 @@ class AccountSessionManager @Inject constructor(
     fun syncAll(first: AccountId? = null) {
         scope.launch { refreshAccountStatus() }
         scope.launch { syncLikes(first = first, maxAgeMs = OTHER_LIKES_TTL_MS) }
-        scope.launch { libraryRepository.refreshCharts() }
+        scope.launch { accountContext.firstYandex()?.let { libraryRepository.refreshCharts(it) } }
         scope.launch { syncPlaylists(first) }
         // A signed-in account whose favourites no mirror has read yet gets them read (cheap: nothing read twice)
         favouriteTriggers.get().onAccountsChanged()

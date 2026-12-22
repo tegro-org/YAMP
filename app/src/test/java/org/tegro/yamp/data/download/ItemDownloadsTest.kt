@@ -538,7 +538,7 @@ class ItemDownloadsTest {
         items.drain()
         val edits = MutableSharedFlow<AccountId>(extraBufferCapacity = 4)
         val triggers = DownloadTriggers(
-            LikedDownloads(f.library, f.auth, f.accountContext, downloads, resolver, org.tegro.yamp.data.player.SoundMode(kotlinx.coroutines.flow.flowOf(false), {}, { true }, object : org.tegro.yamp.data.player.AccountQualitySource {
+            LikedDownloads(f.library, f.accountContext, downloads, resolver, org.tegro.yamp.data.player.SoundMode(kotlinx.coroutines.flow.flowOf(false), {}, { true }, object : org.tegro.yamp.data.player.AccountQualitySource {
                 override fun chosen(account: String, metered: Boolean): Boolean? = null
                 override fun isMetered() = false
             }), f.registry, FakeSettingsRepository(), plusGate, activity, index, cleanup, items),
@@ -555,7 +555,7 @@ class ItemDownloadsTest {
     }
 
     private fun triggersWith(coverSync: (CoverSyncWhy) -> Unit, online: () -> kotlinx.coroutines.flow.Flow<Boolean>, settleMs: Long) = DownloadTriggers(
-        LikedDownloads(f.library, f.auth, f.accountContext, downloads, resolver, org.tegro.yamp.data.player.SoundMode(kotlinx.coroutines.flow.flowOf(false), {}, { true }, object : org.tegro.yamp.data.player.AccountQualitySource {
+        LikedDownloads(f.library, f.accountContext, downloads, resolver, org.tegro.yamp.data.player.SoundMode(kotlinx.coroutines.flow.flowOf(false), {}, { true }, object : org.tegro.yamp.data.player.AccountQualitySource {
             override fun chosen(account: String, metered: Boolean): Boolean? = null
             override fun isMetered() = false
         }), f.registry, FakeSettingsRepository(), plusGate, activity, index, cleanup, items),

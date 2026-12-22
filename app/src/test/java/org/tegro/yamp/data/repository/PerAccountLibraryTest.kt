@@ -20,7 +20,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.tegro.yamp.data.account.AccountContext
 import org.tegro.yamp.data.provider.yandex.cache.PlaylistCacheManager
 import org.tegro.yamp.data.dto.TrackDetailsDto
 import org.tegro.yamp.data.network.AccountTokenInterceptor
@@ -87,14 +86,12 @@ class PerAccountLibraryTest {
         .build()
 
     private val auth = TwoAccounts(first, second)
-    private val accountContext = AccountContext(auth)
 
     /** The real per-account clients over a shared client whose own interceptor sends no token. */
     private val clients = YandexClientsImpl(
         OkHttpClient.Builder().addInterceptor(AccountTokenInterceptor { null }).addInterceptor(server).build(),
         json,
         auth,
-        accountContext,
         context
     )
     private val cache = PlaylistCacheManager(context, json)

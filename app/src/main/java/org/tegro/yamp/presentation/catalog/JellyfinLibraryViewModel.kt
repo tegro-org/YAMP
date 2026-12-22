@@ -181,10 +181,10 @@ class JellyfinLibraryViewModel internal constructor(
             }
         }
         viewModelScope.launch {
-            combine(authRepository.allAccounts, accountContext.user, accounts.accounts, signedIn.accounts) { yandex, user, jellyfin, ordered ->
+            combine(authRepository.allAccounts, accountContext.lastUsedYandexAccount, accounts.accounts, signedIn.accounts) { yandex, lastUsed, jellyfin, ordered ->
                 librarySections(
                     yandex = yandex.map { AccountLibrary(it.accountId(), it.displayName.ifBlank { it.login }, YANDEX_SERVICE) },
-                    context = user?.accountId(),
+                    context = lastUsed,
                     // Then the other services: Jellyfin, and "This device" while it exists (D92)
                     jellyfin = jellyfin.map { AccountLibrary(it.id, it.userName, it.serverName.ifBlank { JELLYFIN_SERVICE }) } +
                         ordered.filter { it.provider == Provider.LOCAL }

@@ -52,7 +52,7 @@ class DownloadsUpgradeTest {
         error("nothing may be fetched on an upgrade")
     }.build()
 
-    private val accounts = FakeDownloadAccounts(yandex = listOf(anna, boris), jellyfin = listOf(home, partner), context = anna)
+    private val accounts = FakeDownloadAccounts(yandex = listOf(anna, boris), jellyfin = listOf(home, partner))
     private val likes = FakeLikes()
     private val cache = FakeCache()
     private lateinit var index: DownloadIndex

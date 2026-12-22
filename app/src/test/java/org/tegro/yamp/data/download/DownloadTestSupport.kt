@@ -9,13 +9,14 @@ import java.io.File
 internal class FakeDownloadAccounts(
     var yandex: List<AccountId> = emptyList(),
     var jellyfin: List<AccountId> = emptyList(),
-    var context: AccountId? = yandex.firstOrNull()
+    /** The user's order of every account; the Yandex ones then the Jellyfin ones unless the test sets it. */
+    var order: List<AccountId>? = null
 ) : DownloadAccounts {
     override fun yandex(): List<AccountId> = yandex
 
     override fun jellyfin(): List<AccountId> = jellyfin
 
-    override suspend fun context(): AccountId? = context
+    override fun inOrder(): List<AccountId> = order ?: (yandex + jellyfin)
 }
 
 /** Saved likes by account; a null list is one that could not be read, an account not named has never saved any. */

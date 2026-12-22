@@ -142,7 +142,7 @@ class LikedDownloadsTest {
             ItemExpansion { null }, settings, PlaybackGate.Open, { true }, { }
         )
         liked = LikedDownloads(
-            f.library, f.auth, f.accountContext, downloads, resolver, soundMode, f.registry, settings,
+            f.library, f.accountContext, downloads, resolver, soundMode, f.registry, settings,
             plusGate, activity, index, cleanup, items
         )
     }
@@ -334,7 +334,7 @@ class LikedDownloadsTest {
         val restarted = DownloadActivity { prefs }
         assertTrue("the numbers outlive the process", restarted.isCancelled(f.idB, queued.sequence))
         assertEquals(DownloadOutcome(0, 0), LikedDownloads(
-            f.library, f.auth, f.accountContext, downloads, resolver, soundMode, f.registry, settings, plusGate, restarted, index, cleanup, items
+            f.library, f.accountContext, downloads, resolver, soundMode, f.registry, settings, plusGate, restarted, index, cleanup, items
         ).run(queued))
         assertTrue(asked.isEmpty())
     }

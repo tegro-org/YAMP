@@ -54,7 +54,7 @@ internal interface PlaylistAccounts {
 
     /**
      * The account of the Library root's playlist count, a surface that has no account of its own until Phase 11 step 5 gives it
-     * one: today the account context, live. Nothing else here reads it.
+     * one: today the last used Yandex account ([org.tegro.yamp.data.account.AccountContext.lastUsedYandex]), live. Nothing else here reads it.
      */
     val rootAccount: Flow<AccountId?>
 
@@ -67,8 +67,8 @@ private class RegistryAccounts(
     private val accountContext: org.tegro.yamp.data.account.AccountContext
 ) : PlaylistAccounts {
     override fun provider(account: AccountId): MusicProvider? = registry.provider(account)
-    override val rootAccount: Flow<AccountId?> get() = accountContext.currentAccount
-    override fun rootAccountNow(): AccountId? = accountContext.current()
+    override val rootAccount: Flow<AccountId?> get() = accountContext.lastUsedYandexAccount
+    override fun rootAccountNow(): AccountId? = accountContext.lastUsedYandex()
 }
 
 /** What [PlaylistsViewModel.saveQueueAsPlaylist] did; a failure has already been said to the user. */

@@ -17,9 +17,7 @@ import org.tegro.yamp.data.provider.yandex.repository.LibraryRepository
 import org.tegro.yamp.data.provider.yandex.toTrack
 import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.account.Provider
-import org.tegro.yamp.domain.account.accountId
 import org.tegro.yamp.domain.provider.Outcome
-import org.tegro.yamp.domain.repository.AuthRepository
 import org.tegro.yamp.domain.repository.SettingsRepository
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -83,8 +81,7 @@ enum class LikesTrigger {
 @Singleton
 class LikedDownloads internal constructor(
     private val library: LibraryRepository,
-    private val auth: AuthRepository,
-    private val context: AccountContext,
+    private val accountContext: AccountContext,
     private val downloads: TrackDownloadManager,
     private val resolver: DownloadResolver,
     private val soundMode: SoundMode,
@@ -99,8 +96,7 @@ class LikedDownloads internal constructor(
     @Inject
     constructor(
         library: LibraryRepository,
-        auth: AuthRepository,
-        context: AccountContext,
+        accountContext: AccountContext,
         downloads: TrackDownloadManager,
         preload: TrackPreloadManager,
         soundMode: SoundMode,
@@ -111,7 +107,7 @@ class LikedDownloads internal constructor(
         index: DownloadIndex,
         cleanup: DownloadCleanup,
         items: ItemDownloads
-    ) : this(library, auth, context, downloads, preloadResolver(preload), soundMode, registry, settings, plusGate, activity, index, cleanup, items)
+    ) : this(library, accountContext, downloads, preloadResolver(preload), soundMode, registry, settings, plusGate, activity, index, cleanup, items)
 
     /**
      * Work queued by an older build (a likes run, one account's, one liked track) is a likes reconcile for what it names, then
@@ -172,11 +168,8 @@ class LikedDownloads internal constructor(
         else -> runCatching { library.likedTracksOf(account).map { it.toTrack().toDownloadTrack() } }.getOrNull()
     }
 
-    /** Every signed-in Yandex and Jellyfin account. */
-    fun signedIn(): List<AccountId> {
-        val yandex = (listOfNotNull(context.current()) + auth.getAllAccounts().map { it.accountId() }).distinct()
-        return yandex.filter { id -> auth.getAllAccounts().any { it.accountId() == id } } + registry.jellyfin().map { it.account }
-    }
+    /** Every signed-in Yandex account in the user's order (D90), then every Jellyfin one. */
+    fun signedIn(): List<AccountId> = accountContext.yandexInOrder() + registry.jellyfin().map { it.account }
 
     // --- the quality upgrade ---
 
@@ -189,9 +182,10 @@ class LikedDownloads internal constructor(
         try {
             for ((at, row) in rows.withIndex()) {
                 currentCoroutineContext().ensureActive()
+                val order = signedIn()
                 val holders = (index.accountsHolding(row.trackId) + listOfNotNull(row.fetchAccount)).distinct().map(::AccountId)
-                    .filter { it in signedIn() && !activity.isLeaving(it) && !plusGate.blocks(it) && it !in refused }
-                    .sortedBy { if (it == context.current()) 0 else 1 }
+                    .filter { it in order && !activity.isLeaving(it) && !plusGate.blocks(it) && it !in refused }
+                    .sortedBy { order.indexOf(it) }
                 if (holders.isEmpty()) continue
                 downloads.setDownloadProgress(DownloadProgressInfo(at, rows.size, row.title, row.artist))
                 onFile(at, rows.size, row.title)

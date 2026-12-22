@@ -100,10 +100,10 @@ class MainViewModel @Inject constructor(
 
     /**
      * The account the Library root's own list, Play / Shuffle and loading state are for: that root has no account of its own until
-     * step 5 of Phase 11 (a section per account), so it is the account context, live. Nothing else in this class uses it.
+     * step 5b of Phase 11 (a section per account), so it is the last used Yandex account, live. Nothing else in this class uses it.
      */
-    private val rootAccount: StateFlow<org.tegro.yamp.domain.account.AccountId?> = accountContext.currentAccount
-        .stateIn(viewModelScope, SharingStarted.Eagerly, accountContext.current())
+    private val rootAccount: StateFlow<org.tegro.yamp.domain.account.AccountId?> = accountContext.lastUsedYandexAccount
+        .stateIn(viewModelScope, SharingStarted.Eagerly, accountContext.lastUsedYandex())
 
     /** Per account of [rootAccount], from the account's own state in the library (single-flight, incremental sync). */
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -321,9 +321,11 @@ class MainViewModel @Inject constructor(
 
     fun loadMoreQueue() = playbackController.loadMoreQueue()
 
+    /** The Library root's Play: the liked tracks of [rootAccount] (step 5b gives each section its own button). */
     fun playAllLikedTracks() {
+        val account = rootAccount.value ?: return
         playRequests.userStarted()
-        playbackController.playAllLikedTracks()
+        playbackController.playAllLikedTracks(account)
     }
 
     /** The liked tracks that are on the device, in the library's order. */
@@ -336,8 +338,9 @@ class MainViewModel @Inject constructor(
     }
 
     fun shuffleLikedTracks() {
+        val account = rootAccount.value ?: return
         playRequests.userStarted()
-        playbackController.playAllLikedTracks(shuffle = true)
+        playbackController.playAllLikedTracks(account, shuffle = true)
     }
 
     fun playHits(shuffle: Boolean = true) {

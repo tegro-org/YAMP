@@ -10,8 +10,8 @@ import java.io.File
  * step toward the per-provider `StreamResolver` (C4). Upstream-hot code stays in [TrackPreloadManager] (A3).
  *
  * Links belong to the account that asked for them (docs/phase-2a-accounts.md §4): quality follows its
- * subscription, and a link resolved for one account is never handed to another. `account = null` means the
- * account context (Home, Library, Search) — with one account, that account.
+ * subscription, and a link resolved for one account is never handed to another. `account = null` is nobody: no token is
+ * sent (nobody signed in); it never stands for another account.
  */
 internal interface TrackUrlResolver {
     /** The quality of the link last resolved for the track, if any. */
@@ -21,13 +21,13 @@ internal interface TrackUrlResolver {
     fun offeredOf(trackId: String): String?
 
     /** A link resolved earlier and still fresh, without a network round trip. */
-    fun getResolvedUrl(trackId: String, account: AccountId? = null): String?
+    fun getResolvedUrl(trackId: String, account: AccountId?): String?
 
     /** Resolves or waits for the link in flight; null when the service has nothing. */
-    suspend fun getOrFetchUrl(trackId: String, account: AccountId? = null): String?
+    suspend fun getOrFetchUrl(trackId: String, account: AccountId?): String?
 
     /** The ordinary (MP3/AAC) stream, for copies that must play on every decoder. */
-    suspend fun resolveOrdinaryStream(trackId: String, account: AccountId? = null): TrackPreloadManager.ResolvedStream?
+    suspend fun resolveOrdinaryStream(trackId: String, account: AccountId?): TrackPreloadManager.ResolvedStream?
 
     /** The downloaded file that can play, if one exists (a cached copy is the Playback cache index's, not this). */
     fun playableCopy(trackId: String): File?
@@ -42,10 +42,10 @@ internal interface TrackUrlResolver {
     fun isCompatibleSound(account: AccountId?): Boolean = false
 
     /** Forgets a link that failed, so the next request resolves afresh. */
-    fun evictUrl(trackId: String, account: AccountId? = null)
+    fun evictUrl(trackId: String, account: AccountId?)
 
     /** Warms links for the tracks about to play. */
-    fun preloadTracks(trackIds: List<String>, account: AccountId? = null)
+    fun preloadTracks(trackIds: List<String>, account: AccountId?)
 
     /** Forgets every link (account change, sound mode change). */
     fun clearCache()

@@ -29,7 +29,7 @@ data class BackfillResult(
  *   (every account that likes it); a Jellyfin file becomes a member of the `FAVOURITES` origin of each signed-in account
  *   its `.owner` names. Nothing else is invented: the backfill makes no `SONG` or item origin, so there is nothing to absorb.
  * - **Orphans** (no account holds the file) get a row with no member. They are not decided here: the startup cleanup finds a
- *   row with no member and no like and moves it into the Playback cache (Yandex MP3 / AAC, under the context account) or
+ *   row with no member and no like and moves it into the Playback cache (Yandex MP3 / AAC, under the first Yandex account in the user's order) or
  *   deletes it (Yandex FLAC, a file with no known quality, a Jellyfin file of an older build, no signed-in account, the
  *   cache off). One path serves the backfill, a crash, and a delete cut short. An account whose saved likes are missing gets
  *   no special treatment: its files are orphans (user, 2026-12-07; accepted risk). A likes list that cannot be *read* is
@@ -88,7 +88,8 @@ internal class DownloadIndexBackfill(
             }
         }
         val jellyfin = accounts.jellyfin().toSet()
-        val context = accounts.context() ?: accounts.yandex().firstOrNull()
+        // An orphaned Yandex file is kept for the first Yandex account in the user's order (nothing is "current")
+        val orphanOwner = accounts.inOrder().firstOrNull { it.provider == org.tegro.yamp.domain.account.Provider.YANDEX } ?: accounts.yandex().firstOrNull()
         val meta = snapshots(found.keys.toList())
 
         // Held files first, each account's in the order of its likes; orphans after
@@ -113,7 +114,7 @@ internal class DownloadIndexBackfill(
                 heldBy = yandexLikes.filter { id in it.value }.keys.toList()
                 type = Downloads.LIKES
             }
-            val fetchAccount = heldBy.firstOrNull() ?: if (isJellyfin) null else context
+            val fetchAccount = heldBy.firstOrNull() ?: if (isJellyfin) null else orphanOwner
             if (heldBy.isEmpty()) orphans++ else liked++
             holds[id] = heldBy.map { DownloadHold(it.value, type) }
             val snapshot = meta[id]

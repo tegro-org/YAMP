@@ -8,6 +8,7 @@ import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import okhttp3.Interceptor
@@ -78,7 +79,7 @@ class ProviderRegistryTest {
     private val auth = FakeAuthRepository(first).apply { allAccounts.value = listOf(first, second) }
     private val clients = YandexClientsImpl(
         OkHttpClient.Builder().addInterceptor(AccountTokenInterceptor { null }).addInterceptor(server).build(),
-        json, auth, AccountContext(auth), context
+        json, auth, context
     )
     private val cache = PlaylistCacheManager(context, json)
     private val library = LibraryRepository(clients, auth, cache)
@@ -159,7 +160,7 @@ class ProviderRegistryTest {
     }
 
     @Test
-    fun compositionShowsTheContextAccountOnlyAndNoBadgesWithOneProvider() = runBlocking {
+    fun compositionShowsTheSearchAccountOnlyAndNoBadgesWithOneProvider() = runBlocking {
         val composition = ProviderComposition(registry, AccountContext(auth))
 
         assertEquals("several Yandex accounts never merge (D56)", listOf(first.accountId()), composition.providers().map { it.account })
@@ -172,7 +173,7 @@ class ProviderRegistryTest {
     }
 
     @Test
-    fun compositionPutsTheContextYandexAccountFirstThenJellyfinInSignInOrder() {
+    fun compositionPutsTheSearchYandexAccountFirstThenJellyfinInSignInOrder() {
         val home = JellyfinAccount(
             serverUrl = "http://10.0.2.2:8096", serverId = "srv1", serverName = "Home Media",
             userId = "u1", userName = "alex", token = "tok"
@@ -188,6 +189,53 @@ class ProviderRegistryTest {
         } finally {
             jellyfinStore.remove(home.id)
             jellyfinStore.remove(office.id)
+        }
+    }
+
+    /**
+     * Search composes one Yandex provider: the first signed-in Yandex account in the user's order (D90, §3.3), whatever queue is
+     * active or was played last — here a Jellyfin queue is active and the second account holds the newest Yandex queue.
+     */
+    @Test
+    fun searchUsesTheFirstYandexAccountInOrderNotTheQueuesAccountAndEveryJellyfinAccount() = runBlocking {
+        val home = JellyfinAccount(
+            serverUrl = "http://10.0.2.2:8096", serverId = "srv1", serverName = "Home Media",
+            userId = "u1", userName = "alex", token = "tok"
+        )
+        jellyfinStore.add(home)
+        val db = androidx.room.Room.inMemoryDatabaseBuilder(context, org.tegro.yamp.data.cache.CacheDatabase::class.java)
+            .allowMainThreadQueries().setQueryExecutor { it.run() }.setTransactionExecutor { it.run() }.build()
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val queues = org.tegro.yamp.data.queue.QueueManager(
+                org.tegro.yamp.data.queue.RoomQueueStore(db.queueDao(), db.dao()),
+                org.tegro.yamp.data.provider.yandex.queue.QueueTrackBridge(db.dao(), json), scope, dispatchers
+            )
+            queues.create("Rock", account = second.accountId().value)
+            val homes = queues.create("Home", account = home.id.value)
+            queues.switchTo(homes.id, null)
+            val prefs = context.getSharedPreferences("registry_search_order", Context.MODE_PRIVATE)
+            val signedIn = org.tegro.yamp.data.account.SignedInAccounts(auth, jellyfinStore, org.tegro.yamp.data.account.AccountOrderStore { prefs }, null)
+            val accounts = AccountContext(auth, queues, jellyfinStore, null, signedIn)
+            val composition = ProviderComposition(registry, accounts)
+            assertEquals("precondition: the queues name the second account as the last used one", second.accountId(), accounts.lastUsedYandex())
+            assertEquals(first.accountId(), accounts.firstYandex())
+
+            assertEquals(listOf(first.accountId(), home.id), composition.providers().map { it.account })
+            (composition.search("q") as Outcome.Ok)
+            assertTrue(requests.toString(), requests.any { it == "/search · token-first" } && requests.none { it == "/search · token-second" })
+
+            // The user moves the second account to the top: the search account follows the order, nothing else
+            requests.clear()
+            signedIn.move(second.accountId().value, 0)
+            assertEquals(listOf(second.accountId(), home.id), composition.providers().map { it.account })
+            composition.search("q")
+            assertTrue(requests.toString(), requests.any { it == "/search · token-second" } && requests.none { it == "/search · token-first" })
+        } finally {
+            registry.forget(home.id)
+            jellyfinStore.remove(home.id)
+            scope.cancel()
+            db.close()
         }
     }
 

@@ -31,9 +31,10 @@ data class ComposedSearch(
 /**
  * Builds Search, Library and Home from provider sections (C7, D19, D21, D75; docs/phase-3-providers.md step 16).
  *
- * The composed providers are, in this order: the account context's Yandex provider (the active queue's account,
- * D56 — several Yandex accounts never merge: one is the context), then each account of another service in
- * sign-in order (Jellyfin, Phase 4), then "This device" (Phase 4d). A section shows only when a provider has the capability.
+ * The composed providers are, in this order: the search account's Yandex provider (the first signed-in Yandex account in the
+ * user's order, D90, Phase 11 §3.3 — stable, it does not follow the queue; several Yandex accounts never merge), then each
+ * account of another service in sign-in order (Jellyfin, Phase 4), then "This device" (Phase 4d). A section shows only when a
+ * provider has the capability.
  */
 @Singleton
 class ProviderComposition @Inject constructor(
@@ -42,10 +43,9 @@ class ProviderComposition @Inject constructor(
 ) {
     /** The providers a screen composes, in the stable order. Empty while nobody is signed in. */
     fun providers(): List<MusicProvider> {
-        val yandex = registry.all()
-        val context = accountContext.current()?.takeIf { it.isYandex }?.let(registry::provider) ?: yandex.firstOrNull()
+        val yandex = accountContext.firstYandex()?.let(registry::provider)
         // Then each account of another service in sign-in order (step 24): Jellyfin, then "This device" (D92)
-        return listOfNotNull(context) + registry.others()
+        return listOfNotNull(yandex) + registry.others()
     }
 
     /** The providers that have a library, for the Library screen's sections. */
@@ -71,6 +71,4 @@ class ProviderComposition @Inject constructor(
             )
         )
     }
-
-    private val AccountId.isYandex: Boolean get() = provider == org.tegro.yamp.domain.account.Provider.YANDEX
 }

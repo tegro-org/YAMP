@@ -385,6 +385,27 @@ class LayoutSafetyTest {
         assertTrue("a download names its account", downloads.contains("account: AccountId,") && !downloads.contains("account: AccountId? = null"))
     }
 
+    /**
+     * Phase 11 step 5 (D115, D116): there is no "current account" lookup. A surface with no section and no queue uses a named
+     * rule (`firstYandex`, `lastUsedYandex`, the no-queue resume); every other call names its account.
+     */
+    @Test
+    fun noCurrentAccountLookupAppearsInMain() {
+        val retired = listOf(
+            "AccountContext\\.current\\b", "[aA]ccountContext\\.current\\(", "\\bcontext\\.current\\(\\)", "YandexClients\\.current\\b",
+            "\\bclients\\.current\\(", "\\bcontextAccount\\b", "\\bcontextUser\\b", "\\bcurrentUser\\(", "[aA]ccountContext\\.user\\b",
+            "\\bcurrentIn\\(", "\\bcurrentAccount\\b"
+        ).map { it to Regex(it) }
+        val found = File("src/main").walkTopDown().filter { it.isFile && it.extension in setOf("kt", "java", "xml") }.flatMap { file ->
+            val text = file.readText()
+            retired.filter { (_, pattern) -> pattern.containsMatchIn(text) }.map { (name, _) -> "${file.name}: $name" }
+        }.toList()
+        assertTrue("a current-account lookup is back in main: $found", found.isEmpty())
+        // The TrackUrlResolver names its account (null: nobody), never a default that means "the current one"
+        val resolver = File(sourceDir, "data/network/TrackUrlResolver.kt").readText()
+        assertTrue("a link is asked for under a named account", !resolver.contains("account: AccountId? = null"))
+    }
+
     @Test
     fun testNoDefaultAccountAndNoStartupPicker() {
         // No special account (D114, D117): nothing reads or writes a "default" one

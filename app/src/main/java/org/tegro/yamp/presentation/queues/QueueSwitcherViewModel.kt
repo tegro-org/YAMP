@@ -85,7 +85,7 @@ data class QueueSwitcherUiState(
         get() = accounts.filter { org.tegro.yamp.domain.account.AccountId(it.key).provider == org.tegro.yamp.domain.account.Provider.YANDEX }
 
     /** The active queue's account: the default of every selector (D57). */
-    val contextAccount: String? get() = queues.firstOrNull { it.isActive }?.account?.takeIf { key -> accounts.any { it.key == key } }
+    val activeQueueAccount: String? get() = queues.firstOrNull { it.isActive }?.account?.takeIf { key -> accounts.any { it.key == key } }
         ?: accounts.firstOrNull()?.key
 
     fun tagOf(account: String?): AccountTag? = account?.let { key -> accounts.firstOrNull { it.key == key } }

@@ -108,8 +108,8 @@ class HistoryViewModel @Inject constructor(
     /** The rows by day, each with its account: again when the accounts or the last used one change. */
     private val days: Flow<List<DaySection>?> = combine(
         items, signedInAccounts.accounts,
-        // Only who that is: the flow also follows the playing queue, whose saved position changes every few seconds
-        accountContext.user.map { it?.uid }.distinctUntilChanged()
+        // A Yandex row no signed-in account recorded stands for the last used Yandex account (step 0, [AccountContext.standInFor])
+        accountContext.lastUsedYandexAccount
     ) { items, _, _ -> items?.let(::sections) }
 
     private val weekCount: Flow<Int> = flow { emitAll(history.countSince(System.currentTimeMillis() - WEEK_MS)) }

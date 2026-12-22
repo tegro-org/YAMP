@@ -4,7 +4,6 @@ import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
-import org.tegro.yamp.data.account.AccountContext
 import org.tegro.yamp.data.download.DownloadAccounts
 import org.tegro.yamp.data.download.favouriteTrackLikes
 import org.tegro.yamp.data.favourites.FavouriteStore
@@ -88,15 +87,13 @@ object DownloadModule {
     fun provideDownloadAccounts(
         auth: AuthRepository,
         jellyfin: JellyfinAccountStore,
-        context: AccountContext,
-        queues: org.tegro.yamp.data.queue.QueueManager
+        signedIn: org.tegro.yamp.data.account.SignedInAccounts
     ): DownloadAccounts =
         object : DownloadAccounts {
             override fun yandex(): List<AccountId> = auth.getAllAccounts().map { it.accountId() }
 
             override fun jellyfin(): List<AccountId> = jellyfin.accounts.value.map { it.id }
 
-            // The stored queues, read now: the manager's list may not have arrived yet when the startup backfill asks
-            override suspend fun context(): AccountId? = context.currentIn(queues.stored())
+            override fun inOrder(): List<AccountId> = signedIn.current().map { it.id }
         }
 }

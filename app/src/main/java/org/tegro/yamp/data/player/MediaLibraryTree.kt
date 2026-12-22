@@ -9,14 +9,12 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import org.tegro.yamp.BuildConfig
 import org.tegro.yamp.R
-import org.tegro.yamp.data.account.AccountContext
 import org.tegro.yamp.data.folders.FolderPins
 import org.tegro.yamp.data.network.TrackDownloadManager
 import org.tegro.yamp.data.provider.ProviderRegistry
 import org.tegro.yamp.data.provider.radio.FmRadio
 import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.account.Provider
-import org.tegro.yamp.domain.account.accountId
 import org.tegro.yamp.domain.media.Track
 import org.tegro.yamp.domain.queue.QueueKind
 import org.tegro.yamp.utils.toCoverUrl
@@ -32,22 +30,39 @@ import javax.inject.Singleton
  * the app, and a pick plays in its own account (D84).
  */
 @Singleton
-class MediaLibraryTree @Inject constructor(
-    @param:ApplicationContext private val context: Context,
+class MediaLibraryTree internal constructor(
+    private val context: Context,
     private val fmRadio: FmRadio,
     private val downloadManager: TrackDownloadManager,
     private val playbackController: PlaybackController,
     private val settingsRepository: org.tegro.yamp.domain.repository.SettingsRepository,
     private val signedInAccounts: org.tegro.yamp.data.account.SignedInAccounts,
-    private val accountContext: AccountContext,
-    private val registry: ProviderRegistry,
+    private val providerOf: (AccountId) -> org.tegro.yamp.domain.provider.MusicProvider?,
     private val folderPins: FolderPins,
-    private val downloadedLibrary: org.tegro.yamp.data.download.DownloadedLibrary,
+    private val downloadsOf: suspend (AccountId) -> org.tegro.yamp.data.download.AccountDownloads,
     private val plusGate: org.tegro.yamp.data.account.PlusGate = org.tegro.yamp.data.account.PlusGate.None
 ) {
+    // Narrow seams instead of the registry and the downloads' index, so a test can build the tree
+    @Inject
+    constructor(
+        @ApplicationContext context: Context,
+        fmRadio: FmRadio,
+        downloadManager: TrackDownloadManager,
+        playbackController: PlaybackController,
+        settingsRepository: org.tegro.yamp.domain.repository.SettingsRepository,
+        signedInAccounts: org.tegro.yamp.data.account.SignedInAccounts,
+        registry: ProviderRegistry,
+        folderPins: FolderPins,
+        downloadedLibrary: org.tegro.yamp.data.download.DownloadedLibrary,
+        plusGate: org.tegro.yamp.data.account.PlusGate
+    ) : this(
+        context, fmRadio, downloadManager, playbackController, settingsRepository, signedInAccounts,
+        registry::provider, folderPins, downloadedLibrary::snapshot, plusGate
+    )
+
     private val accountTree = AccountBrowseTree(
         accounts = { signedInAccounts.current() },
-        providers = registry::provider,
+        providers = providerOf,
         pins = folderPins::of,
         isDownloaded = { downloadManager.isKnownDownloaded(it.id) },
         artwork = BrowseArtwork::uriFor,
@@ -76,26 +91,18 @@ class MediaLibraryTree @Inject constructor(
                 )
             }
         ),
-        downloads = downloadedLibrary::snapshot,
+        downloads = downloadsOf,
         player = object : BrowsePlayer {
+            // Every pick plays in its own account's queue (D84), whichever account the app was last in
             override fun play(account: AccountId, tracks: List<Track>, startId: String?) {
-                // The Yandex account in context plays as its Library does; any other account in its own queue
-                if (account.provider == Provider.YANDEX && account == accountContext.current()) {
-                    playbackController.playTrack(startId ?: tracks.first().ref.id, tracks, PlaylistSource.LIBRARY)
-                } else {
-                    playbackController.playInAccount(account, tracks, startId)
-                }
+                playbackController.playInAccount(account, tracks, startId)
             }
 
             override fun hasWave(account: AccountId): Boolean = account.provider == Provider.YANDEX
 
-            override fun playWave(account: AccountId) {
-                if (account == contextYandex()) playbackController.playMyVibe() else playbackController.playMyVibeOf(account)
-            }
+            override fun playWave(account: AccountId) = playbackController.playMyVibeOf(account)
         }
     )
-
-    private fun contextYandex(): AccountId? = accountContext.currentUser()?.accountId()
 
     fun root(): MediaItem = folder(ROOT_ID, context.getString(R.string.app_name), MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
         .withExtras(Bundle().apply {
@@ -161,7 +168,8 @@ class MediaLibraryTree @Inject constructor(
 
     /**
      * What a pick starts and the account whose Plus it needs (D101): the item's account, a queue's account, or the
-     * active account for FM radio; a voice request is resolved first, so it is gated by the target it really finds.
+     * active queue's account for FM radio (no queue, no gate); a voice request is resolved first, so it is gated by the
+     * target it really finds.
      * [account] null: nothing to check. The browse tree itself stays as it is; only the start is refused.
      */
     class BrowseStart(val account: AccountId?, val action: () -> Unit)
@@ -169,7 +177,14 @@ class MediaLibraryTree @Inject constructor(
     /** [account]'s music is refused for want of Plus. */
     fun blocksPlus(account: AccountId?): Boolean = plusGate.blocks(account)
 
-    private fun radioAccount(): AccountId? = playbackController.activeQueue.value?.queue?.account?.let(::AccountId) ?: contextYandex()
+    /** FM is gated on the active queue's account (D76, D101); with no queue there is none. */
+    private fun radioAccount(): AccountId? = playbackController.activeQueue.value?.queue?.account?.let(::AccountId)
+
+    /**
+     * A voice "play" with no words, or whose words found nothing (§3.3): the active queue resumes; with none, the queue the
+     * no-queue rule enters ([PlaybackController.play]). Gated on the account that start is for.
+     */
+    private suspend fun resumeStart(): BrowseStart = BrowseStart(playbackController.accountToResume()) { playbackController.play() }
 
     /**
      * Resolves a browse item, or a voice [searchQuery] when [mediaId] is empty, into the action that
@@ -179,7 +194,7 @@ class MediaLibraryTree @Inject constructor(
      */
     suspend fun resolveStart(mediaId: String, searchQuery: String? = null): BrowseStart? = when {
         mediaId.isEmpty() && !searchQuery.isNullOrBlank() -> searchStart(searchQuery.trim())
-        mediaId.isEmpty() -> contextYandex()?.let { BrowseStart(it) { playbackController.playMyVibe() } }
+        mediaId.isEmpty() -> resumeStart()
         accountTree.owns(mediaId) -> accountTree.startAction(mediaId)?.let { BrowseStart(accountTree.accountOf(mediaId), it) }
         mediaId.startsWith(RADIO_PREFIX) -> fmRadio.stations()
             .firstOrNull { it.id == mediaId.removePrefix(RADIO_PREFIX) }
@@ -192,7 +207,7 @@ class MediaLibraryTree @Inject constructor(
 
     suspend fun startAction(mediaId: String, searchQuery: String? = null): (() -> Unit)? = resolveStart(mediaId, searchQuery)?.action
 
-    /** "Play <station>" picks the station, anything else the first account's top search hits; My Wave when nothing matches. */
+    /** "Play <station>" picks the station, anything else the first account's top search hits; the resume start when nothing matches. */
     private suspend fun searchStart(query: String): BrowseStart? {
         fmRadio.stations().firstOrNull { it.name.contains(query, ignoreCase = true) }?.let { station ->
             return BrowseStart(radioAccount()) { playbackController.playRadioStation(station) }
@@ -206,7 +221,7 @@ class MediaLibraryTree @Inject constructor(
             null
         }
         if (found != null) return BrowseStart(found.first) { accountTree.playHit(found.first, found.second) }
-        return contextYandex()?.let { BrowseStart(it) { playbackController.playMyVibe() } }
+        return resumeStart()
     }
 
     /** The signed-in accounts' names by key (`AccountId.value`), in the accounts' order. */

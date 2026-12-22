@@ -2966,7 +2966,6 @@ class PlaybackControllerTest {
     private inner class RecordingClients : org.tegro.yamp.data.network.YandexClients {
         val asked = java.util.concurrent.CopyOnWriteArrayList<String?>()
         override fun api(account: org.tegro.yamp.domain.account.AccountId?): YandexMusicApi = api.also { asked += account?.value }
-        override fun current(): YandexMusicApi = api
         override fun http(account: org.tegro.yamp.domain.account.AccountId?): okhttp3.OkHttpClient = client
         override fun evictCaches() = Unit
     }
@@ -3196,7 +3195,6 @@ class PlaybackControllerTest {
                 .build().create(YandexMusicApi::class.java)
         }
 
-        override fun current(): YandexMusicApi = api(null)
         override fun http(account: org.tegro.yamp.domain.account.AccountId?): OkHttpClient = client
         override fun evictCaches() = Unit
 
@@ -3419,7 +3417,7 @@ class PlaybackControllerTest {
         return wave.id
     }
 
-    /** The car's "My Wave" starts the same way for the account in context and for another one: not a resume. */
+    /** The car's "My Wave" starts the same way for every account: not a resume. */
     private fun carWaveStarts(uid: String) {
         auth.allAccounts.value = listOf(auth.allAccounts.value.first(), second)
         val manager = manager()
@@ -3427,7 +3425,8 @@ class PlaybackControllerTest {
         val account = org.tegro.yamp.domain.account.AccountId.yandex(uid)
         val wave = controller.waveWaiting(manager, account, "c$uid-1", "c$uid-2", "c$uid-3")
 
-        if (uid == "1001") controller.playMyVibe() else controller.playMyVibeOf(account)
+        // The car's tree starts every account's wave the same way, whichever account the app was last in
+        controller.playMyVibeOf(account)
         controller.settle()
 
         assertEquals(wave, controller.activeQueue.value?.queue?.id)
@@ -3440,7 +3439,7 @@ class PlaybackControllerTest {
     }
 
     @Test
-    fun theCarsMyWaveStartsForTheAccountInContext() = carWaveStarts("1001")
+    fun theCarsMyWaveStartsForTheFirstAccount() = carWaveStarts("1001")
 
     @Test
     fun theCarsMyWaveStartsTheSameWayForAnotherAccount() = carWaveStarts("2002")
@@ -4120,6 +4119,170 @@ class PlaybackControllerTest {
         controller.settle()
 
         assertEquals(before, engine.played.size)
+    }
+
+    // endregion
+
+    // region Phase 11 step 5: surfaces with no section and no queue (§3.3, D116)
+
+    /** The car's tree over this test's controller: only the start of a voice request or a station is looked at. */
+    private fun carTree(controller: PlaybackController): MediaLibraryTree = MediaLibraryTree(
+        context,
+        org.tegro.yamp.data.provider.radio.FmRadio(context, RadioRepository(context)),
+        TrackDownloadManager(context, HttpOnlyClients(client)),
+        controller,
+        settings,
+        org.tegro.yamp.data.account.SignedInAccounts(auth, noJellyfin(), accountOrder, null),
+        { null },
+        org.tegro.yamp.data.folders.FolderPins { context.getSharedPreferences("controller_car_pins", android.content.Context.MODE_PRIVATE) },
+        { org.tegro.yamp.data.download.AccountDownloads.Empty },
+        plusGate
+    )
+
+    /** No queue is active, though some are stored: Anna's older, Rock's newer (the user's order is Anna, Rock). */
+    private fun noQueueActive(manager: QueueManager): Pair<PlaybackController, Long> {
+        auth.allAccounts.value = listOf(auth.allAccounts.value.first(), second)
+        forgetSavedLists()
+        val controller = controller(queueManager = manager)
+        controller.playing("1", playlist("1", "2"))
+        val annas = controller.activeQueue.value!!.queue.id
+        val rock = await { manager.create("Rock", account = rockId.value) }
+        controller.addToQueue(rock.id, playlist("7", "8"))
+        controller.settle()
+        touched(annas, 1_000_000_000_000)
+        touched(rock.id, 5_000_000_000_000)
+        await { manager.leave(null) }
+        controller.settle()
+        assertNull(controller.activeQueue.value)
+        engine.calls.clear()
+        return controller to rock.id
+    }
+
+    /** Play with no active queue enters the most recently updated queue of a signed-in account and plays it (§3.3). */
+    @Test
+    fun playWithNoActiveQueueResumesTheMostRecentlyUpdatedQueue() {
+        val (controller, rock) = noQueueActive(manager())
+
+        controller.play()
+        controller.settle()
+
+        assertEquals(rock, controller.activeQueue.value?.queue?.id)
+        assertEquals("7", engine.played.last().trackId)
+    }
+
+    /** A queue of a signed-out account is never the one resumed. */
+    @Test
+    fun playWithNoActiveQueueNeverEntersASignedOutAccountsQueue() {
+        val (controller, _) = noQueueActive(manager())
+        auth.allAccounts.value = listOf(auth.allAccounts.value.first())
+
+        controller.play()
+        controller.settle()
+
+        assertEquals("Anna's, the only signed-in account with a queue", anna.value, controller.activeQueue.value?.queue?.account)
+    }
+
+    /** With no queue at all, the first account in the user's order gets its default queue: a Yandex account's is My Wave. */
+    @Test
+    fun playWithNoQueueAtAllStartsTheFirstAccountInOrderItsMyWave() {
+        auth.allAccounts.value = listOf(auth.allAccounts.value.first(), second)
+        savedWaves()
+        playlist("r1", "a1")
+        accountOrder.set(listOf(rockId.value, anna.value))
+        val manager = manager()
+        val controller = controller(queueManager = manager)
+        await { manager.leave(null) }
+        await { db.queueDao().queues().forEach { db.queueDao().deleteQueue(it.id) } }
+        controller.settle()
+        assertNull(controller.activeQueue.value)
+        assertTrue(controller.queues.value.isEmpty())
+
+        controller.play()
+        controller.settle()
+
+        val now = controller.activeQueue.value!!.queue
+        assertEquals(rockId.value, now.account)
+        assertEquals(QueueKind.WAVE, now.kind)
+        assertEquals("r1", engine.played.last().trackId)
+    }
+
+    /** Android Auto "play" with no words while a Jellyfin queue is active resumes it: the Yandex wave does not start. */
+    @Test
+    fun aVoicePlayWithNoWordsResumesTheActiveJellyfinQueue() {
+        val (controller, home, jellyfinTracks) = jellyfinSetup("car_voice_no_words")
+        controller.playInAccount(home.id, jellyfinTracks, "j1")
+        controller.settle()
+        controller.pause()
+        controller.settle()
+        val tree = carTree(controller)
+
+        val start = await { tree.resolveStart("") }!!
+        assertEquals("gated on the account the resume is for", home.id, start.account)
+        start.action()
+        controller.settle()
+
+        val now = controller.activeQueue.value!!.queue
+        assertEquals(home.id.value, now.account)
+        assertEquals(QueueKind.STATIC, now.kind)
+        assertEquals("j1", engine.played.last().trackId)
+        assertTrue("no Yandex wave was made", controller.queues.value.none { it.queue.kind == QueueKind.WAVE && it.queue.account == anna.value && it.isActive })
+    }
+
+    /** The same when the words find nothing. */
+    @Test
+    fun aVoicePlayThatFindsNothingResumesTheActiveQueueToo() {
+        val (controller, home, jellyfinTracks) = jellyfinSetup("car_voice_no_hit")
+        controller.playInAccount(home.id, jellyfinTracks, "j1")
+        controller.settle()
+        controller.pause()
+        controller.settle()
+        val tree = carTree(controller)
+
+        val start = await { tree.resolveStart("", "zzzz nothing like it") }!!
+        start.action()
+        controller.settle()
+
+        assertEquals(home.id.value, controller.activeQueue.value!!.queue.account)
+        assertEquals("j1", engine.played.last().trackId)
+    }
+
+    /** With no active queue a voice "play" is gated on, and starts, what Play would: the most recently updated queue. */
+    @Test
+    fun aVoicePlayWithNoActiveQueueStartsTheMostRecentQueue() {
+        val (controller, rock) = noQueueActive(manager())
+        val tree = carTree(controller)
+
+        val start = await { tree.resolveStart("") }!!
+
+        assertEquals(rockId, start.account)
+        start.action()
+        controller.settle()
+        assertEquals(rock, controller.activeQueue.value?.queue?.id)
+        assertEquals("7", engine.played.last().trackId)
+    }
+
+    /** FM is gated on the active queue's account; with no queue there is no gate (D76, D101). */
+    @Test
+    fun anFmStationIsGatedOnTheActiveQueuesAccountAndNotAtAllWithNoQueue() {
+        val stationId = org.tegro.yamp.data.provider.radio.FmRadio(context, RadioRepository(context)).stations().first().id
+        val noPlus = auth.allAccounts.value.first().copy(hasPlus = false, plusCheckedAt = 5_000L)
+        auth.allAccounts.value = listOf(noPlus, second)
+        val manager = manager()
+        val controller = controller(queueManager = manager)
+        val tree = carTree(controller)
+        val annasQueue = await { manager.create("Main", account = anna.value) }
+        await { manager.switchTo(annasQueue.id, null) }
+        controller.settle()
+
+        val withQueue = await { tree.resolveStart("radio/$stationId") }!!
+        assertEquals(anna, withQueue.account)
+        assertTrue("Anna has no Plus", tree.blocksPlus(withQueue.account))
+
+        await { manager.leave(null) }
+        controller.settle()
+        val withNone = await { tree.resolveStart("radio/$stationId") }!!
+        assertNull(withNone.account)
+        assertFalse(tree.blocksPlus(withNone.account))
     }
 
     // endregion

@@ -5,7 +5,6 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.serialization.json.Json
 import okhttp3.Cache
 import okhttp3.OkHttpClient
-import org.tegro.yamp.data.account.AccountContext
 import org.tegro.yamp.di.NetworkModule
 import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.repository.AuthRepository
@@ -22,9 +21,6 @@ import org.tegro.yamp.data.provider.yandex.network.YandexMusicApi
 interface YandexClients {
     /** The API that sends [account]'s token; `null` sends none (nobody signed in). */
     fun api(account: AccountId?): YandexMusicApi
-
-    /** The API of the account context ([AccountContext]) — for calls that don't belong to a queue. */
-    fun current(): YandexMusicApi
 
     /** [account]'s HTTP client, for the raw requests beside the API (a stream's download-info XML). */
     fun http(account: AccountId?): OkHttpClient
@@ -47,7 +43,6 @@ class YandexClientsImpl @Inject constructor(
     @org.tegro.yamp.di.ProviderBaseClient private val shared: OkHttpClient,
     private val json: Json,
     private val authRepository: AuthRepository,
-    private val accountContext: AccountContext,
     @ApplicationContext private val context: Context
 ) : YandexClients {
 
@@ -57,8 +52,6 @@ class YandexClientsImpl @Inject constructor(
 
     override fun api(account: AccountId?): YandexMusicApi =
         clients.computeIfAbsent(account?.value ?: SIGNED_OUT) { build(account) }.api
-
-    override fun current(): YandexMusicApi = api(accountContext.current())
 
     override fun http(account: AccountId?): OkHttpClient =
         clients.computeIfAbsent(account?.value ?: SIGNED_OUT) { build(account) }.http

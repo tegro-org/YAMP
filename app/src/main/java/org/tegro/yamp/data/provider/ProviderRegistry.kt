@@ -34,7 +34,7 @@ import javax.inject.Singleton
 
 /** The stream resolver of an entry's account (D74): the controller never resolves for another account. */
 fun interface StreamResolvers {
-    /** Null: the account context at the moment of each call (nobody signed in, an entry naming no account). */
+    /** Null: nobody (no queue, nobody signed in): a resolver that sends no token; it never stands for another account. */
     fun forAccount(account: AccountId?): StreamResolver
 }
 

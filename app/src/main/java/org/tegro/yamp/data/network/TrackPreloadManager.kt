@@ -14,7 +14,6 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import org.tegro.yamp.data.account.AccountContext
 import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.account.accountId
 import org.tegro.yamp.data.provider.yandex.network.YandexMusicApi
@@ -25,24 +24,19 @@ class TrackPreloadManager @Inject constructor(
     private val clients: YandexClients,
     private val downloadManager: TrackDownloadManager,
     private val authRepository: org.tegro.yamp.domain.repository.AuthRepository,
-    private val soundMode: org.tegro.yamp.data.player.SoundMode,
-    private val accountContext: AccountContext
+    private val soundMode: org.tegro.yamp.data.player.SoundMode
 ) : TrackUrlResolver {
-    /** The account a call is for: the one named, else the account context (docs/phase-2a-accounts.md §4). */
-    private fun accountOf(account: AccountId?): AccountId? = account ?: accountContext.current()
-
     /**
      * Links are kept per account and quality: one resolved for another account's subscription is never reused,
      * and neither is one of the other quality once the account's choice or the network's metered flag changes.
      */
     private fun key(account: AccountId?, trackId: String): String {
-        val forAccount = accountOf(account)
         val mode = when {
-            !soundMode.compatibleFor(forAccount) -> "b"
-            soundMode.economyFor(forAccount) -> "e"
+            !soundMode.compatibleFor(account) -> "b"
+            soundMode.economyFor(account) -> "e"
             else -> "c"
         }
-        return "${forAccount?.value ?: "none"}|$trackId|$mode"
+        return "${account?.value ?: "none"}|$trackId|$mode"
     }
 
     /** The stream of the account's sound mode: economy, compatible, or the best there is. */
@@ -53,7 +47,7 @@ class TrackPreloadManager @Inject constructor(
     }
 
     private fun hasPlus(account: AccountId?): Boolean {
-        val id = accountOf(account) ?: return false
+        val id = account ?: return false
         // The account of the item being resolved: its own record, never a stored "active account" standing in for it
         return authRepository.getAllAccounts().firstOrNull { it.accountId() == id }?.hasPlus == true
     }
@@ -110,11 +104,11 @@ class TrackPreloadManager @Inject constructor(
      */
     suspend fun resolveForDownload(
         trackId: String,
-        account: AccountId? = null,
+        account: AccountId?,
         onError: (Exception) -> Unit = {}
     ): ResolvedStream? = withContext(Dispatchers.IO) {
         try {
-            resolveFor(accountOf(account), trackId)
+            resolveFor(account, trackId)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -131,12 +125,11 @@ class TrackPreloadManager @Inject constructor(
      */
     override suspend fun resolveOrdinaryStream(trackId: String, account: AccountId?): ResolvedStream? = withContext(Dispatchers.IO) {
         try {
-            val forAccount = accountOf(account)
-            val offered = clients.api(forAccount).getTrackDownloadInfo(trackId).result.orEmpty()
+            val offered = clients.api(account).getTrackDownloadInfo(trackId).result.orEmpty()
             // An economy account takes its economy variant: it saves traffic, it doesn't spend more
-            val order = if (soundMode.economyFor(forAccount)) StreamVariants.economy(offered) else StreamVariants.ranked(offered)
+            val order = if (soundMode.economyFor(account)) StreamVariants.economy(offered) else StreamVariants.ranked(offered)
             order.filter { !it.preview }.firstNotNullOfOrNull { variant ->
-                resolveXmlToStreamUrl(clients.http(forAccount), variant.downloadInfoUrl, variant.codec)?.let { url ->
+                resolveXmlToStreamUrl(clients.http(account), variant.downloadInfoUrl, variant.codec)?.let { url ->
                     ResolvedStream(url, StreamQuality(variant.codec, variant.bitrateInKbps))
                 }
             }
@@ -177,7 +170,7 @@ class TrackPreloadManager @Inject constructor(
     /** Main-thread friendly [playableCopy]: answers from memory. */
     override fun hasPlayableCopy(trackId: String): Boolean = downloadManager.isKnownDownloaded(trackId) && !isSilentCopy(trackId)
 
-    override fun isCompatibleSound(account: AccountId?): Boolean = soundMode.compatibleFor(accountOf(account))
+    override fun isCompatibleSound(account: AccountId?): Boolean = soundMode.compatibleFor(account)
 
     private fun isSilentCopy(trackId: String): Boolean =
         soundMode.compatible.value && downloadManager.downloadedQuality(trackId)?.isLossless == true
@@ -403,22 +396,21 @@ class TrackPreloadManager @Inject constructor(
     }
 
     override fun preloadTracks(trackIds: List<String>, account: AccountId?) {
-        // The account is fixed now: a context change while these resolve doesn't move them to another account
-        val forAccount = accountOf(account)
+        // The account is fixed now: a later change of queue while these resolve doesn't move them to another account
         scope.launch {
             trackIds.map { trackId ->
                 async {
-                    fetchOrAwait(trackId, forAccount)
+                    fetchOrAwait(trackId, account)
                 }
             }.awaitAll()
         }
     }
 
-    suspend fun preloadSingleTrackPriority(trackId: String, account: AccountId? = null): String? {
-        return fetchOrAwait(trackId, accountOf(account))
+    suspend fun preloadSingleTrackPriority(trackId: String, account: AccountId?): String? {
+        return fetchOrAwait(trackId, account)
     }
 
-    override suspend fun getOrFetchUrl(trackId: String, account: AccountId?): String? = fetchOrAwait(trackId, accountOf(account))
+    override suspend fun getOrFetchUrl(trackId: String, account: AccountId?): String? = fetchOrAwait(trackId, account)
 
     private suspend fun fetchOrAwait(trackId: String, account: AccountId?): String? {
         if (trackId.startsWith("radio_")) return null
@@ -427,13 +419,13 @@ class TrackPreloadManager @Inject constructor(
         // Reuse a cached link unless its quality was neither lossless nor 320k — then re-resolve to try for better.
         // Economy asks for less on purpose: its link is kept.
         resolvedUrls[key]?.takeIf {
-            qualities[trackId]?.isLossless == true || (qualities[trackId]?.bitrateKbps ?: 0) >= 320 || soundMode.economyFor(accountOf(account))
+            qualities[trackId]?.isLossless == true || (qualities[trackId]?.bitrateKbps ?: 0) >= 320 || soundMode.economyFor(account)
         }?.let { getResolvedUrl(trackId, account)?.let { url -> return url } }
 
         val deferred = inFlightRequests.computeIfAbsent(key) {
             scope.async(Dispatchers.IO) {
                 try {
-                    val stream = resolveFor(accountOf(account), trackId) ?: return@async null
+                    val stream = resolveFor(account, trackId) ?: return@async null
                     resolvedUrls[key] = CachedTrackUrl(stream.url, System.currentTimeMillis())
                     qualities[trackId] = stream.quality
                     stream.url

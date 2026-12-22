@@ -127,7 +127,7 @@ class TwoAccountsFixture(prefix: String) {
     private val http = OkHttpClient.Builder().addInterceptor(AccountTokenInterceptor { null }).addInterceptor(service).build()
     val jellyfin = JellyfinAccountStore { context.getSharedPreferences("${prefix}_jellyfin", Context.MODE_PRIVATE) }
     val accountContext = AccountContext(auth, jellyfin = jellyfin)
-    val clients = YandexClientsImpl(http, json, auth, accountContext, context)
+    val clients = YandexClientsImpl(http, json, auth, context)
     val cache = PlaylistCacheManager(context, json)
     val library = newLibrary()
     val playlists = UserPlaylistsRepository(clients, library, cache)

@@ -4,29 +4,28 @@ import org.tegro.yamp.data.queue.QueueManager
 import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.account.accountId
 import org.tegro.yamp.domain.account.toProviderAccount
-import org.tegro.yamp.domain.model.UserAccount
 import org.tegro.yamp.domain.queue.PlayQueue
 import org.tegro.yamp.domain.queue.fitsQueueOf
 import org.tegro.yamp.domain.repository.AuthRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOf
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * The account a call without an account of its own is for — Home, Library, Search, My Wave (D56, D116; Phase 11 §3.3):
- * the active queue's account while it is a signed-in Yandex one, else the Yandex account of the most recently updated
- * queue, else the first signed-in Yandex account in the user's order that the Plus gate allows. All of it is derived
- * from the queues and the account list; nothing is stored, and no stored "active account" is read ([contextAccountOf]).
- * Step 5 gives each remaining surface an account of its own and deletes [current].
+ * What the app needs to know about accounts when no section and no queue names one (D115, D116; Phase 11 §3.3). Two named
+ * rules, both derived from the queues and the account list; nothing is stored, there is no "current account":
+ *  - [firstYandex]: the first signed-in Yandex account in the user's order (D90) — Search's account, stable;
+ *  - [lastUsedYandex]: the active Yandex queue's account, else the account of the most recently updated Yandex queue, else the
+ *    first in the user's order that the Plus gate allows — the wave's account while the active queue is not Yandex.
+ * The rest are lookups ([accountOf], [nameOf], [signedInAnyProvider], [otherAccounts], [standInFor]).
  */
 @Singleton
 class AccountContext @Inject constructor(
     private val authRepository: AuthRepository,
-    /** Null where only the active account matters (tests of the network layer). */
+    /** Null where only the account order matters (tests of the network layer). */
     private val queues: QueueManager? = null,
     /** The other providers' accounts (Jellyfin, D78); null in tests that only know Yandex. */
     private val jellyfin: org.tegro.yamp.data.provider.jellyfin.JellyfinAccountStore? = null,
@@ -37,24 +36,35 @@ class AccountContext @Inject constructor(
     /** Which Yandex accounts may play (D101); the last fallback skips the refused ones. */
     private val plusGate: PlusGate = PlusGate.None
 ) {
-    fun current(): AccountId? = currentIn(queues?.queues?.value?.map { it.queue }.orEmpty())
+    /**
+     * The first signed-in Yandex account in the user's order (D90, settled 2026-12-07): the one Search, its charts and the
+     * downloads' first try use. Stable — it does not follow the queue. Null: no Yandex account.
+     */
+    fun firstYandex(): AccountId? = yandexInOrder().firstOrNull()
 
     /**
-     * [current] over [stored] queues instead of the manager's list (which may not have arrived at a start), leaving
+     * The Yandex account a start of Yandex music with no queue of its own goes to (§3.3 "My Wave" while the active queue is
+     * not Yandex): [lastUsedYandexOf] over the manager's queues.
+     */
+    fun lastUsedYandex(): AccountId? = lastUsedYandexIn(queues?.queues?.value?.map { it.queue }.orEmpty())
+
+    /**
+     * [lastUsedYandex] over [stored] queues instead of the manager's list (which may not have arrived at a start), leaving
      * [without] out: the account that is just signing out.
      */
-    fun currentIn(stored: List<PlayQueue>, without: AccountId? = null): AccountId? {
+    fun lastUsedYandexIn(stored: List<PlayQueue>, without: AccountId? = null): AccountId? {
         val activeQueueAccount = queues?.active?.value?.queue?.account
         // The usual case, with nothing to order: the playing queue's own account
         signedIn(activeQueueAccount)?.takeIf { it != without }?.let { return it }
-        return contextAccountOf(activeQueueAccount, yandexInOrder().filter { it != without }, stored, plusGate.blocked.value)
+        return lastUsedYandexOf(activeQueueAccount, yandexInOrder().filter { it != without }, stored, plusGate.blocked.value)
     }
 
     /**
-     * The context account as a live value, for what shows "the current account": it follows the active queue and, with
-     * no Yandex queue active, the queue list and the account order.
+     * [lastUsedYandex] as a live value, for the Library root (counts, its marked section) and History's stand-in rows until
+     * Phase 11 step 5b gives the root a section per account. It follows the active queue and, with no Yandex queue active, the
+     * queue list and the account order.
      */
-    val user: Flow<UserAccount?> = combine(
+    val lastUsedYandexAccount: Flow<AccountId?> = combine(
         queues?.active ?: flowOf(null),
         authRepository.allAccounts,
         queues?.queues ?: flowOf(emptyList()),
@@ -62,20 +72,11 @@ class AccountContext @Inject constructor(
         plusGate.blocked
     ) { active, accounts, summaries, ordered, blocked ->
         val order = inUserOrder(accounts.map { it.accountId() }, ordered.map { it.id })
-        contextAccountOf(active?.queue?.account, order, summaries.map { it.queue }, blocked)
-            ?.let { id -> accounts.firstOrNull { it.accountId() == id } }
-    }
-
-    /**
-     * [current] as a live value, for a surface that has no account of its own yet (the Library root's counts and Play, Home's
-     * charts): Phase 11 step 5 gives each of them one and deletes this with the rest of the context.
-     */
-    val currentAccount: Flow<AccountId?> = user.map { it?.accountId() }.distinctUntilChanged()
-
-    fun currentUser(): UserAccount? = current()?.let { id -> authRepository.getAllAccounts().firstOrNull { it.accountId() == id } }
+        lastUsedYandexOf(active?.queue?.account, order, summaries.map { it.queue }, blocked)
+    }.distinctUntilChanged()
 
     /** The signed-in Yandex accounts in the user's order (D90); the order they signed in until it is set. */
-    private fun yandexInOrder(): List<AccountId> {
+    fun yandexInOrder(): List<AccountId> {
         val all = authRepository.getAllAccounts().map { it.accountId() }
         return inUserOrder(all, signedInAccounts?.current()?.map { it.id }.orEmpty())
     }
@@ -91,7 +92,7 @@ class AccountContext @Inject constructor(
     /**
      * The signed-in account a track belongs to (D84): for a Jellyfin track the first signed-in account on its server
      * (refs name the server, D78), for a local file "This device" while it exists (D92), for a Yandex one null — the
-     * context account plays it (D56).
+     * queue's account plays it (D56).
      */
     fun accountOf(track: org.tegro.yamp.domain.queue.TrackRef): AccountId? =
         org.tegro.yamp.domain.queue.MediaRef.parse(track.value)?.let(::accountOf)
@@ -111,7 +112,7 @@ class AccountContext @Inject constructor(
     fun standInFor(track: org.tegro.yamp.domain.queue.TrackRef, recorded: AccountId?): AccountId? =
         recorded?.takeIf { signedInAnyProvider(it.value) && track.fitsQueueOf(it) }
             ?: accountOf(track)
-            ?: current()?.takeIf { track.fitsQueueOf(it) }
+            ?: lastUsedYandex()?.takeIf { track.fitsQueueOf(it) }
 
     /**
      * The signed-in accounts of the other services — Jellyfin's in sign-in order, then "This device" — with the name
@@ -135,14 +136,14 @@ class AccountContext @Inject constructor(
 private val LOCAL_KEY = AccountId.local().value
 
 /**
- * The context rule on plain values (Phase 11 §3.3). [signedInYandex] is every signed-in Yandex account in the user's order:
+ * The last used Yandex account on plain values (Phase 11 §3.3). [signedInYandex] is every signed-in Yandex account in the user's order:
  *  1. the active queue's account while it is one of them;
  *  2. else the account of the most recently updated queue of one of them (`updatedAt`: playing and editing bump it; a
  *     tie goes to the account earlier in the order);
  *  3. else the first of them that is not in [blocked] (no Plus, D101);
  *  4. else none.
  */
-internal fun contextAccountOf(
+internal fun lastUsedYandexOf(
     activeQueueAccount: String?,
     signedInYandex: List<AccountId>,
     queues: List<PlayQueue>,

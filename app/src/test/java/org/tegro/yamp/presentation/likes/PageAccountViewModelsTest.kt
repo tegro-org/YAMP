@@ -84,7 +84,7 @@ class PageAccountViewModelsTest {
         RecordingCatalogPlayer(played),
         PlayRequests(), f.registry, f.jellyfin,
         FolderPins { context.getSharedPreferences("pages_pins", Context.MODE_PRIVATE) },
-        downloads, f.accountContext, online, MutableStateFlow(emptySet()), androidx.lifecycle.SavedStateHandle()
+        downloads, online, MutableStateFlow(emptySet()), androidx.lifecycle.SavedStateHandle()
     )
 
     private fun liked(account: AccountId, kind: BrowseKind = BrowseKind.FAVOURITES) = CatalogPage.Browse(kind, "Liked", account)
@@ -130,10 +130,10 @@ class PageAccountViewModelsTest {
     }
 
     @Test
-    fun aRowOfTheLibrarysPlaceholderSectionIsTheContexts() {
+    fun aRowOfTheLibrarysPlaceholderSectionOpensNothingNeverAnotherAccountsPage() {
         val vm = catalog()
         vm.open(liked(AccountId.yandex("")))
-        assertEquals(f.idA, vm.top().page.account)
+        assertTrue(vm.stack.value.isEmpty())
     }
 
     @Test

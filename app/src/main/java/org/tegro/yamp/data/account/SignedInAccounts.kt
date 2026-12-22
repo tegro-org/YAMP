@@ -20,7 +20,7 @@ import javax.inject.Singleton
  * Settings → Accounts) and for "is this queue's account signed in" (D62). **In the user's order (D90)**: one flat
  * list set in Settings → Accounts; until it is changed, "This device" (D92) first, then Jellyfin's in sign-in order, then
  * the Yandex accounts in sign-in order (D102); a new account goes to the end.
- * What only Yandex has — tokens, likes, My Wave, the context account — still goes through [AuthRepository].
+ * What only Yandex has — tokens, likes, My Wave — still goes through [AuthRepository].
  */
 @Singleton
 class SignedInAccounts @Inject constructor(

@@ -72,12 +72,12 @@ internal fun defaultNewAccount(state: QueueSwitcherUiState, request: QueueSwitch
     if (request is QueueSwitcherRequest.StartRadio) {
         val offered = state.radioAccounts.map { it.key }
         val own = request.account.value
-        return own.takeIf { it in offered } ?: state.contextAccount?.takeIf { it in offered } ?: offered.firstOrNull()
+        return own.takeIf { it in offered } ?: state.activeQueueAccount?.takeIf { it in offered } ?: offered.firstOrNull()
     }
     val adding = request as? QueueSwitcherRequest.AddTo
     val usable = adding?.account?.value?.takeIf { key -> state.tagOf(key) != null && adding.fits(key) }
-    return usable ?: state.contextAccount?.takeIf { adding == null || adding.fits(it) }
-        ?: state.addAccounts.firstOrNull()?.key ?: state.contextAccount
+    return usable ?: state.activeQueueAccount?.takeIf { adding == null || adding.fits(it) }
+        ?: state.addAccounts.firstOrNull()?.key ?: state.activeQueueAccount
 }
 
 /** What the switcher has open on top of its list. */

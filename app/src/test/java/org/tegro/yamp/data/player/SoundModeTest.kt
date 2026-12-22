@@ -74,7 +74,7 @@ class SoundModeTest {
     private fun mode(choice: Boolean?, decoder: Boolean = true) = SoundMode(flowOf(choice), {}, { decoder })
 
     private fun manager(mode: SoundMode, downloads: TrackDownloadManager = TrackDownloadManager(context, HttpOnlyClients(client))) =
-        TrackPreloadManager(FixedYandexClients(api, client), downloads, NoAuth, mode, org.tegro.yamp.data.account.AccountContext(NoAuth))
+        TrackPreloadManager(FixedYandexClients(api, client), downloads, NoAuth, mode)
 
     /** Wait for the mode to load: [SoundMode.compatible] is the main thread's quick answer. */
     private suspend fun SoundMode.loaded(value: Boolean) = apply { withTimeout(2_000) { compatible.first { it == value } } }
@@ -127,7 +127,7 @@ class SoundModeTest {
 
     @Test
     fun compatibleDownloadsTakeOnlyTheOrdinaryStream() = runBlocking {
-        val stream = manager(mode(true)).resolveForDownload("1")
+        val stream = manager(mode(true)).resolveForDownload("1", null)
 
         assertNotNull(stream)
         assertEquals("mp3", stream!!.quality.codec)
@@ -139,7 +139,7 @@ class SoundModeTest {
     fun compatiblePlaybackTakesOnlyTheOrdinaryStream() = runBlocking {
         val manager = manager(mode(true))
 
-        assertNotNull(manager.getOrFetchUrl("2"))
+        assertNotNull(manager.getOrFetchUrl("2", null))
 
         assertEquals(192, manager.qualityOf("2")?.bitrateKbps)
         assertEquals(listOf("/tracks/2/download-info", "/info"), requested)
@@ -152,7 +152,7 @@ class SoundModeTest {
 
         assertFalse(manager.hasPlayableCopy("10"))
         assertNull(manager.playableCopy("10"))
-        assertNotNull("so the stream is fetched instead", manager.getOrFetchUrl("10"))
+        assertNotNull("so the stream is fetched instead", manager.getOrFetchUrl("10", null))
     }
 
     @Test

@@ -19,7 +19,7 @@ class FakeTrackUrlResolver : TrackUrlResolver {
     var pending: CompletableDeferred<Unit>? = null
 
     val fetched = mutableListOf<String>()
-    /** The account each [getOrFetchUrl] was for, in call order (`null` = the account context). */
+    /** The account each [getOrFetchUrl] was for, in call order (`null` = nobody). */
     val fetchedFor = mutableListOf<AccountId?>()
     val evicted = mutableListOf<String>()
     val preloaded = mutableListOf<List<String>>()

@@ -98,7 +98,7 @@ class HeartsByCapabilityTest {
     private fun catalog() = CatalogViewModel(
         f.catalog, RecordingCatalogPlayer(mutableListOf()), PlayRequests(), f.registry, f.jellyfin,
         FolderPins { context.getSharedPreferences("hearts_pins", Context.MODE_PRIVATE) },
-        FakeCatalogDownloads(), f.accountContext, MutableStateFlow(true), plusMissing, SavedStateHandle()
+        FakeCatalogDownloads(), MutableStateFlow(true), plusMissing, SavedStateHandle()
     )
 
     private fun heartsOn(kind: BrowseKind, account: AccountId, favorites: Favorites?): Boolean {

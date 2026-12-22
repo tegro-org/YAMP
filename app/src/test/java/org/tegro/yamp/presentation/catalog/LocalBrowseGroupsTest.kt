@@ -122,7 +122,7 @@ class LocalBrowseGroupsTest {
     private fun catalog() = CatalogViewModel(
         f.catalog, RecordingCatalogPlayer(mutableListOf()), PlayRequests(), registry, f.jellyfin,
         FolderPins { context.getSharedPreferences("localgroups_pins", Context.MODE_PRIVATE) },
-        FakeCatalogDownloads(), f.accountContext, MutableStateFlow(true), MutableStateFlow(emptySet()), SavedStateHandle()
+        FakeCatalogDownloads(), MutableStateFlow(true), MutableStateFlow(emptySet()), SavedStateHandle()
     )
 
     private fun CatalogViewModel.titles() = stack.value.last().browse?.items?.map { (it as BrowseItem.OfAlbum).album.title }

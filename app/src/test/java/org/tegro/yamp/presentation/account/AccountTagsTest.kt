@@ -41,7 +41,7 @@ class AccountTagsTest {
     fun oneAccountIsNotMultiAccount() {
         val state = QueueSwitcherUiState(listOf(row(1, "yandex:1001", active = true)), 1, null, accountTags(listOf(anna)))
         assertFalse(state.multiAccount)
-        assertEquals("yandex:1001", state.contextAccount)
+        assertEquals("yandex:1001", state.activeQueueAccount)
     }
 
     @Test
@@ -50,7 +50,7 @@ class AccountTagsTest {
             listOf(row(1, "yandex:1001"), row(2, "yandex:2002", active = true)), 2, null, accountTags(listOf(anna, rock))
         )
         assertTrue(state.multiAccount)
-        assertEquals("yandex:2002", state.contextAccount)
+        assertEquals("yandex:2002", state.activeQueueAccount)
     }
 
     @Test
@@ -59,6 +59,6 @@ class AccountTagsTest {
         assertTrue(state.isRemoved(state.queues[0]))
         assertFalse(state.isRemoved(state.queues[1]))
         assertNull(state.tagOf("yandex:9999"))
-        assertEquals("with no active queue, the first account", "yandex:1001", state.contextAccount)
+        assertEquals("with no active queue, the first account", "yandex:1001", state.activeQueueAccount)
     }
 }

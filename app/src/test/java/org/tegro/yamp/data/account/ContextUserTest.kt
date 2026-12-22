@@ -25,53 +25,53 @@ class ContextUserTest {
     fun theActiveQueuesAccountWinsWhateverWasUpdatedLast() {
         val queues = listOf(queue(1, anna, 10), queue(2, rock, 99))
 
-        assertEquals(anna, contextAccountOf(anna.value, listOf(anna, rock), queues, emptySet()))
+        assertEquals(anna, lastUsedYandexOf(anna.value, listOf(anna, rock), queues, emptySet()))
     }
 
     @Test
     fun withAJellyfinQueueActiveItIsTheAccountOfTheMostRecentlyUpdatedYandexQueue() {
         val queues = listOf(queue(1, anna, 10), queue(2, rock, 30, QueueKind.WAVE), queue(3, home, 99), queue(4, anna, 20))
 
-        assertEquals(rock, contextAccountOf(home.value, listOf(anna, rock), queues, emptySet()))
+        assertEquals(rock, lastUsedYandexOf(home.value, listOf(anna, rock), queues, emptySet()))
         // and with no queue active at all
-        assertEquals(rock, contextAccountOf(null, listOf(anna, rock), queues, emptySet()))
+        assertEquals(rock, lastUsedYandexOf(null, listOf(anna, rock), queues, emptySet()))
     }
 
     @Test
     fun aQueueOfASignedOutAccountGivesNoContextAndIsNeverCounted() {
         val queues = listOf(queue(1, boris, 99), queue(2, anna, 5))
 
-        assertEquals("a removed account's queue is not the active one", anna, contextAccountOf(boris.value, listOf(anna, rock), queues, emptySet()))
-        assertEquals("nor the most recent", anna, contextAccountOf(null, listOf(anna, rock), queues, emptySet()))
+        assertEquals("a removed account's queue is not the active one", anna, lastUsedYandexOf(boris.value, listOf(anna, rock), queues, emptySet()))
+        assertEquals("nor the most recent", anna, lastUsedYandexOf(null, listOf(anna, rock), queues, emptySet()))
     }
 
     @Test
     fun aTieGoesToTheAccountEarlierInTheUsersOrder() {
         val queues = listOf(queue(1, rock, 10), queue(2, anna, 10))
 
-        assertEquals(rock, contextAccountOf(null, listOf(rock, anna), queues, emptySet()))
-        assertEquals(anna, contextAccountOf(null, listOf(anna, rock), queues, emptySet()))
+        assertEquals(rock, lastUsedYandexOf(null, listOf(rock, anna), queues, emptySet()))
+        assertEquals(anna, lastUsedYandexOf(null, listOf(anna, rock), queues, emptySet()))
     }
 
     @Test
     fun withNoYandexQueueItIsTheFirstAccountInOrderThatMayPlay() {
         val queues = listOf(queue(1, home, 50))
 
-        assertEquals(rock, contextAccountOf(home.value, listOf(rock, anna), queues, emptySet()))
-        assertEquals("no Plus is skipped (D101)", anna, contextAccountOf(home.value, listOf(rock, anna), queues, setOf(rock.value)))
+        assertEquals(rock, lastUsedYandexOf(home.value, listOf(rock, anna), queues, emptySet()))
+        assertEquals("no Plus is skipped (D101)", anna, lastUsedYandexOf(home.value, listOf(rock, anna), queues, setOf(rock.value)))
     }
 
     @Test
     fun theMostRecentQueueIsNotFilteredByPlusOnlyTheLastFallbackIs() {
         val queues = listOf(queue(1, rock, 50), queue(2, anna, 10))
 
-        assertEquals(rock, contextAccountOf(null, listOf(anna, rock), queues, setOf(rock.value)))
+        assertEquals(rock, lastUsedYandexOf(null, listOf(anna, rock), queues, setOf(rock.value)))
     }
 
     @Test
     fun withNoYandexAccountOrOnlyRefusedOnesThereIsNone() {
-        assertNull(contextAccountOf(null, emptyList(), listOf(queue(1, home, 5)), emptySet()))
-        assertNull(contextAccountOf(null, listOf(anna), emptyList(), setOf(anna.value)))
+        assertNull(lastUsedYandexOf(null, emptyList(), listOf(queue(1, home, 5)), emptySet()))
+        assertNull(lastUsedYandexOf(null, listOf(anna), emptyList(), setOf(anna.value)))
     }
 
     @Test

@@ -57,9 +57,6 @@ class LibraryRepository @Inject constructor(
     /** Re-keys a provisional account's data once its uid is known (Phase 2a); tests pass none. */
     private val accountKeys: org.tegro.yamp.data.cache.CacheKeyMigration = org.tegro.yamp.data.cache.CacheKeyMigration.None
 ) {
-    /** The account context's API, for what belongs to nobody in particular (charts: a surface with no account, step 5). */
-    private val api: YandexMusicApi get() = clients.current()
-
     private val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, e -> Log.e(TAG, "Library job failed", e) }
     )
@@ -525,18 +522,21 @@ class LibraryRepository @Inject constructor(
         }
     }
 
-    /** Charts for the search screen. Loaded once per app session unless [force]d (pull to refresh). */
-    suspend fun refreshCharts(force: Boolean = false) {
+    /**
+     * Charts for the search screen, fetched through [account]'s API (the search account: the first Yandex in the user's
+     * order, §3.3). Loaded once per app session unless [force]d (pull to refresh).
+     */
+    suspend fun refreshCharts(account: AccountId, force: Boolean = false) {
         if (chartsLoadedThisSession && !force) return
         val running = likesMutex.withLock {
-            chartsLoad?.takeIf { it.isActive } ?: scope.async { doRefreshCharts() }.also { chartsLoad = it }
+            chartsLoad?.takeIf { it.isActive } ?: scope.async { doRefreshCharts(account) }.also { chartsLoad = it }
         }
         running.await()
     }
 
-    private suspend fun doRefreshCharts() = supervisorScope {
-        val hits = listOf("чарт", "топ 100").map { q -> async { searchTracks(q, 0) } }.flatMap { it.await() }.distinctBy { it.idString }
-        val trends = listOf("новинки", "премьеры").map { q -> async { searchTracks(q, 0) } }.flatMap { it.await() }.distinctBy { it.idString }
+    private suspend fun doRefreshCharts(account: AccountId) = supervisorScope {
+        val hits = listOf("чарт", "топ 100").map { q -> async { searchTracks(account, q, 0) } }.flatMap { it.await() }.distinctBy { it.idString }
+        val trends = listOf("новинки", "премьеры").map { q -> async { searchTracks(account, q, 0) } }.flatMap { it.await() }.distinctBy { it.idString }
         if (hits.isNotEmpty()) {
             _weeklyHits.value = hits
             cacheManager.saveWeeklyHits(hits)
@@ -555,20 +555,21 @@ class LibraryRepository @Inject constructor(
         chartsLoadedThisSession = hits.isNotEmpty() || trends.isNotEmpty()
     }
 
-    private suspend fun searchTracks(query: String, page: Int): List<TrackDetailsDto> =
-        runCatching { api.search(query, page = page).result?.tracks?.results.orEmpty() }.getOrDefault(emptyList())
+    private suspend fun searchTracks(account: AccountId, query: String, page: Int): List<TrackDetailsDto> =
+        runCatching { clients.api(account).search(query, page = page).result?.tracks?.results.orEmpty() }.getOrDefault(emptyList())
 
-    fun loadMoreHits() = loadMore(loadingMoreHits, HITS_QUERIES, { ++hitsPage }) { more ->
+    fun loadMoreHits(account: AccountId) = loadMore(account, loadingMoreHits, HITS_QUERIES, { ++hitsPage }) { more ->
         _weeklyHits.value = (_weeklyHits.value + more).distinctBy { it.idString }
     }
 
-    fun loadMoreTrends() = loadMore(loadingMoreTrends, TRENDS_QUERIES, { ++trendsPage }) { more ->
+    fun loadMoreTrends(account: AccountId) = loadMore(account, loadingMoreTrends, TRENDS_QUERIES, { ++trendsPage }) { more ->
         val combined = (_trendTracks.value + more).distinctBy { it.idString }
         _trendTracks.value = combined
         _popularTracks.value = combined
     }
 
     private fun loadMore(
+        account: AccountId,
         gate: java.util.concurrent.atomic.AtomicBoolean,
         queries: List<String>,
         nextPage: () -> Int,
@@ -579,7 +580,7 @@ class LibraryRepository @Inject constructor(
         val page = nextPage()
         scope.launch {
             try {
-                val more = searchTracks(queries[page % queries.size], page / queries.size)
+                val more = searchTracks(account, queries[page % queries.size], page / queries.size)
                 if (more.isNotEmpty()) append(more)
             } finally {
                 gate.set(false)

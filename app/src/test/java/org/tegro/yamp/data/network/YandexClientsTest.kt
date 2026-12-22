@@ -17,7 +17,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
-import org.tegro.yamp.data.account.AccountContext
 import org.tegro.yamp.data.player.fakes.FakeAuthRepository
 import org.tegro.yamp.di.NetworkModule
 import org.tegro.yamp.domain.account.AccountId
@@ -51,7 +50,7 @@ class YandexClientsTest {
         }
         .build()
 
-    private val clients = YandexClientsImpl(shared, NetworkModule.provideJson(), auth, AccountContext(auth), context)
+    private val clients = YandexClientsImpl(shared, NetworkModule.provideJson(), auth, context)
 
     private fun authorizationOf(api: YandexMusicApi): String? {
         runBlocking { runCatching { api.getAccountStatus() } }
@@ -68,11 +67,6 @@ class YandexClientsTest {
     fun nobodySignedInSendsNoToken() {
         assertNull(authorizationOf(clients.api(null)))
         assertNull(authorizationOf(clients.api(AccountId.yandex("9999"))))
-    }
-
-    @Test
-    fun theContextWithNoQueueIsTheFirstAccount() {
-        assertEquals("OAuth token-1", authorizationOf(clients.current()))
     }
 
     @Test
