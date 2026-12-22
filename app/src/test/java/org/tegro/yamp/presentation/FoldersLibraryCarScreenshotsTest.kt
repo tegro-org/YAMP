@@ -29,6 +29,7 @@ import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.tegro.yamp.data.folders.PinnedFolder
+import org.tegro.yamp.data.provider.local.LocalOverview
 import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.media.Album
 import org.tegro.yamp.domain.media.ArtistBrief
@@ -354,6 +355,53 @@ class FoldersLibraryCarScreenshotsTest {
     fun librarySectionButtonsOnTheHeadUnitAt150() {
         show { Library(listOf(ySection, borisNothing, jfSection)) }
         snap("head_library_sections_150")
+    }
+
+    // ── Narrow columns: six accounts on the head unit, four on a phone on its side; every name keeps its room ──
+    private val sixAccounts = listOf(
+        ySection.copy(name = "Alexandra"), y2Section.copy(name = "Boris"), jfSection,
+        AccountLibrary(AccountId.yandex("300"), "Family Plus", "Yandex", mapOf(LibraryRow.LIKED to 54, LibraryRow.PLAYLISTS to 2, LibraryRow.ALBUMS to 17, LibraryRow.ARTISTS to 9)),
+        AccountLibrary(AccountId.local(), "This device", "This device", mapOf(LibraryRow.ALBUMS to 18, LibraryRow.ARTISTS to 8, LibraryRow.FOLDERS to 2), local = LocalOverview(tracks = 120)),
+        AccountLibrary(AccountId.jellyfin("srv2", "u2"), "Studio Server", "Jellyfin", mapOf(LibraryRow.LIKED to 2, LibraryRow.PLAYLISTS to 1, LibraryRow.ALBUMS to 938, LibraryRow.ARTISTS to 1190, LibraryRow.FOLDERS to 4))
+    )
+    private val sixTags = listOf(
+        annaTag.copy(name = "Alexandra", initial = "A"), y2Tag, jfTag,
+        AccountTag(AccountId.yandex("300").value, "Family Plus", "F", Color(0xFFD9627F)),
+        AccountTag(AccountId.local().value, "This device", "D", Color(0xFF8A8A8A)),
+        AccountTag(AccountId.jellyfin("srv2", "u2").value, "Studio Server", "S", Color(0xFF4F8EE0))
+    )
+
+    @Composable
+    private fun LibraryOf(sections: List<AccountLibrary>) = LibraryScreen(
+        settingsWindow = SettingsWindow(), accounts = accountsUi(),
+        tracks = emptyList(), isLoading = false,
+        onTrackClick = {}, onPlayAccount = { _, _ -> },
+        onDownloadAllClick = {}, onCancelDownload = {}, sections = sections, accountTags = sixTags,
+        historyCount = 12
+    )
+
+    /** The head unit at 150 % (1173×480 dp): six columns of about 165 dp — 40 dp buttons, no badge, no mark, the names whole. */
+    @Test
+    @Config(qualifiers = "w1173dp-h480dp-land-hdpi")
+    fun librarySixAccountsOnTheHeadUnitAt150() {
+        show { LibraryOf(sixAccounts) }
+        snap("head_library_six_150")
+    }
+
+    /** The head unit at 100 % (1920×720 dp): six columns of about 290 dp — 56 dp buttons, badges and marks. */
+    @Test
+    @Config(qualifiers = "w1920dp-h720dp-land-mdpi")
+    fun librarySixAccountsOnTheHeadUnitAt100() {
+        show { LibraryOf(sixAccounts) }
+        snap("head_library_six_100")
+    }
+
+    /** A phone on its side (800 dp): four columns of about 170 dp. */
+    @Test
+    @Config(qualifiers = "w800dp-h360dp-land-xhdpi")
+    fun librarySectionButtonsInFourColumns() {
+        show { LibraryOf(sixAccounts.take(4)) }
+        snap("library_sections_land_four")
     }
 
     @Test

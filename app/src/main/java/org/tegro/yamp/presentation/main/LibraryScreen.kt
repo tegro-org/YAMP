@@ -36,6 +36,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -87,6 +88,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
@@ -465,21 +467,26 @@ internal fun AccountLibrarySection(
     val jellyfin = section.account.provider != org.tegro.yamp.domain.account.Provider.YANDEX
     Column(modifier) {
         if (header) {
-            // 44 dp targets on the phone, 56 dp on the head unit and wide screens (DESIGN_GUIDE §5, §6); the row grows with them
+            // The column's own width decides the header (a head unit at 150 % holds six columns of about 180 dp): 44 dp targets on the
+            // phone, 56 dp on the head unit and wide screens (DESIGN_GUIDE §5, §6) while the name keeps its room, see [sectionHeaderPlan]
             val big = org.tegro.yamp.presentation.account.isHeadUnitWidth()
-            val target = if (big) SectionButtonBig else SectionButton
-            Row(Modifier.fillMaxWidth().height(target), verticalAlignment = Alignment.CenterVertically) {
-                tag?.let { org.tegro.yamp.presentation.account.AccountMark(it, 22.dp) }
-                Spacer(Modifier.width(10.dp))
-                // The service is the Y / J badge, not "· Yandex" text: the name gets the room, and is cut first in a narrow column
-                // (canvas `ac-order-effect`)
-                SectionNameRule(Modifier.weight(1f)) {
-                    Text(section.name, color = Color.White, fontSize = 17.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    org.tegro.yamp.presentation.common.ProviderBadge(section.account.provider ?: org.tegro.yamp.domain.account.Provider.YANDEX, size = 16.dp)
-                    Box(Modifier.background(HiFi.Hairline))
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val plan = sectionHeaderPlan(maxWidth, big)
+                Row(Modifier.fillMaxWidth().height(plan.button), verticalAlignment = Alignment.CenterVertically) {
+                    if (plan.mark) {
+                        tag?.let { org.tegro.yamp.presentation.account.AccountMark(it, SectionMark) }
+                        Spacer(Modifier.width(SectionMarkGap))
+                    }
+                    // The service is the Y / J badge, not "· Yandex" text: the name gets the room, and is cut first in a narrow column
+                    // (canvas `ac-order-effect`)
+                    SectionNameRule(Modifier.weight(1f)) {
+                        Text(section.name, color = Color.White, fontSize = 17.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (plan.badge) org.tegro.yamp.presentation.common.ProviderBadge(section.account.provider ?: org.tegro.yamp.domain.account.Provider.YANDEX, size = 16.dp)
+                        Box(Modifier.background(HiFi.Hairline))
+                    }
+                    Spacer(Modifier.width(plan.gap))
+                    SectionPlayButtons(section.name, plan.button, plan.gap, section.hasMusicToPlay, onPlay)
                 }
-                Spacer(Modifier.width(8.dp))
-                SectionPlayButtons(section.name, target, section.hasMusicToPlay, onPlay)
             }
         }
         // "This device": one status line — a scan in progress, a stick not connected (canvas `lo-lib`)
@@ -503,14 +510,14 @@ internal fun AccountLibrarySection(
 
 /** The round buttons of a section header: [name]'s liked / favourite tracks, in order or shuffled; dimmed while there is nothing to play. */
 @Composable
-private fun SectionPlayButtons(name: String, size: androidx.compose.ui.unit.Dp, playable: Boolean, onPlay: (shuffle: Boolean) -> Unit) {
-    val icon = if (size >= SectionButtonBig) 28.dp else 22.dp
+private fun SectionPlayButtons(name: String, size: Dp, gap: Dp, playable: Boolean, onPlay: (shuffle: Boolean) -> Unit) {
+    val icon = (size.value / 2f).dp
     HiFiWellButton(
         onClick = { onPlay(false) }, contentDescription = stringResource(R.string.library_section_play, name), size = size, enabled = playable
     ) {
         Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.White.copy(alpha = 0.86f), modifier = Modifier.size(icon))
     }
-    Spacer(Modifier.width(8.dp))
+    Spacer(Modifier.width(gap))
     HiFiWellButton(
         onClick = { onPlay(true) }, contentDescription = stringResource(R.string.library_section_shuffle, name), size = size, enabled = playable
     ) {
@@ -518,9 +525,38 @@ private fun SectionPlayButtons(name: String, size: androidx.compose.ui.unit.Dp, 
     }
 }
 
-/** A section header's button on the phone (DESIGN_GUIDE §6) and on the head unit and wide screens (§5). */
+/**
+ * What a section header shows in a column [columnWidth] wide (Phase 11 §3.6). The account's name always keeps [SectionNameMin];
+ * what gives way for it, in this order: the buttons shrink stepwise (56 → 48 → 40 dp on a wide screen, 44 → 40 dp on a phone,
+ * never below 40), then the service badge goes, then the avatar mark and tighter gaps, and only then the name itself is cut.
+ */
+internal data class SectionHeaderPlan(val button: Dp, val badge: Boolean, val mark: Boolean, val gap: Dp)
+
+internal fun sectionHeaderPlan(columnWidth: Dp, wide: Boolean): SectionHeaderPlan {
+    val sizes = if (wide) listOf(SectionButtonBig, 48.dp, SectionButtonMin) else listOf(SectionButton, SectionButtonMin)
+    // What the buttons and the mark take; the rest is the name's (plus the badge and the rule)
+    fun rest(button: Dp, mark: Boolean, gap: Dp) = columnWidth - button * 2 - gap * 2 - if (mark) SectionMark + SectionMarkGap else 0.dp
+    sizes.firstOrNull { rest(it, true, SectionGap) >= SectionNameMin + SectionBadgeSlot }
+        ?.let { return SectionHeaderPlan(it, badge = true, mark = true, SectionGap) }
+    val smallest = sizes.last()
+    if (rest(smallest, true, SectionGap) >= SectionNameMin) return SectionHeaderPlan(smallest, badge = false, mark = true, SectionGap)
+    return SectionHeaderPlan(smallest, badge = false, mark = false, SectionGapTight)
+}
+
+/** A section header's button on the phone (DESIGN_GUIDE §6) and on the head unit and wide screens (§5); the least it shrinks to. */
 private val SectionButton = 44.dp
 private val SectionButtonBig = 56.dp
+private val SectionButtonMin = 40.dp
+
+/** The avatar mark and its gap to the name; the gaps around the buttons (tight in a very narrow column). */
+private val SectionMark = 22.dp
+private val SectionMarkGap = 10.dp
+private val SectionGap = 8.dp
+private val SectionGapTight = 6.dp
+
+/** The room the account's name keeps; the badge's slot is its 16 dp and the 6 dp gap before it. */
+private val SectionNameMin = 72.dp
+private val SectionBadgeSlot = 22.dp
 
 /** The «Недавно добавленные» block of an account section: a shelf or a fixed grid. */
 @Composable
@@ -552,8 +588,9 @@ private fun RecentBlock(
 }
 
 /**
- * An account section's header after the marker: the name (ellipsized), its service badge and a hairline to the end —
- * the name takes all the room the badge and a short rule leave (a weighted pair would cap it at half).
+ * An account section's header after the marker: the name (ellipsized), its service badge (when the column has room, see
+ * [sectionHeaderPlan]) and a hairline to the end — the name takes all the room the badge leaves (a weighted pair would cap it
+ * at half), the rule only what is left, and none when that is under a short stub.
  */
 @Composable
 private fun SectionNameRule(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
@@ -561,15 +598,17 @@ private fun SectionNameRule(modifier: Modifier = Modifier, content: @Composable 
         val gap = 6.dp.roundToPx()
         val ruleGap = 8.dp.roundToPx()
         val minRule = 16.dp.roundToPx()
-        val badge = parts[1].measure(androidx.compose.ui.unit.Constraints())
-        val nameMax = (constraints.maxWidth - badge.width - gap - ruleGap - minRule).coerceAtLeast(0)
-        val name = parts[0].measure(androidx.compose.ui.unit.Constraints(maxWidth = nameMax))
-        val ruleStart = name.width + gap + badge.width + ruleGap
-        val rule = parts[2].measure(androidx.compose.ui.unit.Constraints.fixed((constraints.maxWidth - ruleStart).coerceAtLeast(0), 1.dp.roundToPx()))
-        val height = maxOf(name.height, badge.height)
+        // Three parts: name, badge, rule; with no badge: name, rule
+        val badge = if (parts.size > 2) parts[1].measure(androidx.compose.ui.unit.Constraints()) else null
+        val badgeSpace = if (badge != null) badge.width + gap else 0
+        val name = parts[0].measure(androidx.compose.ui.unit.Constraints(maxWidth = (constraints.maxWidth - badgeSpace).coerceAtLeast(0)))
+        val ruleStart = name.width + badgeSpace + ruleGap
+        val ruleWidth = (constraints.maxWidth - ruleStart).let { if (it < minRule) 0 else it }
+        val rule = parts.last().measure(androidx.compose.ui.unit.Constraints.fixed(ruleWidth, 1.dp.roundToPx()))
+        val height = maxOf(name.height, badge?.height ?: 0)
         layout(constraints.maxWidth, height) {
             name.placeRelative(0, (height - name.height) / 2)
-            badge.placeRelative(name.width + gap, (height - badge.height) / 2)
+            badge?.placeRelative(name.width + gap, (height - badge.height) / 2)
             rule.placeRelative(ruleStart, (height - rule.height) / 2)
         }
     }
