@@ -119,6 +119,8 @@ fun MediaMenuHost(
         val counted = resources.getQuantityTextOrPlural(count)
         say(resources.getString(R.string.media_added, counted))
     }
+    val notAdded = stringResource(R.string.media_not_added)
+    val onNotAdded: () -> Unit = { say(notAdded) }
     val refused = stringResource(R.string.playlist_msg_unavailable)
     // The service refusing the account (no Plus) is said as such; anything else is "couldn't load"
     val onFailed: (org.tegro.yamp.domain.provider.ProviderError?) -> Unit = { error ->
@@ -235,7 +237,7 @@ fun MediaMenuHost(
                     MediaMenuRow.ADD_TO_PLAYLIST -> {
                         if (target.isArtist) vm.chooseArtist(target, MediaAction.ADD_TO_PLAYLIST)
                         else {
-                            vm.albumAction(target, MediaAction.ADD_TO_PLAYLIST, onAddTo, onDone, { onFailed(it); onDismiss() }, onAddToPlaylist)
+                            vm.albumAction(target, MediaAction.ADD_TO_PLAYLIST, onAddTo, onDone, onNotAdded, { onFailed(it); onDismiss() }, onAddToPlaylist)
                             startPicking()
                         }
                     }
@@ -245,7 +247,7 @@ fun MediaMenuHost(
                             if (target.isArtist) vm.chooseArtist(target, action)
                             else {
                                 if (action != MediaAction.ADD_TO_QUEUE && action != MediaAction.PLAY_NOW && action != MediaAction.SHUFFLE) say(resources.getString(R.string.media_loading))
-                                vm.albumAction(target, action, onAddTo, onDone, onFailed)
+                                vm.albumAction(target, action, onAddTo, onDone, onNotAdded, onFailed)
                                 onDismiss()
                             }
                         }
@@ -269,10 +271,10 @@ fun MediaMenuHost(
                     downloadsVm.downloadItem(downloadSpec(state.target, account, expand))
                     onDismiss()
                 } else if (state.action == MediaAction.ADD_TO_PLAYLIST) {
-                    vm.artistAction(choice, extras, onAddTo, onDone, { onFailed(it); onDismiss() }, onAddToPlaylist)
+                    vm.artistAction(choice, extras, onAddTo, onDone, onNotAdded, { onFailed(it); onDismiss() }, onAddToPlaylist)
                     startPicking()
                 } else {
-                    vm.artistAction(choice, extras, onAddTo, onDone, onFailed)
+                    vm.artistAction(choice, extras, onAddTo, onDone, onNotAdded, onFailed)
                     onDismiss()
                 }
             },

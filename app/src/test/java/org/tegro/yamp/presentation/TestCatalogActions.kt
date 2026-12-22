@@ -18,7 +18,7 @@ internal fun testCatalogActions(
     onPlay: (List<Track>, String?, Boolean) -> Unit = { _, _, _ -> },
     onToggleLike: (Track, AccountId) -> Unit = { _, _ -> },
     onSetGroupFolded: (AccountId, String, String, Boolean) -> Unit = { _, _, _, _ -> },
-    onAddToEnd: (List<Track>) -> Unit = {},
+    onAddToEnd: (List<Track>, org.tegro.yamp.domain.account.AccountId) -> Unit = { _, _ -> },
     fitsActiveQueue: (List<Track>) -> Boolean = { true },
     onOpen: (CatalogPage) -> Unit = {},
     onLoadMore: () -> Unit = {},

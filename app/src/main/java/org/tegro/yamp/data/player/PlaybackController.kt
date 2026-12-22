@@ -856,19 +856,26 @@ class PlaybackController @Inject internal constructor(
         returnPoint = null
         val start = tracks.firstOrNull { it.idString == startId } ?: tracks.first()
         dropFailedNextLink(start.idString)
-        pickOp(start.title) {
-            if (plusRefuses(account, start.title)) return@pickOp
-            val target = ownQueueOf(account)
-            // The list that is already the queue's (a second tap on a page): the queue stays as it is
-            val same = active?.takeIf { q -> q.queue.id == target && q.tracks.map { it.idString } == tracks.map { it.idString } }
-            val entry = if (same != null) {
-                same.entries.firstOrNull { it.ref.id == start.idString }
-            } else {
-                if (active?.queue?.id != target) queueManager.switchTo(target, progress.value.takeIf { liveStation.value == null })
-                queueManager.replaceActive(tracks, source.name, start.ref, nameIfNew = mainName, accountIfNew = account.value).cursorEntry
-            }
-            startEntry(entry?.entryId ?: return@pickOp, crossfade = true, startPositionMs = 0L)
+        pickOp(start.title) { startListIn(account, tracks, start, source.name) }
+    }
+
+    /**
+     * Starts [tracks] at [start] in [account]'s own queue ([ownQueueOf]), which becomes active and takes the list. False:
+     * the Plus gate refuses the account (nothing is touched) or the list gave no entry to play.
+     */
+    private suspend fun startListIn(account: AccountId, tracks: List<Track>, start: Track, origin: String?): Boolean {
+        if (plusRefuses(account, start.title)) return false
+        val target = ownQueueOf(account)
+        // The list that is already the queue's (a second tap on a page): the queue stays as it is
+        val same = active?.takeIf { q -> q.queue.id == target && q.tracks.map { it.idString } == tracks.map { it.idString } }
+        val entry = if (same != null) {
+            same.entries.firstOrNull { it.ref.id == start.idString }
+        } else {
+            if (active?.queue?.id != target) queueManager.switchTo(target, progress.value.takeIf { liveStation.value == null })
+            queueManager.replaceActive(tracks, origin, start.ref, nameIfNew = mainName, accountIfNew = account.value).cursorEntry
         }
+        startEntry(entry?.entryId ?: return false, crossfade = true, startPositionMs = 0L)
+        return true
     }
 
     /**
@@ -884,7 +891,7 @@ class PlaybackController @Inject internal constructor(
     }
 
     /** A queue of the user's own lists: not My Wave, a radio or an offline mix, whose content the app owns. */
-    private fun isOrdinary(queue: PlayQueue): Boolean = queue.kind == QueueKind.STATIC && queue.origin != OFFLINE_MIX_ORIGIN
+    private fun isOrdinary(queue: PlayQueue): Boolean = isOrdinaryQueue(queue)
 
     /** Moves the cursor to [entryId] of the active queue and plays it: the queue sheet's row, duplicates included. */
     fun playEntry(entryId: Long) {
@@ -896,14 +903,14 @@ class PlaybackController @Inject internal constructor(
 
     /**
      * "Play now, keep my queue" (History's tap): [track] goes right after the cursor and plays; the queue goes on after
-     * it. Never replaces a queue (D35). The active queue takes it when it can; otherwise — also with no active queue — a
-     * queue of another account becomes active first ([enterQueueFor]). [rowAccount] is the History row's account; null
+     * it. Never replaces a queue (D35). The active queue takes it when [queueTakesRow] says so; otherwise — also with no
+     * active queue — the queue of the row's account becomes active first ([enterQueueFor]). [rowAccount] is the History row's account; null
      * only when the row recorded none.
      */
     fun playNowKeepQueue(track: Track, rowAccount: AccountId?) {
         returnPoint = null
         pickOp(track.title) {
-            if (active?.let { fits(track, it.queue.account) } != true && !enterQueueFor(track, rowAccount)) return@pickOp
+            if (active?.let { queueTakesRow(track.ref, rowAccount, it.queue) } != true && !enterQueueFor(track, rowAccount)) return@pickOp
             val queue = active ?: return@pickOp
             queueManager.insertAfterCursor(listOf(track))
             val entry = active?.entries?.getOrNull(queue.cursorIndex + 1) ?: return@pickOp
@@ -1096,17 +1103,31 @@ class PlaybackController @Inject internal constructor(
         tracks.filter { fits(it, account) }.takeIf { it.isNotEmpty() }?.let { queueManager.appendTo(queueId, it) }
     }
 
-    /** "Add to end of queue": the active one, created when there is none. */
-    fun addToEnd(tracks: List<Track>) = queueOp {
-        val fitting = fittingActive(tracks).ifEmpty { return@queueOp }
-        val queueId = active?.queue?.id ?: queueManager.create(mainName, account = accountForNew).id.also { queueManager.switchTo(it, null) }
+    /**
+     * "Add to end of queue" for [tracks] of [account]: the active queue, or — with none — [account]'s own ([ownQueueOf],
+     * D84), which becomes active. Answers how many tracks really went in, once the operation has run: the active queue
+     * may take only some of them (D84), or none (0).
+     */
+    fun addToEnd(tracks: List<Track>, account: AccountId): Deferred<Int> = queueOpResult {
+        val fitting = (if (active == null) tracks.filter { fits(it, account.value) } else fittingActive(tracks)).ifEmpty { return@queueOpResult 0 }
+        val queueId = active?.queue?.id ?: ownQueueOf(account).also { queueManager.switchTo(it, null) }
         queueManager.appendTo(queueId, fitting)
+        fitting.size
     }
 
-    /** "Play next" for a list: right after the current track. */
-    fun playNextTracks(tracks: List<Track>) = queueOp {
-        if (active == null) playFromNow(tracks, null, null, crossfade = true, startPositionMs = 0L)
-        else fittingActive(tracks).takeIf { it.isNotEmpty() }?.let { queueManager.insertAfterCursor(it) }
+    /**
+     * "Play next" for a list of [account]: right after the current track; with no queue the list starts [account]'s own
+     * ([startListIn]). Answers how many tracks really went in or started, once the operation has run (0: none).
+     */
+    fun playNextTracks(tracks: List<Track>, account: AccountId): Deferred<Int> = queueOpResult {
+        if (active == null) {
+            val own = tracks.filter { fits(it, account.value) }.ifEmpty { return@queueOpResult 0 }
+            if (startListIn(account, own, own.first(), origin = null)) own.size else 0
+        } else {
+            val fitting = fittingActive(tracks).ifEmpty { return@queueOpResult 0 }
+            queueManager.insertAfterCursor(fitting)
+            fitting.size
+        }
     }
 
     /** The switcher's edits, each one a queue operation in call order; nothing to wait for. */
@@ -2045,13 +2066,21 @@ class PlaybackController @Inject internal constructor(
     // region Queue operations
 
     private fun queueOp(block: suspend () -> Unit) {
+        queueOpResult(block)
+    }
+
+    /** [queueOp] that hands back what the operation answered, once it has run (after every one asked for before it). */
+    private fun <T> queueOpResult(block: suspend () -> T): Deferred<T> {
         val previous = lastQueueOp
+        val result = CompletableDeferred<T>()
         val job = scope.launch(start = CoroutineStart.LAZY) {
             previous?.join()
-            block()
+            result.complete(block())
         }
+        job.invokeOnCompletion { cause -> if (cause != null) result.completeExceptionally(cause) }
         lastQueueOp = job
         job.start()
+        return result
     }
 
     /**

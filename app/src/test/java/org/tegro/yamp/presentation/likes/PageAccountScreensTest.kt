@@ -162,7 +162,7 @@ class PageAccountScreensTest {
             ),
             account = b, fitsActiveQueue = actions.fitsActiveQueue, currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(),
             downloadedTrackIds = emptySet(), contentBottom = 0.dp, onBack = {}, onPlay = {}, onTrackClick = {}, onToggleLike = {},
-            onRetry = {}, onRename = {}, onDelete = {}, onAddToEnd = actions.onAddToEnd
+            onRetry = {}, onRename = {}, onDelete = {}, onAddToEnd = { actions.onAddToEnd(it, b) }
         )
     }
 

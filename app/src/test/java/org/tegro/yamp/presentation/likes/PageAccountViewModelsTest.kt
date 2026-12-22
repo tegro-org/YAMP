@@ -229,7 +229,8 @@ class PageAccountViewModelsTest {
 
     private val mediaCalls = java.util.concurrent.CopyOnWriteArrayList<String>()
 
-    private fun media(queueAccount: AccountId = f.idA) = MediaActionsViewModel(
+    /** [inserted]: what the fake queue answers to "Play next" / "Add to end" (the tracks it really took). */
+    private fun media(queueAccount: AccountId = f.idA, inserted: Int = 1) = MediaActionsViewModel(
         MediaAccounts { f.registry.provider(it) },
         object : MediaPlayer {
             override fun activeQueueAccount() = queueAccount
@@ -237,8 +238,14 @@ class PageAccountViewModelsTest {
             override fun playInAccount(account: AccountId, tracks: List<Track>) {
                 mediaCalls += "in ${account.value}: ${tracks.joinToString { it.ref.id }}"
             }
-            override fun playNextTracks(tracks: List<Track>) = Unit
-            override fun addToEnd(tracks: List<Track>) = Unit
+            override suspend fun playNextTracks(tracks: List<Track>, account: AccountId): Int {
+                mediaCalls += "next ${account.value}: ${tracks.joinToString { it.ref.id }}"
+                return inserted
+            }
+            override suspend fun addToEnd(tracks: List<Track>, account: AccountId): Int {
+                mediaCalls += "end ${account.value}: ${tracks.joinToString { it.ref.id }}"
+                return inserted
+            }
         },
         {}, { _, _ -> },
         FolderPins { context.getSharedPreferences("pages_pins", Context.MODE_PRIVATE) }
@@ -247,8 +254,13 @@ class PageAccountViewModelsTest {
     private fun albumTarget(account: AccountId, ref: MediaRef = MediaRef(MediaRef.PROVIDER_YANDEX, "album", "5")) =
         MediaTarget.of(Album(ref, "Record", emptyList(), cover = null, year = null, trackCount = 1), "Album", account)
 
-    private fun MediaActionsViewModel.run(target: MediaTarget, action: MediaAction = MediaAction.PLAY_NOW, failed: (ProviderError?) -> Unit = {}) =
-        albumAction(target, action, { _, _ -> }, {}, failed)
+    private fun MediaActionsViewModel.run(
+        target: MediaTarget,
+        action: MediaAction = MediaAction.PLAY_NOW,
+        done: (Int) -> Unit = {},
+        notAdded: () -> Unit = {},
+        failed: (ProviderError?) -> Unit = {}
+    ) = albumAction(target, action, { _, _ -> }, done, notAdded, failed)
 
     @Test
     fun playNowOnTheOtherAccountsAlbumGoesToItsQueueWithItsToken() {
@@ -269,10 +281,35 @@ class PageAccountViewModelsTest {
     }
 
     @Test
+    fun addToEndAndPlayNextReportTheTracksTheQueueReallyTook() {
+        for ((action, call) in listOf(MediaAction.ADD_TO_END to "end", MediaAction.PLAY_NEXT to "next")) {
+            mediaCalls.clear()
+            val done = java.util.concurrent.CopyOnWriteArrayList<Int>()
+            media(inserted = 1).run(albumTarget(f.idB), action, done = { done += it })
+            f.await("reported") { done.isNotEmpty() }
+            assertEquals("the real count, not the album's", listOf(1), done)
+            assertEquals("$call ${f.idB.value}: 50", mediaCalls.single())
+        }
+    }
+
+    @Test
+    fun aQueueThatTookNothingGivesNoAddedMessageAndOneFailure() {
+        for (action in listOf(MediaAction.ADD_TO_END, MediaAction.PLAY_NEXT)) {
+            val done = java.util.concurrent.CopyOnWriteArrayList<Int>()
+            val notAdded = java.util.concurrent.atomic.AtomicInteger()
+            media(inserted = 0).run(albumTarget(f.idB), action, done = { done += it }, notAdded = { notAdded.incrementAndGet() })
+            f.await("failure said") { notAdded.get() > 0 }
+            Thread.sleep(50)
+            assertEquals("one message", 1, notAdded.get())
+            assertTrue("no \"Added: N\": $done", done.isEmpty())
+        }
+    }
+
+    @Test
     fun anAlbumOfARefusedAccountReportsUnavailable() {
         f.refused += f.b.token
         val said = java.util.concurrent.CopyOnWriteArrayList<ProviderError?>()
-        media().run(albumTarget(f.idB, MediaRef(MediaRef.PROVIDER_YANDEX, "album", "77"))) { said += it }
+        media().run(albumTarget(f.idB, MediaRef(MediaRef.PROVIDER_YANDEX, "album", "77")), failed = { said += it })
         f.await("failed") { said.isNotEmpty() }
         assertEquals(ProviderError.Unavailable("refused by the service"), said.single())
         assertTrue(mediaCalls.isEmpty())
@@ -283,7 +320,7 @@ class PageAccountViewModelsTest {
         f.twoJellyfinUsers()
         val ref = MediaRef("jellyfin@${f.alex.serverId}", "album", "al")
         val said = java.util.concurrent.CopyOnWriteArrayList<ProviderError?>()
-        media().run(albumTarget(f.sam.id, ref)) { said += it }
+        media().run(albumTarget(f.sam.id, ref), failed = { said += it })
         f.await("asked") { f.requests.isNotEmpty() && said.isNotEmpty() }
         assertTrue(f.requests.toString(), f.requests.all { it.contains("/Users/sam/") })
 

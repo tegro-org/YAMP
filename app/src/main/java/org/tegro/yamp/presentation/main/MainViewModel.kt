@@ -479,8 +479,10 @@ class MainViewModel @Inject constructor(
 
     fun enqueueNext(track: Track) = playbackController.enqueueNext(track)
 
-    /** "Add to end of queue" for a track or a whole list. */
-    fun addToEnd(tracks: List<Track>) = playbackController.addToEnd(tracks)
+    /** "Add to end of queue" for a track of [account]'s page or menu: with no queue its own one is made (D84). */
+    fun addToEnd(tracks: List<Track>, account: org.tegro.yamp.domain.account.AccountId) {
+        playbackController.addToEnd(tracks, account)
+    }
 
     /** Whether the active queue can take all of [tracks] (D84): a list header's "Add to end" shows only then. */
     fun fitsActiveQueue(tracks: List<Track>): Boolean = queueTakes(activeQueue.value, tracks)
@@ -532,9 +534,9 @@ internal fun accountLikes(library: LibraryRepository, account: org.tegro.yamp.do
 
 /**
  * Where a tapped search result must start itself: [listed] (the account that found it) when [active] cannot take the
- * track — another service's queue, another Jellyfin user's (two users on one server share refs, so the ref alone would
- * pick one) or none. Null: the player's own rule applies — any Yandex account's queue takes a Yandex track (D57).
- * Pure; unit-tested.
+ * track as that account's row ([queueTakesRow]: another service's queue, another Jellyfin user's — two users on one server
+ * share refs, so the ref alone would pick one — a wave, a radio, the offline mix, or none). Null: the player's own rule
+ * applies — any Yandex account's ordinary queue takes a Yandex track (D57). Pure; unit-tested.
  */
 internal fun ownAccountToPlay(
     track: org.tegro.yamp.domain.queue.TrackRef,
@@ -542,10 +544,7 @@ internal fun ownAccountToPlay(
     active: org.tegro.yamp.data.queue.ActiveQueue?
 ): org.tegro.yamp.domain.account.AccountId? {
     if (!track.fitsQueueOf(listed)) return null
-    val account = active?.queue?.account?.let { org.tegro.yamp.domain.account.AccountId(it) }
-    val queueTakes = active != null && track.fitsQueueOf(account) &&
-        (listed.provider != org.tegro.yamp.domain.account.Provider.JELLYFIN || account == listed)
-    return listed.takeUnless { queueTakes }
+    return listed.takeUnless { active != null && org.tegro.yamp.data.player.queueTakesRow(track, listed, active.queue) }
 }
 
 /** Whether [active] can take all of [tracks] (D84); any of them while there is no queue. Pure; unit-tested. */

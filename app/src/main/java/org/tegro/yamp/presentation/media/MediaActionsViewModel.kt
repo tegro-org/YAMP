@@ -43,8 +43,10 @@ internal interface MediaPlayer {
     fun activeQueueAccount(): AccountId?
     fun hasQueue(): Boolean
     fun playInAccount(account: AccountId, tracks: List<Track>)
-    fun playNextTracks(tracks: List<Track>)
-    fun addToEnd(tracks: List<Track>)
+    /** [account]'s [tracks] right after the current track; the number really inserted (0: the queue took none), once done. */
+    suspend fun playNextTracks(tracks: List<Track>, account: AccountId): Int
+    /** [account]'s [tracks] at the end of the active queue (its own, with none); the number really inserted, once done. */
+    suspend fun addToEnd(tracks: List<Track>, account: AccountId): Int
 }
 
 /**
@@ -75,12 +77,10 @@ class MediaActionsViewModel internal constructor(
             override fun activeQueueAccount() = playbackController.activeQueue.value?.queue?.account?.let(::AccountId)
             override fun hasQueue() = playbackController.activeQueue.value != null
             override fun playInAccount(account: AccountId, tracks: List<Track>) = playbackController.playInAccount(account, tracks, null)
-            override fun playNextTracks(tracks: List<Track>) {
-                playbackController.playNextTracks(tracks)
-            }
-            override fun addToEnd(tracks: List<Track>) {
-                playbackController.addToEnd(tracks)
-            }
+            override suspend fun playNextTracks(tracks: List<Track>, account: AccountId) =
+                playbackController.playNextTracks(tracks, account).await()
+            override suspend fun addToEnd(tracks: List<Track>, account: AccountId) =
+                playbackController.addToEnd(tracks, account).await()
         },
         playRequests::userStarted,
         { title, line -> journal.record(PlaybackJournal.Kind.TAP, title, line) },
@@ -108,14 +108,15 @@ class MediaActionsViewModel internal constructor(
 
     /**
      * An album's action at once; an artist's after the dialog ([chooseArtist] opens it). [onAddTo] opens the queue
-     * picker with the loaded tracks; [onDone] reports how many went where (null = nothing to say), [onFailed] that
-     * nothing could be loaded, with the error when the service gave one.
+     * picker with the loaded tracks; [onDone] reports how many really went into the queue (never 0), [onFailed] that
+     * nothing could be loaded, with the error when the service gave one, [onNotAdded] that the queue took none.
      */
     fun albumAction(
         target: MediaTarget,
         action: MediaAction,
         onAddTo: (List<Track>, String) -> Unit,
         onDone: (Int) -> Unit,
+        onNotAdded: () -> Unit,
         onFailed: (ProviderError?) -> Unit,
         onAddToPlaylist: (List<Track>) -> Unit = {}
     ) {
@@ -127,7 +128,7 @@ class MediaActionsViewModel internal constructor(
             }
             val tracks = (loaded as? Outcome.Ok)?.value
             if (tracks.isNullOrEmpty()) onFailed((loaded as? Outcome.Err)?.error)
-            else apply(target, action, tracks, onAddTo, onDone, onAddToPlaylist)
+            else apply(target, action, tracks, onAddTo, onDone, onNotAdded, onAddToPlaylist)
         }
     }
 
@@ -154,6 +155,7 @@ class MediaActionsViewModel internal constructor(
         withExtras: Boolean,
         onAddTo: (List<Track>, String) -> Unit,
         onDone: (Int) -> Unit,
+        onNotAdded: () -> Unit,
         onFailed: (ProviderError?) -> Unit,
         onAddToPlaylist: (List<Track>) -> Unit = {}
     ) {
@@ -166,16 +168,17 @@ class MediaActionsViewModel internal constructor(
                 ArtistChoice.POPULAR -> page.popularTracks
                 ArtistChoice.ALBUMS -> artistTracks(page, withExtras) { (albumTracks(it, account) as? Outcome.Ok)?.value }
             }
-            if (tracks.isEmpty()) onFailed(null) else apply(state.target, state.action, tracks, onAddTo, onDone, onAddToPlaylist)
+            if (tracks.isEmpty()) onFailed(null) else apply(state.target, state.action, tracks, onAddTo, onDone, onNotAdded, onAddToPlaylist)
         }
     }
 
-    private fun apply(
+    private suspend fun apply(
         target: MediaTarget,
         action: MediaAction,
         tracks: List<Track>,
         onAddTo: (List<Track>, String) -> Unit,
         onDone: (Int) -> Unit,
+        onNotAdded: () -> Unit,
         onAddToPlaylist: (List<Track>) -> Unit
     ) {
         val what = when {
@@ -190,19 +193,18 @@ class MediaActionsViewModel internal constructor(
                 onUserStarted()
                 player.playInAccount(target.account, if (action == MediaAction.SHUFFLE) tracks.shuffled() else tracks)
             }
-            MediaAction.PLAY_NEXT -> {
-                player.playNextTracks(tracks)
-                onDone(tracks.size)
-            }
-            MediaAction.ADD_TO_END -> {
-                player.addToEnd(tracks)
-                onDone(tracks.size)
-            }
+            // The queue answers after its operation ran: it may take only some of the tracks, or none (D84)
+            MediaAction.PLAY_NEXT -> reportAdded(player.playNextTracks(tracks, target.account), onDone, onNotAdded)
+            MediaAction.ADD_TO_END -> reportAdded(player.addToEnd(tracks, target.account), onDone, onNotAdded)
             MediaAction.ADD_TO_QUEUE -> onAddTo(tracks, target.title)
             MediaAction.ADD_TO_PLAYLIST -> onAddToPlaylist(tracks)
             // A download counts and starts through the downloads view model, never through the queue
             MediaAction.DOWNLOAD -> Unit
         }
+    }
+
+    private fun reportAdded(inserted: Int, onDone: (Int) -> Unit, onNotAdded: () -> Unit) {
+        if (inserted > 0) onDone(inserted) else onNotAdded()
     }
 
     /** Every track under a folder, subfolders included, in folder order (Phase 4b). */

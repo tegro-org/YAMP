@@ -100,7 +100,7 @@ internal fun TrackMenuHost(
         onTrackWave = { viewModel.waveOrRadio(track) { queueSwitcher?.open(QueueSwitcherRequest.StartRadio.of(track, account)) } },
         waveActive = viewModel.waveActive.collectAsStateWithLifecycle().value,
         onStartRadio = queueSwitcher?.let { switcher -> { switcher.open(QueueSwitcherRequest.StartRadio.of(track, account)) } },
-        onAddToEnd = { viewModel.addToEnd(listOf(track)) },
+        onAddToEnd = { viewModel.addToEnd(listOf(track), account) },
         onAddToQueue = { queueSwitcher?.open(QueueSwitcherRequest.AddTo(listOf(track), trackLabel, account)) },
         fitsActiveQueue = viewModel.activeQueue.collectAsStateWithLifecycle().value
             ?.let { active -> track.ref.fitsQueueOf(active.queue.account?.let { org.tegro.yamp.domain.account.AccountId(it) }) } ?: true,

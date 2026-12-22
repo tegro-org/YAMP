@@ -93,7 +93,7 @@ internal fun CatalogPlaylistPage(
         onDelete = { playlistsVm.delete(playlist, page.account) },
         onReorder = { shownOrder, newOrder -> playlistsVm.reorder(playlist, shownOrder, newOrder, page.account) },
         onSetPublic = { playlistsVm.setPublic(playlist, it, page.account) },
-        onAddToEnd = actions.onAddToEnd,
+        onAddToEnd = { actions.onAddToEnd(it, page.account) },
         accountName = accountName,
         ops = ops,
         showLike = org.tegro.yamp.presentation.main.components.LocalTrackHearts.current.canHeartIn(page.account),

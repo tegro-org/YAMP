@@ -97,7 +97,8 @@ class CatalogActions(
     val onToggleLike: (Track, AccountId) -> Unit,
     /** A group header of an Albums / Artists / Playlists page was tapped (5c-1): [account]'s [kind] page's [group] is folded or opened. */
     val onSetGroupFolded: (account: AccountId, kind: String, group: String, folded: Boolean) -> Unit,
-    val onAddToEnd: (List<Track>) -> Unit,
+    /** A header's "Add to end": the page's [AccountId] is the owner of the queue made when there is none (D84). */
+    val onAddToEnd: (List<Track>, AccountId) -> Unit,
     /** Whether the active queue can take these tracks (D84): a header's "Add to end" is hidden when it cannot. */
     val fitsActiveQueue: (List<Track>) -> Boolean,
     /** Any page of the stack; the page names its account. */
@@ -531,7 +532,7 @@ private fun ListMenuButton(tracks: List<Track>, page: CatalogPage, actions: Cata
         }
         AddToQueueMenu(
             expanded = open, onDismiss = { open = false }, tracks = tracks, title = page.title, account = page.account,
-            onAddToEnd = actions.onAddToEnd, fitsActiveQueue = actions.fitsActiveQueue, radioSeed = radioSeedOf(page)
+            onAddToEnd = { actions.onAddToEnd(it, page.account) }, fitsActiveQueue = actions.fitsActiveQueue, radioSeed = radioSeedOf(page)
         )
     }
 }
