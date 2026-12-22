@@ -262,16 +262,10 @@ class PlaylistEditingInstrumentedTest {
 
 /** Only the active account is read by the playlist code. */
 private class SingleAccountAuth(account: UserAccount) : AuthRepository {
-    override val activeAccount = MutableStateFlow<UserAccount?>(account)
     override val allAccounts = MutableStateFlow(listOf(account))
-    override fun getActiveAccount() = activeAccount.value
     override fun getAllAccounts() = allAccounts.value
-    override fun getToken() = activeAccount.value?.token
-    override fun isAuthorized() = flowOf(true)
     override fun saveToken(token: String) = unsupported()
-    override fun clearToken() = unsupported()
     override fun saveOrUpdateAccount(account: UserAccount) = unsupported()
-    override fun switchAccount(uid: String): Boolean = unsupported()
     override fun removeAccount(uid: String): UserAccount? = unsupported()
     override fun clearAllAccounts() = unsupported()
     private fun unsupported(): Nothing = throw UnsupportedOperationException()

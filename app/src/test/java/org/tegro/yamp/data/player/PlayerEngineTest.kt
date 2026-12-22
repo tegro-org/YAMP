@@ -1,5 +1,6 @@
 package org.tegro.yamp.data.player
 
+import org.tegro.yamp.data.player.fakes.HttpOnlyClients
 import android.app.Application
 import android.os.Looper
 import android.os.SystemClock
@@ -40,7 +41,7 @@ class PlayerEngineTest {
     private val b = ScriptedExoPlayer(SESSION)
     private val ga = ClockGain(a)
     private val gb = ClockGain(b)
-    private val engine = PlayerRepositoryImpl(a, b, ga, gb, TrackDownloadManager(app, OkHttpClient()), PlaybackWakeLockHelper(app))
+    private val engine = PlayerRepositoryImpl(a, b, ga, gb, TrackDownloadManager(app, HttpOnlyClients(OkHttpClient())), PlaybackWakeLockHelper(app))
 
     @After
     fun tearDown() {

@@ -324,7 +324,6 @@ class LayoutSafetyTest {
     @Test
     fun testMultiAccountArchitectureComponentsExist() {
         val authRepoFile = File(sourceDir, "data/repository/AuthRepositoryImpl.kt").readText()
-        assertTrue("AuthRepositoryImpl must implement switchAccount", authRepoFile.contains("fun switchAccount("))
         assertTrue("AuthRepositoryImpl must implement removeAccount", authRepoFile.contains("fun removeAccount("))
         assertTrue("AuthRepositoryImpl must implement clearAllAccounts", authRepoFile.contains("fun clearAllAccounts()"))
 
@@ -359,6 +358,31 @@ class LayoutSafetyTest {
         org.junit.Assert.assertFalse("Cleaned changelog must not contain PR links", cleaned.contains("by @"))
         org.junit.Assert.assertFalse("Cleaned changelog must not contain raw github url", cleaned.contains("https://github.com"))
         assertTrue("Cleaned changelog must format items with clean bullet points", cleaned.contains("• feat: added multi-account switching"))
+    }
+
+    /**
+     * Phase 11 step 4 (D114, D115): the auth store has no active, default or token-of-the-current account, and no client carries
+     * a shared token. The names below are retired for good in `app/src/main`; only this guard may spell them.
+     */
+    @Test
+    fun theRetiredAccountNamesAppearNowhereInMain() {
+        val retired = listOf("activeAccount", "getActiveAccount", "switchAccount", "getToken", "isAuthorized", "defaultAccountUid", "AuthInterceptor")
+            .map { it to Regex("\\b$it\\b") }
+        val mainRoot = File("src/main")
+        val found = mainRoot.walkTopDown().filter { it.isFile && it.extension in setOf("kt", "java", "xml") }.flatMap { file ->
+            val text = file.readText()
+            retired.filter { (_, pattern) -> pattern.containsMatchIn(text) }.map { (name, _) -> "${file.name}: $name" }
+        }.toList()
+        assertTrue("retired account names are back in main: $found", found.isEmpty())
+
+        // The one token path: an account's own client names the account; nothing else sends a token
+        val network = File(sourceDir, "di/NetworkModule.kt").readText()
+        assertTrue("no client of the shared module carries an account's token", !network.contains("TokenInterceptor"))
+        val auth = File(sourceDir, "domain/repository/AuthRepository.kt").readText()
+        assertTrue("the auth store is a list of accounts", auth.contains("val allAccounts: StateFlow<List<UserAccount>>"))
+        // A download names its account: no default, no null
+        val downloads = File(sourceDir, "data/network/TrackDownloadManager.kt").readText()
+        assertTrue("a download names its account", downloads.contains("account: AccountId,") && !downloads.contains("account: AccountId? = null"))
     }
 
     @Test

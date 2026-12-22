@@ -1,5 +1,6 @@
 package org.tegro.yamp.data.download
 
+import org.tegro.yamp.data.player.fakes.HttpOnlyClients
 import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
@@ -62,7 +63,7 @@ class DownloadCleanupTest {
     fun setUp() {
         tracks.deleteRecursively()
         index = inMemoryDownloadIndex(context)
-        downloads = TrackDownloadManager(context, OkHttpClient.Builder().addInterceptor(server).build(), index = index)
+        downloads = TrackDownloadManager(context, HttpOnlyClients(OkHttpClient.Builder().addInterceptor(server).build()), index = index)
         cleanup = cleanupOf(index, downloads, likes, accounts, cache) { it in leaving }
     }
 
@@ -254,7 +255,7 @@ class DownloadCleanupTest {
     fun aJellyfinFileMovesIntoTheCacheUnderItsKey() = runBlocking {
         assertTrue(
             downloads.downloadTrack(
-                "jf1", "https://jf.example/a", account = null, owner = home, snapshot = TrackSnapshot("jellyfin@srv1:track:jf1", "Jelly", "Band"),
+                "jf1", "https://jf.example/a", account = home, owner = home, snapshot = TrackSnapshot("jellyfin@srv1:track:jf1", "Jelly", "Band"),
                 storedKey = "${home.value}|jf1|direct"
             )
         )
@@ -277,7 +278,7 @@ class DownloadCleanupTest {
     private suspend fun jellyfinFile(id: String) {
         assertTrue(
             downloads.downloadTrack(
-                id, "https://jf.example/$id", account = null, owner = home,
+                id, "https://jf.example/$id", account = home, owner = home,
                 snapshot = TrackSnapshot("jellyfin@srv1:track:$id", "Jelly $id", "Band"), storedKey = "${home.value}|$id|direct"
             )
         )
@@ -400,9 +401,9 @@ class DownloadCleanupTest {
     fun aSignOutOfAJellyfinAccountKeepsWhatAnotherUserOfTheServerSaved() = runBlocking {
         val partner = AccountId.jellyfin("srv1", "u2")
         accounts.jellyfin = listOf(home, partner)
-        downloads.downloadTrack("shared", "https://jf.example/a", owner = home, snapshot = TrackSnapshot("jellyfin@srv1:track:shared", "S", ""))
-        downloads.downloadTrack("shared", "https://jf.example/a", owner = partner)
-        downloads.downloadTrack("mine", "https://jf.example/b", owner = home, snapshot = TrackSnapshot("jellyfin@srv1:track:mine", "M", ""))
+        downloads.downloadTrack("shared", "https://jf.example/a", owner = home, snapshot = TrackSnapshot("jellyfin@srv1:track:shared", "S", ""), account = home)
+        downloads.downloadTrack("shared", "https://jf.example/a", owner = partner, account = partner)
+        downloads.downloadTrack("mine", "https://jf.example/b", owner = home, snapshot = TrackSnapshot("jellyfin@srv1:track:mine", "M", ""), account = home)
         accounts.jellyfin = listOf(partner)
 
         cleanup.removeAccount(home)
@@ -545,9 +546,9 @@ class DownloadCleanupTest {
     @Test
     fun aFailedFetchLeavesNoRowAndNoMember() = runBlocking {
         val failing = TrackDownloadManager(
-            context, OkHttpClient.Builder().addInterceptor { chain ->
+            context, HttpOnlyClients(OkHttpClient.Builder().addInterceptor { chain ->
                 Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(500).message("").body("".toResponseBody()).build()
-            }.build(),
+            }.build()),
             index = index
         )
 

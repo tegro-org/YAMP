@@ -85,21 +85,13 @@ class AccountDataByAccountTest {
     @After
     fun tearDown() = runBlocking { f.clean() }
 
-    /** Both accounts, each time with the other one active. */
-    private fun whicheverIsActive(check: () -> Unit) {
-        for (active in listOf(f.a, f.b)) {
-            f.auth.switchAccount(active.uid)
-            check()
-        }
-    }
-
     private fun idsOf(account: AccountId): List<String> = runBlocking {
         f.registry.provider(account)!!.library!!.likedTracks().getOrNull()!!.map { it.ref.id }
     }
 
     @Test
-    fun aLikedPageShowsItsOwnAccountsLikesWhicheverIsActive() {
-        whicheverIsActive {
+    fun aLikedPageShowsItsOwnAccountsLikes() {
+        run {
             assertEquals(listOf("1"), idsOf(f.idA))
             assertEquals(listOf("2"), idsOf(f.idB))
             runBlocking {
@@ -110,9 +102,9 @@ class AccountDataByAccountTest {
     }
 
     @Test
-    fun aPlaylistsPageShowsItsOwnAccountsPlaylistsWhicheverIsActive() {
+    fun aPlaylistsPageShowsItsOwnAccountsPlaylists() {
         fun titles(account: AccountId) = runBlocking { f.registry.provider(account)!!.library!!.playlists().getOrNull()!!.map { it.title } }
-        whicheverIsActive {
+        run {
             assertEquals(listOf("Anna's list"), titles(f.idA))
             assertEquals(listOf("Boris's list"), titles(f.idB))
             runBlocking {
@@ -124,9 +116,9 @@ class AccountDataByAccountTest {
     }
 
     @Test
-    fun aHeartAndAWidgetsHeartAreTheirAccountsOwnWhicheverIsActive() {
+    fun aHeartAndAWidgetsHeartAreTheirAccountsOwn() {
         val reactions = reactions
-        whicheverIsActive {
+        run {
             // The widgets and the notification ask `heartFilled(track, the playing entry's account)`
             assertTrue(reactions.heartFilled(f.track("1"), f.idA))
             assertFalse(reactions.heartFilled(f.track("1"), f.idB))
@@ -138,16 +130,15 @@ class AccountDataByAccountTest {
     }
 
     @Test
-    fun aHeartPressedInOneAccountChangesOnlyThatAccountWhateverIsActive() {
+    fun aHeartPressedInOneAccountChangesOnlyThatAccount() {
         val reactions = reactions
-        f.auth.switchAccount(f.b.uid)
 
         reactions.toggleLike(f.track("9"), f.idA)
         f.await("like") { f.writes().isNotEmpty() }
 
         assertEquals(listOf("POST /users/301/likes/tracks/add-multiple · token-a"), f.writes())
         assertEquals(setOf("9", "1"), f.library.heldLikedIds(f.idA))
-        assertEquals("the active account's likes are untouched", setOf("2"), f.library.heldLikedIds(f.idB))
+        assertEquals("the other account's likes are untouched", setOf("2"), f.library.heldLikedIds(f.idB))
         assertTrue(reactions.isLiked(f.track("9"), f.idA))
         assertFalse(reactions.isLiked(f.track("9"), f.idB))
         f.await("files") { files.isNotEmpty() }
@@ -155,7 +146,7 @@ class AccountDataByAccountTest {
     }
 
     @Test
-    fun anAndroidAutoListIsItsOwnAccountsWhicheverIsActive() {
+    fun anAndroidAutoListIsItsOwnAccounts() {
         val tree = AccountBrowseTree(
             accounts = { accounts },
             providers = { f.registry.provider(it) },
@@ -172,7 +163,7 @@ class AccountDataByAccountTest {
         fun tracksOf(kind: String, account: AccountId) = runBlocking {
             tree.children(AccountBrowseTree.node(kind, account))!!.map { it.mediaMetadata.title.toString() }
         }
-        whicheverIsActive {
+        run {
             assertEquals(listOf("Liked 1"), tracksOf(AccountBrowseTree.LIKED, f.idA))
             assertEquals(listOf("Liked 2"), tracksOf(AccountBrowseTree.LIKED, f.idB))
             assertEquals(listOf("Anna's list"), tracksOf(AccountBrowseTree.PLAYLISTS, f.idA))
@@ -181,12 +172,10 @@ class AccountDataByAccountTest {
     }
 
     @Test
-    fun aSwitchOfTheActiveAccountChangesNoAccountsDataAndAsksNothing() {
+    fun readingEachAccountsDataAgainChangesNothingAndAsksNothing() {
         val before = listOf(idsOf(f.idA), idsOf(f.idB))
         f.requests.clear()
-        f.auth.switchAccount(f.b.uid)
-        f.auth.switchAccount(f.a.uid)
-        f.auth.switchAccount(f.b.uid)
+        assertEquals(before, listOf(idsOf(f.idA), idsOf(f.idB)))
         assertEquals(before, listOf(idsOf(f.idA), idsOf(f.idB)))
         assertTrue("nothing was asked of the service: ${f.requests}", f.requests.none { "/likes/" in it })
     }
@@ -206,15 +195,15 @@ class AccountDataByAccountTest {
     }
 
     @Test
-    fun resolvingAnAccountsUidNeverMakesItTheActiveOne() = runBlocking {
+    fun resolvingAnAccountsUidTouchesNoOtherAccount() = runBlocking {
         val provisional = UserAccount(uid = "temp_1", login = "", displayName = "Yandex", token = "token-tmp")
         f.auth.allAccounts.value = f.auth.allAccounts.value + provisional
-        assertEquals("the first account is the active one", f.idA, f.auth.getActiveAccount()?.let { AccountId.yandex(it.uid) })
+        val others = f.auth.getAllAccounts().filter { it.uid != "temp_1" }
 
         val uid = f.library.resolveUid(AccountId.yandex("temp_1"))
 
         assertEquals("303", uid)
-        assertEquals("still the first account", f.a.uid, f.auth.getActiveAccount()?.uid)
+        assertEquals("the other accounts are untouched", others, f.auth.getAllAccounts().filter { it.uid != "303" })
         assertTrue("the record carries the real uid now", f.auth.getAllAccounts().any { it.uid == "303" && it.token == "token-tmp" })
         assertTrue(f.auth.getAllAccounts().none { it.uid == "temp_1" })
         // and nothing was asked for with the first account's token

@@ -12,7 +12,7 @@ import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.tegro.yamp.data.account.AccountContext
-import org.tegro.yamp.data.network.AuthInterceptor
+import org.tegro.yamp.data.network.AccountTokenInterceptor
 import org.tegro.yamp.data.network.TrackUrlResolver
 import org.tegro.yamp.data.network.YandexClientsImpl
 import org.tegro.yamp.data.player.fakes.FakeAuthRepository
@@ -124,7 +124,7 @@ class TwoAccountsFixture(prefix: String) {
     private fun changed() = """{"result":{"revision":${revision.incrementAndGet()}}}"""
 
     val auth = FakeAuthRepository(a).apply { allAccounts.value = listOf(a, b) }
-    private val http = OkHttpClient.Builder().addInterceptor(AuthInterceptor { null }).addInterceptor(service).build()
+    private val http = OkHttpClient.Builder().addInterceptor(AccountTokenInterceptor { null }).addInterceptor(service).build()
     val jellyfin = JellyfinAccountStore { context.getSharedPreferences("${prefix}_jellyfin", Context.MODE_PRIVATE) }
     val accountContext = AccountContext(auth, jellyfin = jellyfin)
     val clients = YandexClientsImpl(http, json, auth, accountContext, context)

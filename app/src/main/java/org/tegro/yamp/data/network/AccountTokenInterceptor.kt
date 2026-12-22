@@ -1,17 +1,13 @@
 package org.tegro.yamp.data.network
 
-import org.tegro.yamp.domain.repository.AuthRepository
 import okhttp3.Interceptor
 import okhttp3.Response
-import javax.inject.Inject
 
 /**
- * Adds the Yandex client headers and the OAuth token that [token] gives at request time. The shared client's
- * one follows the active account; each per-account client (`YandexClients`) gets its own, bound to its account.
+ * Adds the Yandex client headers and the OAuth token that [token] gives at request time. Only a per-account client
+ * (`YandexClients`) has one, bound to its account: no client is shared, so no account's token is sent for another's request.
  */
-class AuthInterceptor(private val token: () -> String?) : Interceptor {
-
-    @Inject constructor(authRepository: AuthRepository) : this({ authRepository.getToken() })
+class AccountTokenInterceptor(private val token: () -> String?) : Interceptor {
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val originalRequest = chain.request()

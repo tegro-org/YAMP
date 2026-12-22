@@ -37,7 +37,7 @@ class YandexClientsTest {
     private val sent = mutableListOf<Request>()
 
     /** The shared client as the app builds it, answering instead of the network after every interceptor ran. */
-    private val shared: OkHttpClient = NetworkModule.provideOkHttpClient(AuthInterceptor(auth), context)
+    private val shared: OkHttpClient = NetworkModule.provideOkHttpClient(context)
         .newBuilder()
         .addInterceptor { chain ->
             sent += chain.request()
@@ -71,10 +71,8 @@ class YandexClientsTest {
     }
 
     @Test
-    fun theContextWithNoQueueIsTheFirstAccountAndNoStoredActiveAccountMovesIt() {
+    fun theContextWithNoQueueIsTheFirstAccount() {
         assertEquals("OAuth token-1", authorizationOf(clients.current()))
-        auth.activeAccount.value = second
-        assertEquals("the stored active account decides nothing (D114)", "OAuth token-1", authorizationOf(clients.current()))
     }
 
     @Test

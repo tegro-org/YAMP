@@ -1,5 +1,6 @@
 package org.tegro.yamp.data.download
 
+import org.tegro.yamp.data.player.fakes.HttpOnlyClients
 import android.app.Application
 import android.content.Context
 import androidx.room.Room
@@ -74,7 +75,7 @@ class CoverCleanupTest {
         tracks.deleteRecursively()
         index = DownloadIndex({ db.downloads() }, { false })
         val client = OkHttpClient.Builder().addInterceptor(server).build()
-        downloads = TrackDownloadManager(context, client, index = index)
+        downloads = TrackDownloadManager(context, HttpOnlyClients(client), index = index)
         store = CoverStore(dir, client)
         sync = CoverSync(index, store)
         covers = CoverCleanup(index, store, { forgotten += it }, { synced++ }, { now })

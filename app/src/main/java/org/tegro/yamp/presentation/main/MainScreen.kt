@@ -361,7 +361,7 @@ fun MainScreen(
     val plusBlocked by viewModel.plusBlocked.collectAsStateWithLifecycle()
     val noBrowser = stringResource(org.tegro.yamp.R.string.plus_no_browser)
     val plusBlock = rememberPlusBlock(
-        blocked = plusBlocked, activeAccount = activeQueue?.queue?.account, tags = allAccountTags,
+        blocked = plusBlocked, activeQueueAccount = activeQueue?.queue?.account, tags = allAccountTags,
         onQueues = { queuesVm.open(org.tegro.yamp.presentation.queues.QueueSwitcherRequest.Switch()) },
         onAddSource = { showAddAccount = true },
         onNoBrowser = { mediaScope.launch { snackbar.showSnackbar(noBrowser) } }

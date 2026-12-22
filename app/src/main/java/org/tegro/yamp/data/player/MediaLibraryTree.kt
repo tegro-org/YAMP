@@ -169,7 +169,7 @@ class MediaLibraryTree @Inject constructor(
     /** [account]'s music is refused for want of Plus. */
     fun blocksPlus(account: AccountId?): Boolean = plusGate.blocks(account)
 
-    private fun activeAccount(): AccountId? = playbackController.activeQueue.value?.queue?.account?.let(::AccountId) ?: contextYandex()
+    private fun radioAccount(): AccountId? = playbackController.activeQueue.value?.queue?.account?.let(::AccountId) ?: contextYandex()
 
     /**
      * Resolves a browse item, or a voice [searchQuery] when [mediaId] is empty, into the action that
@@ -183,7 +183,7 @@ class MediaLibraryTree @Inject constructor(
         accountTree.owns(mediaId) -> accountTree.startAction(mediaId)?.let { BrowseStart(accountTree.accountOf(mediaId), it) }
         mediaId.startsWith(RADIO_PREFIX) -> fmRadio.stations()
             .firstOrNull { it.id == mediaId.removePrefix(RADIO_PREFIX) }
-            ?.let { station -> BrowseStart(activeAccount()) { playbackController.playRadioStation(station) } }
+            ?.let { station -> BrowseStart(radioAccount()) { playbackController.playRadioStation(station) } }
         mediaId.startsWith(QUEUE_PREFIX) -> mediaId.removePrefix(QUEUE_PREFIX).toLongOrNull()
             ?.let { id -> queueSummaries().firstOrNull { it.queue.id == id } }
             ?.let { summary -> BrowseStart(summary.queue.account?.let(::AccountId)) { playbackController.switchQueue(summary.queue.id, play = true) } }
@@ -195,7 +195,7 @@ class MediaLibraryTree @Inject constructor(
     /** "Play <station>" picks the station, anything else the first account's top search hits; My Wave when nothing matches. */
     private suspend fun searchStart(query: String): BrowseStart? {
         fmRadio.stations().firstOrNull { it.name.contains(query, ignoreCase = true) }?.let { station ->
-            return BrowseStart(activeAccount()) { playbackController.playRadioStation(station) }
+            return BrowseStart(radioAccount()) { playbackController.playRadioStation(station) }
         }
         val found = try {
             accountTree.voiceHit(query) { !plusGate.blocks(it) }

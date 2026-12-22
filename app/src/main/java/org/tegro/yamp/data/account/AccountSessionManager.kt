@@ -6,9 +6,10 @@ import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.account.accountId
 import org.tegro.yamp.domain.model.UserAccount
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.runningFold
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -32,9 +33,9 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * The signed-in session: syncing the user's data, and switching or leaving accounts. Everything that
- * is per user (likes, playlists, wave queue, history, caches) is reset here, in one place, so the
- * screens only ask for an action.
+ * The signed-in session: syncing the user's data, and signing accounts in and out. No account is special (D114): every
+ * stored account is refreshed, asked about Plus and synced the same way. Everything that is per user (likes, playlists, wave
+ * queue, history, caches) is reset here, in one place, so the screens only ask for an action.
  */
 @Singleton
 class AccountSessionManager @Inject constructor(
@@ -47,7 +48,6 @@ class AccountSessionManager @Inject constructor(
     private val downloadCleanup: DownloadCleanup,
     private val downloadTriggers: DownloadTriggers,
     private val likedDownloadActivity: org.tegro.yamp.data.download.DownloadActivity,
-    private val httpClient: dagger.Lazy<okhttp3.OkHttpClient>,
     private val accountKeys: AccountKeyMigration,
     private val streamCache: org.tegro.yamp.data.player.StreamCache,
     private val plusGate: PlusGate,
@@ -78,37 +78,37 @@ class AccountSessionManager @Inject constructor(
         _plusNotice.value = null
     }
 
-    /** Accounts whose Plus was asked at session init in this process. */
-    private val plusAsked = mutableSetOf<String>()
-
     /** Accounts whose My Wave queue was ensured in this process. */
     private val wavesEnsured = mutableSetOf<AccountId>()
+
+    /** Asks the server about the accounts that need it (a start, a fresh sign-in, a Plus re-check) and writes the answers. */
+    private val refresher = AccountStatusRefresher(
+        auth = authRepository,
+        gate = refreshGate,
+        status = ::requestStatus,
+        plus = ::requestPlus,
+        named = ::accountNamed
+    )
 
     init {
         // An account's likes changed by a sync (start, pull, an account entered, its page opened): that account's likes download
         // follows (5a-6): its fresh list takes back what it lost (the keep rule decides the files), and what is new joins it when
         // its switch is on. No other account is touched, and nothing stopped is queued again
         libraryRepository.likesChanged.onEach { account -> downloadTriggers.likesChanged(account) }.launchIn(scope)
-        // The user moved into another account by making a queue of it active (D56): show that account's lists
-        playbackController.accountEntered.onEach {
+        // The user moved into another account by making a queue of it active (D56): show that account's lists, its first
+        playbackController.accountEntered.onEach { account ->
             loadCached()
-            syncAll()
+            syncAll(first = account)
         }.launchIn(scope)
-        // A second account signed in: "authorized" was already true, so nothing else notices. The server names it
-        // here, its My Wave queue is created and the user is taken into it (D63)
-        freshSignIns(authRepository.activeAccount).onEach { refreshAccountStatus() }.launchIn(scope)
+        // An account appeared in the list: a sign-in (a provisional uid, set by the sign-in screen) or, at a start, every stored
+        // account. The server names it here, its My Wave queue is created and, with no queue active yet, the user is taken into
+        // it (D63). Every account is treated alike: nothing here depends on which one plays
+        newAccounts(authRepository.allAccounts).onEach { refreshAccountStatus() }.launchIn(scope)
         // Every named account has its My Wave queue (D63): also one named elsewhere (the likes' uid lookup) and one
         // signed in by a build that missed it — a start repairs that
         authRepository.allAccounts.onEach { accounts ->
             accounts.filter { it.hasRealUid }.map { it.accountId() }.filter { wavesEnsured.add(it) }
                 .forEach { playbackController.ensureWaveQueue(it) }
-        }.launchIn(scope)
-        // Every signed-in Yandex account is asked about Plus once per start (D101); the active one is asked by its status refresh
-        authRepository.allAccounts.onEach { accounts ->
-            val activeUid = authRepository.getActiveAccount()?.uid
-            accounts.filter { it.hasRealUid && it.uid != activeUid && plusAsked.add(it.uid) }.forEach { account ->
-                scope.launch { statusLock.withLock { askPlus(account) } }
-            }
         }.launchIn(scope)
     }
 
@@ -123,82 +123,103 @@ class AccountSessionManager @Inject constructor(
         authRepository.getAllAccounts().forEach { playlistsRepository.loadCached(it.accountId()) }
     }
 
-    /** Likes, charts, playlists and the My Wave queue. Concurrent calls join the requests already running. */
-    fun syncAll() {
+    /**
+     * Likes, charts, playlists and the My Wave queue of every signed-in account. [first] — the account just entered — is read
+     * first and fresh; the others follow in the user's list order, unless they were read lately. Concurrent calls join the
+     * requests already running.
+     */
+    fun syncAll(first: AccountId? = null) {
         scope.launch { refreshAccountStatus() }
-        // The other accounts' likes only when they were not read lately: this runs on every account entered
-        scope.launch { syncLikes(othersMaxAgeMs = OTHER_LIKES_TTL_MS) }
+        scope.launch { syncLikes(first = first, maxAgeMs = OTHER_LIKES_TTL_MS) }
         scope.launch { libraryRepository.refreshCharts() }
-        scope.launch {
-            // The account the session was entered with; any other account's list is refreshed by its first read
-            authRepository.getActiveAccount()?.accountId()?.let { account ->
-                playlistsRepository.loadCached(account)
-                playlistsRepository.refresh(account)
-            }
-        }
+        scope.launch { syncPlaylists(first) }
         // A signed-in account whose favourites no mirror has read yet gets them read (cheap: nothing read twice)
         favouriteTriggers.get().onAccountsChanged()
         playbackController.primeWave()
     }
 
     /**
-     * Likes only (pull-to-refresh); new likes are downloaded when their account's auto-download is on. Returns once the
-     * context account's are in; every other Yandex account's follow in the background (5a-5), unless read within
-     * [othersMaxAgeMs].
+     * Every named account's playlists, [first] ahead of the others: its list is read from the server now, the others' at most
+     * as often as a page of theirs would read them.
      */
-    suspend fun syncLikes(othersMaxAgeMs: Long = 0L) {
+    private suspend fun syncPlaylists(first: AccountId?) {
+        for (account in namedAccounts(first)) {
+            playlistsRepository.loadCached(account)
+            if (account == first) playlistsRepository.refresh(account) else playlistsRepository.playlistsForRead(account)
+        }
+    }
+
+    /**
+     * Likes only (pull-to-refresh); new likes are downloaded when their account's auto-download is on. Every signed-in Yandex
+     * account is read one after the other, [first] at once and whatever its age, the others unless read within [maxAgeMs]; an
+     * account the Plus gate refuses is not asked, and one account's failure leaves the others their turn.
+     */
+    suspend fun syncLikes(first: AccountId? = null, maxAgeMs: Long = 0L) {
         libraryRepository.loadCachedAll()
-        authRepository.getActiveAccount()?.accountId()?.let { libraryRepository.syncLikes(it) }
-        scope.launch { syncOtherLikes(othersMaxAgeMs) }
-    }
-
-    private suspend fun syncOtherLikes(maxAgeMs: Long) {
         plusGate.awaitReady()
-        syncLikesOfOthers(
-            accounts = authRepository.getAllAccounts().filter { it.hasRealUid }.map { it.accountId() },
-            context = authRepository.getActiveAccount()?.accountId(),
-            blocks = plusGate::blocks
-        ) { libraryRepository.refreshLikes(it, maxAgeMs) }
+        syncLikesOf(accounts = namedAccounts(first), blocks = plusGate::blocks) { account ->
+            libraryRepository.refreshLikes(account, if (account == first) 0L else maxAgeMs)
+        }
     }
 
-    /** Refreshes account subscription status (hasPlus) and profile info from the server. */
-    suspend fun refreshAccountStatus() = statusLock.withLock { refreshAccountStatusNow() }
+    /** The accounts the server has named (a provisional one has no lists yet), [first] leading, the others in the list's order. */
+    private fun namedAccounts(first: AccountId?): List<AccountId> =
+        authRepository.getAllAccounts().filter { it.hasRealUid }.map { it.accountId() }.let { all ->
+            if (first != null && first in all) listOf(first) + (all - first) else all
+        }
 
-    private suspend fun refreshAccountStatusNow(force: Boolean = false) = withContext(Dispatchers.IO) {
-        if (authRepository.getToken().isNullOrEmpty()) return@withContext
-        val active = authRepository.getActiveAccount() ?: return@withContext
-        // Startup, the account entered, the profile check and a fresh sign-in all ask: one refresh per account
-        if (!force && !refreshGate.shouldRefresh(active)) return@withContext
-        // The account being signed in, not the context: a fresh sign-in is still provisional here
-        val api = clients.api(active.accountId())
-        val tag = org.tegro.yamp.data.diagnostics.logHash(active.uid)
+    /** Refreshes every account's subscription status (hasPlus) and profile from the server, those not refreshed yet in this process. */
+    suspend fun refreshAccountStatus() = statusLock.withLock { refresher.refreshAll() }
+
+    /** One account's status from the server (profile and Plus), journaled; null when there was no usable answer. */
+    private suspend fun requestStatus(asked: UserAccount): StatusReply? = withContext(Dispatchers.IO) {
+        // The account's own client, also while its uid is provisional: a fresh sign-in is not yet named
+        val api = clients.api(asked.accountId())
+        val tag = org.tegro.yamp.data.diagnostics.logHash(asked.uid)
         journal.record(PlaybackJournal.Kind.PLUS, detail = "asked $tag")
         try {
-            val status = api.getAccountStatus().result ?: return@withContext
+            val status = api.getAccountStatus().result ?: return@withContext null
             journal.record(PlaybackJournal.Kind.PLUS, detail = "answered $tag: ${plusWord(status.plusKnown, status.hasPlus)}")
             val avatar = status.avatarUrl ?: runCatching { api.getYandexLoginInfo().avatarUrl }.getOrNull()
-            // The answer may come back after a switch or a sign-out: it never reactivates an account (D101)
-            val uid = AccountStatusWriter.apply(authRepository, active, StatusAnswer(status.uidString, status.account?.login, status.displayUserName, if (status.plusKnown) status.hasPlus else null), avatar, System.currentTimeMillis()) ?: return@withContext
-            // What was saved under the provisional id follows the account (D59)
-            if (uid != active.uid) accountKeys.adoptRealUid(active, uid)
-            val account = AccountId.yandex(uid)
-            // Signed in again: its hidden queues are back (D62), so is its marker
-            authRepository.forgetRemovedAccount(account.value)
-            // Its My Wave queue exists from sign-in on (D63); a fresh sign-in takes the user into the account, and
-            // the first start with no queue at all opens the first account's My Wave
-            playbackController.ensureWaveQueue(account)
-            playbackController.enterAccount(account, onlyWhenNoQueue = uid == active.uid)
-            refreshGate.done(uid)
-            if (!active.hasRealUid && plusGate.blocks(account)) {
-                _plusNotice.value = status.displayUserName.ifBlank { active.displayName }.ifBlank { active.login }.ifBlank { uid }
-            }
             Log.i(TAG, "Account status refreshed: hasPlus=${status.hasPlus} (known=${status.plusKnown})")
+            StatusReply(
+                StatusAnswer(status.uidString, status.account?.login, status.displayUserName, if (status.plusKnown) status.hasPlus else null),
+                avatar
+            )
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
             journal.record(PlaybackJournal.Kind.PLUS, detail = "answered $tag: unknown (${e.javaClass.simpleName})")
             Log.d(TAG, "Account status refresh: ${e.message}")
+            null
         }
+    }
+
+    /** The server named [asked] [uid]: what was saved under a provisional id follows, and its My Wave queue exists (D63). */
+    private suspend fun accountNamed(asked: UserAccount, uid: String, reply: StatusReply) {
+        // What was saved under the provisional id follows the account (D59)
+        if (uid != asked.uid) accountKeys.adoptRealUid(asked, uid)
+        val account = AccountId.yandex(uid)
+        // Signed in again: its hidden queues are back (D62), so is its marker
+        authRepository.forgetRemovedAccount(account.value)
+        // Its My Wave queue exists from sign-in on (D63); the user is taken into it only when no queue is active yet (the first
+        // sign-in, or a start with none) — a sign-in never changes what plays
+        playbackController.accountSignedIn(account)
+        if (!asked.hasRealUid) {
+            if (plusGate.blocks(account)) {
+                _plusNotice.value = reply.answer.displayName.ifBlank { asked.displayName }.ifBlank { asked.login }.ifBlank { uid }
+            }
+            // Not entered, so nothing else reads its lists: its likes and playlists are read now
+            scope.launch { syncNewAccount(account) }
+        }
+    }
+
+    /** A fresh sign-in's lists (it is not made the active queue's account, so [PlaybackController.accountEntered] may not name it). */
+    private suspend fun syncNewAccount(account: AccountId) {
+        loadCached()
+        syncLikes(first = account, maxAgeMs = OTHER_LIKES_TTL_MS)
+        if (!plusGate.blocks(account)) playlistsRepository.refresh(account)
+        favouriteTriggers.get().onAccountsChanged()
     }
 
     private fun plusWord(known: Boolean, hasPlus: Boolean): String = when {
@@ -221,46 +242,29 @@ class AccountSessionManager @Inject constructor(
     /** Asks at once, without the throttle: the user came back from the subscribe page (D101). */
     fun recheckPlus() {
         plusThrottle.asked(android.os.SystemClock.elapsedRealtime())
-        scope.launch { statusLock.withLock { askPlusOfAll() } }
+        scope.launch { statusLock.withLock { refresher.askPlusOfAll() } }
     }
 
-    /** The active account's refresh also brings its profile; every other Yandex account is only asked about Plus. */
-    private suspend fun askPlusOfAll() {
-        refreshAccountStatusNow(force = true)
-        val activeUid = authRepository.getActiveAccount()?.uid
-        authRepository.getAllAccounts().filter { it.hasRealUid && it.uid != activeUid }.forEach { askPlus(it) }
-    }
-
-    /** One account's Plus answer, kept only when the server gave a clear one (a failure or a partial answer keeps what was known). */
-    private suspend fun askPlus(account: UserAccount) = withContext(Dispatchers.IO) {
+    /** One account's Plus answer: true or false only when the server gave a clear one (a failure or a partial answer keeps what was known). */
+    private suspend fun requestPlus(account: UserAccount): Boolean? = withContext(Dispatchers.IO) {
         val tag = org.tegro.yamp.data.diagnostics.logHash(account.uid)
         journal.record(PlaybackJournal.Kind.PLUS, detail = "asked $tag")
         try {
-            val status = clients.api(account.accountId()).getAccountStatus().result ?: return@withContext
+            val status = clients.api(account.accountId()).getAccountStatus().result ?: return@withContext null
             journal.record(PlaybackJournal.Kind.PLUS, detail = "answered $tag: ${plusWord(status.plusKnown, status.hasPlus)}")
-            if (!status.plusKnown) return@withContext
-            authRepository.updatePlus(account.uid, status.hasPlus, System.currentTimeMillis())
+            status.hasPlus.takeIf { status.plusKnown }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
             journal.record(PlaybackJournal.Kind.PLUS, detail = "answered $tag: unknown (${e.javaClass.simpleName})")
             Log.d(TAG, "Plus check for ${account.uid}: ${e.message}")
+            null
         }
     }
 
     /** Fills in the name and avatar of an account saved before they were known. */
     suspend fun refreshProfileIfIncomplete() = withContext(Dispatchers.IO) {
         refreshAccountStatus()
-    }
-
-    /**
-     * "Switch account" is entering it (D56): its My Wave queue becomes active and the active account follows the
-     * queue; its lists load on [PlaybackController.accountEntered]. Likes and playlists are kept per account, so
-     * nothing is evicted or dropped.
-     */
-    suspend fun switchAccount(uid: String) {
-        val account = authRepository.getAllAccounts().firstOrNull { it.uid == uid } ?: return
-        playbackController.enterAccount(account.accountId())
     }
 
     suspend fun removeAccount(uid: String) {
@@ -349,11 +353,9 @@ class AccountSessionManager @Inject constructor(
     }
 
     private fun resetUserData() {
-        // Answers kept by the network cache belong to the account that asked: another one never gets them
-        scope.launch(Dispatchers.IO) {
-            runCatching { httpClient.get().cache?.evictAll() }.onFailure { Log.w(TAG, "Network cache not cleared", it) }
-            clients.evictCaches()
-        }
+        // Answers kept by the network cache belong to the account that asked: another one never gets them (each account's
+        // client has its own cache; no client is shared)
+        scope.launch(Dispatchers.IO) { clients.evictCaches() }
         libraryRepository.resetForAccountChange()
         // Also closes an opened playlist: it is no longer in the list
         playlistsRepository.resetForAccountChange()
@@ -371,37 +373,42 @@ class AccountSessionManager @Inject constructor(
 }
 
 /**
- * [sync] for every one of [accounts] but the [context] one, one at a time. An account the Plus gate refuses
- * ([blocks]) is not asked: the service answers all of it with 451. One account's failure leaves the others their turn.
+ * [sync] for every one of [accounts] in the order given, one at a time. An account the Plus gate refuses ([blocks]) is not
+ * asked: the service answers all of it with 451. One account's failure leaves the others their turn.
  */
 // Whatever a sync throws (network, HTTP, a broken answer) is logged and the next account has its turn; a cancelled one
 // is the sign-out of that account, and only the caller's own cancellation ends the loop
 @Suppress("TooGenericExceptionCaught", "SwallowedException")
-internal suspend fun syncLikesOfOthers(
+internal suspend fun syncLikesOf(
     accounts: List<AccountId>,
-    context: AccountId?,
     blocks: (AccountId) -> Boolean,
     sync: suspend (AccountId) -> Unit
 ) {
-    accounts.filter { it != context && !blocks(it) }.forEach { account ->
+    accounts.filter { !blocks(it) }.forEach { account ->
         try {
             sync(account)
         } catch (e: kotlinx.coroutines.CancellationException) {
             // Its sign-out stopped it: the other accounts still go on
             kotlin.coroutines.coroutineContext.ensureActive()
         } catch (e: Exception) {
-            Log.w("AccountSession", "Likes of another account not synced", e)
+            Log.w("AccountSession", "Likes of an account not synced", e)
         }
     }
 }
 
 /**
- * Fresh sign-ins: the active account turns into one the server has not named yet (a provisional uid, set by the
- * sign-in screen). Emitted once per provisional account; the active account moving between signed-in accounts as
- * queues switch (D56), and the provisional id giving way to the real one, emit nothing.
+ * Accounts that appear in the list: on the first emission every stored account (a start), later one that was not in the
+ * previous list — a sign-in, which stores a provisional record. A provisional uid giving way to the real one, a record being
+ * updated and an account signing out emit nothing for the others; an account that signs out and in again appears again.
+ * Emitted per change, as the list of uids that are new.
  */
-internal fun freshSignIns(active: Flow<UserAccount?>): Flow<String> =
-    active.mapNotNull { account -> account?.takeIf { !it.hasRealUid }?.uid }.distinctUntilChanged()
+internal fun newAccounts(accounts: Flow<List<UserAccount>>): Flow<List<String>> =
+    accounts.map { list -> list.map { it.uid } }
+        .runningFold(null as List<String>? to emptyList<String>()) { (previous, _), now ->
+            now to (if (previous == null) now else now.filter { it !in previous })
+        }
+        .map { it.second }
+        .filter { it.isNotEmpty() }
 
 /**
  * Which account status refreshes are worth a request: each named account once per process (until it signs out), a

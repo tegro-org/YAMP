@@ -29,18 +29,16 @@ class ProvisionalAccountInstrumentedTest {
     fun theRealIdReplacesTheProvisionalOneForGood() {
         val auth = AuthRepositoryImpl(context)
         auth.saveToken("y0_instrumentation_fake_token")
-        val provisional = auth.getActiveAccount()!!
+        val provisional = auth.getAllAccounts().single()
         assertTrue(provisional.uid.startsWith("temp_"))
         assertFalse(provisional.hasRealUid)
 
-        auth.saveOrUpdateAccount(provisional.copy(uid = "414787002", login = "driver"))
+        auth.adoptUid(provisional.copy(uid = "414787002", login = "driver"))
 
-        assertEquals("414787002", auth.getActiveAccount()?.uid)
-        assertTrue(auth.getActiveAccount()!!.hasRealUid)
+        assertTrue(auth.getAllAccounts().single().hasRealUid)
         assertEquals("one account, not two", listOf("414787002"), auth.getAllAccounts().map { it.uid })
 
         val afterRestart = AuthRepositoryImpl(context)
-        assertEquals("414787002", afterRestart.getActiveAccount()?.uid)
         assertEquals(listOf("414787002"), afterRestart.getAllAccounts().map { it.uid })
     }
 
@@ -48,14 +46,13 @@ class ProvisionalAccountInstrumentedTest {
     fun anotherAccountIsLeftAlone() {
         val auth = AuthRepositoryImpl(context)
         auth.saveToken("y0_first")
-        val first = auth.getActiveAccount()!!
-        auth.saveOrUpdateAccount(first.copy(uid = "1", login = "first"))
+        val first = auth.getAllAccounts().single()
+        auth.adoptUid(first.copy(uid = "1", login = "first"))
         auth.saveToken("y0_second")
-        val second = auth.getActiveAccount()!!
+        val second = auth.getAllAccounts().last()
 
-        auth.saveOrUpdateAccount(second.copy(uid = "2", login = "second"))
+        auth.adoptUid(second.copy(uid = "2", login = "second"))
 
-        assertEquals(setOf("1", "2"), auth.getAllAccounts().map { it.uid }.toSet())
-        assertEquals("2", auth.getActiveAccount()?.uid)
+        assertEquals("each record is replaced where it stands", listOf("1", "2"), auth.getAllAccounts().map { it.uid })
     }
 }

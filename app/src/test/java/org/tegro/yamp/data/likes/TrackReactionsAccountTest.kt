@@ -260,8 +260,7 @@ class TrackReactionsAccountTest {
         reactions.dislike(f.track("1"), f.idA)
         f.await("disliked") { f.writes().any { "/dislikes/tracks/add-multiple" in it } }
 
-        // The user switches to a queue of B: nothing of A's changes
-        f.auth.switchAccount(f.b.uid)
+        // Another queue becomes active meanwhile: nothing of A's changes
         f.requests.clear()
         files.clear()
 

@@ -1,5 +1,6 @@
 package org.tegro.yamp.data.download
 
+import org.tegro.yamp.data.player.fakes.HttpOnlyClients
 import android.app.Application
 import android.content.Context
 import android.net.Uri
@@ -96,8 +97,8 @@ class CardStorageTest {
 
     @Test
     fun aDownloadGoesToTheCardEncryptedWhenChosen() = runBlocking {
-        val downloads = TrackDownloadManager(context, client, card(wanted = true), index = inMemoryDownloadIndex(context) { true })
-        assertTrue(downloads.downloadTrack("7", "https://example.com/t", TrackPreloadManager.StreamQuality("mp3", 192)))
+        val downloads = TrackDownloadManager(context, HttpOnlyClients(client), card(wanted = true), index = inMemoryDownloadIndex(context) { true })
+        assertTrue(downloads.downloadTrack("7", "https://example.com/t", TrackPreloadManager.StreamQuality("mp3", 192), account = org.tegro.yamp.domain.account.AccountId.yandex("1")))
 
         val file = downloads.getLocalTrackFile("7")
         assertNotNull(file)
@@ -111,16 +112,16 @@ class CardStorageTest {
 
     @Test
     fun withoutTheChoiceDownloadsStayInside() = runBlocking {
-        val downloads = TrackDownloadManager(context, client, card(wanted = false), index = inMemoryDownloadIndex(context) { true })
-        assertTrue(downloads.downloadTrack("8", "https://example.com/t"))
+        val downloads = TrackDownloadManager(context, HttpOnlyClients(client), card(wanted = false), index = inMemoryDownloadIndex(context) { true })
+        assertTrue(downloads.downloadTrack("8", "https://example.com/t", account = org.tegro.yamp.domain.account.AccountId.yandex("1")))
         assertEquals("mp3", downloads.getLocalTrackFile("8")?.extension)
         assertArrayEquals(music, downloads.getLocalTrackFile("8")!!.readBytes())
     }
 
     @Test
     fun movingToTheCardAndBackKeepsEveryTrackWhole() = runBlocking {
-        val inside = TrackDownloadManager(context, client, card(wanted = false), index = inMemoryDownloadIndex(context) { true })
-        for (id in listOf("1", "2", "3")) inside.downloadTrack(id, "https://example.com/$id", TrackPreloadManager.StreamQuality("mp3", 320))
+        val inside = TrackDownloadManager(context, HttpOnlyClients(client), card(wanted = false), index = inMemoryDownloadIndex(context) { true })
+        for (id in listOf("1", "2", "3")) inside.downloadTrack(id, "https://example.com/$id", TrackPreloadManager.StreamQuality("mp3", 320), account = org.tegro.yamp.domain.account.AccountId.yandex("1"))
 
         val progress = mutableListOf<Pair<Int, Int>>()
         assertTrue(inside.moveAll(toCard = true) { moved, total -> progress += moved to total })
@@ -145,10 +146,10 @@ class CardStorageTest {
     @Test
     fun removingAndClearingReachTheCard() = runBlocking {
         val index = inMemoryDownloadIndex(context) { true }
-        val downloads = TrackDownloadManager(context, client, card(wanted = true), index = index)
+        val downloads = TrackDownloadManager(context, HttpOnlyClients(client), card(wanted = true), index = index)
         val cleanup = cleanupOf(index, downloads, FakeLikes(), FakeDownloadAccounts())
-        downloads.downloadTrack("5", "https://example.com/5")
-        downloads.downloadTrack("6", "https://example.com/6")
+        downloads.downloadTrack("5", "https://example.com/5", account = org.tegro.yamp.domain.account.AccountId.yandex("1"))
+        downloads.downloadTrack("6", "https://example.com/6", account = org.tegro.yamp.domain.account.AccountId.yandex("1"))
         assertTrue(downloads.isKnownDownloaded("5"))
         // «Remove all»: every download file goes, the card's too
         cleanup.removeAll()

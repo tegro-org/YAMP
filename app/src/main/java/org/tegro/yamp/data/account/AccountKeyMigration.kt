@@ -66,7 +66,8 @@ class AccountKeyMigration internal constructor(
     /** The key an old session snapshot's folder now stands for (the legacy session import). */
     override fun keyForLegacyFolder(folder: String): String {
         val accounts = authRepository.getAllAccounts()
-        return AccountKeyPlan.folderKeys(accounts, defaultKey(accounts))[folder] ?: folder
+        // No stored queues are read here (the import runs where nothing may block): the first account in order stands in
+        return AccountKeyPlan.folderKeys(accounts, AccountKeyPlan.defaultKey(accounts, emptyList()))[folder] ?: folder
     }
 
     /**
@@ -103,7 +104,7 @@ class AccountKeyMigration internal constructor(
             if (dao.owners().all { it == CacheDatabase.SHARED } && queueDao.queues().all { it.account == null }) markDone()
             return
         }
-        val defaultKey = defaultKey(accounts) ?: return
+        val defaultKey = AccountKeyPlan.defaultKey(accounts, queueDao.queues()) ?: return
         val folderKeys = AccountKeyPlan.folderKeys(accounts, defaultKey)
         val accountKeys = accounts.map { it.accountId().value }.toSet()
 
@@ -164,10 +165,6 @@ class AccountKeyMigration internal constructor(
 
     private suspend fun markDone() = database.dao().putValue(ValueEntity(CacheDatabase.SHARED, FLAG, "1"))
 
-    /** The account the app starts in (the last active one): unbound and colliding data goes there. */
-    private fun defaultKey(accounts: List<UserAccount>): String? =
-        (authRepository.getActiveAccount() ?: accounts.firstOrNull())?.accountId()?.value
-
     private companion object {
         const val TAG = "AccountKeys"
         const val FLAG = "account_keys_v1"
@@ -178,6 +175,15 @@ class AccountKeyMigration internal constructor(
 
 /** Which old folder name becomes which account key. Pure, for the tests. */
 internal object AccountKeyPlan {
+    /**
+     * The account unbound and colliding data goes to: the one a queue was last used in (the newest `updatedAt` among the queues
+     * of a signed-in account), else the first account in the list. No stored "active" or "default" account is read (D114).
+     */
+    fun defaultKey(accounts: List<UserAccount>, queues: List<QueueEntity>): String? {
+        val keys = accounts.map { it.accountId().value }.toSet()
+        return queues.filter { it.account in keys }.maxByOrNull { it.updatedAt }?.account ?: accounts.firstOrNull()?.accountId()?.value
+    }
+
     /**
      * Folder name → `yandex:<uid>`. Two accounts with the same folder name cannot be told apart after the fact: their
      * data goes to [defaultKey] (D59).

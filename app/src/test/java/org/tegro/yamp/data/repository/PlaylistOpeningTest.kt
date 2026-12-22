@@ -85,10 +85,10 @@ class PlaylistOpeningTest {
     fun anAccountWithAProvisionalIdOpensItsPlaylistsAndLearnsItsRealId() = runBlocking {
         val auth = FakeAuth(UserAccount(uid = "temp_1793921349367", login = "provisional", token = "token"))
 
-        val tracks = repositoryFor(auth).tracks(cachedPlaylist, auth.getActiveAccount()!!.accountId())
+        val tracks = repositoryFor(auth).tracks(cachedPlaylist, auth.getAllAccounts().single().accountId())
 
         assertEquals(listOf("111"), tracks.map { it.idString })
-        assertEquals(REAL_UID, auth.getActiveAccount()?.uid)
+        assertEquals(REAL_UID, auth.getAllAccounts().single().uid)
         assertTrue("the provisional id is what the server refuses", requested.none { it.startsWith("/users/temp_") })
     }
 
@@ -96,7 +96,7 @@ class PlaylistOpeningTest {
     fun aRealIdIsNotAskedFor() = runBlocking {
         val auth = FakeAuth(UserAccount(uid = REAL_UID, login = "real", token = "token"))
 
-        repositoryFor(auth).tracks(cachedPlaylist, auth.getActiveAccount()!!.accountId())
+        repositoryFor(auth).tracks(cachedPlaylist, auth.getAllAccounts().single().accountId())
 
         assertFalse(requested.contains("/account/status"))
         assertEquals(listOf("/users/$REAL_UID/playlists/1003"), requested)
@@ -106,7 +106,7 @@ class PlaylistOpeningTest {
     fun theOwnerFromTheListGoesFirst() = runBlocking {
         val auth = FakeAuth(UserAccount(uid = "temp_1", login = "owner_first", token = "token"))
 
-        repositoryFor(auth).tracks(cachedPlaylist.copy(uid = JsonPrimitive(REAL_UID.toLong())), auth.getActiveAccount()!!.accountId())
+        repositoryFor(auth).tracks(cachedPlaylist.copy(uid = JsonPrimitive(REAL_UID.toLong())), auth.getAllAccounts().single().accountId())
 
         assertEquals(listOf("/users/$REAL_UID/playlists/1003"), requested)
     }
@@ -122,10 +122,10 @@ class PlaylistOpeningTest {
     fun aFailedServerShowsTheCopySavedLast() = runBlocking {
         val auth = FakeAuth(UserAccount(uid = REAL_UID, login = "saved_copy", token = "token"))
         val saved = listOf(TrackDetailsDto(id = JsonPrimitive("777"), title = "Старая версия"))
-        cache.savePlaylistTracks(auth.getActiveAccount()!!.accountId().value, "1003", 5, saved)
+        cache.savePlaylistTracks(auth.getAllAccounts().single().accountId().value, "1003", 5, saved)
         serverDown = true
 
-        val tracks = repositoryFor(auth).tracks(cachedPlaylist, auth.getActiveAccount()!!.accountId())
+        val tracks = repositoryFor(auth).tracks(cachedPlaylist, auth.getAllAccounts().single().accountId())
 
         assertEquals(listOf("777"), tracks.map { it.idString })
     }
@@ -136,7 +136,7 @@ class PlaylistOpeningTest {
         serverDown = true
 
         try {
-            repositoryFor(auth).tracks(cachedPlaylist, auth.getActiveAccount()!!.accountId())
+            repositoryFor(auth).tracks(cachedPlaylist, auth.getAllAccounts().single().accountId())
             fail("nothing saved, so the failure must come through")
         } catch (e: Exception) {
             assertEquals("HTTP 503 unavailable", failureReason(e))
@@ -152,22 +152,15 @@ class PlaylistOpeningTest {
     }
 
     private class FakeAuth(account: UserAccount) : AuthRepository {
-        override val activeAccount = MutableStateFlow<UserAccount?>(account)
         override val allAccounts = MutableStateFlow(listOf(account))
-        override fun getActiveAccount() = activeAccount.value
         override fun getAllAccounts() = allAccounts.value
-        override fun getToken() = activeAccount.value?.token
-        override fun isAuthorized() = flowOf(true)
         override fun saveToken(token: String) = Unit
-        override fun clearToken() = Unit
         override fun saveOrUpdateAccount(account: UserAccount) {
-            activeAccount.value = account
+            allAccounts.value = listOf(account)
         }
         override fun adoptUid(resolved: UserAccount) {
             allAccounts.value = listOf(resolved)
-            activeAccount.value = resolved
         }
-        override fun switchAccount(uid: String) = false
         override fun removeAccount(uid: String): UserAccount? = null
         override fun clearAllAccounts() = Unit
     }

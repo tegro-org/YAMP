@@ -23,7 +23,7 @@ import org.robolectric.annotation.Config
 import org.tegro.yamp.data.account.AccountContext
 import org.tegro.yamp.data.provider.yandex.cache.PlaylistCacheManager
 import org.tegro.yamp.data.dto.TrackDetailsDto
-import org.tegro.yamp.data.network.AuthInterceptor
+import org.tegro.yamp.data.network.AccountTokenInterceptor
 import org.tegro.yamp.data.network.YandexClientsImpl
 import org.tegro.yamp.domain.account.accountId
 import org.tegro.yamp.domain.model.UserAccount
@@ -91,7 +91,7 @@ class PerAccountLibraryTest {
 
     /** The real per-account clients over a shared client whose own interceptor sends no token. */
     private val clients = YandexClientsImpl(
-        OkHttpClient.Builder().addInterceptor(AuthInterceptor { null }).addInterceptor(server).build(),
+        OkHttpClient.Builder().addInterceptor(AccountTokenInterceptor { null }).addInterceptor(server).build(),
         json,
         auth,
         accountContext,
@@ -107,24 +107,17 @@ class PerAccountLibraryTest {
         listOf(first, second).forEach { cache.clearUserCache(it.accountId().value) }
     }
 
-    /** Which account is the active one decides nothing here: every call below names its own. */
-    private fun makeActive(account: UserAccount) {
-        auth.switchAccount(account.uid)
-    }
-
     @Test
-    fun switchingTheActiveAccountChangesNothingAndAsksNothing() = runBlocking {
+    fun readingOneAccountsHeldLikesChangesNothingAndAsksNothing() = runBlocking {
         assertTrue(library.syncLikes(first.accountId()))
         assertTrue(library.syncLikes(second.accountId()))
         assertEquals(setOf("1"), library.heldLikedIds(first.accountId()))
         assertEquals(setOf("2"), library.heldLikedIds(second.accountId()))
 
         val asked = requests.size
-        makeActive(second)
-        makeActive(first)
         assertEquals(setOf("1"), library.heldLikedIds(first.accountId()))
         assertEquals(setOf("2"), library.heldLikedIds(second.accountId()))
-        assertEquals("a switch of the active account asks nothing", asked, requests.size)
+        assertEquals("reading what is held asks nothing", asked, requests.size)
     }
 
     @Test
@@ -174,15 +167,13 @@ class PerAccountLibraryTest {
     }
 
     @Test
-    fun eachAccountKeepsItsOwnPlaylistsWhicheverIsActive() = runBlocking {
+    fun eachAccountKeepsItsOwnPlaylists() = runBlocking {
         assertTrue(playlists.refresh(first.accountId()))
         assertTrue(playlists.refresh(second.accountId()))
         assertEquals(listOf("22"), playlists.playlistsFor(second.accountId()).map { it.kindString })
         assertEquals(listOf("11"), playlists.playlistsFor(first.accountId()).map { it.kindString })
 
         val asked = requests.size
-        makeActive(second)
-        makeActive(first)
         assertEquals(listOf("11"), playlists.playlistsFlow(first.accountId()).first().map { it.kindString })
         assertEquals(listOf("22"), playlists.playlistsFlow(second.accountId()).first().map { it.kindString })
         assertEquals(asked, requests.size)
@@ -201,28 +192,18 @@ class PerAccountLibraryTest {
         ids.forEach { playlists.playlistsForRead(it) }
         assertEquals(2, listRequests())
 
-        // Whichever account is active, an old read asks again
-        makeActive(second)
+        // An old read asks again, for every account alike
         clock += 60_000L
         ids.forEach { playlists.playlistsForRead(it) }
         assertEquals(4, listRequests())
     }
 
-    /** Two signed-in accounts; [switchAccount] changes which one is the active one, nothing else. */
+    /** Two signed-in accounts, no other state. */
     private class TwoAccounts(vararg accounts: UserAccount) : AuthRepository {
         override val allAccounts = MutableStateFlow(accounts.toList())
-        override val activeAccount = MutableStateFlow<UserAccount?>(accounts.first())
-        override fun getActiveAccount() = activeAccount.value
         override fun getAllAccounts() = allAccounts.value
-        override fun getToken() = activeAccount.value?.token
-        override fun isAuthorized() = flowOf(true)
         override fun saveToken(token: String) = Unit
-        override fun clearToken() = Unit
         override fun saveOrUpdateAccount(account: UserAccount) = Unit
-        override fun switchAccount(uid: String): Boolean {
-            activeAccount.value = allAccounts.value.firstOrNull { it.uid == uid } ?: return false
-            return true
-        }
         override fun removeAccount(uid: String): UserAccount? = null
         override fun clearAllAccounts() = Unit
     }

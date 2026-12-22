@@ -6,7 +6,6 @@ import android.content.SharedPreferences
 import org.tegro.yamp.data.security.KeystoreStringPreferences
 import org.tegro.yamp.domain.model.UserAccount
 import org.tegro.yamp.domain.repository.AuthRepository
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -125,12 +124,6 @@ class AuthRepositoryImpl @Inject constructor(
     }
     override val allAccounts: StateFlow<List<UserAccount>> = _allAccounts.asStateFlow()
 
-    private val _activeAccount = MutableStateFlow<UserAccount?>(null)
-    override val activeAccount: StateFlow<UserAccount?> = _activeAccount.asStateFlow()
-
-    private val _isAuthorized = MutableStateFlow(false)
-    override fun isAuthorized(): Flow<Boolean> = _isAuthorized.asStateFlow()
-
     init {
         loadAccountsFromStorage()
     }
@@ -149,81 +142,47 @@ class AuthRepositoryImpl @Inject constructor(
             emptyList()
         }.toMutableList()
 
-        // Seamless migration: If legacy single token exists and no accounts recorded
+        // The stored "active" and "default" accounts of older versions are not read: no account is special (D114)
+        // Seamless migration: a legacy single token and no accounts recorded
         val legacyToken = sharedPreferences.getString(KEY_LEGACY_TOKEN, null)
+        var seeded = true
         if (loadedAccounts.isEmpty() && !legacyToken.isNullOrEmpty()) {
-            val migratedAccount = UserAccount(
-                uid = "me",
-                login = "",
-                displayName = "Яндекс Аккаунт",
-                token = legacyToken,
-                lastActiveTimestamp = System.currentTimeMillis()
+            loadedAccounts.add(
+                UserAccount(uid = "me", login = "", displayName = "Яндекс Аккаунт", token = legacyToken, lastActiveTimestamp = System.currentTimeMillis())
             )
-            loadedAccounts.add(migratedAccount)
-            persistAccounts(loadedAccounts)
-            sharedPreferences.edit { putString(KEY_ACTIVE_UID, "me") }
+            seeded = persistAccounts(loadedAccounts)
         }
-
-        val activeUid = sharedPreferences.getString(KEY_ACTIVE_UID, null)
-        // No account is special (D117): the one used last, whatever an older version stored as the default
-        val active = loadedAccounts.firstOrNull { it.uid == activeUid } ?: loadedAccounts.maxByOrNull { it.lastActiveTimestamp }
+        // The legacy pref is read for that seeding alone; older versions kept a copy of the last token there, which is a stale
+        // credential once the list holds it. It stays only when the seeding could not be written
+        if (seeded && legacyToken != null) sharedPreferences.edit { remove(KEY_LEGACY_TOKEN) }
 
         publish(loadedAccounts)
-        _activeAccount.value = active
-        _isAuthorized.value = active != null && active.token.isNotEmpty()
     }
 
-    private fun persistAccounts(accounts: List<UserAccount>) {
-        try {
-            val raw = json.encodeToString(accounts)
-            sharedPreferences.edit { putString(KEY_ACCOUNTS_JSON, raw) }
-        } catch (e: Exception) {
-            android.util.Log.e("AuthRepository", "Unexpected error", e)
-        }
-    }
-
-    override fun getToken(): String? {
-        return _activeAccount.value?.token ?: sharedPreferences.getString(KEY_LEGACY_TOKEN, null)
+    private fun persistAccounts(accounts: List<UserAccount>): Boolean = try {
+        val raw = json.encodeToString(accounts)
+        sharedPreferences.edit { putString(KEY_ACCOUNTS_JSON, raw) }
+        true
+    } catch (e: Exception) {
+        android.util.Log.e("AuthRepository", "Unexpected error", e)
+        false
     }
 
     @Synchronized
     override fun saveToken(token: String) {
         if (token.isBlank()) return
-        sharedPreferences.edit { putString(KEY_LEGACY_TOKEN, token) }
-
-        // Check if an existing account already has this token
-        val currentAccounts = _allAccounts.value.toMutableList()
-        val existingIndex = currentAccounts.indexOfFirst { it.token == token }
-
-        val active: UserAccount
-        if (existingIndex >= 0) {
-            val updated = currentAccounts[existingIndex].copy(lastActiveTimestamp = System.currentTimeMillis())
-            currentAccounts[existingIndex] = updated
-            active = updated
-        } else {
-            // Create a provisional account until getAccountStatus() resolves the real UID and Name
-            val tempUid = "temp_${System.currentTimeMillis()}"
-            val newAccount = UserAccount(
-                uid = tempUid,
-                login = "",
-                displayName = "Яндекс Аккаунт",
-                token = token,
-                lastActiveTimestamp = System.currentTimeMillis()
-            )
-            currentAccounts.add(newAccount)
-            active = newAccount
-        }
-
-        sharedPreferences.edit { putString(KEY_ACTIVE_UID, active.uid) }
-        persistAccounts(currentAccounts)
-
-        publish(currentAccounts)
-        _activeAccount.value = active
-        _isAuthorized.value = true
-    }
-
-    override fun getActiveAccount(): UserAccount? {
-        return _activeAccount.value
+        val accounts = _allAccounts.value
+        if (accounts.any { it.token == token }) return
+        // A provisional account until getAccountStatus() resolves the real UID and Name (adoptUid)
+        val provisional = UserAccount(
+            uid = "temp_${System.currentTimeMillis()}",
+            login = "",
+            displayName = "Яндекс Аккаунт",
+            token = token
+        )
+        val updated = accounts + provisional
+        persistAccounts(updated)
+        publish(updated)
     }
 
     override fun getAllAccounts(): List<UserAccount> {
@@ -233,68 +192,44 @@ class AuthRepositoryImpl @Inject constructor(
     @Synchronized
     override fun saveOrUpdateAccount(account: UserAccount) {
         if (account.token.isBlank()) return
-        val stored = store(account, touch = true)
-        activate(stored.account)
+        store(account)
     }
 
     @Synchronized
     override fun adoptUid(resolved: UserAccount) {
         if (resolved.token.isBlank()) return
-        val activeUid = _activeAccount.value?.uid
-        val stored = store(resolved, touch = false)
-        // Only an account that already was the active one stays so (the provisional record of a sign-in); another account's uid
-        // being named never makes it the active one
-        val wasActive = activeUid != null && (stored.replacedUid == activeUid || stored.account.uid == activeUid)
-        if (wasActive) activate(stored.account)
+        store(resolved)
     }
 
-    private class Stored(val account: UserAccount, val replacedUid: String?)
+    /**
+     * Writes [account] into the list and persists it. A provisional record that carried the same token goes: the account takes
+     * its place when its uid is new, else the record of that uid (a re-sign-in) is updated where it stands.
+     */
+    private fun store(account: UserAccount) {
+        val accounts = _allAccounts.value.toMutableList()
 
-    /** Writes [account] into the list (replacing a provisional record with the same token) and persists the list; the active pointer is not touched. */
-    private fun store(account: UserAccount, touch: Boolean): Stored {
-        val currentAccounts = _allAccounts.value.toMutableList()
-        val now = System.currentTimeMillis()
+        val provisionalIndex = accounts.indexOfFirst { it.token == account.token && it.uid != account.uid && !it.hasRealUid }
+        val provisional = provisionalIndex.takeIf { it >= 0 }?.let { accounts.removeAt(it) }
 
-        // Remove any provisional account that carried the same token
-        val provisional = currentAccounts.firstOrNull { it.token == account.token && it.uid != account.uid && !it.hasRealUid }
-        currentAccounts.removeAll { it.token == account.token && it.uid != account.uid && !it.hasRealUid }
-
-        val existingIndex = currentAccounts.indexOfFirst { it.uid == account.uid }
-        val updated = if (existingIndex >= 0) {
-            val old = currentAccounts[existingIndex]
-            old.copy(
+        val existingIndex = accounts.indexOfFirst { it.uid == account.uid }
+        if (existingIndex >= 0) {
+            val old = accounts[existingIndex]
+            accounts[existingIndex] = old.copy(
                 login = account.login.ifBlank { old.login },
                 displayName = account.displayName.ifBlank { old.displayName },
                 token = account.token.ifBlank { old.token },
                 avatarUrl = account.avatarUrl ?: old.avatarUrl,
-                lastActiveTimestamp = if (touch) now else old.lastActiveTimestamp,
                 // The fresher word about Plus wins: an expired Plus clears, and a save that knows nothing
                 // about Plus (a new token) does not take back what the server said
                 hasPlus = if (account.plusCheckedAt >= old.plusCheckedAt) account.hasPlus else old.hasPlus,
                 plusCheckedAt = maxOf(account.plusCheckedAt, old.plusCheckedAt)
             )
         } else {
-            account.copy(lastActiveTimestamp = if (touch) now else provisional?.lastActiveTimestamp ?: account.lastActiveTimestamp)
+            accounts.add(if (provisional != null) provisionalIndex else accounts.size, account)
         }
 
-        if (existingIndex >= 0) {
-            currentAccounts[existingIndex] = updated
-        } else {
-            currentAccounts.add(updated)
-        }
-
-        persistAccounts(currentAccounts)
-        publish(currentAccounts)
-        return Stored(updated, provisional?.uid)
-    }
-
-    private fun activate(account: UserAccount) {
-        sharedPreferences.edit {
-            putString(KEY_ACTIVE_UID, account.uid)
-            putString(KEY_LEGACY_TOKEN, account.token)
-        }
-        _activeAccount.value = account
-        _isAuthorized.value = true
+        persistAccounts(accounts)
+        publish(accounts)
     }
 
     @Synchronized
@@ -302,11 +237,9 @@ class AuthRepositoryImpl @Inject constructor(
         val currentAccounts = _allAccounts.value.toMutableList()
         val index = currentAccounts.indexOfFirst { it.uid == uid }
         if (index < 0 || checkedAt < currentAccounts[index].plusCheckedAt) return
-        val updated = currentAccounts[index].copy(hasPlus = hasPlus, plusCheckedAt = checkedAt)
-        currentAccounts[index] = updated
+        currentAccounts[index] = currentAccounts[index].copy(hasPlus = hasPlus, plusCheckedAt = checkedAt)
         persistAccounts(currentAccounts)
         publish(currentAccounts)
-        if (_activeAccount.value?.uid == uid) _activeAccount.value = updated
     }
 
     @Synchronized
@@ -324,28 +257,6 @@ class AuthRepositoryImpl @Inject constructor(
         currentAccounts[index] = updated
         persistAccounts(currentAccounts)
         publish(currentAccounts)
-        if (_activeAccount.value?.uid == uid) _activeAccount.value = updated
-        return true
-    }
-
-    @Synchronized
-    override fun switchAccount(uid: String): Boolean {
-        val currentAccounts = _allAccounts.value.toMutableList()
-        val targetIndex = currentAccounts.indexOfFirst { it.uid == uid }
-        if (targetIndex < 0) return false
-
-        val target = currentAccounts[targetIndex].copy(lastActiveTimestamp = System.currentTimeMillis())
-        currentAccounts[targetIndex] = target
-
-        sharedPreferences.edit {
-            putString(KEY_ACTIVE_UID, target.uid)
-            putString(KEY_LEGACY_TOKEN, target.token)
-        }
-        persistAccounts(currentAccounts)
-
-        publish(currentAccounts)
-        _activeAccount.value = target
-        _isAuthorized.value = target.token.isNotEmpty()
         return true
     }
 
@@ -356,25 +267,8 @@ class AuthRepositoryImpl @Inject constructor(
         if (index < 0) return null
 
         val removed = currentAccounts.removeAt(index)
-        var newActive: UserAccount? = _activeAccount.value
-
-        if (newActive?.uid == uid) {
-            newActive = currentAccounts.maxByOrNull { it.lastActiveTimestamp }
-            sharedPreferences.edit {
-                if (newActive != null) {
-                    putString(KEY_ACTIVE_UID, newActive.uid)
-                    putString(KEY_LEGACY_TOKEN, newActive.token)
-                } else {
-                    remove(KEY_ACTIVE_UID)
-                    remove(KEY_LEGACY_TOKEN)
-                }
-            }
-        }
-
         persistAccounts(currentAccounts)
         publish(currentAccounts)
-        _activeAccount.value = newActive
-        _isAuthorized.value = newActive != null && newActive.token.isNotEmpty()
         return removed
     }
 
@@ -382,30 +276,17 @@ class AuthRepositoryImpl @Inject constructor(
     override fun clearAllAccounts() {
         sharedPreferences.edit {
             remove(KEY_ACCOUNTS_JSON)
-            remove(KEY_ACTIVE_UID)
             remove(KEY_LEGACY_TOKEN)
         }
-
         publish(emptyList())
-        _activeAccount.value = null
-        _isAuthorized.value = false
-    }
-
-    override fun clearToken() {
-        val activeUid = _activeAccount.value?.uid
-        if (activeUid != null) {
-            removeAccount(activeUid)
-        } else {
-            clearAllAccounts()
-        }
     }
 
     companion object {
+        /** The single token of before Phase 2a: read to seed the account list, then deleted. */
         private const val KEY_LEGACY_TOKEN = "yandex_token"
         private const val KEY_ACCOUNTS_JSON = "accounts_list_json"
-        private const val KEY_ACTIVE_UID = "active_account_uid"
         private const val KEY_HIDDEN_ACCOUNTS_JSON = "debug_hidden_accounts_json"
-        private val MIGRATED_KEYS = listOf(KEY_ACCOUNTS_JSON, KEY_LEGACY_TOKEN, KEY_ACTIVE_UID)
+        private val MIGRATED_KEYS = listOf(KEY_ACCOUNTS_JSON, KEY_LEGACY_TOKEN)
 
         private const val SECURE_PREFS_FILE = "auth_secure"
         private const val KEYSTORE_ALIAS = "yandex_music_lite_auth"

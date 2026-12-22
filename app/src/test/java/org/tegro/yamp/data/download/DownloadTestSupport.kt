@@ -15,7 +15,7 @@ internal class FakeDownloadAccounts(
 
     override fun jellyfin(): List<AccountId> = jellyfin
 
-    override fun context(): AccountId? = context
+    override suspend fun context(): AccountId? = context
 }
 
 /** Saved likes by account; a null list is one that could not be read, an account not named has never saved any. */

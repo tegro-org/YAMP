@@ -1,5 +1,6 @@
 package org.tegro.yamp.data.download
 
+import org.tegro.yamp.data.player.fakes.HttpOnlyClients
 import android.app.Application
 import android.content.Context
 import androidx.room.Room
@@ -61,7 +62,7 @@ class DownloadsUpgradeTest {
     fun setUp() {
         tracks.deleteRecursively()
         index = DownloadIndex({ db.downloads() }, { false })
-        downloads = TrackDownloadManager(context, client, index = index)
+        downloads = TrackDownloadManager(context, HttpOnlyClients(client), index = index)
         likes.lists[anna] = listOf("101", "102", "106")
         likes.lists[boris] = listOf("102", "103")
         file("101", "mp3:320", 1000)

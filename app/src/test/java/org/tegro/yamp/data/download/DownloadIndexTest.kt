@@ -1,5 +1,6 @@
 package org.tegro.yamp.data.download
 
+import org.tegro.yamp.data.player.fakes.HttpOnlyClients
 import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
@@ -63,7 +64,7 @@ class DownloadIndexTest {
     fun tearDown() = db.close()
 
     private fun manager(wantCard: Boolean = false) =
-        TrackDownloadManager(context, client, testCard(context, cardRoot.apply { mkdirs() }, key, wantCard), index = index)
+        TrackDownloadManager(context, HttpOnlyClients(client), testCard(context, cardRoot.apply { mkdirs() }, key, wantCard), index = index)
 
     private fun waitFor(what: String, condition: () -> Boolean) {
         val until = System.currentTimeMillis() + 5_000
@@ -106,7 +107,7 @@ class DownloadIndexTest {
     fun theOwnersOfAYandexTrackAreEmptyAndThoseOfAJellyfinTrackAreItsFavouritesAccounts() = runBlocking {
         val downloads = manager()
         downloads.downloadTrack("12345", "https://x/1", account = anna, likedBy = listOf(anna))
-        downloads.downloadTrack("a1b2c3d4e5f60718293a4b5c6d7e8f90", "https://x/2", owner = home, snapshot = TrackSnapshot("jellyfin@srv1:track:a1b2c3d4e5f60718293a4b5c6d7e8f90", "J", ""))
+        downloads.downloadTrack("a1b2c3d4e5f60718293a4b5c6d7e8f90", "https://x/2", owner = home, snapshot = TrackSnapshot("jellyfin@srv1:track:a1b2c3d4e5f60718293a4b5c6d7e8f90", "J", ""), account = home)
 
         assertEquals("the sweep and the same-server rule rely on it", emptySet<String>(), downloads.ownersOf("12345"))
         assertEquals(setOf(home.value), downloads.ownersOf("a1b2c3d4e5f60718293a4b5c6d7e8f90"))
@@ -118,7 +119,7 @@ class DownloadIndexTest {
         first.downloadTrack("7", "https://x/7", StreamQuality("mp3", 192), account = anna, likedBy = listOf(anna))
 
         // A new process: new manager, the rows are in Room
-        val restarted = TrackDownloadManager(context, client, index = DownloadIndex({ db.downloads() }, { cardMounted }))
+        val restarted = TrackDownloadManager(context, HttpOnlyClients(client), index = DownloadIndex({ db.downloads() }, { cardMounted }))
 
         assertTrue(restarted.isKnownDownloaded("7"))
         assertEquals(192, restarted.downloadedQuality("7")?.bitrateKbps)
@@ -186,7 +187,7 @@ class DownloadIndexTest {
             }
             override val changes = kotlinx.coroutines.flow.emptyFlow<Set<String>>()
         }
-        val downloads = TrackDownloadManager(context, client, testCard(context, cardRoot.apply { mkdirs() }, key, false), index = index, playing = playing)
+        val downloads = TrackDownloadManager(context, HttpOnlyClients(client), testCard(context, cardRoot.apply { mkdirs() }, key, false), index = index, playing = playing)
         downloads.downloadTrack("1", "https://x/1", StreamQuality("mp3", 320), account = anna, likedBy = listOf(anna))
         downloads.downloadTrack("2", "https://x/2", StreamQuality("mp3", 320), account = anna, likedBy = listOf(anna))
 
@@ -200,7 +201,7 @@ class DownloadIndexTest {
     fun theCacheSweepAsksTheIndexAYandexDownloadIsAnyAccountsAndAJellyfinOneItsServers() = runBlocking {
         val downloads = manager()
         downloads.downloadTrack("12345", "https://x/1", account = anna, likedBy = listOf(anna))
-        downloads.downloadTrack("a1b2c3d4e5f60718293a4b5c6d7e8f90", "https://x/2", owner = home, snapshot = TrackSnapshot("jellyfin@srv1:track:a1b2c3d4e5f60718293a4b5c6d7e8f90", "J", ""))
+        downloads.downloadTrack("a1b2c3d4e5f60718293a4b5c6d7e8f90", "https://x/2", owner = home, snapshot = TrackSnapshot("jellyfin@srv1:track:a1b2c3d4e5f60718293a4b5c6d7e8f90", "J", ""), account = home)
         val accounts = FakeDownloadAccounts()
         val startup = DownloadStartup(index, downloads, cleanupOf(index, downloads, FakeLikes(), accounts), backfillOf(index, downloads, FakeLikes(), accounts))
 
@@ -214,7 +215,7 @@ class DownloadIndexTest {
     @Test
     fun noConnectionOrAnErrorLeavesNoRow() = runBlocking {
         val broken = TrackDownloadManager(
-            context, OkHttpClient.Builder().addInterceptor { throw java.io.IOException("offline") }.build(), index = index
+            context, HttpOnlyClients(OkHttpClient.Builder().addInterceptor { throw java.io.IOException("offline") }.build()), index = index
         )
 
         assertFalse(broken.downloadTrack("7", "https://x/7", account = anna, likedBy = listOf(anna)))

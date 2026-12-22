@@ -1,5 +1,6 @@
 package org.tegro.yamp.data.download
 
+import org.tegro.yamp.data.player.fakes.HttpOnlyClients
 import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
@@ -60,12 +61,12 @@ class JellyfinDownloadsTest {
 
     private val index = inMemoryDownloadIndex(context)
 
-    private fun downloads() = TrackDownloadManager(context, shared, index = index)
+    private fun downloads() = TrackDownloadManager(context, HttpOnlyClients(shared), index = index)
 
     @Test
     fun theAuthHeaderGoesWithTheDownloadThroughTheAccountsClientOnly() = runBlocking {
         val downloads = downloads()
-        assertTrue(downloads.downloadTrack("item42", url, headers = auth, http = jellyfinHttp, owner = home))
+        assertTrue(downloads.downloadTrack("item42", url, headers = auth, http = jellyfinHttp, owner = home, account = home))
 
         assertEquals(1, requests.size)
         assertEquals(url, requests.single().url.toString())
@@ -77,7 +78,7 @@ class JellyfinDownloadsTest {
     fun aRedirectIsNeverFollowedAndSavesNothing() = runBlocking {
         status = 302
         val downloads = downloads()
-        assertFalse(downloads.downloadTrack("item42", url, headers = auth, http = jellyfinHttp, owner = home))
+        assertFalse(downloads.downloadTrack("item42", url, headers = auth, http = jellyfinHttp, owner = home, account = home))
 
         assertEquals("only the server's own URL was asked", listOf(url), requests.map { it.url.toString() })
         assertFalse(downloads.isKnownDownloaded("item42"))
@@ -86,11 +87,11 @@ class JellyfinDownloadsTest {
     @Test
     fun aFlacFileIsMarkedLosslessSoCompatibleSoundSkipsIt() = runBlocking {
         val downloads = downloads()
-        downloads.downloadTrack("item42", url, headers = auth, http = jellyfinHttp, owner = home)
+        downloads.downloadTrack("item42", url, headers = auth, http = jellyfinHttp, owner = home, account = home)
         assertTrue(downloads.downloadedQuality("item42")!!.isLossless)
 
         type = "audio/mpeg"
-        downloads.downloadTrack("item43", url, headers = auth, http = jellyfinHttp, owner = home)
+        downloads.downloadTrack("item43", url, headers = auth, http = jellyfinHttp, owner = home, account = home)
         assertNull("an MP3 sent as it is gets no mark", downloads.downloadedQuality("item43"))
     }
 
@@ -100,7 +101,7 @@ class JellyfinDownloadsTest {
         val downloads = downloads()
         for ((id, mime) in listOf("aac" to "audio/mp4", "opus" to "audio/ogg")) {
             type = mime
-            assertTrue(downloads.downloadTrack(id, url, headers = auth, http = jellyfinHttp, owner = home))
+            assertTrue(downloads.downloadTrack(id, url, headers = auth, http = jellyfinHttp, owner = home, account = home))
             assertTrue(downloads.isKnownDownloaded(id))
             assertNull("$mime: the player reads the format from the bytes", downloads.downloadedQuality(id))
         }
@@ -117,7 +118,7 @@ class JellyfinDownloadsTest {
         for ((id, mark) in listOf("alac" to "\u007FFLAC", "opus" to "OpusHead")) {
             // An Ogg page: "OggS", version, flags, granule, serial, page number, checksum, 1 segment of 51 bytes
             bytes = "OggS".toByteArray() + ByteArray(22) + byteArrayOf(1, 51) + mark.toByteArray() + ByteArray(4096)
-            assertTrue(downloads.downloadTrack(id, url, headers = auth, http = jellyfinHttp, owner = home))
+            assertTrue(downloads.downloadTrack(id, url, headers = auth, http = jellyfinHttp, owner = home, account = home))
         }
 
         assertTrue(downloads.downloadedQuality("alac")!!.isLossless)
@@ -127,10 +128,10 @@ class JellyfinDownloadsTest {
     @Test
     fun signOutRemovesOnlyWhatNoOtherAccountSaved() = runBlocking {
         val downloads = downloads()
-        downloads.downloadTrack("shared", url, headers = auth, http = jellyfinHttp, owner = home)
+        downloads.downloadTrack("shared", url, headers = auth, http = jellyfinHttp, owner = home, account = home)
         // The partner's favourites hold it too (the like of an item already on the device)
         index.holdLikes(partner, listOf(org.tegro.yamp.data.cache.DownloadTrack("shared", "jellyfin@srv1:track:shared", "shared")))
-        downloads.downloadTrack("mine", url, headers = auth, http = jellyfinHttp, owner = home)
+        downloads.downloadTrack("mine", url, headers = auth, http = jellyfinHttp, owner = home, account = home)
 
         cleanupOf(index, downloads, FakeLikes(), FakeDownloadAccounts(jellyfin = listOf(partner))).removeAccount(home)
 
@@ -142,7 +143,7 @@ class JellyfinDownloadsTest {
 
     @Test
     fun theOwnersSurviveARestart() = runBlocking {
-        downloads().downloadTrack("item42", url, headers = auth, http = jellyfinHttp, owner = home)
+        downloads().downloadTrack("item42", url, headers = auth, http = jellyfinHttp, owner = home, account = home)
         assertEquals(setOf(home.value), downloads().ownersOf("item42"))
     }
 
@@ -172,8 +173,8 @@ class JellyfinDownloadsTest {
     @Test
     fun aConversionWholeInTheCacheIsCopiedWithNoRequest() = runBlocking {
         wholeOnDisk[convertedKey] = oggFlac
-        val downloads = TrackDownloadManager(context, shared, cachedStreams = cached, index = index)
-        assertTrue(downloads.downloadTrack("item42", url, headers = auth, http = jellyfinHttp, owner = home, cacheKey = convertedKey))
+        val downloads = TrackDownloadManager(context, HttpOnlyClients(shared), cachedStreams = cached, index = index)
+        assertTrue(downloads.downloadTrack("item42", url, headers = auth, http = jellyfinHttp, owner = home, cacheKey = convertedKey, account = home))
 
         assertEquals("no request", 0, requests.size)
         assertArrayEquals(oggFlac, downloads.getLocalTrackFile("item42")!!.readBytes())
@@ -184,13 +185,13 @@ class JellyfinDownloadsTest {
     /** Not whole on disk (nothing, or a partial entry the cache does not open), or under another key: fetched as before. */
     @Test
     fun aConversionNotWholeOnDiskOrUnderAnotherKeyIsFetched() = runBlocking {
-        val downloads = TrackDownloadManager(context, shared, cachedStreams = cached, index = index)
-        assertTrue(downloads.downloadTrack("item42", url, headers = auth, http = jellyfinHttp, owner = home, cacheKey = convertedKey))
+        val downloads = TrackDownloadManager(context, HttpOnlyClients(shared), cachedStreams = cached, index = index)
+        assertTrue(downloads.downloadTrack("item42", url, headers = auth, http = jellyfinHttp, owner = home, cacheKey = convertedKey, account = home))
         assertEquals(1, requests.size)
 
         // Whole, but in another quality: the download's own key does not match
         wholeOnDisk["jellyfin@srv1/u1|item43|lossy-128"] = oggFlac
-        assertTrue(downloads.downloadTrack("item43", url, headers = auth, http = jellyfinHttp, owner = home, cacheKey = "jellyfin@srv1/u1|item43|lossy-320"))
+        assertTrue(downloads.downloadTrack("item43", url, headers = auth, http = jellyfinHttp, owner = home, cacheKey = "jellyfin@srv1/u1|item43|lossy-320", account = home))
         assertEquals(2, requests.size)
         assertArrayEquals("the server's bytes", bytes, downloads.getLocalTrackFile("item43")!!.readBytes())
     }
@@ -209,8 +210,8 @@ class JellyfinDownloadsTest {
                 androidx.media3.datasource.DataSpec.Builder().setUri(android.net.Uri.parse("https://jf.example/x")).setKey(convertedKey).setLength(20_000).build(),
                 null, null
             ).cache()
-            val downloads = TrackDownloadManager(context, shared, cachedStreams = streamCache, index = index)
-            assertTrue(downloads.downloadTrack("item42", url, headers = auth, http = jellyfinHttp, owner = home, cacheKey = convertedKey))
+            val downloads = TrackDownloadManager(context, HttpOnlyClients(shared), cachedStreams = streamCache, index = index)
+            assertTrue(downloads.downloadTrack("item42", url, headers = auth, http = jellyfinHttp, owner = home, cacheKey = convertedKey, account = home))
             assertEquals("fetched", 1, requests.size)
             assertArrayEquals(bytes, downloads.getLocalTrackFile("item42")!!.readBytes())
         } finally {
@@ -222,13 +223,13 @@ class JellyfinDownloadsTest {
     /** D-J: a track is never both downloaded and cached — a download that completes takes the track's cache keys with it. */
     @Test
     fun aDownloadThatCompletesDropsTheTracksCacheKeys() = runBlocking {
-        val downloads = TrackDownloadManager(context, shared, cachedStreams = cached, index = index)
+        val downloads = TrackDownloadManager(context, HttpOnlyClients(shared), cachedStreams = cached, index = index)
 
-        assertTrue(downloads.downloadTrack("item42", url, headers = auth, http = jellyfinHttp, owner = home))
+        assertTrue(downloads.downloadTrack("item42", url, headers = auth, http = jellyfinHttp, owner = home, account = home))
         assertEquals(listOf("item42"), dropped)
 
         status = 500
-        assertFalse(downloads.downloadTrack("item43", url, headers = auth, http = jellyfinHttp, owner = home))
+        assertFalse(downloads.downloadTrack("item43", url, headers = auth, http = jellyfinHttp, owner = home, account = home))
         assertEquals("a download that failed leaves the cache as it was", listOf("item42"), dropped)
     }
 
@@ -247,9 +248,9 @@ class JellyfinDownloadsTest {
                     null, null
                 ).cache()
             }
-            val downloads = TrackDownloadManager(context, shared, cachedStreams = streamCache, index = index)
+            val downloads = TrackDownloadManager(context, HttpOnlyClients(shared), cachedStreams = streamCache, index = index)
 
-            assertTrue(downloads.downloadTrack("item42", url, headers = auth, http = jellyfinHttp, owner = home, cacheKey = convertedKey))
+            assertTrue(downloads.downloadTrack("item42", url, headers = auth, http = jellyfinHttp, owner = home, cacheKey = convertedKey, account = home))
             streamCache.awaitIdle()
 
             assertEquals("copied from the cache, no request", 0, requests.size)

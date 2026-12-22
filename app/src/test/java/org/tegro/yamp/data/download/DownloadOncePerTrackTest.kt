@@ -1,5 +1,6 @@
 package org.tegro.yamp.data.download
 
+import org.tegro.yamp.data.player.fakes.HttpOnlyClients
 import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
@@ -55,8 +56,8 @@ class DownloadOncePerTrackTest {
 
     @Test
     fun theSameTrackIsFetchedOnceHoweverManyJobsAskForIt() = runBlocking {
-        val downloads = TrackDownloadManager(context, OkHttpClient.Builder().addInterceptor(server).build())
-        val results = (1..4).map { async(Dispatchers.IO) { downloads.downloadTrack("42", "https://example.com/42") } }.awaitAll()
+        val downloads = TrackDownloadManager(context, HttpOnlyClients(OkHttpClient.Builder().addInterceptor(server).build()))
+        val results = (1..4).map { async(Dispatchers.IO) { downloads.downloadTrack("42", "https://example.com/42", account = org.tegro.yamp.domain.account.AccountId.yandex("1")) } }.awaitAll()
 
         assertTrue(results.all { it })
         assertEquals("one request for one track", 1, requests.get())
@@ -65,8 +66,8 @@ class DownloadOncePerTrackTest {
 
     @Test
     fun differentTracksDownloadOneAtATimeOnTheOneBackgroundThread() = runBlocking {
-        val downloads = TrackDownloadManager(context, OkHttpClient.Builder().addInterceptor(server).build())
-        (1..3).map { id -> async(Dispatchers.IO) { downloads.downloadTrack("$id", "https://example.com/$id") } }.awaitAll()
+        val downloads = TrackDownloadManager(context, HttpOnlyClients(OkHttpClient.Builder().addInterceptor(server).build()))
+        (1..3).map { id -> async(Dispatchers.IO) { downloads.downloadTrack("$id", "https://example.com/$id", account = org.tegro.yamp.domain.account.AccountId.yandex("1")) } }.awaitAll()
         assertEquals(3, requests.get())
         assertEquals("one file is written at a time (5a-6)", 1, mostAtOnce.get())
     }

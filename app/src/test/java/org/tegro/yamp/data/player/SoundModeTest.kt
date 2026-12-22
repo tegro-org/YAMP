@@ -1,5 +1,6 @@
 package org.tegro.yamp.data.player
 
+import org.tegro.yamp.data.player.fakes.HttpOnlyClients
 import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
@@ -72,7 +73,7 @@ class SoundModeTest {
 
     private fun mode(choice: Boolean?, decoder: Boolean = true) = SoundMode(flowOf(choice), {}, { decoder })
 
-    private fun manager(mode: SoundMode, downloads: TrackDownloadManager = TrackDownloadManager(context, client)) =
+    private fun manager(mode: SoundMode, downloads: TrackDownloadManager = TrackDownloadManager(context, HttpOnlyClients(client))) =
         TrackPreloadManager(FixedYandexClients(api, client), downloads, NoAuth, mode, org.tegro.yamp.data.account.AccountContext(NoAuth))
 
     /** Wait for the mode to load: [SoundMode.compatible] is the main thread's quick answer. */
@@ -83,7 +84,7 @@ class SoundModeTest {
         File(dir, "$trackId.mp3").writeBytes(ByteArray(16))
         File(dir, "$trackId.quality").apply { if (quality != null) writeText(quality) else delete() }
         val index = org.tegro.yamp.data.download.inMemoryDownloadIndex(context)
-        val downloads = TrackDownloadManager(context, client, index = index)
+        val downloads = TrackDownloadManager(context, HttpOnlyClients(client), index = index)
         // The backfill indexes what is in the folder, as the app does at its start
         runBlocking {
             org.tegro.yamp.data.download.backfillOf(
@@ -181,16 +182,10 @@ class SoundModeTest {
     }
 
     private object NoAuth : AuthRepository {
-        override val activeAccount = MutableStateFlow<UserAccount?>(null)
         override val allAccounts = MutableStateFlow(emptyList<UserAccount>())
-        override fun getActiveAccount(): UserAccount? = null
         override fun getAllAccounts(): List<UserAccount> = emptyList()
-        override fun getToken(): String? = null
-        override fun isAuthorized() = flowOf(false)
         override fun saveToken(token: String) = Unit
-        override fun clearToken() = Unit
         override fun saveOrUpdateAccount(account: UserAccount) = Unit
-        override fun switchAccount(uid: String) = false
         override fun removeAccount(uid: String): UserAccount? = null
         override fun clearAllAccounts() = Unit
     }

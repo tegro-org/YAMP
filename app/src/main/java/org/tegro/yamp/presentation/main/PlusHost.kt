@@ -50,14 +50,14 @@ import org.tegro.yamp.presentation.hifi.HiFiDialogActionKind
 @Composable
 internal fun rememberPlusBlock(
     blocked: Set<String>,
-    activeAccount: String?,
+    activeQueueAccount: String?,
     tags: List<AccountTag>,
     onQueues: () -> Unit,
     onAddSource: () -> Unit,
     onNoBrowser: () -> Unit
 ): PlusBlock? {
     val context = LocalContext.current
-    val account = activeAccount?.takeIf { it in blocked } ?: return null
+    val account = activeQueueAccount?.takeIf { it in blocked } ?: return null
     val queues by rememberUpdatedState(onQueues)
     val addSource by rememberUpdatedState(onAddSource)
     val noBrowser by rememberUpdatedState(onNoBrowser)

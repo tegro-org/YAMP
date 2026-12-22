@@ -41,8 +41,8 @@ class AccountKeyMigrationTest {
         db.dao().putValue(ValueEntity(owner, "likes_revision", "7"))
     }
 
-    private suspend fun queue(kind: String, account: String?, name: String = kind) =
-        db.queueDao().insertQueue(QueueEntity(name = name, kind = kind, account = account))
+    private suspend fun queue(kind: String, account: String?, name: String = kind, updatedAt: Long = 0L) =
+        db.queueDao().insertQueue(QueueEntity(name = name, kind = kind, account = account, updatedAt = updatedAt))
 
     /** Account owners only: the migration's own done flag lives under [CacheDatabase.SHARED]. */
     private suspend fun owners() = db.dao().owners().toSet() - CacheDatabase.SHARED
@@ -67,15 +67,43 @@ class AccountKeyMigrationTest {
     }
 
     @Test
-    fun twoAccountsWithTheSameFolderShareTheDefaultAccountsKey() = runBlocking {
+    fun twoAccountsWithTheSameFolderShareTheAccountUsedLastsKey() = runBlocking {
         val twin = UserAccount(uid = "2", login = "anna", token = "b")
         auth.allAccounts.value = listOf(anna, twin)
-        auth.activeAccount.value = twin
         rows("anna")
+        // The twin's queue was used last (no stored "active" account says so: the queues do)
+        queue("STATIC", "yandex:1", name = "Anna's", updatedAt = 1_000L)
+        queue("STATIC", "yandex:2", name = "Twin's", updatedAt = 2_000L)
 
         migration().ensure()
 
         assertEquals(setOf("yandex:2"), owners())
+    }
+
+    @Test
+    fun withNoQueueOfAnAccountTheFirstAccountInOrderTakesTheSharedData() = runBlocking {
+        val twin = UserAccount(uid = "2", login = "anna", token = "b")
+        auth.allAccounts.value = listOf(anna, twin)
+        rows("anna")
+        val mine = queue("STATIC", null, name = "Mine")
+
+        migration().ensure()
+
+        assertEquals(setOf("yandex:1"), owners())
+        assertEquals("an unbound queue goes to the first account too", "yandex:1", db.queueDao().queue(mine)!!.account)
+    }
+
+    @Test
+    fun theAccountUsedLastIsPickedFromTheQueuesOfSignedInAccountsOnly() {
+        val queues = listOf(
+            QueueEntity(id = 1, name = "a", kind = "STATIC", account = "yandex:1", updatedAt = 10L),
+            QueueEntity(id = 2, name = "b", kind = "STATIC", account = "yandex:2", updatedAt = 30L),
+            QueueEntity(id = 3, name = "gone", kind = "STATIC", account = "yandex:9", updatedAt = 99L),
+            QueueEntity(id = 4, name = "unbound", kind = "STATIC", account = null, updatedAt = 99L)
+        )
+        assertEquals("yandex:2", AccountKeyPlan.defaultKey(listOf(anna, boris), queues))
+        assertEquals("yandex:1", AccountKeyPlan.defaultKey(listOf(anna, boris), emptyList()))
+        assertEquals(null, AccountKeyPlan.defaultKey(emptyList(), queues))
     }
 
     @Test
@@ -97,7 +125,6 @@ class AccountKeyMigrationTest {
     fun aProvisionalAccountGetsNoWaveUntilItsUidIsKnown_thenItsDataFollows() = runBlocking {
         val provisional = UserAccount(uid = "temp_9", displayName = "Яндекс Аккаунт", token = "t")
         auth.allAccounts.value = listOf(provisional)
-        auth.activeAccount.value = provisional
         rows(provisional.legacyFolderName)
         val radio = queue("RADIO", null)
         val migration = migration()
@@ -135,14 +162,12 @@ class AccountKeyMigrationTest {
 
     @Test
     fun withoutAnyAccountNothingIsTouchedAndItTriesAgainLater() = runBlocking {
-        auth.activeAccount.value = null
         auth.allAccounts.value = emptyList()
         rows("anna")
 
         migration().ensure()
         assertEquals(setOf("anna"), owners())
 
-        auth.activeAccount.value = anna
         auth.allAccounts.value = listOf(anna)
         migration().ensure()
         assertEquals(setOf("yandex:1"), owners())

@@ -39,11 +39,10 @@ data class DownloadProgressInfo(
 @Singleton
 class TrackDownloadManager @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val okHttpClient: OkHttpClient,
+    /** The per-account clients a download is fetched through (D60): every download names its account, no client is shared. */
+    private val clients: YandexClients,
     /** Null in tests that do not need the card. */
     private val card: CardStorage? = null,
-    /** The per-account clients a download is fetched through (D60); null in tests: the shared client. */
-    private val clients: YandexClients? = null,
     /** What the stream cache holds whole (D91): a converted track played to its end is copied, not fetched again. */
     private val cachedStreams: org.tegro.yamp.data.player.CachedStreams? = null,
     /** What is downloaded, why and where (5a-6): the sets below read it. Built in memory where there is no Hilt (tests). */
@@ -199,8 +198,8 @@ class TrackDownloadManager @Inject constructor(
         url: String,
         quality: TrackPreloadManager.StreamQuality? = null,
         replace: Boolean = false,
-        /** The account the link was resolved under: its client fetches the file. */
-        account: AccountId? = null,
+        /** The account the link was resolved under: its client fetches the file. Required: a download without an account is a bug. */
+        account: AccountId,
         /**
          * Headers for this URL alone (Jellyfin's auth, gap b): the file is then fetched through [http] with redirects
          * off, so they never reach another host.
@@ -251,7 +250,7 @@ class TrackDownloadManager @Inject constructor(
     private class Fetch(
         val url: String,
         val quality: TrackPreloadManager.StreamQuality?,
-        val account: AccountId?,
+        val account: AccountId,
         val headers: Map<String, String>,
         val http: OkHttpClient?,
         val cacheKey: String?
@@ -273,7 +272,7 @@ class TrackDownloadManager @Inject constructor(
         snapshot: TrackSnapshot?,
         owner: AccountId?,
         likedBy: List<AccountId>,
-        account: AccountId?,
+        account: AccountId,
         storedKey: String?
     ) = withContext(Dispatchers.IO) {
         val holds = likedBy.map { DownloadHold(it.value, Downloads.LIKES) } +
@@ -288,7 +287,7 @@ class TrackDownloadManager @Inject constructor(
             account = "", trackId = trackId, ref = ref, kind = Downloads.KIND,
             location = if (file.extension == CardStorage.EXTENSION) Downloads.CARD else Downloads.INTERNAL,
             state = Downloads.DONE, bytes = file.length(),
-            fetchAccount = (account ?: owner ?: likedBy.firstOrNull())?.value,
+            fetchAccount = account.value,
             title = snapshot?.title?.ifEmpty { null } ?: trackId, artist = snapshot?.artist.orEmpty(), album = snapshot?.album,
             coverUrl = snapshot?.coverUrl, durationMs = snapshot?.durationMs, cacheKey = key, updatedAt = System.currentTimeMillis()
         )
@@ -393,9 +392,8 @@ class TrackDownloadManager @Inject constructor(
     private fun fetchInto(cleanUrl: String, fetch: Fetch, tempFile: File, encrawKey: String?, encrypted: Boolean, cardKey: ByteArray?): Boolean? {
         val request = Request.Builder().url(cleanUrl).apply { fetch.headers.forEach { (name, value) -> header(name, value) } }.build()
         val http = when {
-            fetch.headers.isNotEmpty() -> (fetch.http ?: okHttpClient).newBuilder().followRedirects(false).followSslRedirects(false).build()
-            fetch.account != null && clients != null -> clients.http(fetch.account)
-            else -> okHttpClient
+            fetch.headers.isNotEmpty() -> (fetch.http ?: clients.http(fetch.account)).newBuilder().followRedirects(false).followSslRedirects(false).build()
+            else -> clients.http(fetch.account)
         }
         return http.newCall(request).execute().use { response ->
             if (!response.isSuccessful) return@use null

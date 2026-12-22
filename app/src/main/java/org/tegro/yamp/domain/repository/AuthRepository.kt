@@ -3,43 +3,42 @@ package org.tegro.yamp.domain.repository
 import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.account.accountId
 import org.tegro.yamp.domain.model.UserAccount
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
+/**
+ * The signed-in Yandex accounts and their tokens (Phase 11, D114): a list, every account equal. There is no active, default
+ * or "current" account here; whoever needs a token or a record names the account.
+ */
 interface AuthRepository {
-    fun getToken(): String?
+    /**
+     * A sign-in produced [token]: it is stored as a new account with a provisional uid (until the server names it, see
+     * [adoptUid]). A token that is already stored changes nothing.
+     */
     fun saveToken(token: String)
-    fun isAuthorized(): Flow<Boolean>
-    fun clearToken()
 
-    fun getActiveAccount(): UserAccount?
     fun getAllAccounts(): List<UserAccount>
+
+    /** Stores [account] as it is: a record of the same uid is replaced in place, a new one goes to the end of the list. */
     fun saveOrUpdateAccount(account: UserAccount)
 
     /**
      * The server has named an account that was stored under a provisional uid: [resolved] replaces that record (the one with
-     * the same token). Unlike [saveOrUpdateAccount] it does not make the account the active one — it stays active only if the
-     * provisional record was (a fresh sign-in), and no other account's last-used time is touched.
+     * the same token) in place — or, when an account of that uid is stored already (a re-sign-in), updates that record and
+     * drops the provisional one. Nothing else is touched.
      */
     fun adoptUid(resolved: UserAccount) = Unit
 
-    /**
-     * The server's clear answer about Plus for [uid], kept when it is not older than the one known — and nothing else
-     * touched: unlike [saveOrUpdateAccount] it does not make the account the active one (D101).
-     */
+    /** The server's clear answer about Plus for [uid], kept when it is not older than the one known (D101). */
     fun updatePlus(uid: String, hasPlus: Boolean, checkedAt: Long) = Unit
 
     /**
-     * A late profile answer for a stored account: blank fields keep what is known, and the account is neither made
-     * active nor touched in its last-used time (an answer that arrives after a switch must not switch back). False
-     * when the account is no longer stored — the answer is then dropped (D101).
+     * A late profile answer for a stored account: blank fields keep what is known. False when the account is no longer
+     * stored — the answer is then dropped (D101).
      */
     fun updateProfile(uid: String, login: String, displayName: String, avatarUrl: String?): Boolean = false
-    fun switchAccount(uid: String): Boolean
     fun removeAccount(uid: String): UserAccount?
     fun clearAllAccounts()
 
-    val activeAccount: StateFlow<UserAccount?>
     val allAccounts: StateFlow<List<UserAccount>>
 
 
@@ -60,14 +59,8 @@ interface AuthRepository {
     fun stashHiddenAccount(account: UserAccount) = Unit
     fun takeHiddenAccount(uid: String): UserAccount? = null
 
-    /**
-     * The token of [account], read at request time (Phase 2a, D60). The active account's comes from [getToken],
-     * exactly as before per-account clients existed; another signed-in account's from its stored record.
-     */
-    fun token(account: AccountId): String? {
-        if (getActiveAccount()?.accountId() == account) return getToken()
-        return getAllAccounts().firstOrNull { it.accountId() == account }?.token
-    }
+    /** The token of [account], read at request time (Phase 2a, D60) from its stored record; null when it is not signed in. */
+    fun token(account: AccountId): String? = getAllAccounts().firstOrNull { it.accountId() == account }?.token
 }
 
 private val NoRemovedAccounts: StateFlow<Map<String, String>> = kotlinx.coroutines.flow.MutableStateFlow(emptyMap())

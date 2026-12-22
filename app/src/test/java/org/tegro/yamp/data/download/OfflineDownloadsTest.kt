@@ -1,5 +1,6 @@
 package org.tegro.yamp.data.download
 
+import org.tegro.yamp.data.player.fakes.HttpOnlyClients
 import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
@@ -57,7 +58,7 @@ class OfflineDownloadsTest {
     fun setUp() {
         tracks.deleteRecursively()
         index = inMemoryDownloadIndex(context)
-        downloads = TrackDownloadManager(context, OkHttpClient.Builder().addInterceptor(server).build(), index = index)
+        downloads = TrackDownloadManager(context, HttpOnlyClients(OkHttpClient.Builder().addInterceptor(server).build()), index = index)
         offline = IndexOfflineDownloads(index, likes, FakeDownloadAccounts(yandex = listOf(anna, boris), jellyfin = listOf(home, sam)), CoroutineScope(SupervisorJob() + Dispatchers.Unconfined))
     }
 

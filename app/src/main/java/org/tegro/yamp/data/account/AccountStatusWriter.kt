@@ -8,9 +8,9 @@ internal class StatusAnswer(val uid: String, val login: String?, val displayName
 
 /**
  * Writes a server's account-status answer into the store (D101). The answer comes back from the network after the
- * request was made, so the account may have been switched away from, or signed out, in between: only a fresh sign-in
- * (still carrying its provisional id) is saved as the active account; every other answer is written without
- * activating anything, and dropped if the account is gone.
+ * request was made, so the account may have been signed out in between: a fresh sign-in (still carrying its provisional
+ * id) has its record replaced in place by the named one ([AuthRepository.adoptUid]), every other answer updates the
+ * record it names, and an answer for an account that is gone is dropped. No account is made special by an answer.
  */
 internal object AccountStatusWriter {
 
@@ -21,7 +21,7 @@ internal object AccountStatusWriter {
         val login = status.login?.ifBlank { asked.login } ?: asked.login
         val name = status.displayName.ifBlank { asked.displayName }
         if (!asked.hasRealUid) {
-            auth.saveOrUpdateAccount(
+            auth.adoptUid(
                 asked.copy(
                     uid = uid, displayName = name, login = login, avatarUrl = avatar ?: asked.avatarUrl,
                     // Only a clear answer changes what is known about Plus

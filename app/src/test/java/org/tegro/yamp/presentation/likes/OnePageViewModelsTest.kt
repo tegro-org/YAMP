@@ -496,7 +496,7 @@ class OnePageViewModelsTest {
     }
 
     @Test
-    fun theOpenedPlaylistStaysWhenTheActiveAccountMovesToAnotherOne() = runBlocking {
+    fun theOpenedPlaylistStaysWhenAnotherAccountsListsAreLoaded() = runBlocking {
         seedPlaylist()
         f.offline = true
         val playlists = playlistsViewModel()
@@ -504,7 +504,6 @@ class OnePageViewModelsTest {
         playlists.open(mine, f.idA)
         f.await("tracks") { playlists.opened.value?.tracks?.size == 1 }
 
-        f.auth.switchAccount(f.b.uid)
         f.playlists.loadCached(f.idB)
 
         f.await("still open") { playlists.opened.value?.let { !it.isLoading && it.tracks.size == 1 } == true }

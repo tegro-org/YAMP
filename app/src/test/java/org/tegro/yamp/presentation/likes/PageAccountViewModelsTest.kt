@@ -239,7 +239,7 @@ class PageAccountViewModelsTest {
     private fun media(queueAccount: AccountId = f.idA) = MediaActionsViewModel(
         MediaAccounts { f.registry.provider(it) },
         object : MediaPlayer {
-            override fun activeAccount() = queueAccount
+            override fun activeQueueAccount() = queueAccount
             override fun hasQueue() = true
             override fun playInAccount(account: AccountId, tracks: List<Track>) {
                 mediaCalls += "in ${account.value}: ${tracks.joinToString { it.ref.id }}"

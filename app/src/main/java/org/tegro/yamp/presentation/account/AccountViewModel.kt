@@ -109,14 +109,6 @@ class AccountViewModel @Inject constructor(
     fun removeJellyfin(key: String) = jellyfinSession.signOut(org.tegro.yamp.domain.account.AccountId(key))
 
     val allAccounts: StateFlow<List<UserAccount>> = authRepository.allAccounts
-    /**
-     * Takes the user into [uid]'s account (its My Wave queue becomes active). No screen offers this since D56 —
-     * a queue of the account is the way in; the instrumented tests use it to re-enter a seeded account.
-     */
-    fun enterAccount(uid: String) {
-        session.launch { switchAccount(uid) }
-    }
-
     fun removeAccount(uid: String) {
         session.launch { removeAccount(uid) }
     }

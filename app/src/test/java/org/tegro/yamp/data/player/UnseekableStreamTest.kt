@@ -1,5 +1,6 @@
 package org.tegro.yamp.data.player
 
+import org.tegro.yamp.data.player.fakes.HttpOnlyClients
 import android.app.Application
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
@@ -62,7 +63,7 @@ class UnseekableStreamTest {
     private val ga = ClockGain(a)
     private val gb = ClockGain(b)
     private val engine = PlayerRepositoryImpl(
-        a, b, ga, gb, TrackDownloadManager(app, OkHttpClient()), PlaybackWakeLockHelper(app),
+        a, b, ga, gb, TrackDownloadManager(app, HttpOnlyClients(OkHttpClient())), PlaybackWakeLockHelper(app),
         fullyCached = { it in onDisk },
         downloadShare = { _, _, _ -> share },
         progressive = downloads

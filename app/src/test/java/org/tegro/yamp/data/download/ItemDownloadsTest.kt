@@ -1,5 +1,6 @@
 package org.tegro.yamp.data.download
 
+import org.tegro.yamp.data.player.fakes.HttpOnlyClients
 import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
@@ -120,7 +121,7 @@ class ItemDownloadsTest {
         f.clean()
         providers[f.idA] = provider
         index = inMemoryDownloadIndex(context)
-        downloads = TrackDownloadManager(context, OkHttpClient.Builder().addInterceptor(files).build(), index = index)
+        downloads = TrackDownloadManager(context, HttpOnlyClients(OkHttpClient.Builder().addInterceptor(files).build()), index = index)
         accounts.yandex = listOf(f.idA, f.idB)
         cleanup = cleanupOf(index, downloads, savedLikes, accounts, FakeCache(), leaving = activity::isLeaving)
         items = ItemDownloads(

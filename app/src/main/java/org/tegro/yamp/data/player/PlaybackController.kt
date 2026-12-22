@@ -1448,7 +1448,8 @@ class PlaybackController @Inject internal constructor(
 
     /**
      * Takes the user into [account] (D56): its My Wave queue becomes active, paused — unless a queue of it already
-     * is. The account switcher and a fresh sign-in land here; there is no switch of an account on its own.
+     * is. The account switcher lands here, and a sign-in or a start with [onlyWhenNoQueue] — it never changes a queue that
+     * is active; there is no switch of an account on its own.
      */
     fun enterAccount(account: AccountId, onlyWhenNoQueue: Boolean = false) = playOp {
         if (onlyWhenNoQueue && active != null) return@playOp
@@ -1470,6 +1471,15 @@ class PlaybackController @Inject internal constructor(
             queueManager.switchTo(queue.id, null)
             restoredPositionMs.value = active?.queue?.positionMs ?: 0L
         }
+    }
+
+    /**
+     * The server has named a signed-in Yandex account (a sign-in, or a start): its My Wave queue exists (D63) and, with no
+     * queue active yet, the user is taken into it. A queue that is active — whatever plays — is never changed by a sign-in.
+     */
+    fun accountSignedIn(account: AccountId) {
+        ensureWaveQueue(account)
+        enterAccount(account, onlyWhenNoQueue = true)
     }
 
     /** The account's My Wave queue exists from sign-in on (D63); an existing one (same uid) is kept. */

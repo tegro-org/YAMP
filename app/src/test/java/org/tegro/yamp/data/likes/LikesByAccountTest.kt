@@ -15,7 +15,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.tegro.yamp.data.account.syncLikesOfOthers
+import org.tegro.yamp.data.account.syncLikesOf
 import org.tegro.yamp.data.provider.yandex.toYandexTrack
 import org.tegro.yamp.domain.provider.Outcome
 import org.tegro.yamp.domain.provider.ProviderError
@@ -42,15 +42,15 @@ class LikesByAccountTest {
     // region Row 8: sync
 
     @Test
-    fun theOtherAccountsLikesAreSyncedWithItsOwnTokenAndShownLive() = runBlocking {
+    fun anAccountsLikesAreSyncedWithItsOwnTokenAndShownLive() = runBlocking {
         val seen = mutableListOf<Set<TrackRef>>()
         coroutineScope {
             val collecting = async { favoritesB.likedIds.first { it.isNotEmpty() }.also { seen += it } }
-            syncLikesOfOthers(listOf(f.idA, f.idB), context = f.idA, blocks = { false }) { f.library.refreshLikes(it, 0L) }
+            syncLikesOf(listOf(f.idB), blocks = { false }) { f.library.refreshLikes(it, 0L) }
             collecting.await()
         }
         assertEquals(ids("2"), seen.single())
-        assertEquals("only the account out of context", listOf("GET /users/302/likes/tracks · token-b"), f.requests.filter { "/likes/" in it })
+        assertEquals("only the account asked", listOf("GET /users/302/likes/tracks · token-b"), f.requests.filter { "/likes/" in it })
         assertEquals("A's own list: untouched", emptySet<String>(), f.library.likedIdsOrNull(f.idA))
     }
 
@@ -59,7 +59,7 @@ class LikesByAccountTest {
         val asked = mutableListOf<String>()
         val third = org.tegro.yamp.domain.account.AccountId.yandex("303")
         val blocked = org.tegro.yamp.domain.account.AccountId.yandex("304")
-        syncLikesOfOthers(listOf(f.idA, f.idB, blocked, third), context = f.idA, blocks = { it == blocked }) {
+        syncLikesOf(listOf(f.idB, blocked, third), blocks = { it == blocked }) {
             asked += it.value
             if (it == f.idB) throw java.io.IOException("offline")
         }
@@ -107,16 +107,13 @@ class LikesByAccountTest {
     }
 
     @Test
-    fun theFailedFlagBelongsToItsAccountWhicheverIsActive() = runBlocking {
+    fun theFailedFlagBelongsToItsAccount() = runBlocking {
         f.offline = true
         f.library.syncLikes(f.idA)
         assertTrue(f.library.likesSyncFailed(f.idA).first())
         assertFalse(f.library.likesSyncFailed(f.idB).first())
 
-        f.auth.switchAccount(f.b.uid)
         assertFalse("A's failure stays A's", f.library.likesSyncFailed(f.idB).first())
-        assertTrue(f.library.likesSyncFailed(f.idA).first())
-        f.auth.switchAccount(f.a.uid)
         assertTrue(f.library.likesSyncFailed(f.idA).first())
     }
 

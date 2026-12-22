@@ -2,13 +2,9 @@ package org.tegro.yamp.data.updater
 
 import android.app.Application
 import android.content.Context
-import org.tegro.yamp.data.network.AuthInterceptor
+import org.tegro.yamp.data.network.AccountTokenInterceptor
 import org.tegro.yamp.di.NetworkModule
 import org.tegro.yamp.di.UpdateClient
-import org.tegro.yamp.domain.model.UserAccount
-import org.tegro.yamp.domain.repository.AuthRepository
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -33,8 +29,11 @@ import org.robolectric.annotation.Config
 class UpdateRequestsTest {
 
     private val context: Context = RuntimeEnvironment.getApplication()
-    private val shared = NetworkModule.provideOkHttpClient(AuthInterceptor(SignedIn(TOKEN)), context)
+    private val shared = NetworkModule.provideOkHttpClient(context)
     private val update = NetworkModule.provideUpdateClient(shared)
+
+    /** A per-account Yandex client as `YandexClients` builds it: the shared base plus the account's token interceptor, first. */
+    private val accountClient = shared.newBuilder().apply { interceptors().add(0, AccountTokenInterceptor { TOKEN }) }.build()
 
     private val sent = mutableListOf<Request>()
 
@@ -55,23 +54,32 @@ class UpdateRequestsTest {
     @Test
     fun theTokenGoesToYandexHostsOnly() {
         for (url in listOf("https://example.com/file.mp3", "https://yandex.net.example.com/x", "https://notyandex.ru/x")) {
-            shared.answering("x").newCall(Request.Builder().url(url).build()).execute().close()
+            accountClient.answering("x").newCall(Request.Builder().url(url).build()).execute().close()
         }
         assertEquals(listOf(null, null, null), sent.map { it.header("Authorization") })
         sent.clear()
         for (url in listOf("https://storage.mds.yandex.net/get-mp3/1", "https://login.yandex.ru/info")) {
-            shared.answering("x").newCall(Request.Builder().url(url).build()).execute().close()
+            accountClient.answering("x").newCall(Request.Builder().url(url).build()).execute().close()
         }
         assertEquals(listOf("OAuth $TOKEN", "OAuth $TOKEN"), sent.map { it.header("Authorization") })
     }
 
     @Test
-    fun yandexRequestsStillCarryTheToken() {
+    fun yandexRequestsOfAnAccountClientCarryItsToken() {
         val request = Request.Builder().url("https://api.music.yandex.net/account/status").build()
 
-        shared.answering("{}").newCall(request).execute().close()
+        accountClient.answering("{}").newCall(request).execute().close()
 
         assertEquals("OAuth $TOKEN", sent.single().header("Authorization"))
+    }
+
+    @Test
+    fun theSharedClientCarriesNoCredentialsToAnyHost() {
+        for (url in listOf("https://api.music.yandex.net/account/status", "https://storage.mds.yandex.net/get-mp3/1", "https://example.com/x")) {
+            shared.answering("x").newCall(Request.Builder().url(url).build()).execute().close()
+        }
+        assertEquals(listOf(null, null, null), sent.map { it.header("Authorization") })
+        assertEquals(listOf(null, null, null), sent.map { it.header("X-Yandex-Music-Client") })
     }
 
     @Test
@@ -104,12 +112,12 @@ class UpdateRequestsTest {
     }
 
     @Test
-    fun onlyTheAuthIsTakenFromTheUpdateClient() {
+    fun theUpdateClientSharesTheCachePoolAndTimeoutsOfTheBase() {
         assertSame(shared.cache, update.cache)
         assertSame(shared.connectionPool, update.connectionPool)
         assertEquals(shared.connectTimeoutMillis, update.connectTimeoutMillis)
         assertEquals(shared.readTimeoutMillis, update.readTimeoutMillis)
-        assertEquals(shared.interceptors.size - 1, update.interceptors.size)
+        assertEquals(shared.interceptors.size, update.interceptors.size)
     }
 
     @Test
@@ -118,21 +126,6 @@ class UpdateRequestsTest {
         val client = parameters.single { it.type == OkHttpClient::class.java }
 
         assertTrue(client.isAnnotationPresent(UpdateClient::class.java))
-    }
-
-    private class SignedIn(private val token: String) : AuthRepository {
-        override val activeAccount = MutableStateFlow<UserAccount?>(null)
-        override val allAccounts = MutableStateFlow(emptyList<UserAccount>())
-        override fun getToken() = token
-        override fun getActiveAccount(): UserAccount? = null
-        override fun getAllAccounts() = emptyList<UserAccount>()
-        override fun isAuthorized() = flowOf(true)
-        override fun saveToken(token: String) = Unit
-        override fun clearToken() = Unit
-        override fun saveOrUpdateAccount(account: UserAccount) = Unit
-        override fun switchAccount(uid: String) = false
-        override fun removeAccount(uid: String): UserAccount? = null
-        override fun clearAllAccounts() = Unit
     }
 
     private companion object {

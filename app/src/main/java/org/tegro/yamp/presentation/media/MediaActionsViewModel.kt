@@ -40,7 +40,7 @@ internal fun interface MediaAccounts {
 /** What the album / artist actions ask the player to do. */
 internal interface MediaPlayer {
     /** The active queue's account; null with no queue or a queue of none. */
-    fun activeAccount(): AccountId?
+    fun activeQueueAccount(): AccountId?
     fun hasQueue(): Boolean
     fun playInAccount(account: AccountId, tracks: List<Track>)
     fun playNextTracks(tracks: List<Track>)
@@ -72,7 +72,7 @@ class MediaActionsViewModel internal constructor(
     ) : this(
         MediaAccounts { registry.provider(it) },
         object : MediaPlayer {
-            override fun activeAccount() = playbackController.activeQueue.value?.queue?.account?.let(::AccountId)
+            override fun activeQueueAccount() = playbackController.activeQueue.value?.queue?.account?.let(::AccountId)
             override fun hasQueue() = playbackController.activeQueue.value != null
             override fun playInAccount(account: AccountId, tracks: List<Track>) = playbackController.playInAccount(account, tracks, null)
             override fun playNextTracks(tracks: List<Track>) {
@@ -97,10 +97,10 @@ class MediaActionsViewModel internal constructor(
     /** Whether the active queue can take [target]'s tracks (D84): "Play next" and "Add to end" show only then. */
     fun fitsActiveQueue(target: MediaTarget): Boolean {
         if (!player.hasQueue()) return true
-        val activeAccount = player.activeAccount()
+        val activeQueueAccount = player.activeQueueAccount()
         // A playlist knows its account: another Yandex account's list does not fit the active queue of a different one
-        if (otherAccountsPlaylist(target, activeAccount)) return false
-        return target.ref.fitsQueueOf(activeAccount)
+        if (otherAccountsPlaylist(target, activeQueueAccount)) return false
+        return target.ref.fitsQueueOf(activeQueueAccount)
     }
 
     private fun otherAccountsPlaylist(target: MediaTarget, active: AccountId?): Boolean =

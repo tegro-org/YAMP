@@ -1,5 +1,6 @@
 package org.tegro.yamp.data.download
 
+import org.tegro.yamp.data.player.fakes.HttpOnlyClients
 import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
@@ -67,7 +68,7 @@ class DownloadIndexBackfillTest {
     }
 
     private fun managerOver(index: DownloadIndex, cardPresent: Boolean) = TrackDownloadManager(
-        context, OkHttpClient.Builder().addInterceptor(server).build(),
+        context, HttpOnlyClients(OkHttpClient.Builder().addInterceptor(server).build()),
         if (cardPresent) testCard(context, cardRoot.apply { mkdirs() }, key) else CardStorage(context, kotlinx.coroutines.flow.flowOf(true), { key }, { null }),
         index = index
     )
@@ -245,7 +246,7 @@ class DownloadIndexBackfillTest {
     fun cardFilesAreIndexedWhenTheCardIsInAndNotLostWhenItIsOut() {
         // b431 wrote a file to the card; its index did not exist
         build(cardPresent = true)
-        assertTrue(runBlocking { downloads.downloadTrack("1", "https://example.com/1", TrackPreloadManager.StreamQuality("mp3", 320)) })
+        assertTrue(runBlocking { downloads.downloadTrack("1", "https://example.com/1", TrackPreloadManager.StreamQuality("mp3", 320), account = org.tegro.yamp.domain.account.AccountId.yandex("1")) })
         val onCard = downloads.getLocalTrackFile("1")!!
         assertEquals("enc", onCard.extension)
 

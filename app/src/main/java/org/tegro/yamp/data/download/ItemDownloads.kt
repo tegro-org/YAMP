@@ -403,7 +403,8 @@ class ItemDownloads internal constructor(
         // A Plus-blocked account is passed over; the row is fetched when any account that wants it can
         val able = holders.filter { !plusGate.blocks(it) && it !in refused }
         if (able.isEmpty()) return FileResult.PASSED
-        val ordered = able.sortedBy { if (it == accounts.context()) 0 else 1 }
+        val context = accounts.context()
+        val ordered = able.sortedBy { if (it == context) 0 else 1 }
         val origins = index.originsHolding(id).toSet()
         _current.value = Current(id, origins, row.title, row.artist)
         downloads.setDownloadProgress(DownloadProgressInfo(0, 0, row.title, row.artist))

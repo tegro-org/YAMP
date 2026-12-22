@@ -243,8 +243,8 @@ class MainViewModel @Inject constructor(
         // Cached library instantly, then exactly one network sync per authorization
         viewModelScope.launch {
             session.loadCached()
-            authRepository.isAuthorized().collect { isAuth ->
-                if (isAuth) session.syncAll()
+            authRepository.allAccounts.map { it.isNotEmpty() }.distinctUntilChanged().collect { signedIn ->
+                if (signedIn) session.syncAll()
             }
         }
     }

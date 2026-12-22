@@ -44,10 +44,10 @@ class AccountContext @Inject constructor(
      * [without] out: the account that is just signing out.
      */
     fun currentIn(stored: List<PlayQueue>, without: AccountId? = null): AccountId? {
-        val activeAccount = queues?.active?.value?.queue?.account
+        val activeQueueAccount = queues?.active?.value?.queue?.account
         // The usual case, with nothing to order: the playing queue's own account
-        signedIn(activeAccount)?.takeIf { it != without }?.let { return it }
-        return contextAccountOf(activeAccount, yandexInOrder().filter { it != without }, stored, plusGate.blocked.value)
+        signedIn(activeQueueAccount)?.takeIf { it != without }?.let { return it }
+        return contextAccountOf(activeQueueAccount, yandexInOrder().filter { it != without }, stored, plusGate.blocked.value)
     }
 
     /**

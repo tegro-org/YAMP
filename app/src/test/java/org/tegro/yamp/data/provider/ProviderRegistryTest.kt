@@ -27,7 +27,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.tegro.yamp.data.account.AccountContext
 import org.tegro.yamp.data.provider.yandex.cache.PlaylistCacheManager
-import org.tegro.yamp.data.network.AuthInterceptor
+import org.tegro.yamp.data.network.AccountTokenInterceptor
 import org.tegro.yamp.data.network.TrackUrlResolver
 import org.tegro.yamp.data.network.YandexClientsImpl
 import org.tegro.yamp.data.player.fakes.FakeAuthRepository
@@ -77,7 +77,7 @@ class ProviderRegistryTest {
 
     private val auth = FakeAuthRepository(first).apply { allAccounts.value = listOf(first, second) }
     private val clients = YandexClientsImpl(
-        OkHttpClient.Builder().addInterceptor(AuthInterceptor { null }).addInterceptor(server).build(),
+        OkHttpClient.Builder().addInterceptor(AccountTokenInterceptor { null }).addInterceptor(server).build(),
         json, auth, AccountContext(auth), context
     )
     private val cache = PlaylistCacheManager(context, json)

@@ -38,8 +38,11 @@ interface DownloadAccounts {
 
     fun jellyfin(): List<AccountId>
 
-    /** The Yandex account in context: the one an orphaned file moves into the cache for. */
-    fun context(): AccountId?
+    /**
+     * The Yandex account used last, read from the stored queues, else the first signed-in one in order (nothing is stored as
+     * "active"): the one an orphaned file moves into the cache for and the one a download tries first.
+     */
+    suspend fun context(): AccountId?
 }
 
 /** The files of a download, and what the cleanup needs to hand them to the Playback cache. */

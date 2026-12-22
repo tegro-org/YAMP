@@ -1,5 +1,6 @@
 package org.tegro.yamp.presentation.catalog
 
+import org.tegro.yamp.data.player.fakes.HttpOnlyClients
 import android.app.Application
 import android.content.Context
 import android.os.Looper
@@ -40,7 +41,7 @@ import org.tegro.yamp.data.provider.yandex.repository.CatalogRepository
 import org.tegro.yamp.data.provider.yandex.repository.LibraryRepository
 import org.tegro.yamp.data.provider.yandex.repository.SearchRepository
 import org.tegro.yamp.data.provider.yandex.repository.UserPlaylistsRepository
-import org.tegro.yamp.data.network.AuthInterceptor
+import org.tegro.yamp.data.network.AccountTokenInterceptor
 import org.tegro.yamp.di.DispatcherProvider
 import org.tegro.yamp.domain.account.Provider
 
@@ -64,7 +65,7 @@ class JellyfinLibraryViewModelTest {
 
     private val auth = FakeAuthRepository(null)
     private val jellyfinStore = JellyfinAccountStore { context.getSharedPreferences("jlvm_jellyfin", Context.MODE_PRIVATE) }
-    private val clients = YandexClientsImpl(OkHttpClient.Builder().addInterceptor(AuthInterceptor { null }).build(), json, auth, AccountContext(auth), context)
+    private val clients = YandexClientsImpl(OkHttpClient.Builder().addInterceptor(AccountTokenInterceptor { null }).build(), json, auth, AccountContext(auth), context)
     private val cache = PlaylistCacheManager(context, json)
     private val library = LibraryRepository(clients, auth, cache)
     private val dispatchers = object : DispatcherProvider {
@@ -95,7 +96,7 @@ class JellyfinLibraryViewModelTest {
 
     private fun viewModel(): JellyfinLibraryViewModel = JellyfinLibraryViewModel(
         jellyfinStore, registry, AccountContext(auth), auth,
-        TrackDownloadManager(context, OkHttpClient()),
+        TrackDownloadManager(context, HttpOnlyClients(OkHttpClient())),
         PlayRequests(),
         SignedInAccounts(auth, jellyfinStore, AccountOrderStore { context.getSharedPreferences("jlvm_order", Context.MODE_PRIVATE) }),
         MutableStateFlow(LocalOverview()),

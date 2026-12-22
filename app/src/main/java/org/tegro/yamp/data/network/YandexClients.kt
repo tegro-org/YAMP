@@ -38,7 +38,7 @@ interface YandexClients {
 
 /**
  * Clients made lazily from the providers' networking base ([org.tegro.yamp.di.ProviderBaseClient]): same connection
- * pool, dispatcher, timeouts and logging as the shared client, plus an [AuthInterceptor] bound to the account and a
+ * pool, dispatcher, timeouts and logging as the shared client, plus an [AccountTokenInterceptor] bound to the account and a
  * cache of its own in
  * `http_cache_accounts/<id>` — beside, not inside, the shared `http_cache`, whose eviction deletes its directory.
  */
@@ -74,10 +74,10 @@ class YandexClientsImpl @Inject constructor(
     }
 
     private fun build(account: AccountId?): Client {
-        val auth = AuthInterceptor { account?.let { authRepository.token(it) } }
+        val auth = AccountTokenInterceptor { account?.let { authRepository.token(it) } }
         val http = shared.newBuilder()
-            // First, as in the shared client; a base that already carries one (tests hand the shared client) loses it
-            .apply { interceptors().removeAll { it is AuthInterceptor }; interceptors().add(0, auth) }
+            // First; a base that already carries one (tests hand the shared client) loses it
+            .apply { interceptors().removeAll { it is AccountTokenInterceptor }; interceptors().add(0, auth) }
             .cache(Cache(File(context.cacheDir, "$CACHE_ROOT/${cacheDirName(account)}"), CACHE_BYTES))
             .build()
         return Client(http, NetworkModule.yandexRetrofit(http, json).create(YandexMusicApi::class.java))
