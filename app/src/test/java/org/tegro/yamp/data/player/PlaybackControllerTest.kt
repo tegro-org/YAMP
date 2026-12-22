@@ -3015,6 +3015,196 @@ class PlaybackControllerTest {
         assertEquals("the focus loss used the plain pause", 2, engine.names.count { it == "pause" })
     }
 
+    // region The start-up claim's silent clip (kb/hu-silent-resume.md)
+
+    /** A process that survived: the track played, the user paused, the app was opened again and the claim ran. */
+    private fun claimedAfterAPause(): PlaybackController {
+        val controller = controller()
+        controller.playing("1", playlist("1", "2"))
+        controller.pause()
+        controller.settle()
+        engine.claimResult = org.tegro.yamp.domain.repository.ClaimResult(true, 120L, "played after 120 ms")
+        await { controller.claimSessionAtStart() }
+        assertTrue("the claim left the engine holding the clip", engine.holdsClaimedSilence.value)
+        assertEquals("…while the engine still names the old track", "1", engine.currentTrackId.value)
+        engine.calls.clear()
+        engine.smoothCalls.clear()
+        return controller
+    }
+
+    @Test
+    fun aPlayOverTheClaimedClipLoadsTheRealTrackWithTheRiseAndNeverResumesTheClip() {
+        val controller = claimedAfterAPause()
+        val rises = engine.riseOnNextStartCalls
+
+        controller.play()
+        controller.settle()
+
+        assertEquals("the real stream starts", listOf("1"), engine.played.map { it.trackId })
+        assertEquals(resolver.url("1"), engine.played.single().url)
+        assertEquals("the restored position", 0L, engine.played.single().positionMs)
+        assertEquals("with the Play rise, as a cold Play", rises + 1, engine.riseOnNextStartCalls)
+        assertFalse("the clip is never resumed", "resume" in engine.smoothCalls || "resume" in engine.names)
+        assertFalse("a real start clears the marker", engine.holdsClaimedSilence.value)
+    }
+
+    @Test
+    fun aPlayOverTheClaimedClipIsJournaled() {
+        settings.diagnosticLog.value = true
+        val controller = claimedAfterAPause()
+
+        controller.play()
+        controller.settle()
+
+        val log = java.io.File(context.filesDir, "logs/yamp.log")
+        val deadline = System.currentTimeMillis() + 3_000L
+        while ((!log.exists() || "play over claimed silence: loading the real track at 0 s" !in log.readText()) && System.currentTimeMillis() < deadline) Thread.sleep(20)
+        assertTrue("CLAIM line in the log: ${if (log.exists()) log.readText() else "no file"}", log.exists() && log.readLines().any { "CLAIM" in it && "play over claimed silence: loading the real track at 0 s" in it })
+    }
+
+    @Test
+    fun theMediaButtonTheToggleAndAResumptionTakeTheSamePathOverTheClaimedClip() {
+        // togglePlayPause: what the app's button, the Home knob and the widget end in
+        val toggled = claimedAfterAPause()
+        toggled.togglePlayPause()
+        toggled.settle()
+        assertEquals(listOf("1"), engine.played.map { it.trackId })
+        assertFalse("resume" in engine.smoothCalls)
+        assertFalse(engine.holdsClaimedSilence.value)
+
+        // prepareResumption(startPlayback): a headset, the system card, Android Auto's Play after the claim
+        engine.pause()
+        await { toggled.claimSessionAtStart() }
+        assertTrue(engine.holdsClaimedSilence.value)
+        engine.calls.clear()
+        engine.smoothCalls.clear()
+        await { toggled.prepareResumption(startPlayback = true) }
+        assertEquals(listOf("1"), engine.played.map { it.trackId })
+        assertFalse("resume" in engine.smoothCalls)
+        assertFalse(engine.holdsClaimedSilence.value)
+    }
+
+    @Test
+    fun aSeekOverTheClaimedClipDoesNotTouchTheClipAndThePlayThatFollowsStartsThere() {
+        val controller = claimedAfterAPause()
+
+        controller.seekTo(42_000L)
+
+        assertTrue("the clip was not seeked", "seek" !in engine.smoothCalls && "seekTo" !in engine.names)
+        assertEquals("the bar shows the new position", 42_000L, controller.progress.value)
+        assertTrue("the clip still waits", engine.holdsClaimedSilence.value)
+
+        controller.play()
+        controller.settle()
+        assertEquals(42_000L, engine.played.single().positionMs)
+        assertFalse("resume" in engine.smoothCalls)
+    }
+
+    @Test
+    fun theClaimParksTheClipAtTheRealPositionAndThePlayAfterItContinuesThere() {
+        // Played to 2:00 and paused: the restored position is still the old start (0:00)
+        val controller = controller()
+        controller.playing("1", playlist("1", "2"))
+        engine.progress.value = 120_000L
+        controller.pause()
+        controller.settle()
+        assertEquals(120_000L, controller.progress.value)
+
+        await { controller.claimSessionAtStart() }
+
+        assertEquals("the clip is parked at the real position", 120_000L, engine.calls.last { it.name == "claim" }.positionMs)
+        assertEquals("the bar shows it", 120_000L, controller.progress.value)
+        engine.calls.clear()
+        engine.smoothCalls.clear()
+
+        controller.play()
+        controller.settle()
+
+        assertEquals(listOf("1"), engine.played.map { it.trackId })
+        assertEquals("the real track continues from 2:00, not from the old restored place", 120_000L, engine.played.single().positionMs)
+        assertFalse("resume" in engine.smoothCalls)
+    }
+
+    @Test
+    fun theClaimInAFreshProcessStillUsesTheRestoredPosition() {
+        val first = controller()
+        first.playing("2", playlist("1", "2", "3"))
+        engine.progress.value = 42_000L
+        first.persistNow()
+        first.settle()
+
+        val freshEngine = FakePlayerRepository(context)
+        val second = controller(freshEngine)
+        assertEquals(42_000L, await { second.progress.first { it == 42_000L } })
+        assertNull("a fresh process holds no track", freshEngine.currentTrackId.value)
+
+        await { second.claimSessionAtStart() }
+
+        assertEquals(42_000L, freshEngine.calls.last { it.name == "claim" }.positionMs)
+        assertTrue(freshEngine.holdsClaimedSilence.value)
+        second.play()
+        second.settle()
+        assertEquals(42_000L, freshEngine.played.single().positionMs)
+    }
+
+    @Test
+    fun aSkipOverTheClaimedClipStartsTheNextTrackAndClearsTheMarker() {
+        val controller = claimedAfterAPause()
+
+        controller.playNext()
+        controller.settle()
+
+        assertEquals(listOf("2"), engine.played.map { it.trackId })
+        assertFalse(engine.holdsClaimedSilence.value)
+        // After a real start the Play is the ordinary one again
+        engine.sounds()
+        controller.pause()
+        engine.smoothCalls.clear()
+        controller.play()
+        assertEquals(listOf("resume"), engine.smoothCalls.toList())
+    }
+
+    @Test
+    fun aPlayWithNoClaimStillResumesSmoothlyAsBefore() {
+        val controller = controller()
+        controller.playing("1", playlist("1", "2"))
+        controller.pause()
+        controller.settle()
+        engine.calls.clear()
+        engine.smoothCalls.clear()
+        val rises = engine.riseOnNextStartCalls
+
+        controller.play()
+        controller.settle()
+
+        assertEquals(listOf("resume"), engine.smoothCalls.toList())
+        assertTrue("nothing is loaded afresh", engine.played.isEmpty())
+        assertEquals("no extra rise request", rises, engine.riseOnNextStartCalls)
+        controller.seekTo(9_000L)
+        assertEquals(listOf("resume", "seek"), engine.smoothCalls.toList())
+    }
+
+    @Test
+    fun aSkippedClaimSetsNoMarkerAndThePlayResumesAsBefore() {
+        val controller = controller()
+        controller.playing("1", playlist("1", "2"))
+        controller.pause()
+        controller.settle()
+        engine.claimLoadsClip = false
+        engine.claimResult = org.tegro.yamp.domain.repository.ClaimResult(false, 0L, "skipped: the player is busy")
+        await { controller.claimSessionAtStart() }
+        engine.calls.clear()
+        engine.smoothCalls.clear()
+
+        assertFalse(engine.holdsClaimedSilence.value)
+        controller.play()
+        controller.settle()
+        assertEquals(listOf("resume"), engine.smoothCalls.toList())
+        assertTrue(engine.played.isEmpty())
+    }
+
+    // endregion
+
     /**
      * Canvas 5e: a converted stream before its disk copy is complete can't seek — a seek is refused with the message
      * (the copy's share), once per attempt, not a queue of them; once the copy is there it seeks again.

@@ -33,6 +33,13 @@ class FakePlayerRepository(private val context: Context) : PlayerRepository, org
     override val isBuffering = MutableStateFlow(false)
     override val soundingTrackId = MutableStateFlow<String?>(null)
     override val progress = MutableStateFlow(0L)
+
+    /** The player holds the start-up claim's silent clip ([claimMediaSession]); a start or a stop clears it, as in the engine. */
+    override val holdsClaimedSilence = MutableStateFlow(false)
+
+    /** What the next claim answers; [claimLoadsClip] false: it was skipped before touching the player (busy). */
+    var claimResult = org.tegro.yamp.domain.repository.ClaimResult(true, 120L, "played after 120 ms")
+    var claimLoadsClip = true
     override val bufferedProgress = MutableStateFlow(0L)
 
     /** How far the loaded track is loaded: a test moves it to show a slow load still bringing data. */
@@ -92,6 +99,7 @@ class FakePlayerRepository(private val context: Context) : PlayerRepository, org
     ) {
         calls += Call("playTrack", trackId, stream?.uri.orEmpty(), startPositionMs, pick = pickAtMs > 0L).also { it.key = stream?.cacheKey; it.crossfade = crossfade }
         currentTrackId.value = trackId
+        holdsClaimedSilence.value = false
         soundingTrackId.value = null
         progress.value = startPositionMs
         isBuffering.value = true
@@ -190,6 +198,7 @@ class FakePlayerRepository(private val context: Context) : PlayerRepository, org
     override fun stop() {
         calls += Call("stop")
         currentTrackId.value = null
+        holdsClaimedSilence.value = false
         isPlaying.value = false
         isBuffering.value = false
         soundingTrackId.value = null
@@ -197,6 +206,25 @@ class FakePlayerRepository(private val context: Context) : PlayerRepository, org
 
     override fun release() {
         calls += Call("release")
+        holdsClaimedSilence.value = false
+    }
+
+    /**
+     * The real claim leaves the engine's current track id alone, pauses and parks the clip at [positionMs]:
+     * the fake does the same, so the controller meets the engine as it is after a claim in a surviving process.
+     */
+    override suspend fun claimMediaSession(
+        title: String?, artist: String?, coverUrl: String?, durationMs: Long, positionMs: Long
+    ): org.tegro.yamp.domain.repository.ClaimResult {
+        calls += Call("claim", positionMs = positionMs)
+        if (claimLoadsClip) {
+            holdsClaimedSilence.value = true
+            isPlaying.value = false
+            isBuffering.value = false
+            soundingTrackId.value = null
+            progress.value = positionMs
+        }
+        return claimResult
     }
 
     override fun getPlayer(): Player = activePlayerState.value

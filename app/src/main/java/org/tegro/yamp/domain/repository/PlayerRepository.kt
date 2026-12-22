@@ -187,7 +187,18 @@ interface PlayerRepository {
     suspend fun claimMediaSession(
         title: String?, artist: String?, coverUrl: String?, durationMs: Long, positionMs: Long
     ): ClaimResult = ClaimResult(sounded = false, elapsedMs = 0, detail = "not supported")
+
+    /**
+     * The active player holds [claimMediaSession]'s silent clip instead of the current track: set when the clip is loaded,
+     * cleared by any real start, by [stop] / [release] and when the clip is cleared away. While it is set, [resume] and
+     * [seekTo] must not be used: the controller starts the real track instead, as it does in a fresh process (the engine's
+     * [currentTrackId] still names the old track and says nothing about what the player holds).
+     */
+    val holdsClaimedSilence: StateFlow<Boolean> get() = NO_CLAIM
 }
+
+/** [PlayerRepository.holdsClaimedSilence] of an engine that never claims. */
+private val NO_CLAIM: StateFlow<Boolean> = MutableStateFlow(false)
 
 /** [PlayerRepository.seekLock] of an engine that never locks seeking. */
 private val NO_SEEK_LOCK: StateFlow<Float?> = MutableStateFlow(null)

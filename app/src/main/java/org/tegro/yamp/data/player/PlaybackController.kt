@@ -254,9 +254,11 @@ class PlaybackController @Inject internal constructor(
     val progress: StateFlow<Long> = combine(
         playerRepository.progress,
         playerRepository.currentTrackId,
-        restoredPositionMs
-    ) { position, loadedId, restored ->
-        if (loadedId == null) restored else position
+        restoredPositionMs,
+        playerRepository.holdsClaimedSilence
+    ) { position, loadedId, restored, claimed ->
+        // A claimed clip is not the track: its position is the restored one, as in a process that has nothing loaded
+        if (loadedId == null || claimed) restored else position
     }.stateIn(scope, SharingStarted.Eagerly, 0L)
 
     private val recentPlayedTrackIds = RecentlyPlayed(RECENT_LIMIT)
@@ -967,6 +969,9 @@ class PlaybackController @Inject internal constructor(
             diagnosticLog.event("CLAIM", "skipped: no track to show")
             return
         }
+        // A surviving process holds the track at its real place: the clip is parked there and the next Play continues from
+        // it (restoredPositionMs is only set at a restore or a start, so it may be older). A fresh process has no such place
+        if (playerRepository.currentTrackId.value == track.idString) restoredPositionMs.value = progress.value
         val result = playerRepository.claimMediaSession(
             title = track.title,
             artist = track.artists.firstOrNull()?.name,
@@ -1245,8 +1250,14 @@ class PlaybackController @Inject internal constructor(
         if (plusRefuses(gateAccount(), current.title)) return
         // A start is already in flight (e.g. a second Play from a headset): don't restart it
         if (_isStarting.value) return
+        // The start-up claim's silent clip is what the player holds (the engine still names the old track): resuming it
+        // would play silence. Play loads the real track, exactly as in a fresh process with a restored queue
+        val claimed = playerRepository.holdsClaimedSilence.value
+        if (claimed) {
+            diagnosticLog.event("CLAIM", "play over claimed silence: loading the real track at ${restoredPositionMs.value / 1000} s")
+        }
         // Play rises over the play/pause length (0: at once)
-        if (playerRepository.currentTrackId.value == current.idString) {
+        if (!claimed && playerRepository.currentTrackId.value == current.idString) {
             // The head unit slept with the track paused: its link and sound output are gone, it opens afresh
             val rested = afterRest.staleFor()
             if (rested == null) {
@@ -1304,7 +1315,8 @@ class PlaybackController @Inject internal constructor(
     }
 
     fun seekTo(positionMs: Long) {
-        if (playerRepository.currentTrackId.value == null) {
+        // Nothing loaded, or only the claim's silent clip: the position waits for the next Play, the clip is not seeked
+        if (playerRepository.currentTrackId.value == null || playerRepository.holdsClaimedSilence.value) {
             restoredPositionMs.value = positionMs
         } else if (playerRepository.seekLock.value != null) {
             refuseSeek()

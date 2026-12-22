@@ -156,7 +156,13 @@ class ScriptedExoPlayer(sessionId: Int) : NoErrorExoPlayer() {
         }
     }
 
-    override fun prepare() { if (items.isNotEmpty()) setState(Player.STATE_BUFFERING) }
+    /** A source with nothing to load (the claim's silent clip): the player is ready as soon as it is prepared. */
+    var readyOnPrepare = false
+
+    override fun setMediaSource(mediaSource: androidx.media3.exoplayer.source.MediaSource) =
+        setMediaItems(mutableListOf(mediaSource.mediaItem), 0, 0L)
+
+    override fun prepare() { if (items.isNotEmpty()) setState(if (readyOnPrepare) Player.STATE_READY else Player.STATE_BUFFERING) }
     override fun stop() {
         stopListeners.toList().forEach { it() }
         stops++

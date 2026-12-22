@@ -280,6 +280,63 @@ class PlayerEngineTest {
         assertEquals("t2 starts at 0:00", 0L, holder.currentPosition)
     }
 
+    // region The start-up claim's silent clip (docs/hu-claim-probe.md, kb/hu-silent-resume.md)
+
+    /** t1 played and paused (a process that survived), then the claim put its silent clip on the player. */
+    private fun claimOverAPausedTrack(): org.tegro.yamp.domain.repository.ClaimResult {
+        a.readyOnPrepare = true
+        b.readyOnPrepare = true
+        firstTrackSounds()
+        engine.pause()
+        return kotlinx.coroutines.runBlocking { engine.claimMediaSession("T1", "Artist", null, durationMs = 200_000L, positionMs = 30_000L) }
+    }
+
+    @Test
+    fun aClaimMarksTheClipAndLeavesTheTrackIdAloneUntilARealStartClearsIt() {
+        val result = claimOverAPausedTrack()
+
+        assertTrue("the clip sounded: ${result.detail}", result.sounded)
+        assertTrue("the engine knows it holds the clip", engine.holdsClaimedSilence.value)
+        assertEquals("the claim does not touch the track id (what the marker is for)", "t1", engine.currentTrackId.value)
+        assertEquals("the clip is what the player holds", androidx.media3.exoplayer.source.SilenceMediaSource.MEDIA_ID, b.itemId)
+        assertFalse("the clip is parked paused", b.isPlaying)
+
+        play("t1")
+        settle { a.itemId == "t1" }
+        assertFalse("a real start clears it", engine.holdsClaimedSilence.value)
+    }
+
+    @Test
+    fun aStopClearsTheClaimedClip() {
+        claimOverAPausedTrack()
+        assertTrue(engine.holdsClaimedSilence.value)
+        engine.stop()
+        assertFalse("stop clears it", engine.holdsClaimedSilence.value)
+    }
+
+    @Test
+    fun aSkipAwayFromTheClaimedClipClearsIt() {
+        claimOverAPausedTrack()
+        assertTrue(engine.holdsClaimedSilence.value)
+        engine.fadeOutForSkip()
+        assertFalse("a skip away from the paused clip clears it with the player", engine.holdsClaimedSilence.value)
+    }
+
+    @Test
+    fun aSkippedClaimMarksNothing() {
+        a.readyOnPrepare = true
+        b.readyOnPrepare = true
+        firstTrackSounds()
+        // Something sounds: the claim steps aside and the player still holds the real track
+        val result = kotlinx.coroutines.runBlocking { engine.claimMediaSession("T1", "Artist", null, durationMs = 200_000L, positionMs = 0L) }
+
+        assertFalse(result.sounded)
+        assertFalse("a skipped claim marks nothing", engine.holdsClaimedSilence.value)
+        assertEquals("t1", b.itemId)
+    }
+
+    // endregion
+
     // region b83 ride — no overlap on a skip/pick (Poweramp DVC ignores a player's own volume), handover timeout
 
     /** Records whether [other] was still sounding at any moment [incoming] started to sound. */

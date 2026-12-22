@@ -86,6 +86,10 @@ class PlayerRepositoryImpl(
     private val _currentTrackId = MutableStateFlow<String?>(null)
     override val currentTrackId: StateFlow<String?> = _currentTrackId.asStateFlow()
 
+    /** The active player holds the start-up claim's silent clip, not the current track ([claimMediaSession]). */
+    private val _holdsClaimedSilence = MutableStateFlow(false)
+    override val holdsClaimedSilence: StateFlow<Boolean> = _holdsClaimedSilence.asStateFlow()
+
     private val _isPlaying = MutableStateFlow(false)
     override val isPlaying: StateFlow<Boolean> = _isPlaying.asStateFlow()
 
@@ -545,6 +549,8 @@ class PlayerRepositoryImpl(
         if (source.canUpdateMediaItem(item)) source.updateMediaItem(item)
         val started = SystemClock.elapsedRealtime()
         player.setMediaSource(source)
+        // From here the player holds the clip, whether or not it sounds: a Play must load the real track (a start clears this)
+        _holdsClaimedSilence.value = true
         player.prepare()
         player.play()
         while (!player.isPlaying && SystemClock.elapsedRealtime() - started < CLAIM_START_MAX_MS) delay(WAIT_STEP_MS)
@@ -885,6 +891,7 @@ class PlayerRepositoryImpl(
         _currentTrackId.value = trackId
         _progress.value = startPositionMs
         _bufferedProgress.value = startPositionMs
+        _holdsClaimedSilence.value = false
         stalledSince = null
         val current = activePlayer
         val isCurrentAudible = current.isPlaying && current.playerError == null
@@ -1480,6 +1487,7 @@ class PlayerRepositoryImpl(
     }
 
     override fun release() {
+        _holdsClaimedSilence.value = false
         progressive.playing(null)
         scope.cancel()
         crossfadeJob?.cancel()
@@ -1950,7 +1958,9 @@ class PlayerRepositoryImpl(
     private fun indexOf(player: ExoPlayer) = if (player === playerA) 0 else 1
 
     /** Stops and empties [player]. */
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private fun clearPlayer(player: ExoPlayer) {
+        if (player.currentMediaItem?.mediaId == SilenceMediaSource.MEDIA_ID) _holdsClaimedSilence.value = false
         player.stop()
         player.clearMediaItems()
     }
