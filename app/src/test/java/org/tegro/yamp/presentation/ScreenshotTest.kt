@@ -455,6 +455,49 @@ class ScreenshotTest {
         "head_settings_entry_several", org.tegro.yamp.presentation.main.components.SettingsPage.INTERFACE, accounts = severalAccounts
     )
 
+    /** Settings → Interface with several accounts, of any provider: the "Queues" group with "Group queues by account" (D58). */
+    @Test
+    @Config(qualifiers = "w411dp-h2400dp")
+    fun settingsInterfaceSeveralAccounts() = settings(
+        "settings_interface_several", org.tegro.yamp.presentation.main.components.SettingsPage.INTERFACE, accounts = severalAccounts
+    )
+
+    /** A foldable cover screen (~360 dp), Russian: the long hint of "Group queues by account" is shown whole, not cut. */
+    @Test
+    @Config(qualifiers = "ru-rRU-w360dp-h2400dp-port-xhdpi")
+    fun settingsInterfaceSeveralAccountsRu() = settings(
+        "settings_interface_several_ru", org.tegro.yamp.presentation.main.components.SettingsPage.INTERFACE, accounts = severalAccounts
+    )
+
+    /** The same on the head unit at 150 % (1173 x 480 dp): the page scrolls, and the new row is whole above the bottom edge. */
+    @Test
+    @Config(qualifiers = HEAD_UNIT_150)
+    fun settingsHeadUnitInterfaceSeveralAccounts() {
+        show {
+            androidx.compose.runtime.CompositionLocalProvider(
+                org.tegro.yamp.presentation.main.components.LocalAppVersion provides "1.12.2"
+            ) { SettingsAt(org.tegro.yamp.presentation.main.components.SettingsPage.INTERFACE, severalAccounts, settingsState) }
+        }
+        val label = ApplicationProvider.getApplicationContext<Application>().getString(org.tegro.yamp.R.string.settings_group_queues)
+        // The right pane is the second scroll; bring the row up by hand (performScrollTo does not come back on this layout)
+        fun pane() = compose.onAllNodes(androidx.compose.ui.test.hasScrollAction(), useUnmergedTree = true).fetchSemanticsNodes()[1]
+        fun row() = compose.onAllNodes(androidx.compose.ui.test.hasText(label)).fetchSemanticsNodes().single()
+        val by = row().positionInRoot.y - pane().boundsInRoot.top - 200f
+        compose.runOnUiThread { pane().config[androidx.compose.ui.semantics.SemanticsActions.ScrollBy].action?.invoke(0f, by) }
+        repeat(5) {
+            compose.mainClock.advanceTimeBy(100)
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+        }
+        // The page scrolled, and the row lies whole inside the pane: not clipped at the top, bottom or right
+        val box = pane().boundsInRoot
+        val top = row().positionInRoot.y
+        val bottom = top + row().size.height
+        val right = row().positionInRoot.x + row().size.width
+        org.junit.Assert.assertTrue("row $top..$bottom inside pane ${box.top}..${box.bottom}", top >= box.top && bottom <= box.bottom)
+        org.junit.Assert.assertTrue("row right $right inside pane ${box.right}", right <= box.right + 0.5f)
+        snapScreen("head_settings_interface_several")
+    }
+
     @Test
     @Config(qualifiers = HEAD_UNIT)
     fun settingsHeadUnitAccountsPageOne() = settings("head_settings_accounts_one", org.tegro.yamp.presentation.main.components.SettingsPage.ACCOUNT)
@@ -1453,6 +1496,8 @@ class ScreenshotTest {
         /** 21.10.2026 10:30 MSK: the car clock in the screenshots. */
         const val FIXED_TIME = 1_792_567_800_000L
         const val HEAD_UNIT = "w1280dp-h720dp-land-mdpi"
+        /** The user's head unit at 150 %: 1173 x 480 dp. */
+        const val HEAD_UNIT_150 = "w1173dp-h480dp-land-hdpi"
         /** A head unit: 1920×720 at mdpi. */
         const val WIDE_HEAD_UNIT = "w1920dp-h720dp-land-mdpi"
         const val OLD_HEAD_UNIT = "w1024dp-h600dp-land-mdpi"

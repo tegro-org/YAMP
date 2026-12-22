@@ -179,7 +179,13 @@ internal fun rememberAccountQualityUi(accountVm: AccountViewModel): org.tegro.ya
 
 /** Settings' accounts (D117): every signed-in account of every provider in the user's order, and the page's actions. */
 @Composable
-internal fun rememberAccountsUi(accountVm: AccountViewModel, onAddAccount: () -> Unit, onOpenLocal: () -> Unit): AccountsUi {
+internal fun rememberAccountsUi(
+    accountVm: AccountViewModel,
+    onAddAccount: () -> Unit,
+    onOpenLocal: () -> Unit,
+    /** The Developer section is on (`SettingsUiState.developerSection`): the debug test rows need it. */
+    developerMode: Boolean
+): AccountsUi {
     val yandex by accountVm.allAccounts.collectAsStateWithLifecycle()
     val jellyfin by accountVm.jellyfinRows.collectAsStateWithLifecycle()
     val order by accountVm.accountOrder.collectAsStateWithLifecycle()
@@ -198,8 +204,8 @@ internal fun rememberAccountsUi(accountVm: AccountViewModel, onAddAccount: () ->
         onRemoveJellyfin = accountVm::removeJellyfin,
         onAddAccount = onAddAccount,
         onOpenLocal = onOpenLocal,
-        // Debug: test sign-out without losing credentials
-        debugActions = if (org.tegro.yamp.BuildConfig.DEBUG) {
+        // Debug: test sign-out without losing credentials; only with the Developer section on
+        debugActions = if (org.tegro.yamp.presentation.account.showDebugAccountRows(org.tegro.yamp.BuildConfig.DEBUG, developerMode)) {
             org.tegro.yamp.presentation.account.AccountDebugActions(
                 hidden = hidden,
                 onHide = { accountVm.hideAccount(it) },

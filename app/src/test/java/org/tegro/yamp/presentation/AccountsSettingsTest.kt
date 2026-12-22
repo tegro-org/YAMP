@@ -80,7 +80,8 @@ class AccountsSettingsTest {
         assertEquals(SettingsPage.ACCOUNT, window.page)
         compose.onNodeWithText(anna.displayName).assertIsDisplayed()
         compose.onNodeWithText(alex.tag.name).assertIsDisplayed()
-        compose.onNodeWithText(text(R.string.settings_group_queues)).assertIsDisplayed()
+        // "Group queues by account" moved to Settings → Interface
+        compose.onNodeWithText(text(R.string.settings_group_queues)).assertDoesNotExist()
     }
 
     @Test
@@ -125,7 +126,6 @@ class AccountsSettingsTest {
     fun theOnlyYandexAccountIsToldAboutItsQueuesAndThatItIsTheOnlySource() {
         show(accountEntries(listOf(anna), emptyList(), emptyList()))
         openAccounts(anna.displayName)
-        compose.onNodeWithText(text(R.string.settings_group_queues)).assertDoesNotExist()
 
         openRemove(row = 0)
 

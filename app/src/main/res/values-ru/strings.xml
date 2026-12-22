@@ -96,8 +96,8 @@
     <string name="settings_music_view_grid">Плитка</string>
     <string name="settings_show_recently_added">Показывать недавно добавленные</string>
     <string name="settings_show_recently_added_hint">Новейшие альбомы каждого источника на вкладке «Музыка»</string>
-    <string name="settings_group_queues">Группировать</string>
-    <string name="settings_group_queues_hint">Раздел на каждый аккаунт. Выкл. — один список с метками</string>
+    <string name="settings_group_queues">Группировать очереди по аккаунтам</string>
+    <string name="settings_group_queues_hint">Отдельный раздел для каждого аккаунта в списке очередей, на панели авто и в папках Android Auto. Выкл.: один список с меткой на каждой строке</string>
     <string name="radio_new_on">Новое радио в аккаунте</string>
     <string name="queue_account">Аккаунт</string>
     <string name="queue_account_hint">Очередь играет, ставит лайки и получает рекомендации от этого аккаунта. Позже его не поменять.</string>

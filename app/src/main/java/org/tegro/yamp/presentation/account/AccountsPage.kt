@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Login
-import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -32,7 +31,6 @@ import org.tegro.yamp.presentation.hifi.HiFiDialogActionKind
 import org.tegro.yamp.presentation.hifi.PanelSide
 import org.tegro.yamp.presentation.main.components.SettingsGroup
 import org.tegro.yamp.presentation.main.components.SettingsRow
-import org.tegro.yamp.presentation.main.components.SwitchRow
 
 /**
  * The accounts as Settings shows them (D117): every signed-in account of every provider in the user's order — the
@@ -57,7 +55,7 @@ data class AccountsUi(
 
 /**
  * Settings → Accounts (D117, canvas `ac-order*`): one flat list in the user's order (D90) with a service badge on every
- * row, ≡ to drag and ⋮ / hold for Move up / down and Remove; "Add account"; "Group queues" with two accounts or more.
+ * row, ≡ to drag and ⋮ / hold for Move up / down and Remove; "Add account". "Group queues by account" lives in Settings → Interface.
  * A part of the Settings page, which scrolls it; the row menu, the confirmation and the quality sheet are windows over it.
  */
 @Composable
@@ -66,9 +64,7 @@ internal fun ColumnScope.AccountsPage(
     /** The head unit's hand side: the ≡ handle and the row menu sit on the wheel side (the phone: ≡ leading). */
     wheelLeft: Boolean,
     /** Developer option on (D101): an account without Plus carries a tag instead of the warning. */
-    allowWithoutPlus: Boolean,
-    groupQueues: Boolean,
-    onGroupQueuesChange: (Boolean) -> Unit
+    allowWithoutPlus: Boolean
 ) {
     val entries = accounts.entries
     val big = isHeadUnitWidth()
@@ -96,12 +92,6 @@ internal fun ColumnScope.AccountsPage(
 
     SettingsGroup(null) {
         SettingsRow(icon = Icons.AutoMirrored.Rounded.Login, title = stringResource(R.string.add_account_title), onClick = accounts.onAddAccount)
-    }
-    // With one account nothing is grouped, so the switch only shows with two or more, of any provider (D58, D64)
-    if (entries.size > 1) {
-        SettingsGroup(stringResource(R.string.settings_g_queues)) {
-            SwitchRow(Icons.Rounded.AccountTree, stringResource(R.string.settings_group_queues), stringResource(R.string.settings_group_queues_hint), groupQueues, onGroupQueuesChange)
-        }
     }
 
     entries.firstOrNull { it.key == qualityFor }?.let { entry ->
@@ -191,6 +181,9 @@ class AccountDebugActions(
     val onHide: (String) -> Unit,
     val onUnhide: (String) -> Unit
 )
+
+/** The Hide / Unhide test rows show in a debug build with the Developer section switched on, and never in a release. */
+internal fun showDebugAccountRows(isDebug: Boolean, developerMode: Boolean): Boolean = isDebug && developerMode
 
 @Composable
 private fun AccountDebugRows(accounts: List<UserAccount>, actions: AccountDebugActions) {

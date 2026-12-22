@@ -65,7 +65,7 @@ internal fun testLocalRow() = LocalAccountRow("This device", "2 sources · 640 t
 
 /** Settings, open on [page] (null: the root list), as the app draws it over the Music tab. */
 @Composable
-internal fun SettingsAt(page: SettingsPage?, accounts: AccountsUi, state: SettingsUiState = SettingsUiState()) {
+internal fun SettingsAt(page: SettingsPage?, accounts: AccountsUi, state: SettingsUiState = SettingsUiState(), actions: SettingsActions = SettingsActions()) {
     val window = remember { SettingsWindow(open = true, page = page) }
-    if (window.isOpen) SettingsSheet(window = window, state = state, accounts = accounts, actions = SettingsActions())
+    if (window.isOpen) SettingsSheet(window = window, state = state, accounts = accounts, actions = actions)
 }

@@ -115,7 +115,9 @@ internal fun SettingsRow(
     value: String? = null,
     danger: Boolean = false,
     chevron: Boolean = true,
-    trailing: (@Composable () -> Unit)? = null
+    trailing: (@Composable () -> Unit)? = null,
+    /** A long explanation (a hint of several clauses) asks for more lines than the usual three. */
+    subtitleMaxLines: Int = 3
 ) {
     Row(
         modifier = Modifier
@@ -129,7 +131,7 @@ internal fun SettingsRow(
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(title, color = if (danger) HiFi.Danger else Color.White, fontSize = 16.sp, fontWeight = if (danger) FontWeight.SemiBold else FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (subtitle != null) Text(subtitle, color = HiFi.TextTertiary, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            if (subtitle != null) Text(subtitle, color = HiFi.TextTertiary, fontSize = 13.sp, lineHeight = 17.sp, maxLines = subtitleMaxLines, overflow = TextOverflow.Ellipsis)
         }
         if (value != null) {
             Spacer(Modifier.width(8.dp))

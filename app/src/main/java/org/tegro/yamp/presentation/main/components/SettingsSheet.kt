@@ -47,6 +47,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.NewReleases
+import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.Animation
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.PlaylistRemove
@@ -128,7 +129,6 @@ import org.tegro.yamp.presentation.hifi.IconPlaque
 import org.tegro.yamp.presentation.hifi.LocalHiFiLite
 import org.tegro.yamp.presentation.hifi.hifiGrain
 import android.os.SystemClock
-import android.widget.Toast
 import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.WorkspacePremium
@@ -522,14 +522,12 @@ private fun ColumnScope.SettingsPageContent(page: SettingsPage, state: SettingsU
         SettingsPage.ACCOUNT -> AccountsPage(
             accounts,
             wheelLeft = state.steeringWheelOnLeft,
-            allowWithoutPlus = state.allowYandexWithoutPlus,
-            groupQueues = state.groupQueues,
-            onGroupQueuesChange = actions.onGroupQueuesChange
+            allowWithoutPlus = state.allowYandexWithoutPlus
         )
         SettingsPage.PLAYBACK -> PlaybackPage(state, actions)
         SettingsPage.STORAGE -> StoragePage(state, actions, downloads)
         SettingsPage.PLAYER -> PlayerPage(state, actions)
-        SettingsPage.INTERFACE -> InterfacePage(state, actions)
+        SettingsPage.INTERFACE -> InterfacePage(state, actions, accountCount = accounts.entries.size)
         SettingsPage.ABOUT -> AboutPage(state, actions)
         SettingsPage.DEVELOPER -> DeveloperPage(state, actions)
     }
@@ -652,7 +650,7 @@ private fun ColumnScope.PlayerPage(state: SettingsUiState, actions: SettingsActi
 }
 
 @Composable
-private fun ColumnScope.InterfacePage(state: SettingsUiState, actions: SettingsActions) {
+private fun ColumnScope.InterfacePage(state: SettingsUiState, actions: SettingsActions, accountCount: Int) {
     SettingsGroup(stringResource(R.string.settings_g_start)) {
         RadioListRow(
             icon = Icons.Rounded.Home,
@@ -675,6 +673,12 @@ private fun ColumnScope.InterfacePage(state: SettingsUiState, actions: SettingsA
             )
         }
         SwitchRow(Icons.Rounded.NewReleases, stringResource(R.string.settings_show_recently_added), stringResource(R.string.settings_show_recently_added_hint), state.showRecentlyAdded, actions.onShowRecentlyAddedChange)
+    }
+    // With one account nothing is grouped, so the switch only shows with two or more, of any provider (D58, D64)
+    if (accountCount > 1) {
+        SettingsGroup(stringResource(R.string.settings_g_queues)) {
+            SwitchRow(Icons.Rounded.AccountTree, stringResource(R.string.settings_group_queues), stringResource(R.string.settings_group_queues_hint), state.groupQueues, actions.onGroupQueuesChange, hintMaxLines = 6)
+        }
     }
     SettingsGroup(stringResource(R.string.settings_g_player)) {
         SwitchRow(Icons.Rounded.MusicNote, stringResource(R.string.settings_expand_player), stringResource(R.string.settings_expand_player_hint), state.expandPlayerOnPlay, actions.onExpandPlayerChange)
@@ -766,6 +770,8 @@ private fun rememberVersionTaps(sectionShown: Boolean, actions: SettingsActions)
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val taps = remember { DeveloperTaps() }
+    // One toast at a time: the countdown is replaced by the next count and by "Developer section enabled"
+    val toast = remember(context) { ReplaceableToast(context) }
     var pending by remember { mutableStateOf<Job?>(null) }
     val currentActions by rememberUpdatedState(actions)
     val shown by rememberUpdatedState(sectionShown)
@@ -776,7 +782,7 @@ private fun rememberVersionTaps(sectionShown: Boolean, actions: SettingsActions)
             tap.checkNow -> currentActions.onCheckForUpdates()
             tap.unlocked -> {
                 currentActions.onDeveloperSectionChange(true)
-                Toast.makeText(context, R.string.developer_enabled, Toast.LENGTH_SHORT).show()
+                toast.show(resources.getString(R.string.developer_enabled))
             }
             tap.checkLater -> pending = scope.launch {
                 delay(DeveloperTaps.CHECK_DELAY_MS)
@@ -784,7 +790,7 @@ private fun rememberVersionTaps(sectionShown: Boolean, actions: SettingsActions)
             }
         }
         tap.remaining?.let { left ->
-            Toast.makeText(context, resources.getQuantityString(R.plurals.developer_taps_left, left, left), Toast.LENGTH_SHORT).show()
+            toast.show(resources.getQuantityString(R.plurals.developer_taps_left, left, left))
         }
     }
 }
@@ -823,11 +829,12 @@ private fun ColumnScope.DeveloperPage(state: SettingsUiState, actions: SettingsA
 }
 
 @Composable
-internal fun SwitchRow(icon: ImageVector, title: String, hint: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(icon: ImageVector, title: String, hint: String, checked: Boolean, onChange: (Boolean) -> Unit, hintMaxLines: Int = 3) {
     SettingsRow(
         icon = icon,
         title = title,
         subtitle = hint,
+        subtitleMaxLines = hintMaxLines,
         chevron = false,
         onClick = { onChange(!checked) },
         trailing = { HiFiSwitch(checked = checked, onCheckedChange = onChange) }

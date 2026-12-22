@@ -573,8 +573,8 @@
     <string name="cd_radio_keep_on">History kept</string>
     <!-- Phase 2a: accounts live at once, queues bound to an account (D56–D64) -->
     <string name="settings_g_queues">Queues</string>
-    <string name="settings_group_queues">Group</string>
-    <string name="settings_group_queues_hint">A section per account. Off — one list, a marker on each row</string>
+    <string name="settings_group_queues">Group queues by account</string>
+    <string name="settings_group_queues_hint">One section per account in the queue list, the car panel and the Android Auto folders. Off: one list with a marker on each row</string>
     <string name="radio_new_on">New radio on</string>
     <string name="queue_account">Account</string>
     <string name="queue_account_hint">The queue plays, likes and gets suggestions under this account. It can’t be changed later.</string>

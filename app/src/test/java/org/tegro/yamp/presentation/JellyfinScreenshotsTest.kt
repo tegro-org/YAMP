@@ -176,7 +176,7 @@ class JellyfinScreenshotsTest {
 
     /**
      * A head unit (1760×720 px, ≈ 1173×480 dp) with 2 Yandex + 1 Jellyfin accounts and the debug rows on: the page
-     * is one scroll, so "Add account" and "Group queues" under the list are reachable.
+     * is one scroll, so "Add account" under the list is reachable (Group queues moved to Interface).
      */
     @Test
     @Config(qualifiers = "w1173dp-h480dp-land-hdpi")
@@ -198,7 +198,7 @@ class JellyfinScreenshotsTest {
         }
         val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<Application>()
         compose.onNodeWithText(context.getString(org.tegro.yamp.R.string.add_account_title)).assertIsDisplayed()
-        compose.onNodeWithText(context.getString(org.tegro.yamp.R.string.settings_group_queues)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(org.tegro.yamp.R.string.settings_group_queues)).assertDoesNotExist()
         snap("jellyfin_accounts_head_unit_bottom")
     }
 

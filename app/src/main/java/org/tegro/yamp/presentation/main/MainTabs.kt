@@ -303,7 +303,7 @@ internal fun LibraryTab(
 
     androidx.compose.runtime.LaunchedEffect(Unit) { viewModel.loadLikedTracksIfMissing() }
 
-    val accounts = rememberAccountsUi(accountVm, onAddAccount = onAddAccount, onOpenLocal = onOpenLocal)
+    val accounts = rememberAccountsUi(accountVm, onAddAccount = onAddAccount, onOpenLocal = onOpenLocal, developerMode = settingsState.developerSection)
     val settings = settingsState.copy(updateStatus = updateStatusMessage, crashReports = crashReports.size)
     val settingsActions = remember(settingsVm, updateVm, viewModel) {
         SettingsActions(
