@@ -714,6 +714,9 @@ class MusicService : MediaLibraryService() {
         startGuard.removeCallbacksAndMessages(null)
         AppPresence.playerServiceRunning = false
         serviceScope.cancel()
+        // The duck factor lives in the engine, which outlives the service: a duck active now would quiet the next
+        // lifetime until a focus event. With the focus abandoned below nobody is ducking us any more
+        playerRepository.setDucked(false)
         abandonSystemAudioFocus()
         equalizer.close()
         mediaLibrarySession?.run {

@@ -580,6 +580,16 @@ class LayoutSafetyTest {
             viewModelFile.contains("delay(300L)"))
     }
 
+    /** The duck factor lives in the engine, which outlives the service: onDestroy lifts it (kb/hu-silent-resume.md, fix 3). */
+    @Test
+    fun theServiceLiftsTheDuckWhenItIsDestroyed() {
+        val musicService = File(sourceDir, "data/player/MusicService.kt").readText()
+        val onDestroy = musicService.substringAfter("override fun onDestroy()").substringBefore("companion object")
+        assertTrue("onDestroy must lift the duck", onDestroy.contains("playerRepository.setDucked(false)"))
+        assertTrue("before the focus is abandoned",
+            onDestroy.indexOf("playerRepository.setDucked(false)") < onDestroy.indexOf("abandonSystemAudioFocus()"))
+    }
+
     @Test
     fun testPlayerLifecycleAndStateSyncArchitecture() {
         val musicService = File(sourceDir, "data/player/MusicService.kt").readText()

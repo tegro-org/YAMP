@@ -20,6 +20,8 @@ class FakePlayerRepository(private val context: Context) : PlayerRepository, org
         var key: String? = null
         /** Whether a start asked to crossfade from the sounding track. */
         var crossfade: Boolean? = null
+        /** Whether the start asked for the Play rise (the engine's [riseOnNextStart] was armed when it came). */
+        var rise: Boolean = false
     }
 
     /** Tracks the standby holds ready ([isWarm]). */
@@ -75,6 +77,7 @@ class FakePlayerRepository(private val context: Context) : PlayerRepository, org
 
     /** The loaded track renders audio. */
     fun sounds() {
+        riseUnheardFor = null
         isBuffering.value = false
         soundingTrackId.value = currentTrackId.value
     }
@@ -97,7 +100,10 @@ class FakePlayerRepository(private val context: Context) : PlayerRepository, org
         startPositionMs: Long,
         pickAtMs: Long
     ) {
-        calls += Call("playTrack", trackId, stream?.uri.orEmpty(), startPositionMs, pick = pickAtMs > 0L).also { it.key = stream?.cacheKey; it.crossfade = crossfade }
+        calls += Call("playTrack", trackId, stream?.uri.orEmpty(), startPositionMs, pick = pickAtMs > 0L).also { it.key = stream?.cacheKey; it.crossfade = crossfade; it.rise = riseArmed }
+        // As the engine: a start consumes the armed rise, which stays unheard until the track sounds
+        riseUnheardFor = if (riseArmed) trackId else null
+        riseArmed = false
         currentTrackId.value = trackId
         holdsClaimedSilence.value = false
         soundingTrackId.value = null
@@ -171,9 +177,16 @@ class FakePlayerRepository(private val context: Context) : PlayerRepository, org
         seekTo(position)
     }
 
+    /** The Play rise armed for the next start ([riseOnNextStart]); a start takes it. */
+    var riseArmed = false
+    private var riseUnheardFor: String? = null
+
     override fun riseOnNextStart() {
         riseOnNextStartCalls++
+        riseArmed = true
     }
+
+    override fun riseUnheard(trackId: String): Boolean = riseUnheardFor == trackId
 
     override fun setDucked(ducked: Boolean) {
         calls += Call("setDucked")

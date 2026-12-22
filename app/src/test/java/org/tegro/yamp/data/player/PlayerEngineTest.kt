@@ -337,6 +337,85 @@ class PlayerEngineTest {
 
     // endregion
 
+    // region The Play rise of a start that failed before any sound (kb/hu-silent-resume.md, fix 2)
+
+    @Test
+    fun aStartWithTheRiseIsUnheardUntilItSoundsAndOtherStartsAreNever() {
+        engine.riseOnNextStart()
+        play("t1")
+        settle { b.itemId == "t1" }
+        assertTrue("the rise began, nothing sounded yet", engine.riseUnheard("t1"))
+        assertFalse("another track is not asked about", engine.riseUnheard("t2"))
+
+        b.becomeReady()
+        looper.idle()
+        assertTrue(b.isPlaying)
+        assertFalse("it sounded: a failure now is a mid-track one", engine.riseUnheard("t1"))
+
+        play("t2")
+        settle { a.itemId == "t2" }
+        assertFalse("a start without the rise has none to hear", engine.riseUnheard("t2"))
+    }
+
+    @Test
+    fun aFailureBeforeAnySoundKeepsTheRiseUnheardAndTheRetryRisesWhenAskedTo() {
+        val failures = collectFailures()
+        engine.riseOnNextStart()
+        play("t1")
+        settle { b.itemId == "t1" }
+        b.failStream()
+        looper.idle()
+        assertTrue("reported", failures.isNotEmpty())
+        assertTrue("the rise was never heard", engine.riseUnheard("t1"))
+
+        // What the controller does for the recovery start
+        engine.riseOnNextStart()
+        play("t1")
+        settle { a.itemId == "t1" }
+        a.becomeReady()
+        looper.idle()
+        assertTrue(a.isPlaying)
+        assertTrue("starts silent", ga.level < 0.1f)
+        advance(300)
+        assertTrue("still rising after 300 ms, not at full level: ${ga.level}", ga.level < 1f)
+        advance(1_500)
+        assertEquals(1f, ga.level)
+    }
+
+    @Test
+    fun aFailureAfterTheFirstSoundIsNotAnUnheardRise() {
+        engine.riseOnNextStart()
+        play("t1")
+        settle { b.itemId == "t1" }
+        b.becomeReady()
+        looper.idle()
+        advance(1_500)
+        b.failStream()
+        looper.idle()
+
+        assertFalse(engine.riseUnheard("t1"))
+    }
+
+    // endregion
+
+    // region The duck factor outlives the service (fix 3)
+
+    @Test
+    fun liftingTheDuckRestoresTheFullLevelOfBothPlayers() {
+        firstTrackSounds()
+        engine.setDucked(true)
+        looper.idle()
+        assertEquals(PlayerRepositoryImpl.DUCK_VOLUME, gb.scale, 0f)
+
+        // MusicService.onDestroy: the factor would stay in the engine for the next service lifetime
+        engine.setDucked(false)
+        looper.idle()
+        assertEquals(1f, ga.scale, 0f)
+        assertEquals(1f, gb.scale, 0f)
+    }
+
+    // endregion
+
     // region b83 ride — no overlap on a skip/pick (Poweramp DVC ignores a player's own volume), handover timeout
 
     /** Records whether [other] was still sounding at any moment [incoming] started to sound. */

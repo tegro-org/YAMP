@@ -583,6 +583,8 @@ class PlayerRepositoryImpl(
         val outgoing = outgoingPlayer
         val tailSounds = awaitingIncoming && outgoing != null && outgoing.isPlaying
         _isBuffering.value = awaitingSkipTarget || awaitingCopy || wantsToPlay && !tailSounds && p.playbackState == Player.STATE_BUFFERING
+        // The Play rise of a start is heard from its first sound on: a failure after that is a mid-track one
+        if (p.isPlaying && p.currentMediaItem?.mediaId == riseUnheardFor) riseUnheardFor = null
         _soundingTrackId.value = when {
             outgoing != null && outgoing.isPlaying && (awaitingIncoming || !p.isPlaying) -> outgoing.currentMediaItem?.mediaId
             p.isPlaying -> p.currentMediaItem?.mediaId
@@ -864,6 +866,7 @@ class PlayerRepositoryImpl(
         // A new track ends any pause / play / seek ramp of the old one
         val rise = riseNextStart
         riseNextStart = false
+        riseUnheardFor = null
         endRamp()
         cancelCopyWait()
         heldWait = null
@@ -968,6 +971,7 @@ class PlayerRepositoryImpl(
             restoreVolumeLater(current)
             val riseMs = playPauseDurationMs
             if (rise && !isCurrentAudible && riseMs > 0L) {
+                riseUnheardFor = trackId
                 setVolume(incoming, 0f)
                 incoming.playWhenReady = true
                 riseTo(incoming, from = 0f, durationMs = riseMs, what = "play")
@@ -1732,6 +1736,10 @@ class PlayerRepositoryImpl(
     private var seekTarget = -1L
     private var riseNextStart = false
 
+    /** The track whose Play rise began but made no sound yet; read by the controller when that start fails. */
+    @Volatile
+    private var riseUnheardFor: String? = null
+
     private fun endRamp() {
         rampJob?.cancel()
         rampJob = null
@@ -1923,6 +1931,8 @@ class PlayerRepositoryImpl(
     override fun riseOnNextStart() {
         riseNextStart = true
     }
+
+    override fun riseUnheard(trackId: String): Boolean = riseUnheardFor == trackId
 
     override fun setDucked(ducked: Boolean) {
         duckFactor = if (ducked) DUCK_VOLUME else 1f

@@ -141,6 +141,11 @@ interface PlayerRepository {
     fun seekSmoothly(position: Long) = seekTo(position)
     /** The next track started from silence (a play with nothing loaded) rises over P instead of starting at full. */
     fun riseOnNextStart() {}
+    /**
+     * [trackId]'s start was to rise (the Play rise) and no sound came out of it yet: a start that fails now is one the
+     * user never heard, so its recovery start rises too. False once the track sounded, and for a start without the rise.
+     */
+    fun riseUnheard(trackId: String): Boolean = false
     fun setDucked(ducked: Boolean)
     /** The crossfade length C; 0 disables crossfading: tracks switch immediately and play to their natural end. */
     fun setCrossfadeDuration(durationMs: Long)

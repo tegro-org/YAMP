@@ -3248,6 +3248,143 @@ class PlaybackControllerTest {
         assertEquals(1, engine.riseOnNextStartCalls)
     }
 
+    // region The Play rise after a failed first start (kb/hu-silent-resume.md, fix 2)
+
+    /** The user presses Play with nothing loaded (a restored session): the start asks for the rise and has not sounded yet. */
+    private fun PlaybackController.firstPlayNotYetSounding(tracks: List<Track>) {
+        playing("1", tracks)
+        engine.currentTrackId.value = null
+        engine.calls.clear()
+        play()
+        settle()
+        assertTrue("the first start asked for the rise", engine.played.single().rise)
+        engine.calls.clear()
+    }
+
+    /** The journal's "play rise again" lines. */
+    private fun PlaybackJournal.riseLines() = state.value.events
+        .filter { it.kind == PlaybackJournal.Kind.FADE && "play rise again" in it.detail.orEmpty() }.map { it.detail.orEmpty() }
+
+    @Test
+    fun aRetryOfAFirstStartThatNeverSoundedCarriesThePlayRise() {
+        val journal = PlaybackJournal(now = { 0L })
+        val controller = controller(journal = journal)
+        controller.firstPlayNotYetSounding(playlist("1", "2", "3"))
+
+        engine.fail("1", positionMs = 0L)
+        controller.settle()
+
+        val retry = engine.played.single()
+        assertEquals("the same track again", "1", retry.trackId)
+        assertTrue("with the Play rise", retry.rise)
+        assertTrue("the journal says so: ${journal.riseLines()}", journal.riseLines().any { "RETRY" in it })
+    }
+
+    @Test
+    fun aRetryOfAStartThatHadSoundedKeepsTheRecoveryAsItWas() {
+        val journal = PlaybackJournal(now = { 0L })
+        val controller = controller(journal = journal)
+        controller.firstPlayNotYetSounding(playlist("1", "2", "3"))
+        engine.sounds()
+        val rises = engine.riseOnNextStartCalls
+
+        engine.fail("1", positionMs = 30_000L)
+        controller.settle()
+
+        val retry = engine.played.single()
+        assertEquals("1", retry.trackId)
+        assertFalse("no rise: the music was playing", retry.rise)
+        assertEquals("no rise request", rises, engine.riseOnNextStartCalls)
+        assertTrue(journal.riseLines().isEmpty())
+    }
+
+    @Test
+    fun aRetryOfAStartWithoutTheRiseStaysWithoutIt() {
+        val journal = PlaybackJournal(now = { 0L })
+        val controller = controller(journal = journal)
+        controller.playTrack("1", playlist("1", "2", "3"), PlaylistSource.LIBRARY)
+        controller.settle()
+        assertFalse("a tapped start has no rise", engine.played.single().rise)
+        engine.calls.clear()
+        val rises = engine.riseOnNextStartCalls
+
+        engine.fail("1", positionMs = 0L)
+        controller.settle()
+
+        assertFalse(engine.played.single().rise)
+        assertEquals(rises, engine.riseOnNextStartCalls)
+    }
+
+    @Test
+    fun aFirstStartThatFailedOnTheNetworkResumesFromItsCopyWithTheRise() {
+        val journal = PlaybackJournal(now = { 0L })
+        val controller = controller(journal = journal)
+        resolver.qualities["1"] = org.tegro.yamp.data.network.TrackPreloadManager.StreamQuality("mp3", 128)
+        controller.firstPlayNotYetSounding(playlist("1", "2"))
+        // The copy arrives while the first start loads (a download finishing)
+        val copy = cache.put(account, "1", "mp3-320")
+
+        engine.fail("1", 0L, "ERROR_CODE_IO_NETWORK_CONNECTION_FAILED")
+        controller.settle()
+
+        val resumed = engine.played.single()
+        assertEquals("from the copy", copy.key, resumed.key)
+        assertTrue("with the Play rise", resumed.rise)
+        assertTrue(journal.riseLines().any { "RESUME_FROM_COPY" in it })
+    }
+
+    @Test
+    fun aCopyResumeAfterTheMusicSoundedHasNoRise() {
+        val journal = PlaybackJournal(now = { 0L })
+        val controller = controller(journal = journal)
+        resolver.qualities["1"] = org.tegro.yamp.data.network.TrackPreloadManager.StreamQuality("mp3", 128)
+        controller.firstPlayNotYetSounding(playlist("1", "2"))
+        // The copy arrives while the first start loads (a download finishing)
+        val copy = cache.put(account, "1", "mp3-320")
+        engine.sounds()
+
+        engine.fail("1", 42_000L, "ERROR_CODE_IO_NETWORK_CONNECTION_FAILED")
+        controller.settle()
+
+        val resumed = engine.played.single()
+        assertEquals(copy.key, resumed.key)
+        assertFalse("mid-track recovery as before", resumed.rise)
+    }
+
+    @Test
+    fun aFirstStartThatFailedOnTheNetworkContinuesOnTheDeviceWithTheRise() {
+        val journal = PlaybackJournal(now = { 0L })
+        val controller = controller(journal = journal)
+        resolver.urls["9"] = resolver.url("9")
+        cache.put(account, "9", "mp3-192", snapshot("9"))
+        controller.firstPlayNotYetSounding(playlist("1", "2"))
+
+        engine.fail("1", 0L, "ERROR_CODE_IO_NETWORK_CONNECTION_FAILED")
+        controller.settle()
+
+        assertEquals("the device's music plays", "9", engine.played.last().trackId)
+        assertTrue("with the Play rise", engine.played.last().rise)
+        assertTrue(journal.riseLines().any { "CONTINUE_OFFLINE" in it })
+    }
+
+    @Test
+    fun aDeviceContinuationAfterTheMusicSoundedHasNoRise() {
+        val journal = PlaybackJournal(now = { 0L })
+        val controller = controller(journal = journal)
+        resolver.urls["9"] = resolver.url("9")
+        cache.put(account, "9", "mp3-192", snapshot("9"))
+        controller.firstPlayNotYetSounding(playlist("1", "2"))
+        engine.sounds()
+
+        engine.fail("1", 8_000L, "ERROR_CODE_IO_NETWORK_CONNECTION_FAILED")
+        controller.settle()
+
+        assertEquals("9", engine.played.last().trackId)
+        assertFalse("mid-track recovery as before", engine.played.last().rise)
+    }
+
+    // endregion
+
     /** The user's empty queue is never swapped for My Wave by a Play or Next (found on the head unit). */
     @Test
     fun playOnAnEmptyOwnQueueStaysThereInsteadOfStartingTheWave() {

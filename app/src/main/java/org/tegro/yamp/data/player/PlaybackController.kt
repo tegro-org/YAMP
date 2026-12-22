@@ -3089,6 +3089,14 @@ class PlaybackController @Inject internal constructor(
         // The streams failed the music: the way back to them is a trial, and not at once
         if (networkFailure) streamReturn.onStreamsFailed()
         journal.record(PlaybackJournal.Kind.ERROR, current.title, "${failure.reason} at ${failure.positionMs / 1000} s → $action" + (if (action == Recovery.RETRY) " new link" else "") + (failure.httpCode?.let { " (HTTP $it, $midTrack)" } ?: ""))
+        // A start the user never heard (Play's rise began, no sound came out of it) restarts with the same rise: the
+        // restart would else take the short path and could sound at full level. A failure after the first sound
+        // is a mid-track one and recovers as it always did
+        val restarts = action == Recovery.RETRY || action == Recovery.RESUME_FROM_COPY || action == Recovery.CONTINUE_OFFLINE
+        if (restarts && playerRepository.riseUnheard(failure.trackId)) {
+            playerRepository.riseOnNextStart()
+            journal.record(PlaybackJournal.Kind.FADE, current.title, "play rise again: the first start made no sound ($action)")
+        }
         when (action) {
             Recovery.RESUME_FROM_COPY -> {
                 retriedTrackId = null
