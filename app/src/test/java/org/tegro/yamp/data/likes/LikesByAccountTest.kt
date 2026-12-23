@@ -207,4 +207,18 @@ class LikesByAccountTest {
     }
 
     // endregion
+
+    @Test
+    fun aDamagedTrackIsRebuiltFromTheServerWithoutTreatingLikesAsEmpty() = runBlocking {
+        f.synced()
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<Application>()
+        val dao = org.tegro.yamp.data.cache.CacheDatabase.get(context).dao()
+        dao.upsertTracks(listOf(org.tegro.yamp.data.cache.TrackEntity("1", "{")))
+        val restarted = f.newLibrary()
+        assertEquals(setOf("1"), restarted.likedIdsOrNull(f.idA))
+        assertTrue(restarted.syncLikes(f.idA))
+        assertEquals(1, f.cache.loadLikedTracksOrNull(f.idA.value)?.size)
+        assertEquals(setOf("2"), restarted.likedIdsOrNull(f.idB))
+    }
+
 }

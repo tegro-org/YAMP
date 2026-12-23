@@ -246,7 +246,11 @@ class LibraryRepository @Inject constructor(
         val api = apiOf(folder)
         changeSyncState(folder) { it.copy(syncing = true) }
         try {
-            if (likesOrNull(folder) == null) return failed(folder, IllegalStateException("Unreadable likes"))
+            // Broken metadata is repairable from the server. An unreadable index is a storage failure.
+            val cached = likesOrNull(folder)
+            if (cached == null && cacheManager.loadLikedIdsOrNull(folder) == null) {
+                return failed(folder, IllegalStateException("Unreadable likes index"))
+            }
             // First what was done without a connection, or the sync would take it back
             flushPendingReactions(account)
             if (cacheManager.loadPendingReactions(folder).isNotEmpty()) throw java.io.IOException("Reactions still pending")
@@ -261,12 +265,12 @@ class LibraryRepository @Inject constructor(
             if (session !== authRepository.session(account)) return SyncResult(false)
             val result = response.result ?: return failed(folder, IllegalStateException("Empty likes answer"))
             changeSyncState(folder) { it.copy(failure = null) }
-            val held = likesOf(folder)
+            val held = cached?.let { likesOf(folder) } ?: Likes(emptyList(), emptySet())
             val revision = result.library?.revision ?: result.revision
             var ids = result.allTracks.map { it.idString }.filter { it.isNotEmpty() }.distinct()
 
             // Tracks saved before 1.12 lack loudness and the explicit mark: fetched again once
-            val metaCurrent = cacheManager.likesMetaIsCurrent(folder)
+            val metaCurrent = cached != null && cacheManager.likesMetaIsCurrent(folder)
             // Likes unchanged since the last sync and everything is cached: nothing else to do
             if (metaCurrent && revision != null && revision == cacheManager.loadLikesRevision(folder) &&
                 ids.toSet() == held.ids && held.tracks.size == ids.size
@@ -300,6 +304,9 @@ class LibraryRepository @Inject constructor(
             }
             currentCoroutineContext().ensureActive()
             if (session !== authRepository.session(account)) return SyncResult(false)
+            if (cached == null && missing.any { it !in fetched }) {
+                return failed(folder, IllegalStateException("Incomplete metadata during likes repair"))
+            }
             putLikes(folder, tracks, ids.toSet())
             cacheManager.saveLikedTracks(folder, tracks)
             revision?.let { cacheManager.saveLikesRevision(folder, it) }

@@ -121,7 +121,10 @@ fun normalizeCoverKey(cover: String): String {
 fun ImageRequest.Builder.cover(uri: String?, size: CoverSize, owner: AccountId? = null): ImageRequest.Builder {
     val url = uri.toCoverUrl(size) ?: return data(null)
     val account = owner?.takeIf { it.provider == Provider.JELLYFIN && JELLYFIN_IMAGE.matches(url) }
-    fun cacheKey(at: String) = if (account == null) at else "${account.value}|$at"
+    fun cacheKey(at: String): String {
+        val relative = JELLYFIN_IMAGE.matchEntire(at)?.groupValues?.get(1)
+        return if (account == null || relative == null) at else "${account.value}|$relative"
+    }
     if (account == null) data(url) else {
         data(OwnedCover(url, account))
         diskCacheKey(cacheKey(url))

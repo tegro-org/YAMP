@@ -9,6 +9,7 @@ import org.tegro.yamp.data.dto.UserPlaylistDto
 import org.tegro.yamp.data.network.YandexClients
 import org.tegro.yamp.data.provider.yandex.network.YandexMusicApi
 import org.tegro.yamp.domain.repository.AuthRepository
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -65,9 +66,20 @@ class UserPlaylistsRepository @Inject constructor(
     internal var now: () -> Long = System::currentTimeMillis
     private val readRefreshedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
-    /** Coalesce concurrent reads by account; an offline read still gets its own held copy. */
-    suspend fun playlistsForRead(account: AccountId): List<UserPlaylistDto> = lock(account).withLock {
-        val session = authRepository.session(account) ?: return@withLock emptyList()
+    private val refreshScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+
+    /** Give a fast refresh a chance, but slow servers must not hold a cached page or playlist picker. */
+    suspend fun playlistsForRead(account: AccountId): List<UserPlaylistDto> {
+        val session = authRepository.session(account) ?: return emptyList()
+        val cached = playlistsFor(account)
+        if (cached.isEmpty()) return readCurrent(account, session)
+        val refresh = refreshScope.async { readCurrent(account, session) }
+        val fresh = kotlinx.coroutines.withTimeoutOrNull(CACHED_READ_WAIT_MS) { refresh.await() }
+        return if (authRepository.session(account) === session) fresh ?: cached else emptyList()
+    }
+
+    private suspend fun readCurrent(account: AccountId, session: Any): List<UserPlaylistDto> = lock(account).withLock {
+        if (session !== authRepository.session(account)) return@withLock emptyList()
         val last = readRefreshedAt[account.value]
         if (last == null || now() - last >= READ_FRESH_MS) {
             readRefreshedAt[account.value] = now()
@@ -462,6 +474,7 @@ class UserPlaylistsRepository @Inject constructor(
         const val LIKED_KIND = "3"
         const val PRIVATE = "private"
         /** How long another account's list read through its provider counts as fresh. */
+        const val CACHED_READ_WAIT_MS = 250L
         const val READ_FRESH_MS = 20_000L
     }
 }
