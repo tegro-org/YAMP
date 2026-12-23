@@ -475,6 +475,9 @@ class MainViewModel @Inject constructor(
 
     fun playPrev() = playbackController.playPrev()
 
+    /** A swipe right on the cover: always the previous track (no restart after three seconds). */
+    fun playPreviousTrack() = playbackController.playPreviousTrack()
+
     fun togglePlayPause() = playbackController.togglePlayPause()
 
     fun seekTo(positionMs: Long) = playbackController.seekTo(positionMs)

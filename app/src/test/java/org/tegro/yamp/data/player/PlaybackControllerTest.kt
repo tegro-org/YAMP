@@ -2665,6 +2665,166 @@ class PlaybackControllerTest {
         assertEquals("1", controller.currentTrack.value?.idString)
     }
 
+    // --- playPreviousTrack: a swipe right on the cover is ALWAYS the previous track (Phase 11-a, C) ---
+
+    @Test
+    fun aSwipeToThePreviousTrackIgnoresTheThreeSecondRestartWhilePrevKeepsIt() {
+        val controller = controller()
+        controller.playing("2", playlist("1", "2", "3"))
+        engine.progress.value = PlaybackQueue.RESTART_ON_PREV_THRESHOLD_MS + 2_000
+
+        controller.playPrev()
+        controller.settle()
+        assertEquals("the Prev button restarts after three seconds", listOf(Call("seekTo", positionMs = 0L)), engine.calls)
+        assertEquals("2", controller.currentTrack.value?.idString)
+
+        engine.calls.clear()
+        controller.playPreviousTrack()
+        controller.settle()
+        assertEquals("the swipe goes back as Prev does within three seconds: overlap fade, then the entry", "fadeOutForSkip", engine.names.first())
+        assertEquals(listOf("1"), engine.played.map { it.trackId })
+        assertFalse(engine.played.single().pick)
+        assertEquals("1", controller.currentTrack.value?.idString)
+    }
+
+    @Test
+    fun aSwipeToThePreviousTrackWithinThreeSecondsGoesBackToo() {
+        val controller = controller()
+        controller.playing("2", playlist("1", "2", "3"))
+        engine.progress.value = 1_000
+
+        controller.playPreviousTrack()
+        controller.settle()
+
+        assertEquals(listOf("1"), engine.played.map { it.trackId })
+    }
+
+    @Test
+    fun aSwipeToThePreviousTrackOnTheFirstEntryRestartsItFromTheStart() {
+        val controller = controller()
+        controller.playing("1", playlist("1", "2", "3"))
+        engine.progress.value = 5_000
+
+        controller.playPreviousTrack()
+        controller.settle()
+
+        assertEquals(listOf(Call("seekTo", positionMs = 0L)), engine.calls)
+        assertEquals("1", controller.currentTrack.value?.idString)
+    }
+
+    @Test
+    fun aShuffledQueueHasNoPreviousTrackSoTheSwipeRestartsTheCurrentOne() {
+        val controller = controller()
+        controller.playing("3", playlist("1", "2", "3", "4", "5"))
+        controller.setShuffle(true)
+        controller.settle()
+        assertEquals("the current track leads the new order", 0, controller.activeQueue.value!!.cursorIndex)
+        engine.progress.value = 5_000
+        engine.calls.clear()
+
+        controller.playPreviousTrack()
+        controller.settle()
+
+        assertEquals(listOf(Call("seekTo", positionMs = 0L)), engine.calls)
+        assertEquals("3", controller.currentTrack.value?.idString)
+    }
+
+    @Test
+    fun aSwipeToThePreviousTrackPassesOverAnExplicitTrackWhenSkippingExplicitIsOn() {
+        val controller = controller()
+        resolver.urls["2"] = resolver.url("2")
+        val tracks = playlist("1", "3").let { listOf(it[0], dto("2").copy(contentWarning = "explicit").toTrack(), it[1]) }
+        settings.skipExplicit.value = true
+        controller.playing("3", tracks)
+        engine.progress.value = 5_000
+
+        controller.playPreviousTrack()
+        controller.settle()
+
+        assertEquals("the explicit 2 is passed over", listOf("1"), engine.played.map { it.trackId })
+    }
+
+    @Test
+    fun withOnlyAnExplicitTrackBeforeItAndSkippingOnTheSwipeRestartsTheCurrentTrack() {
+        val controller = controller()
+        val tracks = listOf(dto("1").copy(contentWarning = "explicit").toTrack(), track("2"))
+        tracks.forEach { resolver.urls[it.idString] = resolver.url(it.idString) }
+        settings.skipExplicit.value = true
+        controller.playing("2", tracks)
+        engine.progress.value = 5_000
+
+        controller.playPreviousTrack()
+        controller.settle()
+
+        assertEquals(listOf(Call("seekTo", positionMs = 0L)), engine.calls)
+    }
+
+    @Test
+    fun aSwipeToThePreviousTrackPassesOverATrackOnAnAbsentVolume() {
+        val local = LocalFiles("controller_local_swipe_prev")
+        val controller = local.controller()
+        val tracks = listOf(local.track("SD/Music/01.mp3"), local.track("USB/Music/02.mp3"), local.track("SD/Music/03.mp3"))
+        controller.playInAccount(org.tegro.yamp.domain.account.AccountId.local(), tracks, "SD/Music/03.mp3")
+        controller.settle()
+        engine.sounds()
+        local.mount("USB", mounted = false)
+        engine.progress.value = 5_000
+        engine.calls.clear()
+
+        controller.playPreviousTrack()
+        controller.settle()
+
+        assertEquals("02 is on the stick that is gone: passed over", listOf("SD/Music/01.mp3"), engine.played.map { it.trackId })
+    }
+
+    @Test
+    fun aSwipeToThePreviousTrackOnAnFmStationStepsBackToTheStationBefore() {
+        val controller = controller()
+        val stations = org.tegro.yamp.data.provider.radio.FmRadio(context, RadioRepository(context)).stations()
+        assertTrue(stations.size >= 2)
+        controller.playRadioStation(stations[1])
+        controller.settle()
+        engine.sounds()
+        engine.progress.value = 5_000
+        engine.calls.clear()
+
+        controller.playPreviousTrack()
+        controller.settle()
+
+        assertEquals("fadeOutForSkip", engine.names.first())
+        assertEquals(stations[0].streamUrl, engine.played.last().url)
+    }
+
+    @Test
+    fun aRefusedSwipeToThePreviousTrackChangesNothing() {
+        val controller = controller()
+        controller.playing("2", playlist("1", "2", "3"))
+        auth.updatePlus("1001", hasPlus = false, checkedAt = 9_000L)
+        engine.calls.clear()
+
+        controller.playPreviousTrack()
+        controller.settle()
+
+        assertTrue("no fade, no stop, no start: ${engine.names}", engine.calls.isEmpty())
+        assertEquals("2", controller.currentTrack.value?.idString)
+        assertFalse("not 'loading'", controller.isStarting.value)
+    }
+
+    @Test
+    fun aSwipeToThePreviousTrackIsAJournalledTap() {
+        val journal = PlaybackJournal(now = { 0L })
+        val controller = controller(journal = journal)
+        controller.playTrack("2", playlist("1", "2", "3"), PlaylistSource.LIBRARY)
+        controller.settle()
+        engine.sounds()
+
+        controller.playPreviousTrack()
+        controller.settle()
+
+        val taps = journal.state.value.events.filter { it.kind == PlaybackJournal.Kind.TAP }.map { it.detail to it.title }
+        assertEquals(listOf("pick" to "Track 2", "prev (swipe)" to "Track 2"), taps)
+    }
+
     @Test
     fun nextToATrackStillToLoadKeepsTheOldOnePlayingUntilItIsReady() {
         val controller = controller()

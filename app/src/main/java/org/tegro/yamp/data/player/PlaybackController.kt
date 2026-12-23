@@ -1368,6 +1368,16 @@ class PlaybackController @Inject internal constructor(
         queueOp { playPrevNow() }
     }
 
+    /**
+     * A swipe right on the cover (Phase 11-a, C): always the previous track, never the restart after three seconds the
+     * Prev button has. Only [playPrevNow]'s "previous track" branch (same Plus gate, station stepping and skip rules);
+     * on the first entry it restarts the track, as Prev does there.
+     */
+    fun playPreviousTrack() {
+        journal.record(PlaybackJournal.Kind.TAP, currentTrackNow()?.title, "prev (swipe)")
+        queueOp { playPrevNow(alwaysPrevious = true) }
+    }
+
     fun loadMoreQueue() {
         when (active?.queue?.kind) {
             QueueKind.WAVE -> wave.fetchMore()
@@ -2389,7 +2399,7 @@ class PlaybackController @Inject internal constructor(
     private fun nextAdvance(queue: ActiveQueue, manual: Boolean): Advance =
         QueuePolicy.next(queue.cursorIndex, queue.size, queue.queue.kind, queue.queue.repeat, manual) { skippedOnTheWay(queue.tracks[it]) }
 
-    private suspend fun playPrevNow() {
+    private suspend fun playPrevNow(alwaysPrevious: Boolean = false) {
         if (plusRefuses(gateAccount(), currentTrackNow()?.title)) return
         val station = liveStation.value
         if (station != null) {
@@ -2400,7 +2410,7 @@ class PlaybackController @Inject internal constructor(
         val queue = active ?: return
         if (queue.cursorTrack == null) return
         // Apple Music behaviour: "previous" after three seconds of playback restarts the current track
-        val prevIndex = if (progress.value > PlaybackQueue.RESTART_ON_PREV_THRESHOLD_MS) null
+        val prevIndex = if (!alwaysPrevious && progress.value > PlaybackQueue.RESTART_ON_PREV_THRESHOLD_MS) null
         else QueuePolicy.previous(queue.cursorIndex) { skippedOnTheWay(queue.tracks[it]) }
         if (prevIndex == null) {
             seekTo(0)

@@ -1,6 +1,7 @@
 package org.tegro.yamp.presentation.main
 
 import org.tegro.yamp.presentation.player.look
+import org.tegro.yamp.presentation.player.previousCoverTrack
 import kotlinx.coroutines.launch
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SnackbarDuration
@@ -897,15 +898,19 @@ private fun Modifier.sharedCover(scope: SharedTransitionScope, visibility: Anima
     }
 
 /**
- * Covers are fetched before they are needed: the playing track and the next two (player and small
- * size), and the wave's "next up" cards — opening the player or moving on finds them ready.
+ * Covers are fetched before they are needed: the playing track, the next two and the previous one (the swipe's
+ * neighbour; player and small size), and the wave's "next up" cards — opening the player or moving on finds them ready.
  */
 @Composable
 private fun PrefetchCovers(viewModel: MainViewModel, track: Track?) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val queue by viewModel.currentPlaylist.collectAsStateWithLifecycle()
     val wavePreview by viewModel.wavePreview.collectAsStateWithLifecycle()
-    val ahead = remember(queue, track?.id) { listOfNotNull(track) + upcomingOf(queue, track?.id, limit = 2) }
+    val active by viewModel.activeQueue.collectAsStateWithLifecycle()
+    val skipExplicit by viewModel.skipExplicit.collectAsStateWithLifecycle()
+    val ahead = remember(queue, track?.id, active, skipExplicit) {
+        listOfNotNull(track) + upcomingOf(queue, track?.id, limit = 2) + listOfNotNull(previousCoverTrack(active, track, skipExplicit))
+    }
     LaunchedEffect(ahead) {
         org.tegro.yamp.utils.prefetchCovers(context, ahead, listOf(CoverSize.Large, CoverSize.Small))
     }
