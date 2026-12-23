@@ -48,10 +48,10 @@ import org.tegro.yamp.ui.theme.YandexMusicTheme
 import kotlin.math.abs
 
 /**
- * Swiping the cover sideways (user, head unit; Phase 11-a C): in the car layout the cover follows the finger, springs back and one
- * swipe past the threshold skips exactly one track, as it always did. Everywhere else (portrait, the wide player off the car layout,
- * on a phone or a head unit) the neighbours come in while the finger drags, the skip is called at release, and nothing extra exists
- * at rest. Lite mode and a station keep the plain swipe. All through the production `FullScreenPlayer`, wired as `PlayerHost` does:
+ * Swiping the cover sideways (user, head unit; Phase 11-a C): in portrait and in the wide player, the car layout included (a phone, a
+ * foldable's inner screen or a head unit), the neighbours come in while the finger drags, the skip is called at release, and nothing
+ * extra exists at rest; the car's screen-wide swipe never adds a second skip. Lite mode and a station keep the plain swipe: the cover
+ * follows the finger, springs back and one swipe past the threshold skips exactly one track, as it always did. All through the production `FullScreenPlayer`, wired as `PlayerHost` does:
  * `coverNeighbours` from an `ActiveQueue`, `onSwipePrevious` apart from the Prev button's `onPrevClick`.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -199,7 +199,7 @@ class CoverSwipeTest {
 
     private fun travel() = carousel.offsetPx / carousel.pitchPx
 
-    // ---- the car layout: the old swipe, unchanged --------------------------------------------------------------
+    // ---- the plain swipe (lite mode, a station) --------------------------------------------------------------
 
     /** The cover follows the finger and springs back; one swipe past the threshold skips one track (the plain swipe). */
     private fun assertFollowsAndSkips() {
@@ -231,8 +231,25 @@ class CoverSwipeTest {
         }
         settle()
         assertEquals("one swipe right: exactly one previous (the Prev button's own rule)", 1 to 1, prevs to nexts)
-        assertEquals("the car's plain swipe never calls the carousel's previous", 0, swipePrevs)
-        assertNoNeighboursComposed("the car layout keeps its swipe")
+        assertEquals("the plain swipe never calls the carousel's previous", 0, swipePrevs)
+        assertNoNeighboursComposed("the plain swipe draws no neighbours")
+    }
+
+    /**
+     * The car layout (large controls on a phone on its side, a head unit, a big inner screen) has the carousel too: the neighbours come
+     * in while the finger drags, and one swipe skips exactly once: the car's screen-wide swipe must not add a second skip.
+     */
+    private fun assertCarLayoutHasTheCarousel() {
+        engine = Engine.FOLLOWS
+        assertDragShowsTheNeighbourByTheRamp()
+        swipeLeft()
+        settle()
+        assertEquals("one swipe left: exactly one next", 0 to 1, prevs to nexts)
+        swipeRight()
+        settle()
+        assertEquals("one swipe right: exactly one previous, by the carousel's call, not the Prev button's", 1 to 1, swipePrevs to nexts)
+        assertEquals("the Prev button's rule is not used", 0, prevs)
+        assertNoNeighboursComposed("after the swipes")
     }
 
     /** "Large controls" on a phone on its side, with likes by gestures (double tap / hold on the cover): the car layout. */
@@ -240,15 +257,23 @@ class CoverSwipeTest {
     @Config(qualifiers = "w891dp-h387dp-land-420dpi")
     fun largeControlsWithLikeGestures() {
         show(car = true, likeGestures = true)
-        assertFollowsAndSkips()
+        assertCarLayoutHasTheCarousel()
     }
 
-    /** A head unit in the car layout: its swipe anywhere on the screen must not add a second skip, and it draws no neighbours. */
+    /** A head unit in the car layout. */
     @Test
     @Config(qualifiers = "w1173dp-h480dp-land-hdpi")
     fun headUnitCarLayout() {
         show(car = true)
-        assertFollowsAndSkips()
+        assertCarLayoutHasTheCarousel()
+    }
+
+    /** A near-square inner screen of a foldable (2176 x 1812 px) with the car layout. */
+    @Test
+    @Config(qualifiers = "w840dp-h700dp-xhdpi")
+    fun foldInnerScreenCarLayout() {
+        show(car = true)
+        assertCarLayoutHasTheCarousel()
     }
 
     /** Lite mode («Минимум» animations): today's plain swipe in every layout; no neighbour is ever composed. */

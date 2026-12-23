@@ -583,8 +583,9 @@ internal fun WidePlayer(
                 .graphicsLayer { alpha = farAlpha },
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // The cover follows a sideways drag and skips, as in portrait (the car's swipe anywhere else stays). Off the car, lite mode,
-            // a station and the Plus panel, the neighbours come in over the player while the finger drags
+            // The cover follows a sideways drag and skips, as in portrait (the car's swipe anywhere else stays). Except in lite mode,
+            // on a station and on the Plus panel, the neighbours come in over the player while the finger drags: in the car layout
+            // too (the cover's drag consumes the gesture, so the car's screen-wide swipe does not skip a second time)
             val coverBody: @Composable BoxScope.() -> Unit = {
                 if (plusBlock != null) {
                     PlusPanel(plusBlock, radio = isRadio, big = spec.car, onQueues = onQueues)
@@ -593,7 +594,7 @@ internal fun WidePlayer(
                     coverOverlay()
                 }
             }
-            val plainSwipe = spec.car || LocalHiFiLite.current || isRadio || plusBlock != null
+            val plainSwipe = LocalHiFiLite.current || isRadio || plusBlock != null
             if (plainSwipe) {
                 SwipeableCover(onPrev, onNext, Modifier.size(u(g.cover)).then(coverGestures), coverBody)
             } else {
