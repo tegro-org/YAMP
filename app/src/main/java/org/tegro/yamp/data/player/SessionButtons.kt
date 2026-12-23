@@ -41,18 +41,21 @@ internal object SessionButtons {
      * Which buttons to show, left to right. Pure; unit-tested.
      *
      * The heart is offered when [canHeart]: the playing track's own account can favourite tracks (5b, docs/favourites.md §7 and
-     * decision 2: Jellyfin and This device tracks get the same custom action as Yandex ones). "Не нравится" belongs to Yandex
-     * tracks only. A station always has its favourite heart. The default of [canHeart] is the pre-5b rule (a Yandex track).
+     * decision 2: Jellyfin and This device tracks get the same custom action as Yandex ones). "Не нравится" is offered when
+     * [canDislike]: the Yandex dislike, or, for a track of Jellyfin or This device, the removal of the playing entry from the queue
+     * (Phase 11-a, D119; before it was Yandex's alone). A station always has its favourite heart and nothing else. The default of
+     * [canHeart] is the pre-5b rule (a Yandex track); [canDislike] has none, so a caller cannot forget it.
      */
     fun kindsFor(
         track: org.tegro.yamp.domain.media.Track?,
         liked: Boolean,
-        canHeart: Boolean = track?.ref?.service == org.tegro.yamp.domain.account.Provider.YANDEX
+        canHeart: Boolean = track?.ref?.service == org.tegro.yamp.domain.account.Provider.YANDEX,
+        canDislike: Boolean
     ): List<Kind> = when {
         track == null -> emptyList()
         track.isRadio -> listOf(heartKind(liked))
         else -> buildList {
-            if (track.ref.service == org.tegro.yamp.domain.account.Provider.YANDEX) add(Kind.DISLIKE)
+            if (canDislike) add(Kind.DISLIKE)
             if (canHeart) add(heartKind(liked))
         }
     }
@@ -77,9 +80,10 @@ internal object SessionButtons {
         context: Context,
         track: org.tegro.yamp.domain.media.Track?,
         liked: Boolean,
-        canHeart: Boolean = track?.ref?.service == org.tegro.yamp.domain.account.Provider.YANDEX
+        canHeart: Boolean = track?.ref?.service == org.tegro.yamp.domain.account.Provider.YANDEX,
+        canDislike: Boolean
     ): List<CommandButton> =
-        kindsFor(track, liked, canHeart).map { kind ->
+        kindsFor(track, liked, canHeart, canDislike).map { kind ->
             val station = track?.isRadio == true
             when (kind) {
                 Kind.DISLIKE -> CommandButton.Builder(CommandButton.ICON_THUMB_DOWN_UNFILLED)

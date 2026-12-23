@@ -941,6 +941,7 @@ internal fun sessionButtons(context: android.content.Context, controller: Playba
         controller.currentTrack, controller.playingAccountFlow, reactions.favoriteStationIds, reactions.likedByAccount
     ) { track, account, _, _ ->
         SessionButtons.buttonsFor(
-            context, track, track != null && reactions.heartFilled(track, account), track != null && reactions.heartOffered(track, account)
+            context, track, track != null && reactions.heartFilled(track, account), track != null && reactions.heartOffered(track, account),
+            canDislike = track != null && reactions.dislikeOffered(track, account)
         )
     }.distinctUntilChanged()

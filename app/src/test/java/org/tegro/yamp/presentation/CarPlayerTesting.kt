@@ -6,6 +6,7 @@ import org.tegro.yamp.domain.media.Track
 import org.tegro.yamp.presentation.account.AccountTag
 import org.tegro.yamp.presentation.car.LocalCarClock
 import org.tegro.yamp.presentation.common.isRadio
+import org.tegro.yamp.presentation.common.supportsDislikes
 import org.tegro.yamp.presentation.player.FullScreenPlayer
 
 /** The pinned clock of the car layout's screenshots: Wed 21 Oct, 10:30 Moscow. */
@@ -36,7 +37,9 @@ internal fun CarPlayerForTest(
     initialMoreOpen: Boolean = false,
     queueHearts: org.tegro.yamp.presentation.player.QueueHearts? = null,
     /** The playing entry's account: the Now playing row's heart is written in it (null: none, as before). */
-    playingAccount: org.tegro.yamp.domain.account.AccountId? = null
+    playingAccount: org.tegro.yamp.domain.account.AccountId? = null,
+    /** «Не нравится» is offered (what `PlayerHost` passes from `TrackReactions.dislikeOffered`); the default is the pre-Phase 11-a rule. */
+    canDislike: Boolean = track.supportsDislikes
 ) = CompositionLocalProvider(LocalCarClock provides { CAR_FIXED_TIME }) {
     FullScreenPlayer(
         account = playingAccount,
@@ -48,6 +51,6 @@ internal fun CarPlayerForTest(
         carLayout = true, nextThree = nextThree, likeGestures = likeGestures, upcoming = upcoming,
         caption = if (track.isRadio) "" else caption, queueName = queueName,
         upcomingLoading = upcomingLoading, showClock = showClock, waveTuning = waveTuning, trackWaveSeed = trackWaveSeed,
-        initialTuneOpen = initialTuneOpen, initialMoreOpen = initialMoreOpen, queueHearts = queueHearts
+        initialTuneOpen = initialTuneOpen, initialMoreOpen = initialMoreOpen, queueHearts = queueHearts, canDislike = canDislike
     )
 }

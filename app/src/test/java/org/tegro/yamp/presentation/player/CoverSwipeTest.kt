@@ -1,5 +1,6 @@
 package org.tegro.yamp.presentation.player
 
+import org.tegro.yamp.presentation.common.supportsDislikes
 import android.app.Application
 import android.os.Looper
 import androidx.compose.ui.geometry.Offset
@@ -60,7 +61,7 @@ class CoverSwipeTest {
             YandexMusicTheme {
                 FullScreenPlayer(
                     account = null,
-                    track = tracks[0], isPlaying = false, isLiked = false, progress = { 82_000L }, queue = tracks,
+                    track = tracks[0], canDislike = tracks[0].supportsDislikes, isPlaying = false, isLiked = false, progress = { 82_000L }, queue = tracks,
                     onPlayPauseClick = {}, onToggleLike = {}, onNextClick = { nexts++ }, onPrevClick = { prevs++ },
                     onSeekTo = {}, onTrackSelect = {}, onRemoveFromQueue = {}, onCollapse = {}, onCloseAndClear = {},
                     onDislikeClick = {}, carLayout = car, likeGestures = likeGestures

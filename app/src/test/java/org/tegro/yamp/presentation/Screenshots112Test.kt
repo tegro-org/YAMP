@@ -1,5 +1,6 @@
 package org.tegro.yamp.presentation
 
+import org.tegro.yamp.presentation.common.supportsDislikes
 import org.tegro.yamp.data.provider.yandex.toPlaylist
 import org.tegro.yamp.data.provider.yandex.toTrack
 import android.app.Application
@@ -148,7 +149,7 @@ class Screenshots112Test {
     @Composable
     private fun Wave(tuning: WaveTuning = tuned, seedTrack: TrackDetailsDto? = null, contentBottom: androidx.compose.ui.unit.Dp = 100.dp) {
         HomeScreen(
-            waveTrack = shown[0], isPlaying = true, isLoading = false, isLiked = true, progress = { 70_000L },
+            waveTrack = shown[0], canDislike = shown[0].supportsDislikes, isPlaying = true, isLoading = false, isLiked = true, progress = { 70_000L },
             shelf = waveShelfOf(true, shelfTracks.map { it.toTrack() }, emptyList()), shimmer = false,
             onPlayPause = {}, onLike = {}, onDislike = {}, onOpenPlayer = {}, onShelfClick = {},
             contentBottom = contentBottom, tuning = tuning, trackWaveSeed = seedTrack?.toTrack()
@@ -279,7 +280,7 @@ class Screenshots112Test {
         CompositionLocalProvider(org.tegro.yamp.utils.LocalStreamQuality provides "MP3 · 320 кбит/с") {
             FullScreenPlayer(
                 account = null,
-                track = tracks[1].toTrack(), isPlaying = true, isLiked = true, progress = { 82_000L }, queue = tracks.map { it.toTrack() },
+                track = tracks[1].toTrack(), canDislike = tracks[1].toTrack().supportsDislikes, isPlaying = true, isLiked = true, progress = { 82_000L }, queue = tracks.map { it.toTrack() },
                 onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},
                 onTrackSelect = {}, onRemoveFromQueue = {}, onCollapse = {}, onCloseAndClear = {}, onDislikeClick = {},
                 sourceLabel = "Моя волна", onTrackWave = {}

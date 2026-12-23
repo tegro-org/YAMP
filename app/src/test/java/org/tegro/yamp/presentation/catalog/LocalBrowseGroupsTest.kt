@@ -165,14 +165,15 @@ class LocalBrowseGroupsTest {
         val reactions = org.tegro.yamp.data.player.TrackReactions(
             f.library, org.tegro.yamp.data.repository.RadioRepository(context), MutableStateFlow(org.tegro.yamp.data.player.LinkState.NONE),
             object : org.tegro.yamp.data.player.DislikeQueue {
-                override fun onTrackDisliked(trackId: String) = org.tegro.yamp.data.player.DislikeUndo(trackId)
+                override fun onTrackDisliked(trackId: String, playingOnly: Boolean) = org.tegro.yamp.data.player.DislikeUndo(trackId)
                 override fun undoDislike(undo: org.tegro.yamp.data.player.DislikeUndo) = Unit
             },
             object : org.tegro.yamp.data.player.ReactionDownloads {
                 override suspend fun remove(trackId: String, by: AccountId) = Unit
                 override suspend fun download(trackId: String, account: AccountId) = Unit
             },
-            { registry.provider(it)?.favorites }
+            { registry.provider(it)?.favorites },
+            { registry.provider(it) != null }
         )
         val hearts = org.tegro.yamp.data.favourites.ProviderItemHearts(
             { registry.provider(it)?.favorites }, { account, item, kind -> reactions.toggleFavourite(item, kind, account) },

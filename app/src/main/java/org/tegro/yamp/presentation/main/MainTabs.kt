@@ -149,6 +149,7 @@ internal fun HomeTab(
         onPlayPause = { viewModel.homeKnob(wavePage, pagePlays) },
         onLike = { now.track?.let { viewModel.togglePlayingLike(it, now.account) } },
         onDislike = { now.track?.let { viewModel.dislikePlaying(it, now.account) } },
+        canDislike = remember(now.track?.ref, now.account, accountTags) { now.track?.let { viewModel.dislikeOffered(it, now.account) } == true },
         onOpenPlayer = onOpenPlayer,
         onShelfClick = { track ->
             val queuePage = active?.takeIf { !wavePage }

@@ -42,6 +42,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.size
@@ -54,7 +55,6 @@ import org.tegro.yamp.presentation.common.coverUri
 import org.tegro.yamp.presentation.common.plusDim
 import org.tegro.yamp.presentation.common.id
 import org.tegro.yamp.presentation.common.isRadio
-import org.tegro.yamp.presentation.common.supportsDislikes
 import org.tegro.yamp.presentation.common.supportsWaveControl
 import org.tegro.yamp.data.favourites.canHeartPlaying
 import org.tegro.yamp.presentation.main.components.LocalTrackHearts
@@ -178,6 +178,9 @@ internal class PlayerPull(private val scope: kotlinx.coroutines.CoroutineScope) 
     }
 }
 
+/** The cover of the full player: where the gestures (a double tap likes, a hold dislikes) are tested. */
+internal const val PLAYER_COVER_TAG = "player_cover"
+
 /** Likes by gestures (Settings → Player): a double tap likes, never unlikes (Instagram-style). Pure; unit-tested. */
 object LikeGesture {
     fun doubleTapLikes(isLiked: Boolean): Boolean = !isLiked
@@ -266,6 +269,12 @@ fun FullScreenPlayer(
     onBackToMyWave: () -> Unit = {},
     /** A hold on the cover (likes by gestures): MainScreen asks for Undo before the dislike goes. */
     onDislikeGesture: () -> Unit = onDislikeClick,
+    /**
+     * «Не нравится» is offered for the playing entry (`TrackReactions.dislikeOffered`: a Yandex track, or a track of a signed-in Jellyfin /
+     * This device account, where it removes the entry from the queue). The app passes its answer from `PlayerHost`; no default, so a
+     * missing call site is a compile error (lesson 2026-12-21).
+     */
+    canDislike: Boolean,
     /** Opens with "Tune the wave" up (screenshots). */
     initialTuneOpen: Boolean = false,
     /** The wide layouts' ⋮ → quality: the playing account's quality sheet. */
@@ -297,20 +306,22 @@ fun FullScreenPlayer(
     val pickUpcoming: (Track) -> Unit = onUpcomingClick ?: { onTrackSelect(it.id) }
     // Likes by gestures: a double tap on the cover likes (a heart burst), a hold dislikes; the buttons go
     // The heart is the track's own account's (5b, docs/favourites.md §7): a Jellyfin or This device track has one when its provider
-    // can favourite tracks; "Не нравится" stays the Yandex track's (its slot is left empty on the others, canvas `p5-player-heart`)
+    // can favourite tracks. «Не нравится» is [canDislike] (Phase 11-a: for them it removes the entry from the queue, canvas `p5-player-heart`)
     val canLike = !track.isRadio && LocalTrackHearts.current.canHeartPlaying(track)
-    val canDislike = track.supportsDislikes
-    val gestures = likeGestures && canLike
+    val gestures = likeGestures && (canLike || canDislike)
     var burst by remember { mutableIntStateOf(0) }
     val liked by rememberUpdatedState(isLiked)
     val like by rememberUpdatedState(onToggleLike)
     val dislikeGesture by rememberUpdatedState(onDislikeGesture)
     val dislikeAllowed by rememberUpdatedState(canDislike)
-    val coverGestures = if (!gestures) Modifier else Modifier.pointerInput(track.id) {
+    // A track that cannot be hearted (an old Jellyfin server) still has the hold for the removal; a double tap then does nothing
+    val coverGestures = if (!gestures) Modifier else Modifier.pointerInput(track.id, canLike) {
         detectTapGestures(
-            onDoubleTap = {
-                if (LikeGesture.doubleTapLikes(liked)) like()
-                burst++
+            onDoubleTap = if (!canLike) null else {
+                {
+                    if (LikeGesture.doubleTapLikes(liked)) like()
+                    burst++
+                }
             },
             onLongPress = { if (dislikeAllowed) dislikeGesture() }
         )
@@ -333,7 +344,7 @@ fun FullScreenPlayer(
     // The active queue's account has no Plus (D101): the panel takes the cover's place
     val plusBlock = org.tegro.yamp.presentation.common.LocalPlusBlock.current
     val cover = @Composable { modifier: Modifier ->
-        Box(modifier.then(coverGestures), contentAlignment = Alignment.Center) {
+        Box(modifier.then(coverGestures).testTag(PLAYER_COVER_TAG), contentAlignment = Alignment.Center) {
             if (plusBlock != null) {
                 org.tegro.yamp.presentation.common.PlusPanel(plusBlock, radio = track.isRadio, big = false, onQueues = onQueues)
             } else {

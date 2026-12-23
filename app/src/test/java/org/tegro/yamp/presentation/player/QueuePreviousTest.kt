@@ -1,5 +1,6 @@
 package org.tegro.yamp.presentation.player
 
+import org.tegro.yamp.presentation.common.supportsDislikes
 import android.app.Application
 import android.os.Looper
 import androidx.compose.foundation.layout.Box
@@ -106,7 +107,7 @@ class QueuePreviousTest {
     private fun Player(cursor: Int, list: List<Track> = queue, ids: List<Long> = entries, source: String = "With family") {
         FullScreenPlayer(
             account = null,
-            track = list[cursor], isPlaying = true, isLiked = true, progress = { 82_000L }, queue = list,
+            track = list[cursor], canDislike = list[cursor].supportsDislikes, isPlaying = true, isLiked = true, progress = { 82_000L }, queue = list,
             onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},
             onTrackSelect = {}, onRemoveFromQueue = {}, onCollapse = {}, onCloseAndClear = {}, onDislikeClick = {},
             onRemoveEntry = { removedEntry = it },

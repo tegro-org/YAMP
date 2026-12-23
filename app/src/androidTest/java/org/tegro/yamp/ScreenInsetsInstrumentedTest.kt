@@ -1,5 +1,6 @@
 package org.tegro.yamp
 
+import org.tegro.yamp.presentation.common.supportsDislikes
 import org.tegro.yamp.data.provider.yandex.toTrack
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
@@ -81,7 +82,7 @@ class ScreenInsetsInstrumentedTest {
     @Test
     fun home() {
         show { HomeScreen(
-                waveTrack = null, isPlaying = false, isLoading = false, isLiked = false, progress = { 0L },
+                waveTrack = null, canDislike = false, isPlaying = false, isLoading = false, isLiked = false, progress = { 0L },
                 shelf = org.tegro.yamp.presentation.main.waveShelfOf(false, emptyList(), emptyList()), shimmer = false,
                 onPlayPause = {}, onLike = {}, onDislike = {}, onOpenPlayer = {}, onShelfClick = {}
             ) }
@@ -133,7 +134,7 @@ class ScreenInsetsInstrumentedTest {
             // The player's Car layout (the car screen is retired)
             FullScreenPlayer(
                 account = null,
-                track = tracks[0].toTrack(), isPlaying = true, isLiked = false, progress = { 60_000L }, queue = tracks.map { it.toTrack() },
+                track = tracks[0].toTrack(), canDislike = tracks[0].toTrack().supportsDislikes, isPlaying = true, isLiked = false, progress = { 60_000L }, queue = tracks.map { it.toTrack() },
                 onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},
                 onTrackSelect = {}, onRemoveFromQueue = {}, onCollapse = {}, onCloseAndClear = {}, onDislikeClick = {},
                 carLayout = true, nextThree = true

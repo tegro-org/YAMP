@@ -586,6 +586,7 @@ class PlaybackControllerTest {
         resolved: (org.tegro.yamp.domain.queue.TrackRef) -> org.tegro.yamp.domain.provider.Outcome<org.tegro.yamp.domain.provider.ResolvedStream> = { track ->
             org.tegro.yamp.domain.provider.Outcome.Ok(org.tegro.yamp.domain.provider.ResolvedStream("http://10.0.2.2:8096/Audio/${track.id}/universal"))
         },
+        queues: QueueManager = manager(),
         midTrack: (Int?) -> org.tegro.yamp.domain.provider.MidTrackAction = { org.tegro.yamp.domain.provider.MidTrackAction.RESTART }
     ): Triple<PlaybackController, org.tegro.yamp.data.provider.jellyfin.JellyfinAccount, List<Track>> {
         val home = org.tegro.yamp.data.provider.jellyfin.JellyfinAccount(
@@ -604,7 +605,7 @@ class PlaybackControllerTest {
             override fun invalidate(track: org.tegro.yamp.domain.queue.TrackRef) = Unit
             override fun midTrackAction(track: org.tegro.yamp.domain.queue.TrackRef, httpCode: Int?) = midTrack(httpCode)
         }
-        val controller = controller(jellyfin = store, otherStreams = { account -> streams.takeIf { account == home.id } })
+        val controller = controller(queueManager = queues, jellyfin = store, otherStreams = { account -> streams.takeIf { account == home.id } })
         val refs = org.tegro.yamp.provider.jellyfin.JellyfinRefs("srv1")
         val tracks = listOf("j1", "j2").map { id ->
             Track(ref = refs.track(id), title = "Song $id", artists = emptyList(), album = null, durationMs = 180_000L, cover = null, explicit = false)
@@ -2905,7 +2906,7 @@ class PlaybackControllerTest {
         val controller = controller()
         controller.playing("1", playlist("1", "2", "3", "4"))
 
-        val undo = controller.onTrackDisliked("3")
+        val undo = controller.onTrackDisliked("3", playingOnly = false)
         controller.settle()
         assertEquals(listOf("1", "2", "4"), controller.currentPlaylist.value.ids)
 
@@ -2920,7 +2921,7 @@ class PlaybackControllerTest {
         val controller = controller()
         controller.playing("2", playlist("1", "2", "3", "4"))
 
-        val undo = controller.onTrackDisliked("2")
+        val undo = controller.onTrackDisliked("2", playingOnly = false)
         controller.settle()
         assertEquals("the next one plays", "3", controller.currentTrack.value?.idString)
         assertEquals(listOf("1", "3", "4"), controller.currentPlaylist.value.ids)
@@ -2942,7 +2943,7 @@ class PlaybackControllerTest {
         val queueId = controller.activeQueue.value!!.queue.id
         engine.progress.value = 42_000
 
-        val undo = controller.onTrackDisliked("1")
+        val undo = controller.onTrackDisliked("1", playingOnly = false)
         controller.settle()
 
         assertEquals("the queue stays the active one", queueId, controller.activeQueue.value?.queue?.id)
@@ -2968,7 +2969,7 @@ class PlaybackControllerTest {
         controller.setRepeat(RepeatMode.OFF)
         controller.settle()
 
-        controller.onTrackDisliked("1")
+        controller.onTrackDisliked("1", playingOnly = false)
         controller.settle()
 
         assertEquals(emptyList<String>(), controller.currentPlaylist.value.ids)
@@ -2984,7 +2985,7 @@ class PlaybackControllerTest {
         controller.settle()
         engine.progress.value = 30_000
 
-        val undo = controller.onTrackDisliked("3")
+        val undo = controller.onTrackDisliked("3", playingOnly = false)
         controller.settle()
 
         assertEquals(listOf("1", "2"), controller.currentPlaylist.value.ids)
@@ -3009,7 +3010,7 @@ class PlaybackControllerTest {
         controller.setRepeat(RepeatMode.ALL)
         controller.settle()
 
-        controller.onTrackDisliked("3")
+        controller.onTrackDisliked("3", playingOnly = false)
         controller.settle()
 
         assertEquals(listOf("1", "2"), controller.currentPlaylist.value.ids)
@@ -3023,7 +3024,7 @@ class PlaybackControllerTest {
         val controller = controller()
         controller.playing("2", playlist("1", "2", "3", "4"))
 
-        val undo = controller.onTrackDisliked("2")
+        val undo = controller.onTrackDisliked("2", playingOnly = false)
         controller.settle()
         assertEquals(listOf("3"), engine.played.map { it.trackId })
         assertFalse("a skip, not a stop", "stop" in engine.names)
@@ -3042,8 +3043,8 @@ class PlaybackControllerTest {
         controller.setRepeat(RepeatMode.OFF)
         controller.settle()
 
-        controller.onTrackDisliked("3")
-        val second = controller.onTrackDisliked("3")
+        controller.onTrackDisliked("3", playingOnly = false)
+        val second = controller.onTrackDisliked("3", playingOnly = false)
         controller.settle()
 
         assertEquals(listOf("1", "2"), controller.currentPlaylist.value.ids)
@@ -3062,7 +3063,7 @@ class PlaybackControllerTest {
         controller.playing("1", playlist("1", "2", "3"))
 
         controller.playNext()
-        val undo = controller.onTrackDisliked("1")
+        val undo = controller.onTrackDisliked("1", playingOnly = false)
         controller.settle()
 
         assertEquals(listOf("2", "3"), controller.currentPlaylist.value.ids)
@@ -3079,7 +3080,7 @@ class PlaybackControllerTest {
         controller.setRepeat(RepeatMode.OFF)
         controller.settle()
 
-        controller.onTrackDisliked("3")
+        controller.onTrackDisliked("3", playingOnly = false)
         controller.playNext()
         controller.settle()
 
@@ -3093,7 +3094,7 @@ class PlaybackControllerTest {
         val controller = controller()
         controller.playing("1", playlist("1", "2", "1", "3"))
 
-        val undo = controller.onTrackDisliked("1")
+        val undo = controller.onTrackDisliked("1", playingOnly = false)
         controller.settle()
 
         assertEquals(listOf("2", "3"), controller.currentPlaylist.value.ids)
@@ -3111,7 +3112,7 @@ class PlaybackControllerTest {
         val controller = controller()
         controller.playing("1", playlist("1", "1"))
 
-        controller.onTrackDisliked("1")
+        controller.onTrackDisliked("1", playingOnly = false)
         controller.settle()
 
         assertEquals(emptyList<String>(), controller.currentPlaylist.value.ids)
@@ -3131,7 +3132,7 @@ class PlaybackControllerTest {
         engine.sounds()
         engine.calls.clear()
 
-        val undo = controller.onTrackDisliked("w1")
+        val undo = controller.onTrackDisliked("w1", playingOnly = false)
         controller.settle()
 
         assertFalse("a wave does not stop at its end: it fetches more", "stop" in engine.names)
@@ -4641,6 +4642,9 @@ class PlaybackControllerTest {
         }
     }
 
+    /** What the reactions asked of the files (the likes' downloads): a queue-only dislike asks nothing. */
+    private val reactionFiles = java.util.concurrent.CopyOnWriteArrayList<String>()
+
     /** The reactions as the app builds them, over [controller] and these accounts' [favourites]. */
     private fun reactionsOver(
         controller: PlaybackController,
@@ -4649,16 +4653,21 @@ class PlaybackControllerTest {
         org.tegro.yamp.data.provider.yandex.repository.LibraryRepository(FixedYandexClients(api), auth, cacheManager),
         RadioRepository(context), controller.linkState,
         object : DislikeQueue {
-            override fun onTrackDisliked(trackId: String) = controller.onTrackDisliked(trackId)
+            override fun onTrackDisliked(trackId: String, playingOnly: Boolean) = controller.onTrackDisliked(trackId, playingOnly)
             override fun undoDislike(undo: DislikeUndo) {
                 controller.undoDislike(undo)
             }
         },
         object : ReactionDownloads {
-            override suspend fun remove(trackId: String, by: org.tegro.yamp.domain.account.AccountId) = Unit
-            override suspend fun download(trackId: String, account: org.tegro.yamp.domain.account.AccountId) = Unit
+            override suspend fun remove(trackId: String, by: org.tegro.yamp.domain.account.AccountId) {
+                reactionFiles += "remove $trackId"
+            }
+            override suspend fun download(trackId: String, account: org.tegro.yamp.domain.account.AccountId) {
+                reactionFiles += "download $trackId"
+            }
         },
         { favourites[it] },
+        { it in favourites.keys },
         null,
         org.tegro.yamp.data.favourites.likedIdsOfAccounts(
             kotlinx.coroutines.flow.flowOf(
@@ -4835,6 +4844,145 @@ class PlaybackControllerTest {
         eventually("disliked") { requests.any { it == "POST users/1002/dislikes/tracks/add-multiple" } }
         assertTrue(requests.none { it.startsWith("POST users/1001/") })
     }
+
+    // region Dislike of a Jellyfin track (Phase 11-a B-2), through the reactions the app builds over the real controller
+
+    private fun jellyfinTracksOf(vararg ids: String): List<Track> {
+        val refs = org.tegro.yamp.provider.jellyfin.JellyfinRefs("srv1")
+        return ids.map { id ->
+            Track(ref = refs.track(id), title = "Song $id", artists = emptyList(), album = null, durationMs = 180_000L, cover = null, explicit = false)
+        }
+    }
+
+    private fun collectDislikes(reactions: TrackReactions): java.util.concurrent.CopyOnWriteArrayList<Dislike> {
+        val got = java.util.concurrent.CopyOnWriteArrayList<Dislike>()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined).also { managerScopes += it }
+        scope.launch { reactions.dislikes.collect { got += it } }
+        return got
+    }
+
+    @Test
+    fun aJellyfinDislikeRemovesThePlayingEntryPlaysTheNextAndUndoBringsItBackWithoutYandex() {
+        val (controller, home, _) = jellyfinSetup("controller_b2_basic")
+        val tracks = jellyfinTracksOf("j1", "j2", "j3", "j4")
+        controller.playInAccount(home.id, tracks, "j2")
+        controller.settle()
+        val reactions = reactionsOver(controller, mapOf(home.id to AccountFavorites()))
+        val dislikes = collectDislikes(reactions)
+        engine.sounds()
+        engine.progress.value = 42_000
+        engine.calls.clear()
+        requests.clear()
+
+        reactions.dislike(tracks[1], home.id)
+        controller.settle()
+
+        assertEquals("the next plays (the Next path)", listOf("j3"), engine.played.map { it.trackId })
+        assertEquals(listOf("j1", "j3", "j4"), controller.currentPlaylist.value.ids)
+        assertEquals("j3", controller.currentTrack.value?.idString)
+        eventually("one Dislike, after the removal") { dislikes.size == 1 }
+        assertTrue("it says: only removed from the queue", dislikes.single().queueOnly)
+        assertTrue("no Yandex request", requests.isEmpty())
+        assertTrue("no download change", reactionFiles.isEmpty())
+
+        reactions.undoDislike(dislikes.single())
+        controller.settle()
+
+        assertEquals("back at its index", listOf("j1", "j2", "j3", "j4"), controller.currentPlaylist.value.ids)
+        assertEquals("j2", controller.currentTrack.value?.idString)
+        assertEquals("and plays from where it was", 42_000L, engine.played.last().positionMs)
+        assertTrue("Undo calls no Yandex library either", requests.isEmpty())
+        assertTrue(reactionFiles.isEmpty())
+    }
+
+    @Test
+    fun aJellyfinTrackQueuedTwiceKeepsItsOtherCopy() {
+        val (controller, home, _) = jellyfinSetup("controller_b2_copies")
+        val tracks = jellyfinTracksOf("j1", "j2", "j3")
+        controller.playInAccount(home.id, tracks + tracks[0], "j1")
+        controller.settle()
+        val reactions = reactionsOver(controller, mapOf(home.id to AccountFavorites()))
+        val dislikes = collectDislikes(reactions)
+
+        reactions.dislike(tracks[0], home.id)
+        controller.settle()
+
+        assertEquals("only the playing entry went", listOf("j2", "j3", "j1"), controller.currentPlaylist.value.ids)
+        assertEquals("j2", controller.currentTrack.value?.idString)
+        eventually("Dislike") { dislikes.size == 1 }
+        reactions.undoDislike(dislikes.single())
+        controller.settle()
+        assertEquals(listOf("j1", "j2", "j3", "j1"), controller.currentPlaylist.value.ids)
+    }
+
+    @Test
+    fun aJellyfinDislikeOfTheOnlyEntryEmptiesTheQueueAndAPressWithNothingLeftEmitsNothing() {
+        val (controller, home, _) = jellyfinSetup("controller_b2_only")
+        val tracks = jellyfinTracksOf("j1")
+        controller.playInAccount(home.id, tracks, "j1")
+        controller.settle()
+        val reactions = reactionsOver(controller, mapOf(home.id to AccountFavorites()))
+        val dislikes = collectDislikes(reactions)
+
+        reactions.dislike(tracks[0], home.id)
+        controller.settle()
+        eventually("Dislike") { dislikes.size == 1 }
+        assertEquals(emptyList<String>(), controller.currentPlaylist.value.ids)
+        assertNull(controller.currentTrack.value)
+
+        // The track is not in the queue any more: a stale press (a late widget tap) removes nothing and says nothing
+        reactions.dislike(tracks[0], home.id)
+        controller.settle()
+        assertEquals("no second Dislike, no stray Undo", 1, dislikes.size)
+        assertTrue(requests.none { it.startsWith("POST") })
+    }
+
+    @Test
+    fun aDoublePressOnAJellyfinTrackRemovesOneEntryAndEmitsOnce() {
+        val (controller, home, _) = jellyfinSetup("controller_b2_double")
+        val tracks = jellyfinTracksOf("j1", "j2", "j3")
+        controller.playInAccount(home.id, tracks, "j1")
+        controller.settle()
+        val reactions = reactionsOver(controller, mapOf(home.id to AccountFavorites()))
+        val dislikes = collectDislikes(reactions)
+
+        reactions.dislike(tracks[0], home.id)
+        reactions.dislike(tracks[0], home.id)
+        controller.settle()
+
+        eventually("Dislike") { dislikes.size == 1 }
+        assertEquals(listOf("j2", "j3"), controller.currentPlaylist.value.ids)
+        assertEquals("j2", controller.currentTrack.value?.idString)
+        assertEquals(1, dislikes.size)
+    }
+
+    @Test
+    fun aJellyfinEntryOfAnOfflineMixIsRemovedLikeAnyOther() {
+        val queues = manager()
+        val (controller, home, _) = jellyfinSetup("controller_b2_mix", queues = queues)
+        val tracks = jellyfinTracksOf("j1", "j2", "j3")
+        await {
+            val made = queues.create("Mix", account = home.id.value)
+            queues.switchTo(made.id, null)
+            queues.replaceActive(tracks, PlaybackController.OFFLINE_MIX_ORIGIN, null, "x", home.id.value)
+        }
+        controller.play()
+        controller.settle()
+        val reactions = reactionsOver(controller, mapOf(home.id to AccountFavorites()))
+        val dislikes = collectDislikes(reactions)
+        val playing = checkNotNull(controller.currentTrack.value)
+        assertEquals("the entry plays under the Jellyfin account", home.id, controller.playingAccount)
+        assertTrue(reactions.dislikeOffered(playing, controller.playingAccount))
+
+        reactions.dislike(playing, checkNotNull(controller.playingAccount))
+        controller.settle()
+
+        eventually("Dislike") { dislikes.size == 1 }
+        assertEquals(listOf("j2", "j3"), controller.currentPlaylist.value.ids)
+        assertEquals("j2", controller.currentTrack.value?.idString)
+    }
+
+    // endregion
 
     @Test
     fun qualityDetailsShowThePlusOfTheAccountTheTrackPlaysUnder() {

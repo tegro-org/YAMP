@@ -117,7 +117,6 @@ import org.tegro.yamp.presentation.common.LocalPlusBlock
 import org.tegro.yamp.presentation.common.PlusPanel
 import org.tegro.yamp.presentation.common.isRadio
 import org.tegro.yamp.presentation.common.plusDim
-import org.tegro.yamp.presentation.common.supportsDislikes
 import org.tegro.yamp.presentation.common.supportsWaveControl
 import org.tegro.yamp.presentation.common.supportsLikes
 import org.tegro.yamp.presentation.hifi.HiFi
@@ -352,8 +351,8 @@ internal fun WidePlayer(
     onDislikeWithUndo: () -> Unit = onDislike,
     /** The heart: the track's own account can favourite it (5b). The default is the pre-5b rule, a Yandex track. */
     canLike: Boolean = track.supportsLikes,
-    /** "Не нравится": a Yandex track only; its slot stays empty on the others. */
-    canDislike: Boolean = track.supportsDislikes,
+    /** "Не нравится" (`TrackReactions.dislikeOffered`, passed by `FullScreenPlayer`); no default. */
+    canDislike: Boolean,
     /** Opens with the ⋮ menu down (screenshots). */
     initialMoreOpen: Boolean = false,
     /** ⋮ → «Музыка» (the car layout, gap (f)). */
@@ -928,7 +927,7 @@ internal fun playerMenuItems(
     canOpenAlbum: Boolean = false,
     /** The playing track names an artist with a page in its provider. */
     canOpenArtist: Boolean = false,
-    /** "Не нравится" in the fallback menu: a Yandex track only (the default follows [supportsLikes], the pre-5b rule). */
+    /** "Не нравится" in the fallback menu (the default follows [supportsLikes], the pre-Phase 11-a rule, a Yandex track). */
     canDislike: Boolean = supportsLikes
 ): List<PlayerMenuItem> = buildList {
     when {

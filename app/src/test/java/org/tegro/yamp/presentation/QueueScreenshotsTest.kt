@@ -1,5 +1,6 @@
 package org.tegro.yamp.presentation
 
+import org.tegro.yamp.presentation.common.supportsDislikes
 import org.tegro.yamp.data.provider.yandex.toTrack
 import android.app.Application
 import android.os.Looper
@@ -325,7 +326,7 @@ class QueueScreenshotsTest {
         show {
             FullScreenPlayer(
                 account = null,
-                track = tracks[0].toTrack(), isPlaying = true, isLiked = true, progress = { 82_000L }, queue = tracks.map { it.toTrack() },
+                track = tracks[0].toTrack(), canDislike = tracks[0].toTrack().supportsDislikes, isPlaying = true, isLiked = true, progress = { 82_000L }, queue = tracks.map { it.toTrack() },
                 onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},
                 onTrackSelect = {}, onRemoveFromQueue = {}, onCollapse = {}, onCloseAndClear = {}, onDislikeClick = {},
                 sourceLabel = "With family", initialQueueOpen = true,
@@ -342,7 +343,7 @@ class QueueScreenshotsTest {
         show {
             FullScreenPlayer(
                 account = null,
-                track = tracks[0].toTrack(), isPlaying = true, isLiked = true, progress = { 82_000L }, queue = tracks.map { it.toTrack() },
+                track = tracks[0].toTrack(), canDislike = tracks[0].toTrack().supportsDislikes, isPlaying = true, isLiked = true, progress = { 82_000L }, queue = tracks.map { it.toTrack() },
                 onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},
                 onTrackSelect = {}, onRemoveFromQueue = {}, onCollapse = {}, onCloseAndClear = {}, onDislikeClick = {},
                 initialQueueOpen = true, queueName = "Очень длинное название очереди, которое не помещается в строку"
@@ -356,7 +357,7 @@ class QueueScreenshotsTest {
     fun homeQueueButton() {
         show {
             HomeScreen(
-                waveTrack = shown[0], isPlaying = true, isLoading = false, isLiked = true, progress = { 70_000L },
+                waveTrack = shown[0], canDislike = shown[0].supportsDislikes, isPlaying = true, isLoading = false, isLiked = true, progress = { 70_000L },
                 shelf = waveShelfOf(true, shown.drop(1), emptyList()), shimmer = false,
                 onPlayPause = {}, onLike = {}, onDislike = {}, onOpenPlayer = {}, onShelfClick = {}, queueName = "With family"
             )
@@ -369,7 +370,7 @@ class QueueScreenshotsTest {
     fun homeControlsLeftHand() {
         show {
             HomeScreen(
-                waveTrack = shown[0], isPlaying = true, isLoading = false, isLiked = true, progress = { 70_000L },
+                waveTrack = shown[0], canDislike = shown[0].supportsDislikes, isPlaying = true, isLoading = false, isLiked = true, progress = { 70_000L },
                 shelf = waveShelfOf(true, shown.drop(1), emptyList()), shimmer = false,
                 onPlayPause = {}, onLike = {}, onDislike = {}, onOpenPlayer = {}, onShelfClick = {}, queueName = "With family",
                 controlsOnLeft = true
@@ -383,7 +384,7 @@ class QueueScreenshotsTest {
     fun homeControlsRightHand() {
         show {
             HomeScreen(
-                waveTrack = shown[0], isPlaying = true, isLoading = false, isLiked = true, progress = { 70_000L },
+                waveTrack = shown[0], canDislike = shown[0].supportsDislikes, isPlaying = true, isLoading = false, isLiked = true, progress = { 70_000L },
                 shelf = waveShelfOf(true, shown.drop(1), emptyList()), shimmer = false,
                 onPlayPause = {}, onLike = {}, onDislike = {}, onOpenPlayer = {}, onShelfClick = {}, queueName = "With family",
                 controlsOnLeft = false
@@ -398,7 +399,7 @@ class QueueScreenshotsTest {
     fun headHomeControlsLeftHand() {
         show {
             HomeScreen(
-                waveTrack = shown[0], isPlaying = true, isLoading = false, isLiked = true, progress = { 70_000L },
+                waveTrack = shown[0], canDislike = shown[0].supportsDislikes, isPlaying = true, isLoading = false, isLiked = true, progress = { 70_000L },
                 shelf = waveShelfOf(true, shown.drop(1), emptyList()), shimmer = false,
                 onPlayPause = {}, onLike = {}, onDislike = {}, onOpenPlayer = {}, onShelfClick = {}, queueName = "With family",
                 controlsOnLeft = true
@@ -413,7 +414,7 @@ class QueueScreenshotsTest {
     fun headHomeControlsRightHand() {
         show {
             HomeScreen(
-                waveTrack = shown[0], isPlaying = true, isLoading = false, isLiked = true, progress = { 70_000L },
+                waveTrack = shown[0], canDislike = shown[0].supportsDislikes, isPlaying = true, isLoading = false, isLiked = true, progress = { 70_000L },
                 shelf = waveShelfOf(true, shown.drop(1), emptyList()), shimmer = false,
                 onPlayPause = {}, onLike = {}, onDislike = {}, onOpenPlayer = {}, onShelfClick = {}, queueName = "With family",
                 controlsOnLeft = false
@@ -428,7 +429,7 @@ class QueueScreenshotsTest {
     fun foldCoverHomeRowLeftHand() {
         show {
             HomeScreen(
-                waveTrack = shown[0], isPlaying = true, isLoading = false, isLiked = true, progress = { 70_000L },
+                waveTrack = shown[0], canDislike = shown[0].supportsDislikes, isPlaying = true, isLoading = false, isLiked = true, progress = { 70_000L },
                 shelf = waveShelfOf(true, shown.drop(1), emptyList()), shimmer = false,
                 onPlayPause = {}, onLike = {}, onDislike = {}, onOpenPlayer = {}, onShelfClick = {}, queueName = "Моя волна",
                 controlsOnLeft = true
@@ -449,7 +450,7 @@ class QueueScreenshotsTest {
     @Composable
     private fun HomeQueuePage(contentBottom: androidx.compose.ui.unit.Dp = 100.dp) {
         HomeScreen(
-            waveTrack = shown[1], isPlaying = true, isLoading = false, isLiked = false, progress = { 70_000L },
+            waveTrack = shown[1], canDislike = shown[1].supportsDislikes, isPlaying = true, isLoading = false, isLiked = false, progress = { 70_000L },
             shelf = queueShelfOf(familyQueue, playing = true), shimmer = false,
             onPlayPause = {}, onLike = {}, onDislike = {}, onOpenPlayer = {}, onShelfClick = {}, queueName = "With family",
             contentBottom = contentBottom, mode = homeModeOf(familyQueue)
@@ -467,7 +468,7 @@ class QueueScreenshotsTest {
     fun homeQueuePageIdle() {
         show {
             HomeScreen(
-                waveTrack = null, isPlaying = false, isLoading = false, isLiked = false, progress = { 0L },
+                waveTrack = null, canDislike = false, isPlaying = false, isLoading = false, isLiked = false, progress = { 0L },
                 shelf = queueShelfOf(familyQueue, playing = false), shimmer = false,
                 onPlayPause = {}, onLike = {}, onDislike = {}, onOpenPlayer = null, onShelfClick = {}, queueName = "With family",
                 mode = homeModeOf(familyQueue)
@@ -726,7 +727,7 @@ class QueueScreenshotsTest {
         show {
             FullScreenPlayer(
                 account = null,
-                track = tracks[0].toTrack(), isPlaying = true, isLiked = true, progress = { 82_000L }, queue = tracks.map { it.toTrack() },
+                track = tracks[0].toTrack(), canDislike = tracks[0].toTrack().supportsDislikes, isPlaying = true, isLiked = true, progress = { 82_000L }, queue = tracks.map { it.toTrack() },
                 onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},
                 onTrackSelect = {}, onRemoveFromQueue = {}, onCollapse = {}, onCloseAndClear = {}, onDislikeClick = {},
                 sourceLabel = "With family", initialQueueOpen = true, queueAccount = anna,

@@ -1,5 +1,6 @@
 package org.tegro.yamp
 
+import org.tegro.yamp.presentation.common.supportsDislikes
 import org.tegro.yamp.data.provider.yandex.toPlaylist
 import org.tegro.yamp.data.provider.yandex.toTrack
 import android.content.Intent
@@ -119,7 +120,7 @@ class PromoScreenshots {
     @Test
     fun wave() = shoot("wave") {
         HomeScreen(
-            waveTrack = nowPlaying.toTrack(), isPlaying = true, isLoading = false, isLiked = true, progress = { 82_000L },
+            waveTrack = nowPlaying.toTrack(), canDislike = nowPlaying.toTrack().supportsDislikes, isPlaying = true, isLoading = false, isLiked = true, progress = { 82_000L },
             shelf = waveShelfOf(true, tracks.drop(1).take(6).map { it.toTrack() }, emptyList()), shimmer = false,
             onPlayPause = {}, onLike = {}, onDislike = {}, onOpenPlayer = {}, onShelfClick = {}
         )
@@ -210,7 +211,7 @@ class PromoScreenshots {
                 // The player's Car layout (the car screen is retired)
                 FullScreenPlayer(
                     account = null,
-                    track = nowPlaying.toTrack(), isPlaying = true, isLiked = nowPlaying.id.toString() in liked,
+                    track = nowPlaying.toTrack(), canDislike = nowPlaying.toTrack().supportsDislikes, isPlaying = true, isLiked = nowPlaying.id.toString() in liked,
                     progress = { 82_000L }, queue = tracks.map { it.toTrack() },
                     onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},
                     onTrackSelect = {}, onRemoveFromQueue = {}, onCollapse = {}, onCloseAndClear = {}, onDislikeClick = {},
@@ -225,7 +226,7 @@ class PromoScreenshots {
     private fun Player(queueOpen: Boolean) {
         FullScreenPlayer(
             account = null,
-            track = nowPlaying.toTrack(), isPlaying = true, isLiked = true, progress = { 82_000L }, queue = tracks.map { it.toTrack() },
+            track = nowPlaying.toTrack(), canDislike = nowPlaying.toTrack().supportsDislikes, isPlaying = true, isLiked = true, progress = { 82_000L }, queue = tracks.map { it.toTrack() },
             onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},
             onTrackSelect = {}, onRemoveFromQueue = {}, onCollapse = {}, onCloseAndClear = {}, onDislikeClick = {},
             sourceLabel = "Моя волна", initialQueueOpen = queueOpen

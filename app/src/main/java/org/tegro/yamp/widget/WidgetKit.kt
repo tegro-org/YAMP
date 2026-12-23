@@ -146,13 +146,15 @@ internal fun widgetNowOf(
     hasAccount: Boolean = true,
     /** The track's own account can favourite it (5b): the notification's rule. The default is the pre-5b one, a Yandex track. */
     canHeart: Boolean = track?.ref?.service == org.tegro.yamp.domain.account.Provider.YANDEX,
+    /** «Не нравится» is offered (the notification's rule, [TrackReactions.dislikeOffered]); no default, so a caller cannot forget it. */
+    canDislike: Boolean,
     /** The heart is filled; the default reads the Yandex ids / stations, a track of another provider passes its own account's answer. */
     liked: Boolean = track != null && widgetLiked(track, likedIds, stationIds)
 ): WidgetNow {
     if (track == null) {
         return WidgetNow(null, null, playing, false, false, false, false, null, 0, 0, null, null, null, canWave, hasAccount)
     }
-    val kinds = SessionButtons.kindsFor(track, liked, canHeart)
+    val kinds = SessionButtons.kindsFor(track, liked, canHeart, canDislike)
     val duration = track.durationMs ?: 0L
     return WidgetNow(
         title = track.title.ifBlank { "—" },
@@ -310,7 +312,9 @@ internal fun pressWidgetButton(controller: PlaybackController, reactions: TrackR
     val track = controller.currentTrack.value ?: return
     if (!widgetReactionTargets(displayed, track.ref.value)) return
     val account = controller.playingAccount
-    val allowed = SessionButtons.kindsFor(track, reactions.heartFilled(track, account), reactions.heartOffered(track, account))
+    val allowed = SessionButtons.kindsFor(
+        track, reactions.heartFilled(track, account), reactions.heartOffered(track, account), reactions.dislikeOffered(track, account)
+    )
     when (widgetReactionOf(action, allowed)) {
         WidgetReaction.TOGGLE_LIKE -> reactions.pressHeart(track, account)
         WidgetReaction.DISLIKE -> reactions.pressDislike(track, account)

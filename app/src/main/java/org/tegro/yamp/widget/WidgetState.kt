@@ -307,6 +307,7 @@ class WidgetStateHub @Inject constructor(
         hasAccount = library.anyAccount,
         // The notification's rule (5b): the playing entry's account decides the heart and its state
         canHeart = player.shown.track?.let { reactions.heartOffered(it, player.shown.account) } ?: false,
+        canDislike = player.shown.track?.let { reactions.dislikeOffered(it, player.shown.account) } ?: false,
         liked = player.shown.track?.let { reactions.heartFilled(it, player.shown.account) } ?: false
     )
 

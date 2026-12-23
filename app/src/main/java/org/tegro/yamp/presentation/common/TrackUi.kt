@@ -27,9 +27,10 @@ val Track.isRadio: Boolean get() = ref.value.startsWith(MediaRef.PROVIDER_RADIO 
 val Track.supportsLikes: Boolean get() = !isRadio && ref.service == org.tegro.yamp.domain.account.Provider.YANDEX
 
 /**
- * "Не нравится" for a track: today Yandex's alone (D54, docs/favourites.md §1: a Jellyfin or This device track has a heart but no
- * dislike, so its dislike slot stays empty). Not the wave's gate: that is [supportsWaveControl], so widening this one (Phase 11-a,
- * docs/phase-11a-queue-and-player.md §B) cannot turn "Start radio" on for another source.
+ * The pre-Phase 11-a "Не нравится" rule: a Yandex track only. Revised by Phase 11-a (2026-12-23, D119): a track of a signed-in Jellyfin or
+ * This device account has a dislike too (it removes the playing entry from the queue); the app asks `TrackReactions.dislikeOffered` with
+ * the playing entry's account. This stays the default of a screen drawn without the app's providers (a preview, a screenshot test). Not
+ * the wave's gate: that is [supportsWaveControl], so "Start radio" stays Yandex's (docs/phase-11a-queue-and-player.md §B).
  */
 val Track.supportsDislikes: Boolean get() = supportsLikes
 

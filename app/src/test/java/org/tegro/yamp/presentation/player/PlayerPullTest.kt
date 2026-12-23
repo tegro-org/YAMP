@@ -1,5 +1,6 @@
 package org.tegro.yamp.presentation.player
 
+import org.tegro.yamp.presentation.common.supportsDislikes
 import android.app.Application
 import android.os.Looper
 import androidx.compose.runtime.getValue
@@ -68,7 +69,7 @@ class PlayerPullTest {
             YandexMusicTheme {
                 FullScreenPlayer(
                     account = null,
-                    track = current, isPlaying = true, isLiked = true, progress = { 82_000L }, queue = tracks,
+                    track = current, canDislike = current.supportsDislikes, isPlaying = true, isLiked = true, progress = { 82_000L }, queue = tracks,
                     onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},
                     onTrackSelect = {}, onRemoveFromQueue = {}, onCollapse = { closes++ }, onCloseAndClear = {},
                     onDislikeClick = {}, shown = shown

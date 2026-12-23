@@ -1,5 +1,6 @@
 package org.tegro.yamp.presentation.player
 
+import org.tegro.yamp.presentation.common.supportsDislikes
 import android.app.Application
 import android.os.Looper
 import androidx.compose.foundation.layout.Box
@@ -129,7 +130,7 @@ class QueueHeartsScreenshotsTest {
         queueAccount: org.tegro.yamp.presentation.account.AccountTag? = null
     ) = FullScreenPlayer(
         account = anna,
-        track = list[cursor], isPlaying = true, isLiked = false, progress = { 82_000L }, queue = list,
+        track = list[cursor], canDislike = list[cursor].supportsDislikes, isPlaying = true, isLiked = false, progress = { 82_000L }, queue = list,
         onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},
         onTrackSelect = {}, onRemoveFromQueue = {}, onCollapse = {}, onCloseAndClear = {}, onDislikeClick = {},
         sourceLabel = "With family", initialQueueOpen = true, queueAccount = queueAccount,

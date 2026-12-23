@@ -1433,27 +1433,38 @@ class PlaybackController @Inject internal constructor(
     }
 
     /**
-     * Dislike behaves like Yandex Music: the current track is skipped right away (the Next path) and leaves the queue,
-     * every copy of it. The playing entry always leaves: with nothing to skip to the queue is left empty (it was the only
-     * entry) or the new last entry shows as the current track, paused (it was the last, repeat off); playback stops either way.
+     * Dislike behaves like Yandex Music: the current track is skipped right away (the Next path) and leaves the queue.
+     * The playing entry always leaves: with nothing to skip to the queue is left empty (it was the only entry) or the new last
+     * entry shows as the current track, paused (it was the last, repeat off); playback stops either way.
+     *
+     * [playingOnly] is the rule of Jellyfin and This device (Phase 11-a, D119): only the playing entry goes, a copy added twice stays,
+     * and the wave knows nothing of it. Yandex's (false) removes every copy and tells the wave. The result is settled once the
+     * operation has run ([DislikeUndo.settled]); [DislikeUndo.removed] then says what really left.
      */
-    fun onTrackDisliked(trackId: String): DislikeUndo {
+    fun onTrackDisliked(trackId: String, playingOnly: Boolean): DislikeUndo {
         val undo = DislikeUndo(trackId)
-        wave.remove(trackId)
-        queueOp { dislikeNow(undo, trackId) }
+        if (!playingOnly) wave.remove(trackId)
+        queueOp {
+            try {
+                dislikeNow(undo, trackId, playingOnly)
+            } finally {
+                undo.settled.complete(Unit)
+            }
+        }
         return undo
     }
 
-    private suspend fun dislikeNow(undo: DislikeUndo, trackId: String) {
+    private suspend fun dislikeNow(undo: DislikeUndo, trackId: String, playingOnly: Boolean) {
         val before = active
         undo.queueId = before?.queue?.id
-        val matching = before?.entries.orEmpty().withIndex()
+        val copies = before?.entries.orEmpty().withIndex()
             .filter { it.value.ref.id == trackId }
             .map { RemovedEntry(it.index, it.value) }
-        undo.removed = matching
         val playing = before?.cursorEntry?.takeIf { cursor ->
-            liveStation.value == null && currentTrackNow()?.idString == trackId && matching.any { it.entry.entryId == cursor.entryId }
+            liveStation.value == null && currentTrackNow()?.idString == trackId && copies.any { it.entry.entryId == cursor.entryId }
         }
+        val matching = if (playingOnly) copies.filter { it.entry.entryId == playing?.entryId } else copies
+        undo.removed = matching
         if (playing != null) {
             undo.cursorEntryId = playing.entryId
             undo.positionMs = playerRepository.progress.value
@@ -3904,6 +3915,8 @@ private const val JELLYFIN_PROVIDER = org.tegro.yamp.provider.jellyfin.JellyfinR
  * operation [PlaybackController.onTrackDisliked] runs; [PlaybackController.undoDislike] runs after it.
  */
 class DislikeUndo internal constructor(val trackId: String) {
+    /** Completed when the queue operation has run (whatever it did): [removed] is final from then on. */
+    internal val settled = CompletableDeferred<Unit>()
     internal var queueId: Long? = null
     internal var removed: List<RemovedEntry> = emptyList()
     internal var cursorEntryId: Long? = null

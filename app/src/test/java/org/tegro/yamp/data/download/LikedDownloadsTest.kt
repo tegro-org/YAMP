@@ -387,14 +387,15 @@ class LikedDownloadsTest {
         val reactions = TrackReactions(
             f.library, RadioRepository(context), MutableStateFlow(LinkState.NONE),
             object : DislikeQueue {
-                override fun onTrackDisliked(trackId: String) = DislikeUndo(trackId)
+                override fun onTrackDisliked(trackId: String, playingOnly: Boolean) = DislikeUndo(trackId)
                 override fun undoDislike(undo: DislikeUndo) = Unit
             },
             object : ReactionDownloads {
                 override suspend fun remove(trackId: String, by: AccountId) = liked.removeUnlessLiked(trackId, by)
                 override suspend fun download(trackId: String, account: AccountId) = Unit
             },
-            { f.registry.provider(it)?.favorites }
+            { f.registry.provider(it)?.favorites },
+            { f.registry.provider(it) != null }
         )
 
         reactions.toggleLike(f.track("3"), f.idA)

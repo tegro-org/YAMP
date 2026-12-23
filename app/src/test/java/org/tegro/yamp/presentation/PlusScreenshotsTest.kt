@@ -1,5 +1,6 @@
 package org.tegro.yamp.presentation
 
+import org.tegro.yamp.presentation.common.supportsDislikes
 import android.app.Application
 import android.os.Looper
 import androidx.compose.foundation.layout.Box
@@ -177,7 +178,7 @@ class PlusScreenshotsTest {
     private fun Player(block: PlusBlock) = CompositionLocalProvider(LocalPlusBlock provides block) {
         FullScreenPlayer(
             account = null,
-            track = tracks[0], isPlaying = false, isLiked = true, progress = { 0L }, queue = tracks,
+            track = tracks[0], canDislike = tracks[0].supportsDislikes, isPlaying = false, isLiked = true, progress = { 0L }, queue = tracks,
             onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},
             onTrackSelect = {}, onRemoveFromQueue = {}, onCollapse = {}, onCloseAndClear = {}, onDislikeClick = {},
             caption = "Queue · 3 of 112", queueName = "Solo drive", upcoming = tracks.drop(1)

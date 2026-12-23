@@ -1,5 +1,6 @@
 package org.tegro.yamp
 
+import org.tegro.yamp.presentation.common.supportsDislikes
 import org.tegro.yamp.data.provider.yandex.toTrack
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.performTouchInput
@@ -59,7 +60,7 @@ class FullPlayerInstrumentedTest {
             YandexMusicTheme {
                 FullScreenPlayer(
                     account = null,
-                    track = queue[0].toTrack(), isPlaying = false, isLiked = true, progress = { position.longValue }, queue = queue.map { it.toTrack() },
+                    track = queue[0].toTrack(), canDislike = queue[0].toTrack().supportsDislikes, isPlaying = false, isLiked = true, progress = { position.longValue }, queue = queue.map { it.toTrack() },
                     onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {},
                     onSeekTo = { sought = it }, onTrackSelect = {}, onRemoveFromQueue = { removed = it },
                     onCollapse = { collapsed++ }, onCloseAndClear = {}, onDislikeClick = {}, sourceLabel = "Моя волна"
@@ -112,7 +113,7 @@ class FullPlayerInstrumentedTest {
             YandexMusicTheme {
                 FullScreenPlayer(
                     account = null,
-                    track = queue[0].toTrack(), isPlaying = false, isLiked = false, progress = { 0L }, queue = queue.map { it.toTrack() },
+                    track = queue[0].toTrack(), canDislike = queue[0].toTrack().supportsDislikes, isPlaying = false, isLiked = false, progress = { 0L }, queue = queue.map { it.toTrack() },
                     onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {},
                     onSeekTo = {}, onTrackSelect = {}, onRemoveFromQueue = {},
                     onCollapse = { collapsed++ }, onCloseAndClear = {}, onDislikeClick = {},

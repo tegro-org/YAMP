@@ -77,8 +77,8 @@ class TrackUiTest {
     }
 
     @Test
-    fun theDislikeStaysWithYandexTracksOnly() {
-        // 5b step 7: the heart is the track's own account's capability; "Не нравится" (and the wave) are not part of it
+    fun theDefaultDislikeRuleOfAScreenWithoutTheAppsProvidersIsYandexOnly() {
+        // The app asks TrackReactions.dislikeOffered with the playing entry's account (Phase 11-a, D119); this is the default of a preview
         assertTrue(dto("1").toTrack().supportsDislikes)
         assertFalse(dto("station-7", isRadio = true).toTrack().supportsDislikes)
         for (provider in listOf("jellyfin@srv1", "local")) {

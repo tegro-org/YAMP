@@ -66,7 +66,7 @@ class TrackReactionsAccountTest {
         reactions = TrackReactions(
             f.library, RadioRepository(context), link,
             object : DislikeQueue {
-                override fun onTrackDisliked(trackId: String) = DislikeUndo(trackId).also { queueCalls += "disliked $trackId" }
+                override fun onTrackDisliked(trackId: String, playingOnly: Boolean) = DislikeUndo(trackId).also { queueCalls += "disliked $trackId" }
                 override fun undoDislike(undo: DislikeUndo) {
                     queueCalls += "back ${undo.trackId}"
                 }
@@ -80,6 +80,7 @@ class TrackReactionsAccountTest {
                 }
             },
             { f.registry.provider(it)?.favorites },
+            { true },
             syncs
         )
     }
@@ -306,7 +307,7 @@ class TrackReactionsAccountTest {
     private fun reactionsWith(favourites: FakeFavorites?) = TrackReactions(
         f.library, RadioRepository(context), link,
         object : DislikeQueue {
-            override fun onTrackDisliked(trackId: String) = DislikeUndo(trackId)
+            override fun onTrackDisliked(trackId: String, playingOnly: Boolean) = DislikeUndo(trackId)
             override fun undoDislike(undo: DislikeUndo) = Unit
         },
         object : ReactionDownloads {
@@ -318,6 +319,7 @@ class TrackReactionsAccountTest {
             }
         },
         { if (it == jellyfinAccount) favourites else f.registry.provider(it)?.favorites },
+        { true },
         syncs
     )
 
@@ -380,7 +382,7 @@ class TrackReactionsAccountTest {
     private fun deviceReactions(favourites: org.tegro.yamp.domain.provider.Favorites) = TrackReactions(
         f.library, RadioRepository(context), link,
         object : DislikeQueue {
-            override fun onTrackDisliked(trackId: String) = DislikeUndo(trackId)
+            override fun onTrackDisliked(trackId: String, playingOnly: Boolean) = DislikeUndo(trackId)
             override fun undoDislike(undo: DislikeUndo) = Unit
         },
         object : ReactionDownloads {
@@ -392,6 +394,7 @@ class TrackReactionsAccountTest {
             }
         },
         { if (it == deviceAccount) favourites else f.registry.provider(it)?.favorites },
+        { true },
         syncs
     )
 
@@ -709,7 +712,7 @@ class TrackReactionsAccountTest {
     private fun reactionsOver(favourites: org.tegro.yamp.domain.provider.Favorites) = TrackReactions(
         f.library, RadioRepository(context), link,
         object : DislikeQueue {
-            override fun onTrackDisliked(trackId: String) = DislikeUndo(trackId)
+            override fun onTrackDisliked(trackId: String, playingOnly: Boolean) = DislikeUndo(trackId)
             override fun undoDislike(undo: DislikeUndo) = Unit
         },
         object : ReactionDownloads {
@@ -721,6 +724,7 @@ class TrackReactionsAccountTest {
             }
         },
         { if (it == jellyfinAccount) favourites else f.registry.provider(it)?.favorites },
+        { true },
         syncs
     )
 

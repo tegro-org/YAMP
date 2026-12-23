@@ -113,7 +113,7 @@ class WelcomeScreenshotsTest {
     fun homeJellyfinOnlyEmptyQueue() {
         show {
             HomeScreen(
-                waveTrack = null, isPlaying = false, isLoading = false, isLiked = false, progress = { 0L },
+                waveTrack = null, canDislike = false, isPlaying = false, isLoading = false, isLiked = false, progress = { 0L },
                 shelf = queueShelfOf(emptyDefault, playing = false), shimmer = false,
                 onPlayPause = {}, onLike = {}, onDislike = {}, onOpenPlayer = null, onShelfClick = {}, queueName = "Home Media",
                 mode = homeModeOf(emptyDefault), emptyQueue = true

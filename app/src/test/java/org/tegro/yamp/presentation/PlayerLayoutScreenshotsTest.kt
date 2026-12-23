@@ -1,5 +1,6 @@
 package org.tegro.yamp.presentation
 
+import org.tegro.yamp.presentation.common.supportsDislikes
 import android.app.Application
 import android.os.Looper
 import androidx.compose.foundation.layout.Box
@@ -104,7 +105,7 @@ class PlayerLayoutScreenshotsTest {
     @Composable
     private fun Phone(nextThree: Boolean = false, likeGestures: Boolean = false, moreOpen: Boolean = false, tuneOpen: Boolean = false) = FullScreenPlayer(
         account = null,
-        track = tracks[0], isPlaying = true, isLiked = true, progress = { 106_000L }, queue = tracks,
+        track = tracks[0], canDislike = tracks[0].supportsDislikes, isPlaying = true, isLiked = true, progress = { 106_000L }, queue = tracks,
         onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},
         onTrackSelect = {}, onRemoveFromQueue = {}, onCollapse = {}, onCloseAndClear = {}, onDislikeClick = {},
         sourceLabel = "Моя волна", nextThree = nextThree, likeGestures = likeGestures,

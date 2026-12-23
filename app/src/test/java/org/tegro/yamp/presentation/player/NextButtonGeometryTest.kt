@@ -1,5 +1,6 @@
 package org.tegro.yamp.presentation.player
 
+import org.tegro.yamp.presentation.common.supportsDislikes
 import android.app.Application
 import android.os.Looper
 import androidx.compose.runtime.Composable
@@ -83,7 +84,7 @@ class NextButtonGeometryTest {
     @Composable
     private fun Phone() = FullScreenPlayer(
         account = null,
-        track = tracks[0], isPlaying = true, isLiked = true, progress = { 82_000L }, queue = tracks,
+        track = tracks[0], canDislike = tracks[0].supportsDislikes, isPlaying = true, isLiked = true, progress = { 82_000L }, queue = tracks,
         onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},
         onTrackSelect = {}, onRemoveFromQueue = {}, onCollapse = {}, onCloseAndClear = {}, onDislikeClick = {}
     )

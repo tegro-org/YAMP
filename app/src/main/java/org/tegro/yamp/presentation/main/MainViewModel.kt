@@ -283,8 +283,14 @@ class MainViewModel @Inject constructor(
     fun undoDislike(dislike: org.tegro.yamp.data.player.Dislike) = reactions.undoDislike(dislike)
 
     /**
-     * "Не нравится" on what plays, under [account]: a track leaves the wave and the next one plays; a station leaves the
-     * favourites.
+     * Whether «Не нравится» is shown for [track] playing under [account] (the playing entry's): a Yandex track, or a track of a
+     * signed-in Jellyfin / This device account (`TrackReactions.dislikeOffered`). In memory only.
+     */
+    fun dislikeOffered(track: Track, account: org.tegro.yamp.domain.account.AccountId?) = reactions.dislikeOffered(track, account)
+
+    /**
+     * "Не нравится" on what plays, under [account]: a Yandex track leaves the wave and the next one plays; a Jellyfin or This device
+     * track leaves the queue (only the playing entry) and the next one plays; a station leaves the favourites.
      */
     fun dislikePlaying(track: Track, account: org.tegro.yamp.domain.account.AccountId?) = reactions.pressDislike(track, account)
 

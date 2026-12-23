@@ -56,7 +56,7 @@ class AccountDataByAccountTest {
     private val reactions get() = TrackReactions(
         f.library, RadioRepository(context), MutableStateFlow(LinkState.NONE),
         object : DislikeQueue {
-            override fun onTrackDisliked(trackId: String) = DislikeUndo(trackId)
+            override fun onTrackDisliked(trackId: String, playingOnly: Boolean) = DislikeUndo(trackId)
             override fun undoDislike(undo: DislikeUndo) = Unit
         },
         object : ReactionDownloads {
@@ -68,6 +68,7 @@ class AccountDataByAccountTest {
             }
         },
         { f.registry.provider(it)?.favorites },
+        { f.registry.provider(it) != null },
         null,
         likedIdsOfAccounts(flowOf(accounts)) { f.registry.provider(it)?.favorites }
     )

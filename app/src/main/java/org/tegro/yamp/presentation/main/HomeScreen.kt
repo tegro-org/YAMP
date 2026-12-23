@@ -89,7 +89,6 @@ import org.tegro.yamp.R
 import org.tegro.yamp.domain.media.Track
 import org.tegro.yamp.presentation.common.coverUri
 import org.tegro.yamp.presentation.common.id
-import org.tegro.yamp.presentation.common.supportsDislikes
 import org.tegro.yamp.presentation.common.isRadio
 import org.tegro.yamp.data.favourites.canHeartPlaying
 import org.tegro.yamp.presentation.main.components.LocalTrackHearts
@@ -168,6 +167,11 @@ fun HomeScreen(
     onDislike: () -> Unit,
     onOpenPlayer: (() -> Unit)?,
     onShelfClick: (Track) -> Unit,
+    /**
+     * «Не нравится» is offered for [waveTrack] (`TrackReactions.dislikeOffered`, from `MainTabs`); no default, so a missing call site is a
+     * compile error (lesson 2026-12-21).
+     */
+    canDislike: Boolean,
     contentBottom: Dp = 100.dp,
     /** Landscape without a mini-player: the tabs are the only thing at the bottom, so the right column keeps no dock clearance. */
     clearBottomEdge: Boolean = false,
@@ -277,7 +281,7 @@ fun HomeScreen(
                 if (emptyQueue) {
                     EmptyQueueCard(big = windowSize.widthDp >= 900, onOpenLibrary = onOpenLibrary, onOpenSearch = onOpenSearch)
                 } else {
-                    WaveTrackInfo(waveTrack, shelf.startsWith, wave, isLiked, onLike, onDislike, likeButtons, onOpenPlayer)
+                    WaveTrackInfo(waveTrack, shelf.startsWith, wave, isLiked, onLike, onDislike, canDislike, likeButtons, onOpenPlayer)
                     WaveShelf(shelf, wave, shimmer, onShelfClick, horizontalPadding = 0.dp, cardSize = if (windowSize.heightDp < 480) 84.dp else 112.dp)
                 }
             }
@@ -319,7 +323,7 @@ fun HomeScreen(
                         if (emptyQueue) {
                             Box(Modifier.padding(horizontal = 20.dp)) { EmptyQueueCard(big = false, onOpenLibrary = onOpenLibrary, onOpenSearch = onOpenSearch) }
                         } else {
-                            Box(Modifier.padding(horizontal = 20.dp)) { WaveTrackInfo(waveTrack, shelf.startsWith, wave, isLiked, onLike, onDislike, likeButtons, onOpenPlayer) }
+                            Box(Modifier.padding(horizontal = 20.dp)) { WaveTrackInfo(waveTrack, shelf.startsWith, wave, isLiked, onLike, onDislike, canDislike, likeButtons, onOpenPlayer) }
                             WaveShelf(shelf, wave, shimmer, onShelfClick, horizontalPadding = 20.dp, cardSize = portraitShelfCard(windowSize.widthDp.dp))
                         }
                     }
@@ -498,11 +502,12 @@ private fun WaveTrackInfo(
     isLiked: Boolean,
     onLike: () -> Unit,
     onDislike: () -> Unit,
+    canDislike: Boolean,
     likeButtons: Boolean = true,
     /** A tap on the title opens the player (canvas `pl-main`). */
     onOpenPlayer: (() -> Unit)? = null
 ) {
-    // The heart is the shown track's own account's (5b); "Не нравится" stays the Yandex track's
+    // The heart is the shown track's own account's (5b); «Не нравится» is the playing entry's account's too (Phase 11-a)
     val hearts = LocalTrackHearts.current
     AnimatedContent(
         targetState = track to startsWith,
@@ -534,12 +539,12 @@ private fun WaveTrackInfo(
             }
         } else {
             Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                if (shown.supportsDislikes && likeButtons) {
+                if (canDislike && likeButtons) {
                     GlassCircleButton(onClick = onDislike, contentDescription = stringResource(R.string.cd_ne_nravitsya), size = 48.dp) {
                         Icon(Icons.Rounded.HeartBroken, contentDescription = null, tint = Color.White.copy(alpha = 0.86f), modifier = Modifier.size(21.dp))
                     }
                 } else {
-                    // Keeps the title centred where the button would be (a Jellyfin / This device track has no dislike)
+                    // Keeps the title centred where the button would be (a track that offers no dislike, a station)
                     Spacer(Modifier.size(48.dp))
                 }
                 val openPlayer = stringResource(R.string.wave_player)

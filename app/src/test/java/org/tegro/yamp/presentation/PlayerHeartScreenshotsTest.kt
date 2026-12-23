@@ -12,6 +12,11 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.longClick
+import org.junit.Assert.assertEquals
+import org.tegro.yamp.presentation.player.PLAYER_COVER_TAG
 import androidx.compose.ui.test.onRoot
 import androidx.test.core.app.ApplicationProvider
 import coil3.ImageLoader
@@ -45,8 +50,10 @@ import java.util.TimeZone
 
 /**
  * 5b step 7, canvas `p5-player-heart`, `p5-player-heart-local`, `p5-player-heart-head`: the player's heart is decided by the track's
- * own account, not by "Yandex". A Jellyfin or This device track has the heart on the right and its dislike slot left empty; a Yandex
- * track keeps both. The slots are asserted on the semantics tree, the three screens recorded.
+ * own account, not by "Yandex". Revised by Phase 11-a (2026-12-23, D119): a Jellyfin or This device track has the heart on the right
+ * and, as for a Yandex track, «Не нравится» on the left (for them it removes the playing entry from the queue); only a track whose
+ * account offers it (`TrackReactions.dislikeOffered`, passed here as `canDislike`) has it. The slots are asserted on the semantics tree,
+ * the three screens recorded.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -125,13 +132,17 @@ class PlayerHeartScreenshotsTest {
     )
 
     @Composable
-    private fun Phone(queue: List<Track>, liked: Boolean, likeGestures: Boolean = false, moreOpen: Boolean = false) = FullScreenPlayer(
+    private fun Phone(
+        queue: List<Track>, liked: Boolean, canDislike: Boolean, likeGestures: Boolean = false, moreOpen: Boolean = false,
+        onDislikeGesture: () -> Unit = {}, startRadio: Boolean = false
+    ) = FullScreenPlayer(
         account = null,
         track = queue[0], isPlaying = true, isLiked = liked, progress = { 82_000L }, queue = queue,
         onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},
         onTrackSelect = {}, onRemoveFromQueue = {}, onCollapse = {}, onCloseAndClear = {}, onDislikeClick = {},
         sourceLabel = "", likeGestures = likeGestures, caption = "Queue · 12 of 48", queueName = "With family",
-        initialMoreOpen = moreOpen
+        initialMoreOpen = moreOpen, canDislike = canDislike, onDislikeGesture = onDislikeGesture,
+        onTrackWave = if (startRadio) ({}) else null, waveActive = !startRadio
     )
 
     private fun hearts() = compose.onAllNodesWithContentDescription(string(R.string.cd_nravitsya))
@@ -141,29 +152,51 @@ class PlayerHeartScreenshotsTest {
     // region slots (semantics)
 
     @Test
-    fun aJellyfinTrackHasTheHeartAndNoDislike() {
-        show { Phone(jellyfinQueue, liked = true) }
-        hearts().assertCountEquals(1)
-        dislikes().assertCountEquals(0)
-    }
-
-    @Test
-    fun aThisDeviceTrackHasTheHeartAndNoDislike() {
-        show { Phone(deviceQueue, liked = false) }
-        hearts().assertCountEquals(1)
-        dislikes().assertCountEquals(0)
-    }
-
-    @Test
-    fun aYandexTrackKeepsBoth() {
-        show { Phone(yandexQueue, liked = false) }
+    fun aJellyfinTrackHasTheHeartAndTheSameDislikeAsYandex() {
+        show { Phone(jellyfinQueue, liked = true, canDislike = true) }
         hearts().assertCountEquals(1)
         dislikes().assertCountEquals(1)
     }
 
     @Test
-    fun aTrackWhoseAccountCannotFavouriteHasNeitherAndAYandexTrackStillBoth() {
-        show(nobodyHearts) { Phone(jellyfinQueue, liked = false) }
+    fun theMenuOfAJellyfinTrackHasNoStartRadioWhileAYandexTracksHasIt() {
+        // The wave is Yandex's (D54 / D65): the dislike reaching Jellyfin does not give it "Start radio"
+        show { Phone(jellyfinQueue, liked = false, canDislike = true, moreOpen = true, startRadio = true) }
+        compose.onAllNodesWithText(string(R.string.radio_start)).assertCountEquals(0)
+    }
+
+    @Test
+    fun theMenuOfAYandexTrackOffersStartRadio() {
+        show { Phone(yandexQueue, liked = false, canDislike = true, moreOpen = true, startRadio = true) }
+        compose.onAllNodesWithText(string(R.string.radio_start)).assertCountEquals(1)
+    }
+
+    @Test
+    fun aThisDeviceTrackHasTheHeartAndTheSameDislikeAsYandex() {
+        show { Phone(deviceQueue, liked = false, canDislike = true) }
+        hearts().assertCountEquals(1)
+        dislikes().assertCountEquals(1)
+    }
+
+    @Test
+    fun aYandexTrackKeepsBoth() {
+        show { Phone(yandexQueue, liked = false, canDislike = true) }
+        hearts().assertCountEquals(1)
+        dislikes().assertCountEquals(1)
+    }
+
+    @Test
+    fun aTrackWhoseAccountCannotFavouriteHasNoHeartButStillTheDislike() {
+        // An old Jellyfin server: no favourites for tracks; the removal from the queue is not a favourite
+        show(nobodyHearts) { Phone(jellyfinQueue, liked = false, canDislike = true) }
+        hearts().assertCountEquals(0)
+        dislikes().assertCountEquals(1)
+    }
+
+    @Test
+    fun aTrackWhoseAccountOffersNeitherHasNeither() {
+        // A stranded queue (its account was removed): the heart and the dislike are both gone
+        show(nobodyHearts) { Phone(jellyfinQueue, liked = false, canDislike = false) }
         hearts().assertCountEquals(0)
         dislikes().assertCountEquals(0)
     }
@@ -171,7 +204,7 @@ class PlayerHeartScreenshotsTest {
     @Test
     fun theYandexHeartDoesNotDependOnTheRegistry() {
         // The pre-5b rule kept for the working path: a Yandex track has its heart and its dislike whatever the hearts say
-        show(nobodyHearts) { Phone(yandexQueue, liked = false) }
+        show(nobodyHearts) { Phone(yandexQueue, liked = false, canDislike = true) }
         hearts().assertCountEquals(1)
         dislikes().assertCountEquals(1)
     }
@@ -179,17 +212,17 @@ class PlayerHeartScreenshotsTest {
     @Test
     @Config(qualifiers = "w915dp-h412dp-land-xhdpi")
     fun theWidePlayerFollowsTheSameRule() {
-        show { Phone(jellyfinQueue, liked = true) }
+        show { Phone(jellyfinQueue, liked = true, canDislike = true) }
         hearts().assertCountEquals(1)
-        dislikes().assertCountEquals(0)
+        dislikes().assertCountEquals(1)
     }
 
     @Test
     @Config(qualifiers = "w1760dp-h720dp-land-mdpi")
     fun theHeadUnitPlayerFollowsTheSameRule() {
-        show { CarPlayerForTest(jellyfinQueue[0], jellyfinQueue) }
+        show { CarPlayerForTest(jellyfinQueue[0], jellyfinQueue, canDislike = true) }
         hearts().assertCountEquals(1)
-        dislikes().assertCountEquals(0)
+        dislikes().assertCountEquals(1)
     }
 
     @Test
@@ -201,10 +234,20 @@ class PlayerHeartScreenshotsTest {
     }
 
     @Test
-    fun withLikesByGesturesTheMenuOffersTheHeartAndOnlyAYandexTrackTheDislike() {
-        show { Phone(jellyfinQueue, liked = false, likeGestures = true, moreOpen = true) }
+    fun withLikesByGesturesTheMenuOffersTheHeartAndTheDislikeToAJellyfinTrackToo() {
+        show { Phone(jellyfinQueue, liked = false, canDislike = true, likeGestures = true, moreOpen = true) }
         compose.onAllNodesWithText(string(R.string.track_menu_like)).assertCountEquals(1)
-        compose.onAllNodesWithText(string(R.string.cd_ne_nravitsya)).assertCountEquals(0)
+        compose.onAllNodesWithText(string(R.string.cd_ne_nravitsya)).assertCountEquals(1)
+    }
+
+    @Test
+    fun withLikesByGesturesAHoldOnTheCoverRemovesTheEntryEvenWithoutAHeart() {
+        // An old server: no heart, so no double tap; the hold on the cover is the removal (the gesture is not built from the heart alone)
+        var held = 0
+        show(nobodyHearts) { Phone(jellyfinQueue, liked = false, canDislike = true, likeGestures = true, onDislikeGesture = { held++ }) }
+        compose.onNodeWithTag(PLAYER_COVER_TAG).performTouchInput { longClick() }
+        compose.waitForIdle()
+        assertEquals(1, held)
     }
 
     @Test
@@ -213,11 +256,11 @@ class PlayerHeartScreenshotsTest {
             org.tegro.yamp.presentation.main.HomeScreen(
                 waveTrack = jellyfinQueue[0], isPlaying = true, isLoading = false, isLiked = true, progress = { 70_000L },
                 shelf = org.tegro.yamp.presentation.main.waveShelfOf(false, jellyfinQueue.drop(1), emptyList()), shimmer = false,
-                onPlayPause = {}, onLike = {}, onDislike = {}, onOpenPlayer = {}, onShelfClick = {}
+                onPlayPause = {}, onLike = {}, onDislike = {}, onOpenPlayer = {}, onShelfClick = {}, canDislike = true
             )
         }
         hearts().assertCountEquals(1)
-        dislikes().assertCountEquals(0)
+        dislikes().assertCountEquals(1)
     }
 
     // endregion
@@ -226,20 +269,20 @@ class PlayerHeartScreenshotsTest {
 
     @Test
     fun phoneJellyfinFavourite() {
-        show { Phone(jellyfinQueue, liked = true) }
+        show { Phone(jellyfinQueue, liked = true, canDislike = true) }
         snap("player_heart_jellyfin_phone")
     }
 
     @Test
     fun phoneThisDeviceNotFavourite() {
-        show { Phone(deviceQueue, liked = false) }
+        show { Phone(deviceQueue, liked = false, canDislike = true) }
         snap("player_heart_local_phone")
     }
 
     @Test
     @Config(qualifiers = "w1760dp-h720dp-land-mdpi")
     fun headUnitJellyfinFavourite() {
-        show { CarPlayerForTest(jellyfinQueue[0], jellyfinQueue, caption = "Queue · 12 of 48", queueName = "With family", waveActive = false) }
+        show { CarPlayerForTest(jellyfinQueue[0], jellyfinQueue, caption = "Queue · 12 of 48", queueName = "With family", waveActive = false, canDislike = true) }
         snap("player_heart_jellyfin_head")
     }
 

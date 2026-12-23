@@ -27,7 +27,11 @@ class NowPlayingWidgetTest {
     private val nothing = WidgetNow(null, null, false, false, false, false, false, null, 0, 0, null, null, null)
     private val noYandex = nothing.copy(canWave = false)
     private val station = playing.copy(isRadio = true, canDislike = false, progress = null, source = WidgetSource.RADIO, artist = "Live")
+    /** A track whose account offers no reaction (a stranded queue: its account was removed). */
     private val jellyfin = playing.copy(canLike = false, canDislike = false, isLiked = false, source = null)
+
+    /** A Jellyfin or This device track of a signed-in account (Phase 11-a, D119): the same thumb as Yandex, then the heart. */
+    private val jellyfinWithThumb = playing.copy(source = null)
 
     @Test
     fun theLineShowsTheTrackAndTheControlsAndTheHeartWhenWide() = runGlanceAppWidgetUnitTest {
@@ -53,7 +57,7 @@ class NowPlayingWidgetTest {
     }
 
     @Test
-    fun aNoReactionTrackHasNoHeartInTheWideLine() = runGlanceAppWidgetUnitTest {
+    fun aTrackWhoseAccountOffersNothingHasNoHeartInTheWideLine() = runGlanceAppWidgetUnitTest {
         setContext(context)
         setAppWidgetSize(DpSize(320.dp, 60.dp))
         provideComposable { LineWidget(jellyfin) }
@@ -183,13 +187,22 @@ class NowPlayingWidgetTest {
     }
 
     @Test
-    fun aJellyfinTrackHasNoThumbsInThePlayer() = runGlanceAppWidgetUnitTest {
+    fun aTrackWhoseAccountOffersNothingHasNoThumbsInThePlayer() = runGlanceAppWidgetUnitTest {
         setContext(context)
         setAppWidgetSize(DpSize(320.dp, 180.dp))
         provideComposable { PlayerWidgetContent(jellyfin) }
         onNode(hasContentDescription(text(R.string.widget_cd_dislike))).assertDoesNotExist()
         onNode(hasContentDescription(text(R.string.widget_cd_like))).assertDoesNotExist()
         onNode(hasContentDescription(text(R.string.widget_cd_play_pause))).assertExists()
+    }
+
+    @Test
+    fun aJellyfinTrackOfASignedInAccountHasTheSameThumbAndHeartInThePlayer() = runGlanceAppWidgetUnitTest {
+        setContext(context)
+        setAppWidgetSize(DpSize(320.dp, 180.dp))
+        provideComposable { PlayerWidgetContent(jellyfinWithThumb) }
+        onNode(hasContentDescription(text(R.string.widget_cd_dislike))).assertExists()
+        onNode(hasContentDescription(text(R.string.widget_cd_like))).assertExists()
     }
 
     @Test

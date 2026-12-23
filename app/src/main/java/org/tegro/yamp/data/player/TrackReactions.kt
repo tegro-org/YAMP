@@ -62,6 +62,8 @@ class TrackReactions internal constructor(
     private val downloads: ReactionDownloads,
     /** The account's favourites; null for an account that is not signed in or has none. */
     private val favoritesOf: (AccountId) -> Favorites?,
+    /** Whether the account is signed in (its provider exists): a removed account's queue offers no dislike. */
+    private val signedIn: (AccountId) -> Boolean,
     /** The favourites of the accounts that keep them in the shared queue (5b); null in a test that has none. */
     private val favouriteSyncs: FavouriteSyncs? = null,
     /** Every signed-in account's liked ids by account key, of all providers; none in a test that has none. */
@@ -81,7 +83,8 @@ class TrackReactions internal constructor(
     ) : this(
         libraryRepository, radioRepository, playbackController.linkState,
         object : DislikeQueue {
-            override fun onTrackDisliked(trackId: String) = playbackController.onTrackDisliked(trackId)
+            override fun onTrackDisliked(trackId: String, playingOnly: Boolean) =
+                playbackController.onTrackDisliked(trackId, playingOnly)
             override fun undoDislike(undo: DislikeUndo) {
                 playbackController.undoDislike(undo)
             }
@@ -94,6 +97,7 @@ class TrackReactions internal constructor(
             }
         },
         { registry.provider(it)?.favorites },
+        { registry.provider(it) != null },
         favouriteSyncs,
         likedIdsOfAccounts(signedInAccounts.accounts) { registry.provider(it)?.favorites }
     )
@@ -160,6 +164,19 @@ class TrackReactions internal constructor(
         if (track.isRadio) toggleStation(track) else account?.let { toggleLike(track, it) }
     }
 
+    /**
+     * Whether «Не нравится» is offered for [track] playing under [account] (the playing entry's) in the player, the notification, the
+     * lock screen, the car and the widgets. A Yandex track: always (the wave and the dislikes are the account's). A track of a
+     * signed-in Jellyfin or This device account that fits its queue: yes, as "remove from the queue" (Phase 11-a, D119), whether or
+     * not the account can heart. Never for a station or FM, with no account, or for a removed account's stranded queue. In
+     * memory only.
+     */
+    fun dislikeOffered(track: Track, account: AccountId?): Boolean = when {
+        track.isRadio -> false
+        track.ref.service == Provider.YANDEX -> true
+        else -> account != null && account.provider != Provider.YANDEX && track.ref.fitsQueueOf(account) && signedIn(account)
+    }
+
     /** A press of «Не нравится», as [pressHeart]. */
     fun pressDislike(track: Track, account: AccountId?) {
         if (track.isRadio) removeStation(track) else account?.let { dislike(track, it) }
@@ -168,14 +185,17 @@ class TrackReactions internal constructor(
     /**
      * A press of the notification's, the lock screen's or the car's custom [action] on the playing [track] under [account],
      * the playing entry's (5b, docs/favourites.md §7): the buttons the track offers decide what it does — the heart goes to
-     * that account (Yandex, Jellyfin, This device), «Не нравится» only to a Yandex track. False when the track offers no such
+     * that account (Yandex, Jellyfin, This device); «Не нравится» is the Yandex dislike or, for the others, the removal of the playing entry
+     * from the queue ([dislikeOffered]). False when the track offers no such
      * button (a stale one from the previous track's shade, a guess of an app) or there is no account: nothing reaches any
      * account then. Runs [toggleLike] / [dislike], which are off the audio path.
      */
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     fun onSessionAction(track: Track, account: AccountId?, action: String): Boolean {
         if (account == null && !track.isRadio) return false
-        val offered = SessionButtons.kindsFor(track, liked = false, canHeart = heartOffered(track, account))
+        val offered = SessionButtons.kindsFor(
+            track, liked = false, canHeart = heartOffered(track, account), canDislike = dislikeOffered(track, account)
+        )
         when (SessionButtons.tapOf(action, offered)) {
             SessionButtons.Tap.TOGGLE_LIKE -> pressHeart(track, account)
             SessionButtons.Tap.DISLIKE -> pressDislike(track, account)
@@ -273,18 +293,48 @@ class TrackReactions internal constructor(
     /** Every track dislike, from any place (screen, gesture, notification, car): the app offers Undo for it. */
     val dislikes: SharedFlow<Dislike> = _dislikes.asSharedFlow()
 
-    /** "Не нравится" in [account]: the track leaves the wave and the next one plays; a station leaves the favourites. */
+    /**
+     * "Не нравится" in [account]: for a Yandex track it leaves the wave, the account's library dislikes it and the next one plays; for
+     * a track of Jellyfin or This device only the playing entry leaves the queue and the next one plays (nothing else is touched: no
+     * request, no files, the track stays in History and the library). A station leaves the favourites.
+     */
     fun dislike(track: Track, account: AccountId) {
         if (track.isRadio) {
             removeStation(track)
             return
         }
-        // Yandex's alone: never written into another service's account. Its Undo goes to the same one, after any switch of queues
-        if (account.provider != Provider.YANDEX || !track.ref.fitsQueueOf(account)) return
+        // An account only takes its own service's tracks (D84). Its Undo goes to the same one, after any switch of queues
+        if (!track.ref.fitsQueueOf(account)) return
+        if (account.provider != Provider.YANDEX) {
+            if (dislikeOffered(track, account)) removeFromQueue(track, account)
+            return
+        }
         val wasLiked = libraryRepository.dislike(track.toYandexTrack(), account)
-        val undo = queue.onTrackDisliked(track.idString)
+        val undo = queue.onTrackDisliked(track.idString, playingOnly = false)
         scope.launch { downloads.remove(track.idString, account) }
-        _dislikes.tryEmit(Dislike(track, wasLiked, undo, account))
+        _dislikes.tryEmit(Dislike(track, wasLiked, undo, account, queueOnly = false))
+    }
+
+    /** The tracks whose removal from the queue is still running: a second press of the same one meanwhile is the same press. */
+    private val removing = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /**
+     * The queue's side of a non-Yandex dislike. The [Dislike] (so the snackbar and its Undo) is emitted only when the operation
+     * has run and really took the entry, so a press with nothing to remove (a stale one, a track that already left) leaves no
+     * stray Undo; a Yandex dislike emits at once instead, as its Undo also undoes the account's dislike.
+     */
+    private fun removeFromQueue(track: Track, account: AccountId) {
+        val id = track.idString
+        if (!removing.add(id)) return
+        val undo = queue.onTrackDisliked(id, playingOnly = true)
+        scope.launch {
+            try {
+                undo.settled.await()
+            } finally {
+                removing.remove(id)
+            }
+            if (undo.removed.isNotEmpty()) _dislikes.emit(Dislike(track, false, undo, account, queueOnly = true))
+        }
     }
 
     /**
@@ -293,7 +343,8 @@ class TrackReactions internal constructor(
      * its account's auto-download is on.
      */
     fun undoDislike(dislike: Dislike) {
-        libraryRepository.undoDislike(dislike.track.toYandexTrack(), dislike.wasLiked, dislike.account)
+        // A queue-only dislike (Jellyfin, This device) sent nothing to an account: there is nothing to take back but the queue's entry
+        if (!dislike.queueOnly) libraryRepository.undoDislike(dislike.track.toYandexTrack(), dislike.wasLiked, dislike.account)
         queue.undoDislike(dislike.queue)
         if (dislike.wasLiked) {
             scope.launch { downloads.download(dislike.track.idString, dislike.account) }
@@ -334,7 +385,8 @@ class TrackReactions internal constructor(
 
 /** What a dislike does to the queue (the player's part of it). */
 internal interface DislikeQueue {
-    fun onTrackDisliked(trackId: String): DislikeUndo
+    /** [playingOnly]: only the playing entry leaves (Jellyfin, This device); else every copy (Yandex). Settled when the operation ran. */
+    fun onTrackDisliked(trackId: String, playingOnly: Boolean): DislikeUndo
     fun undoDislike(undo: DislikeUndo)
 }
 
@@ -353,5 +405,7 @@ class Dislike internal constructor(
     internal val wasLiked: Boolean,
     internal val queue: DislikeUndo,
     /** Whose dislike it is: the account it was made in. */
-    internal val account: AccountId
+    internal val account: AccountId,
+    /** Only the playing entry left the queue (Jellyfin, This device): no account was written to, and the message says "Removed from queue". */
+    val queueOnly: Boolean
 )

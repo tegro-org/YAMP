@@ -1,5 +1,6 @@
 package org.tegro.yamp.presentation
 
+import org.tegro.yamp.presentation.common.supportsDislikes
 import android.app.Application
 import android.os.Looper
 import androidx.compose.foundation.layout.Box
@@ -202,7 +203,7 @@ class LinkBannerScreenshotsTest {
         Box(Modifier.fillMaxSize()) {
             FullScreenPlayer(
                 account = null,
-                track = tracks[0], isPlaying = true, isLiked = false, progress = { 106_000L }, queue = tracks,
+                track = tracks[0], canDislike = tracks[0].supportsDislikes, isPlaying = true, isLiked = false, progress = { 106_000L }, queue = tracks,
                 onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},
                 onTrackSelect = {}, onRemoveFromQueue = {}, onCollapse = {}, onCloseAndClear = {}, onDislikeClick = {},
                 sourceLabel = "Jellyfin", caption = "Queue · 1 of 3", queueName = "Night Drive"

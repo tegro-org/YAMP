@@ -1,5 +1,6 @@
 package org.tegro.yamp.presentation
 
+import org.tegro.yamp.presentation.common.supportsDislikes
 import org.tegro.yamp.data.provider.yandex.toArtist
 import org.tegro.yamp.data.provider.yandex.toAlbum
 import org.tegro.yamp.presentation.catalog.toArtistPage
@@ -250,7 +251,7 @@ class ScreenshotTest {
     fun wavePlaying() {
         show {
             HomeScreen(
-                waveTrack = shown[0], isPlaying = true, isLoading = false, isLiked = true, progress = { 70_000L },
+                waveTrack = shown[0], canDislike = shown[0].supportsDislikes, isPlaying = true, isLoading = false, isLiked = true, progress = { 70_000L },
                 shelf = waveShelfOf(true, shown.drop(1), emptyList()), shimmer = false,
                 onPlayPause = {}, onLike = {}, onDislike = {}, onOpenPlayer = {}, onShelfClick = {}
             )
@@ -262,7 +263,7 @@ class ScreenshotTest {
     fun wavePaused() {
         show {
             HomeScreen(
-                waveTrack = shown[0], isPlaying = false, isLoading = false, isLiked = false, progress = { 70_000L },
+                waveTrack = shown[0], canDislike = shown[0].supportsDislikes, isPlaying = false, isLoading = false, isLiked = false, progress = { 70_000L },
                 shelf = waveShelfOf(true, shown.drop(1), emptyList()), shimmer = false,
                 onPlayPause = {}, onLike = {}, onDislike = {}, onOpenPlayer = {}, onShelfClick = {}
             )
@@ -274,7 +275,7 @@ class ScreenshotTest {
     fun waveIdle() {
         show {
             HomeScreen(
-                waveTrack = null, isPlaying = false, isLoading = false, isLiked = false, progress = { 0L },
+                waveTrack = null, canDislike = false, isPlaying = false, isLoading = false, isLiked = false, progress = { 0L },
                 shelf = waveShelfOf(false, emptyList(), shown), shimmer = false,
                 onPlayPause = {}, onLike = {}, onDislike = {}, onOpenPlayer = {}, onShelfClick = {}
             )
@@ -287,7 +288,7 @@ class ScreenshotTest {
     fun waveLoading() {
         show {
             HomeScreen(
-                waveTrack = null, isPlaying = false, isLoading = true, isLiked = false, progress = { 0L },
+                waveTrack = null, canDislike = false, isPlaying = false, isLoading = true, isLiked = false, progress = { 0L },
                 shelf = waveShelfOf(false, emptyList(), emptyList()), shimmer = false,
                 onPlayPause = {}, onLike = {}, onDislike = {}, onOpenPlayer = {}, onShelfClick = {}
             )
@@ -735,7 +736,7 @@ class ScreenshotTest {
         CompositionLocalProvider(org.tegro.yamp.utils.LocalStreamQuality provides quality) {
             FullScreenPlayer(
                 account = null,
-                track = track.toTrack(), isPlaying = isPlaying, isLiked = true, progress = { 82_000L }, queue = tracks.map { it.toTrack() },
+                track = track.toTrack(), canDislike = track.toTrack().supportsDislikes, isPlaying = isPlaying, isLiked = true, progress = { 82_000L }, queue = tracks.map { it.toTrack() },
                 onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},
                 onTrackSelect = {}, onRemoveFromQueue = {}, onCollapse = {}, onCloseAndClear = {}, onDislikeClick = {},
                 sourceLabel = source, isFetchingMoreQueue = fetchingMore, initialQueueOpen = queueOpen
@@ -851,7 +852,7 @@ class ScreenshotTest {
         show {
             CompositionLocalProvider(LocalLinkState provides LinkState.WEAK) {
                 HomeScreen(
-                    waveTrack = shown[0], isPlaying = true, isLoading = false, isLiked = true, progress = { 70_000L },
+                    waveTrack = shown[0], canDislike = shown[0].supportsDislikes, isPlaying = true, isLoading = false, isLiked = true, progress = { 70_000L },
                     shelf = waveShelfOf(true, shown.drop(1), emptyList()), shimmer = false,
                     onPlayPause = {}, onLike = {}, onDislike = {}, onOpenPlayer = {}, onShelfClick = {}
                 )
@@ -958,7 +959,7 @@ class ScreenshotTest {
         show {
             Docked("home", mini = false) {
                 HomeScreen(
-                    waveTrack = shown[0], isPlaying = true, isLoading = false, isLiked = true, progress = { 70_000L },
+                    waveTrack = shown[0], canDislike = shown[0].supportsDislikes, isPlaying = true, isLoading = false, isLiked = true, progress = { 70_000L },
                     shelf = waveShelfOf(true, shown.drop(1), emptyList()), shimmer = false,
                     onPlayPause = {}, onLike = {}, onDislike = {}, onOpenPlayer = {}, onShelfClick = {},
                     contentBottom = DockClearance, clearBottomEdge = true

@@ -239,6 +239,7 @@
     <string name="tab_player">Плеер</string>
     <string name="player_liked_gesture">Нравится</string>
     <string name="player_disliked_gesture">Не нравится — больше не прозвучит</string>
+    <string name="player_removed_from_queue">Убрано из очереди</string>
     <string name="player_queue_position">Очередь · %1$d из %2$d</string>
     <plurals name="playlist_msg_added_many">
         <item quantity="one">%1$d трек добавлен в «%2$s»</item>

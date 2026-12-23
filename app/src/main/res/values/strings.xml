@@ -716,6 +716,7 @@
     <string name="tab_player">Player</string>
     <string name="player_liked_gesture">Liked</string>
     <string name="player_disliked_gesture">Disliked — won’t play again</string>
+    <string name="player_removed_from_queue">Removed from queue</string>
     <string name="player_queue_position">Queue · %1$d of %2$d</string>
     <plurals name="playlist_msg_added_many">
         <item quantity="one">%1$d track added to «%2$s»</item>

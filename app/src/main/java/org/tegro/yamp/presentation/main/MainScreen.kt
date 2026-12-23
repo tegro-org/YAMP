@@ -631,8 +631,12 @@ fun MainScreen(
                             // The latest dislike's Undo comes at once, not after the earlier ones' snackbars
                             snackbar.currentSnackbarData?.dismiss()
                             launch {
+                                // A Yandex dislike says it will not play again; the others only left the queue (their Undo is the same)
                                 val result = snackbar.showSnackbar(
-                                    message = resources.getString(org.tegro.yamp.R.string.player_disliked_gesture),
+                                    message = resources.getString(
+                                        if (dislike.queueOnly) org.tegro.yamp.R.string.player_removed_from_queue
+                                        else org.tegro.yamp.R.string.player_disliked_gesture
+                                    ),
                                     actionLabel = undoLabel,
                                     duration = SnackbarDuration.Long
                                 )
@@ -780,6 +784,9 @@ private fun PlayerHost(
     val likedIdsState = viewModel.likedIdsByAccount.collectAsStateWithLifecycle()
     val queueAccountKey = activeQueue?.queue?.account
     val signedInKeys = remember(accountTags) { accountTags.map { it.key } }
+    // «Не нравится»: the playing entry's account decides (a Yandex dislike, or the removal from a Jellyfin / This device queue); the
+    // signed-in accounts are a key, so signing out the account of a stranded queue takes the button away
+    val canDislike = remember(track.ref, now.account, signedInKeys) { viewModel.dislikeOffered(track, now.account) }
     val queueHearts = remember(queueAccountKey, signedInKeys, now.account) {
         queueHeartsOf(
             queueAccount = queueAccountKey, signedIn = signedInKeys, playingAccount = now.account,
@@ -828,6 +835,7 @@ private fun PlayerHost(
             viewModel.stopAndClearPlayer()
         },
         onDislikeClick = { viewModel.dislikePlaying(track, now.account) },
+        canDislike = canDislike,
         onTrackWave = {
             viewModel.waveOrRadio(track) {
                 now.account?.let { queueSwitcher?.open(org.tegro.yamp.presentation.queues.QueueSwitcherRequest.StartRadio.of(track, it)) }
