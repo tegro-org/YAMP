@@ -61,6 +61,32 @@ class QueueManagerTest {
     }
 
     @Test
+    fun removeRefusesTheCursorEntryButRemoveTakingCursorMovesTheCursorOrEmptiesTheQueue() = runTest {
+        val m = manager(StandardTestDispatcher(testScheduler))
+        m.load()
+        val a = m.replaceActive(listOf(dto("1"), dto("2"), dto("3")), null, TrackRef.yandex("3"), "Main")
+        val last = a.entries[2].entryId
+
+        m.remove(last)
+        assertEquals("the guarded remove leaves the playing entry", 3, m.active.value!!.size)
+
+        m.removeTakingCursor(last, a.entries[1].entryId)
+        assertEquals(listOf("1", "2"), m.active.value!!.entries.map { it.ref.id })
+        assertEquals("the cursor is on the new last entry, from its start", 1, m.active.value!!.cursorIndex)
+        assertEquals(a.entries[1].entryId, store.queuesById[a.queue.id]!!.cursorEntryId)
+        assertEquals(listOf(0, 1), m.active.value!!.entries.map { it.position })
+
+        m.removeTakingCursor(a.entries[0].entryId, null) // not the cursor's: the cursor stays
+        assertEquals(a.entries[1].entryId, m.active.value!!.cursorEntry?.entryId)
+        m.removeTakingCursor(a.entries[1].entryId, null)
+        assertEquals("an emptied queue stays the active one, with no cursor", a.queue.id, m.active.value!!.queue.id)
+        assertEquals(0, m.active.value!!.size)
+        assertNull(m.active.value!!.cursorEntry)
+        assertNull(store.queuesById[a.queue.id]!!.cursorEntryId)
+        m.removeTakingCursor(a.entries[1].entryId, null) // gone already: nothing happens
+    }
+
+    @Test
     fun theCursorMovesByEntryIdNotByTrackId() = runTest {
         val m = manager(StandardTestDispatcher(testScheduler))
         m.load()

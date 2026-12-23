@@ -2931,6 +2931,216 @@ class PlaybackControllerTest {
         assertEquals("and current again", "2", controller.currentTrack.value?.idString)
     }
 
+    // region Dislike with nothing to skip to (Phase 11-a B-1): the playing entry always leaves the queue
+
+    private val PlaybackController.cursorIndexNow get() = activeQueue.value?.cursorIndex
+
+    @Test
+    fun dislikingTheOnlyEntryLeavesAnEmptyActiveQueueAndStopsAndUndoPlaysItAgain() {
+        val controller = controller()
+        controller.playing("1", playlist("1"))
+        val queueId = controller.activeQueue.value!!.queue.id
+        engine.progress.value = 42_000
+
+        val undo = controller.onTrackDisliked("1")
+        controller.settle()
+
+        assertEquals("the queue stays the active one", queueId, controller.activeQueue.value?.queue?.id)
+        assertEquals("and is empty, like a new one", emptyList<String>(), controller.currentPlaylist.value.ids)
+        assertNull("no current track", controller.currentTrack.value)
+        assertTrue("the engine stops", "stop" in engine.names)
+        assertTrue("nothing else starts", engine.played.isEmpty())
+        assertFalse(controller.isPlaying.value)
+        assertEquals("the entry is in the undo", 1, undo.removed.size)
+
+        controller.undoDislike(undo)
+        controller.settle()
+        assertEquals(listOf("1"), controller.currentPlaylist.value.ids)
+        assertEquals("1", controller.currentTrack.value?.idString)
+        assertEquals(listOf("1"), engine.played.map { it.trackId })
+        assertEquals("plays again from where it was", 42_000L, engine.played.single().positionMs)
+    }
+
+    @Test
+    fun dislikingTheOnlyEntryWithRepeatOffIsTheSame() {
+        val controller = controller()
+        controller.playing("1", playlist("1"))
+        controller.setRepeat(RepeatMode.OFF)
+        controller.settle()
+
+        controller.onTrackDisliked("1")
+        controller.settle()
+
+        assertEquals(emptyList<String>(), controller.currentPlaylist.value.ids)
+        assertNull(controller.currentTrack.value)
+        assertTrue("stop" in engine.names)
+    }
+
+    @Test
+    fun dislikingTheLastOfSeveralWithRepeatOffStopsAndShowsTheNewLastPausedAndUndoPlaysItAgain() {
+        val controller = controller()
+        controller.playing("3", playlist("1", "2", "3"))
+        controller.setRepeat(RepeatMode.OFF)
+        controller.settle()
+        engine.progress.value = 30_000
+
+        val undo = controller.onTrackDisliked("3")
+        controller.settle()
+
+        assertEquals(listOf("1", "2"), controller.currentPlaylist.value.ids)
+        assertEquals("the new last entry is the current track", "2", controller.currentTrack.value?.idString)
+        assertEquals(1, controller.cursorIndexNow)
+        assertTrue("the engine stops", "stop" in engine.names)
+        assertTrue("nothing starts", engine.played.isEmpty())
+        assertFalse("paused", controller.isPlaying.value)
+
+        controller.undoDislike(undo)
+        controller.settle()
+        assertEquals(listOf("1", "2", "3"), controller.currentPlaylist.value.ids)
+        assertEquals("3", controller.currentTrack.value?.idString)
+        assertEquals(listOf("3"), engine.played.map { it.trackId })
+        assertEquals(30_000L, engine.played.single().positionMs)
+    }
+
+    @Test
+    fun dislikingTheLastOfSeveralWithRepeatAllSkipsToTheFirstAsBefore() {
+        val controller = controller()
+        controller.playing("3", playlist("1", "2", "3"))
+        controller.setRepeat(RepeatMode.ALL)
+        controller.settle()
+
+        controller.onTrackDisliked("3")
+        controller.settle()
+
+        assertEquals(listOf("1", "2"), controller.currentPlaylist.value.ids)
+        assertEquals("1", controller.currentTrack.value?.idString)
+        assertEquals(listOf("1"), engine.played.map { it.trackId })
+        assertFalse("stop" in engine.names)
+    }
+
+    @Test
+    fun dislikingAMiddleEntryPlaysTheNextRemovesItAndUndoPutsItBackAtItsIndex() {
+        val controller = controller()
+        controller.playing("2", playlist("1", "2", "3", "4"))
+
+        val undo = controller.onTrackDisliked("2")
+        controller.settle()
+        assertEquals(listOf("3"), engine.played.map { it.trackId })
+        assertFalse("a skip, not a stop", "stop" in engine.names)
+        assertEquals(listOf("1", "3", "4"), controller.currentPlaylist.value.ids)
+
+        controller.undoDislike(undo)
+        controller.settle()
+        assertEquals(listOf("1", "2", "3", "4"), controller.currentPlaylist.value.ids)
+        assertEquals("2", controller.currentTrack.value?.idString)
+    }
+
+    @Test
+    fun aSecondDislikeOfTheSameTrackChangesNothingAndUndoesNothing() {
+        val controller = controller()
+        controller.playing("3", playlist("1", "2", "3"))
+        controller.setRepeat(RepeatMode.OFF)
+        controller.settle()
+
+        controller.onTrackDisliked("3")
+        val second = controller.onTrackDisliked("3")
+        controller.settle()
+
+        assertEquals(listOf("1", "2"), controller.currentPlaylist.value.ids)
+        assertEquals("2", controller.currentTrack.value?.idString)
+        assertEquals("one stop only", 1, engine.names.count { it == "stop" })
+        assertEquals("no entry left to bring back", emptyList<Int>(), second.removed.map { it.index })
+
+        controller.undoDislike(second)
+        controller.settle()
+        assertEquals("a stray Undo adds no duplicate", listOf("1", "2"), controller.currentPlaylist.value.ids)
+    }
+
+    @Test
+    fun aDislikeThatComesAfterANextOnlyRemovesTheEntry() {
+        val controller = controller()
+        controller.playing("1", playlist("1", "2", "3"))
+
+        controller.playNext()
+        val undo = controller.onTrackDisliked("1")
+        controller.settle()
+
+        assertEquals(listOf("2", "3"), controller.currentPlaylist.value.ids)
+        assertEquals("the Next's track keeps playing", "2", controller.currentTrack.value?.idString)
+        assertEquals(listOf("2"), engine.played.map { it.trackId })
+        assertEquals(1, undo.removed.size)
+        assertEquals("it was not playing: no resume", null, undo.cursorEntryId)
+    }
+
+    @Test
+    fun aNextAskedAfterADislikeOfTheLastGoesFromTheNewLastOne() {
+        val controller = controller()
+        controller.playing("3", playlist("1", "2", "3"))
+        controller.setRepeat(RepeatMode.OFF)
+        controller.settle()
+
+        controller.onTrackDisliked("3")
+        controller.playNext()
+        controller.settle()
+
+        assertEquals(listOf("1", "2"), controller.currentPlaylist.value.ids)
+        assertEquals("nothing follows 2: it stays shown", "2", controller.currentTrack.value?.idString)
+        assertTrue("nothing starts", engine.played.isEmpty())
+    }
+
+    @Test
+    fun otherCopiesOfTheDislikedTrackAreRemovedAndNeverSkippedTo() {
+        val controller = controller()
+        controller.playing("1", playlist("1", "2", "1", "3"))
+
+        val undo = controller.onTrackDisliked("1")
+        controller.settle()
+
+        assertEquals(listOf("2", "3"), controller.currentPlaylist.value.ids)
+        assertEquals("2", controller.currentTrack.value?.idString)
+        assertEquals(listOf("2"), engine.played.map { it.trackId })
+
+        controller.undoDislike(undo)
+        controller.settle()
+        assertEquals(listOf("1", "2", "1", "3"), controller.currentPlaylist.value.ids)
+        assertEquals("1", controller.currentTrack.value?.idString)
+    }
+
+    @Test
+    fun dislikingTheLastEntryWhoseOnlyOtherCopyIsInTheQueueEmptiesIt() {
+        val controller = controller()
+        controller.playing("1", playlist("1", "1"))
+
+        controller.onTrackDisliked("1")
+        controller.settle()
+
+        assertEquals(emptyList<String>(), controller.currentPlaylist.value.ids)
+        assertNull(controller.currentTrack.value)
+        assertTrue(engine.played.isEmpty())
+    }
+
+    @Test
+    fun dislikingTheTrackOfAWaveKeepsFetchingInsteadOfStopping() {
+        val manager = manager()
+        val controller = controller(queueManager = manager)
+        controller.playing("1", playlist("1", "2"))
+        val wave = await { manager.waveQueue(anna.value, "My Wave") }
+        await { manager.appendFetched(wave.id, playlist("w1")) }
+        controller.switchQueue(wave.id, play = true)
+        controller.settle()
+        engine.sounds()
+        engine.calls.clear()
+
+        val undo = controller.onTrackDisliked("w1")
+        controller.settle()
+
+        assertFalse("a wave does not stop at its end: it fetches more", "stop" in engine.names)
+        assertEquals("the entry stays until the batch arrives", listOf("w1"), controller.currentPlaylist.value.ids)
+        assertEquals("so Undo has nothing to put back (no duplicate)", emptyList<Int>(), undo.removed.map { it.index })
+    }
+
+    // endregion
+
     @Test
     fun enqueueNextPutsTheTrackRightAfterTheCurrentOne() {
         val controller = controller()

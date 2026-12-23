@@ -89,4 +89,18 @@ class TrackUiTest {
             assertFalse(provider, other.supportsDislikes)
         }
     }
+
+    @Test
+    fun startRadioAndTheWaveStayWithYandexTracksWhateverGetsADislike() {
+        // Phase 11-a B-1: "Start radio" (canStartRadio) reads its own gate, not the dislike's, so widening the dislike cannot enable it (D54 / D65)
+        assertTrue(dto("1").toTrack().supportsWaveControl)
+        assertFalse(dto("station-7", isRadio = true).toTrack().supportsWaveControl)
+        for (provider in listOf("jellyfin@srv1", "local")) {
+            val other = org.tegro.yamp.domain.media.Track(
+                ref = org.tegro.yamp.domain.queue.TrackRef.of(provider, "x"),
+                title = "Song", artists = emptyList(), album = null, durationMs = 1000, cover = null, explicit = false
+            )
+            assertFalse(provider, other.supportsWaveControl)
+        }
+    }
 }

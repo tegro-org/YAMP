@@ -1432,24 +1432,65 @@ class PlaybackController @Inject internal constructor(
         if (nextAfter.entryId != nextBefore?.entryId) prepareStandby(after.tracks[after.cursorIndex + 1])
     }
 
-    /** Dislike behaves like Yandex Music: the current track is skipped right away and leaves the queue. */
+    /**
+     * Dislike behaves like Yandex Music: the current track is skipped right away (the Next path) and leaves the queue,
+     * every copy of it. The playing entry always leaves: with nothing to skip to the queue is left empty (it was the only
+     * entry) or the new last entry shows as the current track, paused (it was the last, repeat off); playback stops either way.
+     */
     fun onTrackDisliked(trackId: String): DislikeUndo {
         val undo = DislikeUndo(trackId)
         wave.remove(trackId)
-        queueOp {
-            val before = active
-            undo.queueId = before?.queue?.id
-            undo.removed = before?.entries.orEmpty().withIndex()
-                .filter { it.value.ref.id == trackId }
-                .map { RemovedEntry(it.index, it.value) }
-            if (currentTrackNow()?.idString == trackId) {
-                undo.cursorEntryId = before?.cursorEntry?.entryId
-                undo.positionMs = playerRepository.progress.value
-                playNextNow(isAuto = false)
-            }
-            keepingStandby { undo.removed.forEach { queueManager.remove(it.entry.entryId) } }
-        }
+        queueOp { dislikeNow(undo, trackId) }
         return undo
+    }
+
+    private suspend fun dislikeNow(undo: DislikeUndo, trackId: String) {
+        val before = active
+        undo.queueId = before?.queue?.id
+        val matching = before?.entries.orEmpty().withIndex()
+            .filter { it.value.ref.id == trackId }
+            .map { RemovedEntry(it.index, it.value) }
+        undo.removed = matching
+        val playing = before?.cursorEntry?.takeIf { cursor ->
+            liveStation.value == null && currentTrackNow()?.idString == trackId && matching.any { it.entry.entryId == cursor.entryId }
+        }
+        if (playing != null) {
+            undo.cursorEntryId = playing.entryId
+            undo.positionMs = playerRepository.progress.value
+        }
+        // The other copies go first: what follows the playing one is then decided without them (a copy is never skipped to)
+        keepingStandby { matching.filter { it.entry.entryId != playing?.entryId }.forEach { queueManager.remove(it.entry.entryId) } }
+        if (playing != null) removePlayingNow(playing)
+        // What really left, for Undo: a skip that did not happen (a refused one, a wave fetching more) leaves the entry in place
+        val now = active?.takeIf { it.queue.id == undo.queueId } ?: return
+        val left = now.entries.map { it.entryId }.toSet()
+        undo.removed = matching.filter { it.entry.entryId !in left }
+    }
+
+    /** The playing [entry] leaves its queue: skipped with the Next path, or, with nothing to skip to, playback stops. */
+    private suspend fun removePlayingNow(entry: org.tegro.yamp.domain.queue.QueueEntry) {
+        val queue = active ?: return
+        val advance = nextAdvance(queue, manual = true)
+        val nothingToSkipTo = advance == Advance.End || (advance is Advance.To && advance.index == queue.cursorIndex)
+        if (!nothingToSkipTo) {
+            skipThenRemove(entry)
+            return
+        }
+        // Nothing follows: the last of several shows as the current track, paused; the only one leaves an empty queue
+        journal.record(PlaybackJournal.Kind.TAP, entry.title, "dislike: nothing to skip to")
+        val shown = queue.entries.getOrNull(queue.cursorIndex - 1) ?: queue.entries.getOrNull(queue.cursorIndex + 1)
+        currentPlayJob?.cancel()
+        _isStarting.value = false
+        playerRepository.stop()
+        restoredPositionMs.value = 0L
+        queueManager.removeTakingCursor(entry.entryId, shown?.entryId)
+    }
+
+    /** The Next path, then the entry goes; when the cursor is still on it (a refused skip, a wave fetching more) it stays. */
+    private suspend fun skipThenRemove(entry: org.tegro.yamp.domain.queue.QueueEntry) {
+        playNextNow(isAuto = false)
+        if (active?.cursorEntry?.entryId == entry.entryId) return
+        keepingStandby { queueManager.remove(entry.entryId) }
     }
 
     /**

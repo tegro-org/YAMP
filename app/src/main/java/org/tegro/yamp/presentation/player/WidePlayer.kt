@@ -118,6 +118,7 @@ import org.tegro.yamp.presentation.common.PlusPanel
 import org.tegro.yamp.presentation.common.isRadio
 import org.tegro.yamp.presentation.common.plusDim
 import org.tegro.yamp.presentation.common.supportsDislikes
+import org.tegro.yamp.presentation.common.supportsWaveControl
 import org.tegro.yamp.presentation.common.supportsLikes
 import org.tegro.yamp.presentation.hifi.HiFi
 import org.tegro.yamp.presentation.hifi.HiFiKnob
@@ -452,7 +453,7 @@ internal fun WidePlayer(
                     PlayerMoreButton(
                         items = playerMenuItems(
                             likeGestures = !likeButtons, supportsLikes = canLike, isRadio = isRadio,
-                            waveActive = waveActive, canStartRadio = onTrackWave != null && track.supportsDislikes, trackWave = trackWaveSeed != null,
+                            waveActive = waveActive, canStartRadio = onTrackWave != null && track.supportsWaveControl, trackWave = trackWaveSeed != null,
                             canAddToPlaylist = canAddToPlaylist, canDislike = canDislike,
                             canOpenAlbum = track.album?.ref != null,
                             canOpenArtist = track.artists.any { it.ref != null && it.name.isNotBlank() }

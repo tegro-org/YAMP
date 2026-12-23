@@ -203,6 +203,21 @@ class QueueManager @Inject constructor(
     }
 
     /**
+     * [remove] that may take the cursor entry too (a dislike with nothing to skip to: the playing entry leaves the queue
+     * though nothing follows). When the cursor was on it, it goes to [cursorTo] (an entry of the queue, from its start) or,
+     * with null, off the queue: an emptied queue stays the active one with no current track.
+     */
+    suspend fun removeTakingCursor(entryId: Long, cursorTo: Long?) = mutation {
+        val active = _active.value ?: return@mutation
+        if (active.indexOfEntry(entryId) < 0) return@mutation
+        val wasCursor = active.cursorEntry?.entryId == entryId
+        store.removeEntry(entryId)
+        store.reorder(active.queue.id, store.entries(active.queue.id).map { it.entryId })
+        if (wasCursor) store.saveCursor(active.queue.id, cursorTo, 0L)
+        refreshActive()
+    }
+
+    /**
      * Puts removed entries back where they were (Undo of a dislike): each at its old index, lowest first, so the
      * later ones land where they stood too. Returns the new entries in the same order as [removed] sorted by index.
      */
