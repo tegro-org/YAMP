@@ -278,6 +278,10 @@ class CoverCarouselState internal constructor(private val scope: CoroutineScope,
 
     /** The strip is gone: nothing is composed beside the cover any more. */
     private fun finish() {
+        // A release animation still running must stop with the strip: it writes the offset on every frame, and a drag of a whole
+        // slot (its end = where it started) answered before it ends left the cover drawn one slot to the side, for good
+        animation?.cancel()
+        timeout?.cancel()
         phase = CarouselMath.State.Idle
         offsetPx = 0f
         leave = 0f

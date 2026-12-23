@@ -448,6 +448,28 @@ class CoverSwipeTest {
         assertEquals(1f, carousel.coverAlpha, 0f)
     }
 
+    /** Dragged as far as the finger goes (the strip is a whole slot out) and answered at once: nothing of the strip is left, the cover is where it was. */
+    private fun assertAFullSlotDragEndsAtRest() {
+        engine = Engine.FOLLOWS
+        show()
+        val before = left()
+        swipe(-150f, 30)
+        settle()
+        assertEquals(1, nexts)
+        assertEquals(2, cursor.intValue)
+        assertNoNeighboursComposed("after the long drag")
+        assertEquals("the strip's offset is gone", 0f, carousel.offsetPx, 0f)
+        assertEquals(1f, carousel.coverAlpha, 0f)
+        assertEquals("the cover is back in its place", before, left(), 0.5f)
+    }
+
+    @Test
+    fun portraitFullSlotDragEndsAtRest() = assertAFullSlotDragEndsAtRest()
+
+    @Test
+    @Config(qualifiers = "w891dp-h387dp-land-420dpi")
+    fun wideFullSlotDragEndsAtRest() = assertAFullSlotDragEndsAtRest()
+
     /** The engine goes somewhere else (a jump, not the neighbour): the strip is gone at once and today's slide plays. */
     @Test
     fun aJumpInsteadOfTheNeighbourFallsBackToTheNormalSlide() {
