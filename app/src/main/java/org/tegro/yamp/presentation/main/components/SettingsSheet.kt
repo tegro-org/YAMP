@@ -270,6 +270,7 @@ fun SettingsSheet(
                                 AccountCard(actions.accounts.entries, state.allowYandexWithoutPlus, selected = open == SettingsPage.ACCOUNT) {
                                     pageName = SettingsPage.ACCOUNT.name
                                 }
+                                Spacer(Modifier.heightIn(min = 8.dp))
                                 SectionNavItem(SettingsPage.PLAYBACK, stringResource(R.string.settings_section_playback), playbackSummary(state), open == SettingsPage.PLAYBACK) { pageName = it.name }
                                 SectionNavItem(SettingsPage.STORAGE, stringResource(R.string.settings_section_storage), storageSummary(state), open == SettingsPage.STORAGE) { pageName = it.name }
                                 SectionNavItem(SettingsPage.PLAYER, stringResource(R.string.settings_section_player), playerSummary(state), open == SettingsPage.PLAYER) { pageName = it.name }

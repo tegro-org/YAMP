@@ -1002,6 +1002,7 @@
     <string name="link_problem_this_track">No network — this track is not available offline</string>
     <string name="link_problem_next_track">No network — the next track is not available offline</string>
     <string name="link_banner_dismiss">Close</string>
+    <string name="queue_legacy_login">Sign in to Yandex</string>
     <string name="queue_legacy_assign">Assign account</string>
     <string name="queue_legacy_hint">Choose a Yandex account for this older queue. This choice is permanent. Your tracks and position will stay the same.</string>
     <string name="queue_legacy_sign_in">Sign in to a Yandex account with Plus to recover this older queue.</string>

@@ -117,7 +117,7 @@ internal fun QueueNameDialog(
 
 /** No account is preselected, even if the device currently has just one login. */
 @Composable
-internal fun LegacyQueueDialog(row: QueueRowState, accounts: List<AccountTag>, onAssign: (String) -> Unit, onDismiss: () -> Unit) {
+internal fun LegacyQueueDialog(row: QueueRowState, accounts: List<AccountTag>, onSignIn: () -> Unit, onAssign: (String) -> Unit, onDismiss: () -> Unit) {
     var selected by remember(row.id, accounts) { mutableStateOf<String?>(null) }
     HiFiAlertDialog(
         onDismissRequest = onDismiss,
@@ -128,7 +128,10 @@ internal fun LegacyQueueDialog(row: QueueRowState, accounts: List<AccountTag>, o
                 if (accounts.isNotEmpty()) AccountChips(accounts, selected, { selected = it }, Modifier.padding(top = 12.dp))
             }
         },
-        confirm = { HiFiDialogAction(stringResource(R.string.queue_legacy_assign), { selected?.let(onAssign) }, enabled = selected != null) },
+        confirm = {
+            if (accounts.isEmpty()) HiFiDialogAction(stringResource(R.string.queue_legacy_login), onSignIn)
+            else HiFiDialogAction(stringResource(R.string.queue_legacy_assign), { selected?.let(onAssign) }, enabled = selected != null)
+        },
         dismiss = { HiFiDialogAction(stringResource(R.string.queue_cancel), onDismiss, HiFiDialogActionKind.Quiet) }
     )
 }

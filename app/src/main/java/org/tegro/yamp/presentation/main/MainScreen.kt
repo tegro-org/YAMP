@@ -578,6 +578,7 @@ fun MainScreen(
 
                 // Playback and playlist errors ("no connection", "station unavailable"), above the mini-player
                 val lifecycleOwner = LocalLifecycleOwner.current
+                val removedMessage = stringResource(org.tegro.yamp.R.string.page_owner_removed)
                 val refusalTexts = mapOf(
                     org.tegro.yamp.R.string.playlist_msg_unavailable to stringResource(org.tegro.yamp.R.string.playlist_msg_unavailable),
                     org.tegro.yamp.R.string.fav_msg_forbidden to stringResource(org.tegro.yamp.R.string.fav_msg_forbidden),
@@ -589,7 +590,8 @@ fun MainScreen(
                     lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                         // A favourite the service refuses (no Plus, not allowed, not supported, failed) puts the heart back and says why
                         val refusals = viewModel.likeRefusals.map { refusalTexts.getValue(favouriteRefusalMessage(it)) }
-                        merge(viewModel.playbackMessages, playlistsVm.messages, refusals).collect { snackbar.showSnackbar(it) }
+                        val removed = catalogVm.pageOwnerRemoved.map { removedMessage }
+                        merge(viewModel.playbackMessages, playlistsVm.messages, refusals, removed).collect { snackbar.showSnackbar(it) }
                     }
                 }
                 // A wave by a track has started: say so, and offer to undo it
@@ -662,7 +664,7 @@ fun MainScreen(
                         onOpenArtist = { ref, name, account -> catalogVm.openArtist(ref, name, account) }
                     )
                 }
-                QueueSwitcherHost(queuesVm, snackbar)
+                QueueSwitcherHost(queuesVm, snackbar, onNavigateToAuth)
                 org.tegro.yamp.presentation.download.DownloadHost(downloadsVm, snackbar)
                 PlusHost(viewModel, plusBlock, snackbar)
                 UpdateHost(updateVm)

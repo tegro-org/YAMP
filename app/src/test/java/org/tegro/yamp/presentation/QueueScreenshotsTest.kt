@@ -178,6 +178,32 @@ class QueueScreenshotsTest {
     }
 
     @Test
+    fun legacyAccountChoice() {
+        val chosen = mutableListOf<String>()
+        show {
+            org.tegro.yamp.presentation.queues.LegacyQueueDialog(queues[0].copy(name = "Main"), accounts, {}, { chosen.add(it) }, {})
+        }
+        snapScreen("queue_assign_legacy")
+        val label = ApplicationProvider.getApplicationContext<Application>().getString(org.tegro.yamp.R.string.queue_legacy_assign)
+        compose.onNodeWithText(anna.name).performClick()
+        compose.onNodeWithText(label).performClick()
+        compose.runOnIdle { org.junit.Assert.assertEquals(listOf(anna.key), chosen) }
+    }
+
+    @Test
+    @Config(qualifiers = "w1280dp-h720dp-land-mdpi")
+    fun legacySignInOnHeadUnit() {
+        var requested = false
+        show {
+            org.tegro.yamp.presentation.queues.LegacyQueueDialog(queues[0].copy(name = "Main"), emptyList(), { requested = true }, {}, {})
+        }
+        snapScreen("head_queue_legacy_signin")
+        val label = ApplicationProvider.getApplicationContext<Application>().getString(org.tegro.yamp.R.string.queue_legacy_login)
+        compose.onNodeWithText(label).performClick()
+        compose.runOnIdle { org.junit.Assert.assertTrue(requested) }
+    }
+
+    @Test
     fun newQueueDialog() {
         show { QueueNameDialog(title = "New queue", confirmLabel = "Create", initialName = "Weekend trip", hint = "Starts empty. Add music with “Add to queue…”, or make it active and play something.", onConfirm = {}, onDismiss = {}) }
         snapScreen("queue_dialog_new")

@@ -126,7 +126,7 @@ internal fun SettingsRow(
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(title, color = if (danger) HiFi.Danger else Color.White, fontSize = 16.sp, fontWeight = if (danger) FontWeight.SemiBold else FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (subtitle != null) Text(subtitle, color = HiFi.TextTertiary, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            if (subtitle != null) Text(subtitle, color = HiFi.TextTertiary, fontSize = 13.sp, lineHeight = 17.sp)
         }
         if (value != null) {
             Spacer(Modifier.width(8.dp))
@@ -150,7 +150,6 @@ internal fun AccountCard(
     selected: Boolean?,
     onClick: () -> Unit
 ) {
-    if (entries.isEmpty()) return
     val single = entries.singleOrNull()
     val yandex = single?.yandex
     val wide = selected != null
@@ -179,6 +178,7 @@ internal fun AccountCard(
                 if (developerMode) DeveloperTag(Modifier.padding(top = 2.dp)) else PlusMissingLine()
             } else {
                 val summary = when {
+                    entries.isEmpty() -> stringResource(R.string.settings_pending_sign_in)
                     single == null -> pluralStringResource(R.plurals.settings_accounts_count, entries.size, entries.size)
                     yandex != null -> stringResource(if (yandex.hasPlus) R.string.settings_account_plus else R.string.settings_account_no_plus)
                     else -> single.sub.orEmpty()

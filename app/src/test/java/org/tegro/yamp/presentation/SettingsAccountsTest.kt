@@ -210,4 +210,15 @@ class SettingsAccountsTest {
         compose.onAllNodes(androidx.compose.ui.test.hasText(device.name))[1].performClick()
         compose.runOnIdle { assertEquals(1, opened) }
     }
+
+    @Test
+    fun anUnfinishedSignInAloneStillHasARemovalRoute() {
+        val removed = mutableListOf<AccountId>()
+        openSettings { testSettingsActions(accounts = listOf(anna.copy(uid = "me")), onRemoveAccount = { removed += it }) }
+        text(R.string.settings_accounts).performClick()
+        compose.onNodeWithText(app.getString(R.string.settings_pending_sign_in), substring = true).performClick()
+        text(R.string.account_remove).performClick()
+        compose.runOnIdle { assertEquals(listOf(AccountId.yandex("me")), removed) }
+    }
+
 }

@@ -609,6 +609,7 @@
     <string name="link_problem_this_track">Нет сети — этот трек недоступен офлайн</string>
     <string name="link_problem_next_track">Нет сети — следующий трек недоступен офлайн</string>
     <string name="link_banner_dismiss">Закрыть</string>
+    <string name="queue_legacy_login">Войти в Яндекс</string>
     <string name="queue_legacy_assign">Назначить аккаунт</string>
     <string name="queue_legacy_hint">Выберите аккаунт Яндекса для этой старой очереди. Изменить выбор потом нельзя. Треки и позиция сохранятся.</string>
     <string name="queue_legacy_sign_in">Чтобы восстановить эту старую очередь, войдите в аккаунт Яндекса с Плюсом.</string>

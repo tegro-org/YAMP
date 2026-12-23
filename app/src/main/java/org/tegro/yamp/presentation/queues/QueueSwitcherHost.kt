@@ -98,7 +98,7 @@ private sealed interface QueueDialog {
  * ViewModel, so a turn of the phone re-draws the sheet as a panel with nothing lost.
  */
 @Composable
-fun QueueSwitcherHost(viewModel: QueueSwitcherViewModel, snackbar: SnackbarHostState) {
+fun QueueSwitcherHost(viewModel: QueueSwitcherViewModel, snackbar: SnackbarHostState, onSignIn: () -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val resources = LocalResources.current
@@ -177,9 +177,11 @@ fun QueueSwitcherHost(viewModel: QueueSwitcherViewModel, snackbar: SnackbarHostS
         is QueueDialog.Assign -> LegacyQueueDialog(
             row = open.row,
             accounts = state.radioAccounts.filterNot { it.key in state.plusBlocked },
+            onSignIn = { viewModel.close(); onSignIn() },
             onAssign = { owner ->
-                viewModel.assignLegacy(open.row.id, owner)
+                val result = viewModel.assignLegacy(open.row.id, owner)
                 dialog = null
+                scope.launch { if (result.await() && viewModel.state.value.mode === request) viewModel.close() }
             },
             onDismiss = { dialog = null }
         )

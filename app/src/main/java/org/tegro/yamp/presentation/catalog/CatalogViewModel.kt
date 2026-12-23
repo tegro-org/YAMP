@@ -286,6 +286,7 @@ class CatalogViewModel internal constructor(
                 val visible = _stack.value.takeWhile { it.page.account in present }
                 val parked = _parked.value.takeWhile { it.page.account in present }
                 if (visible.size != _stack.value.size || parked.size != _parked.value.size) {
+                    if (visible.size != _stack.value.size) pageOwnerRemoved.tryEmit(Unit)
                     _stack.value = visible
                     _parked.value = parked
                     pruneWatchers()
@@ -295,6 +296,7 @@ class CatalogViewModel internal constructor(
         }
     }
 
+    val pageOwnerRemoved = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     private val _stack = MutableStateFlow<List<CatalogPageState>>(emptyList())
     val stack: StateFlow<List<CatalogPageState>> = _stack.asStateFlow()
 

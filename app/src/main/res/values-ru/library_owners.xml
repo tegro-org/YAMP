@@ -4,4 +4,5 @@
     <string name="history_signed_out">Вы вышли из аккаунта</string>
     <string name="history_unknown_owner">Неизвестный аккаунт</string>
     <string name="library_refresh_failed">Не удалось обновить медиатеку</string>
+    <string name="page_owner_removed">Страница закрыта, так как её аккаунт удалён</string>
 </resources>

@@ -122,7 +122,6 @@ internal fun QueueSwitcherSheet(
     // An account's offline mix is not a queue of the list: it is the account's row while the account cannot be reached, and an
     // ordinary playing queue while it plays (5a-6, canvas `p5-mix-list`, `p5-mix-playing`); never a target of a picker
     val signedIn = state.queues.filterNot(state::isRemoved)
-        .filterNot { car && it.account == null }
         .filterNot { it.offlineMix && (!it.isActive || state.mode !is QueueSwitcherRequest.Switch) }
     val offline = if (state.mode is QueueSwitcherRequest.Switch) {
         state.offlineMix.filter { row -> state.tagOf(row.account) != null && state.queues.none { it.offlineMix && it.isActive && it.account == row.account } }
