@@ -272,6 +272,8 @@
     <string name="quality_short_economy">эконом</string>
     <string name="queue_previous">Предыдущие</string>
     <string name="queue_previous_hint">Предыдущие: %1$d</string>
+    <string name="cd_queue_like">Добавить «%1$s» в избранное</string>
+    <string name="cd_queue_unlike">Убрать «%1$s» из избранного</string>
     <string name="quality_now_metered">Сейчас: лимитная</string>
     <string name="quality_now_unmetered">Сейчас: безлимитная</string>
     <string name="account_auto_download_liked">Скачивать «Мне нравится»</string>

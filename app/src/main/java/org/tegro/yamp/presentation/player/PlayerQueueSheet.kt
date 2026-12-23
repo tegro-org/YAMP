@@ -47,6 +47,15 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode as AnimationRepeatMode
 import org.tegro.yamp.domain.queue.RepeatMode
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
+import org.tegro.yamp.data.player.queueRowAccount
+import org.tegro.yamp.domain.account.AccountId
+import org.tegro.yamp.presentation.main.components.LocalTrackHearts
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.UsbOff
 import androidx.compose.material.icons.rounded.ArrowDownward
@@ -204,7 +213,9 @@ internal fun QueueSheet(
     onEntrySelect: (Long) -> Unit = {},
     account: AccountTag? = null,
     queueName: String = "",
-    onRemoveEntry: (Long) -> Unit = {}
+    onRemoveEntry: (Long) -> Unit = {},
+    /** The rows' hearts (Phase 11-a A); null = none, as before. */
+    queueHearts: QueueHearts? = null
 ) {
     // Back closes the sheet first; the predictive gesture lowers it under the finger
     val visible by remember(state) { androidx.compose.runtime.derivedStateOf { state.isVisible } }
@@ -236,6 +247,7 @@ internal fun QueueSheet(
             onLoadMore = onLoadMore,
             modes = modes,
             onEntrySelect = onEntrySelect,
+            hearts = queueHearts,
             modifier = Modifier
                 // Follows the finger: hidden below the screen at 0, fully up at 1
                 .graphicsLayer { translationY = (1f - state.fraction) * size.height + back.value * 160.dp.toPx() }
@@ -269,6 +281,7 @@ private fun QueueSheetContent(
     onLoadMore: () -> Unit,
     modes: QueueModes,
     onEntrySelect: (Long) -> Unit,
+    hearts: QueueHearts?,
     modifier: Modifier,
     account: AccountTag? = null
 ) {
@@ -396,6 +409,7 @@ private fun QueueSheetContent(
                         moveUp = null,
                         moveDown = null,
                         dimmed = true,
+                        heart = rememberRowHeart(hearts, item, hearts?.account),
                         // A queue pick: the cursor moves back to it, everything after it stays as Next
                         onClick = {
                             if (entryId != null) onEntrySelect(entryId) else onTrackSelect(item.id)
@@ -413,7 +427,8 @@ private fun QueueSheetContent(
                         }
                     }
                 }
-                item(key = "now_row") { NowPlayingRow(now, isPlaying) }
+                // The playing entry's account, so the heart always agrees with the player's own
+                item(key = "now_row") { NowPlayingRow(now, isPlaying, rememberRowHeart(hearts, now, playingAccount)) }
             }
             if (split.next.isNotEmpty()) {
                 item(key = "next_caption") {
@@ -439,6 +454,7 @@ private fun QueueSheetContent(
                         },
                     moveUp = split.next.getOrNull(index - 1)?.let { prev -> { onMove(id, prev.id) } },
                     moveDown = split.next.getOrNull(index + 1)?.let { nxt -> { onMove(id, nxt.id) } },
+                    heart = rememberRowHeart(hearts, item, hearts?.account),
                     onClick = {
                         if (entryId != null) onEntrySelect(entryId) else onTrackSelect(id)
                         onDismiss()
@@ -566,6 +582,37 @@ data class QueueModes(
     val onRepeat: (RepeatMode) -> Unit = {}
 )
 
+/**
+ * What the queue rows' hearts need (Phase 11-a A), built in `PlayerHost` by `queueHeartsOf`. [account] is the queue's account
+ * (the Now playing row uses the playing entry's instead); [liked] reads one account's liked ids — a state read, called only
+ * inside a row so a like recomposes that row, not the player; [onToggle] is `MainViewModel.toggleLike`.
+ */
+@androidx.compose.runtime.Immutable
+class QueueHearts(
+    val account: AccountId?,
+    val liked: (AccountId) -> Set<String>,
+    val onToggle: (Track, AccountId) -> Unit
+)
+
+/** One row's heart: filled or outline, and its tap. Equal while nothing changed, so only the toggled row recomposes. */
+@androidx.compose.runtime.Immutable
+private data class RowHeart(val liked: Boolean, val onToggle: () -> Unit)
+
+/**
+ * The heart of one row, or null where there is none: no [hearts], no account the track fits ([queueRowAccount] of [rowAccount]),
+ * or an account whose provider cannot heart tracks (hidden, not disabled). The liked state is read through a derived state, so
+ * a change of another row's like does not recompose this row.
+ */
+@Composable
+private fun rememberRowHeart(hearts: QueueHearts?, track: Track, rowAccount: AccountId?): RowHeart? {
+    val account = if (hearts == null) null else queueRowAccount(track, rowAccount)
+    val allowed = account != null && LocalTrackHearts.current.canHeart(track, account)
+    val id = track.ref.id
+    val liked by remember(hearts, account, id) { derivedStateOf { hearts != null && account != null && id in hearts.liked(account) } }
+    val onToggle = remember(hearts, track, account) { { if (hearts != null && account != null) hearts.onToggle(track, account) } }
+    return if (allowed) RowHeart(liked, onToggle) else null
+}
+
 @Composable
 private fun QueueCaption(text: String, top: Dp, trailing: @Composable RowScope.() -> Unit = {}) {
     Row(Modifier.fillMaxWidth().padding(start = 22.dp, end = 16.dp, top = top, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -662,7 +709,7 @@ private fun QueueTexts(track: Track, bold: Boolean, modifier: Modifier, absent: 
 }
 
 @Composable
-private fun NowPlayingRow(track: Track, isPlaying: Boolean) {
+private fun NowPlayingRow(track: Track, isPlaying: Boolean, heart: RowHeart?) {
     Row(
         Modifier
             .padding(horizontal = 12.dp)
@@ -675,7 +722,11 @@ private fun NowPlayingRow(track: Track, isPlaying: Boolean) {
     ) {
         QueueCover(track)
         QueueTexts(track, bold = true, modifier = Modifier.weight(1f))
-        AudioVisualizer(isPlaying = isPlaying, isCompact = true, modifier = Modifier.padding(end = 8.dp))
+        // The heart sits before the bars, the pair has no gap (canvas `qh-open`)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (heart != null) QueueHeart(track, heart, greyed = false)
+            AudioVisualizer(isPlaying = isPlaying, isCompact = true, modifier = Modifier.padding(end = 8.dp))
+        }
     }
 }
 
@@ -688,7 +739,9 @@ private fun QueueRow(
     moveDown: (() -> Unit)?,
     onClick: () -> Unit,
     onRemove: () -> Unit,
-    /** A previous row: cover and texts at half strength; ✕ and the swipe remove it as on the next rows. */
+    /** The row's heart (Phase 11-a A); null = none, no slot and no gap. */
+    heart: RowHeart? = null,
+    /** A previous row: cover and texts at half strength; the heart, ✕ and the swipe act as on the next rows. */
     dimmed: Boolean = false
 ) {
     val absent = org.tegro.yamp.presentation.sources.absentVolumeOf(item.ref, org.tegro.yamp.presentation.sources.LocalAbsentVolumes.current)
@@ -752,28 +805,69 @@ private fun QueueRow(
                 modifier = Modifier.size(18.dp)
             )
         }
-        val removeDescription = stringResource(R.string.cd_udalit_iz_ocheredi)
-        Box(
-            Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .clickable(role = Role.Button, onClick = onRemove)
-                .semantics { contentDescription = removeDescription },
-            contentAlignment = Alignment.Center
-        ) {
+        // Heart and ✕: one inner row, no gap, 44 dp touch each (canvas `qh-open`)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (heart != null) QueueHeart(item, heart, greyed = mark.greyed)
+            val removeDescription = stringResource(R.string.cd_udalit_iz_ocheredi)
             Box(
-                Modifier.size(30.dp).hifiGlass(CircleShape, fill = Color.White.copy(alpha = 0.06f), border = Color.White.copy(alpha = 0.14f)),
+                Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = onRemove)
+                    .semantics { contentDescription = removeDescription },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Default.Close, contentDescription = null, tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(14.dp))
+                Box(
+                    Modifier.size(30.dp).hifiGlass(CircleShape, fill = Color.White.copy(alpha = 0.06f), border = Color.White.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Default.Close, contentDescription = null, tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(14.dp))
+                }
             }
         }
     }
     }
 }
 
+/**
+ * A row's heart, TrackItem's look: a 44 dp touch box around a 34 dp glass circle, a 17 dp Favorite / FavoriteBorder (HiFi.Love
+ * when liked). A [greyed] row (offline, not playable) dims it as TrackItem does; it stays clickable. The description names the
+ * track and what a tap does; the state is in the toggle semantics. A nested click: it does not pick the row.
+ */
+@Composable
+private fun QueueHeart(track: Track, heart: RowHeart, greyed: Boolean) {
+    val title = track.title.ifEmpty { stringResource(R.string.bez_nazvaniya) }
+    val description = stringResource(if (heart.liked) R.string.cd_queue_unlike else R.string.cd_queue_like, title)
+    Box(
+        Modifier
+            .size(44.dp)
+            .alpha(if (greyed) HEART_GREYED_ALPHA else 1f)
+            .hifiPress(heart.onToggle, role = Role.Switch, pressedScale = 0.9f)
+            .semantics {
+                contentDescription = description
+                toggleableState = ToggleableState(heart.liked)
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            Modifier.size(34.dp).hifiGlass(CircleShape, fill = Color.White.copy(alpha = 0.06f), border = Color.White.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = if (heart.liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                tint = if (heart.liked) HiFi.Love else Color.White.copy(alpha = 0.6f),
+                contentDescription = null,
+                modifier = Modifier.size(17.dp)
+            )
+        }
+    }
+}
+
 /** How strong a previous row's cover and texts are (canvas `qp-prev`). */
 private const val DIMMED_ALPHA = 0.5f
+
+/** A greyed (offline) row's heart, as TrackItem's (canvas `qh-states`). */
+private const val HEART_GREYED_ALPHA = 0.42f
 
 /** A row on a volume that is not connected (canvas `lo-queue`). */
 private const val ABSENT_ALPHA = 0.42f

@@ -570,3 +570,21 @@ internal fun likedIdsIn(account: org.tegro.yamp.domain.account.AccountId, byAcco
 /** Whether the playing [track]'s heart is filled: in the likes of the account a press writes to, [account]. Pure; unit-tested. */
 internal fun playingLiked(track: Track?, account: org.tegro.yamp.domain.account.AccountId?, byAccount: Map<String, Set<String>>): Boolean =
     track != null && account != null && track.ref.id in byAccount[account.value].orEmpty()
+
+/**
+ * The hearts of the player's queue rows (Phase 11-a A) from what the host has: the queue's account when it is signed in
+ * ([signedIn], the account keys), else the playing entry's ([playingAccount]), so the list is never left without an account
+ * only because the queue's was removed; with neither, no row has a heart. [liked] reads one account's liked
+ * ids (a state read, see [QueueHearts]); [onToggle] is `MainViewModel.toggleLike`. Pure; unit-tested.
+ */
+internal fun queueHeartsOf(
+    queueAccount: String?,
+    signedIn: Collection<String>,
+    playingAccount: org.tegro.yamp.domain.account.AccountId?,
+    liked: (org.tegro.yamp.domain.account.AccountId) -> Set<String>,
+    onToggle: (Track, org.tegro.yamp.domain.account.AccountId) -> Unit
+): org.tegro.yamp.presentation.player.QueueHearts = org.tegro.yamp.presentation.player.QueueHearts(
+    account = queueAccount?.takeIf { it in signedIn }?.let { org.tegro.yamp.domain.account.AccountId(it) } ?: playingAccount,
+    liked = liked,
+    onToggle = onToggle
+)

@@ -775,6 +775,18 @@ private fun PlayerHost(
             onRepeat = viewModel::setRepeat
         )
     }
+    // The queue rows' hearts: the liked sets are read only inside the sheet's rows (the State is not read here), so a like
+    // recomposes the toggled row and not the player
+    val likedIdsState = viewModel.likedIdsByAccount.collectAsStateWithLifecycle()
+    val queueAccountKey = activeQueue?.queue?.account
+    val signedInKeys = remember(accountTags) { accountTags.map { it.key } }
+    val queueHearts = remember(queueAccountKey, signedInKeys, now.account) {
+        queueHeartsOf(
+            queueAccount = queueAccountKey, signedIn = signedInKeys, playingAccount = now.account,
+            liked = { account -> likedIdsIn(account, likedIdsState.value) },
+            onToggle = { track, account -> viewModel.toggleLike(track, account) }
+        )
+    }
     val steeringWheelOnLeft by viewModel.steeringWheelOnLeft.collectAsStateWithLifecycle()
     val carLayout by viewModel.playerCarLayout.collectAsStateWithLifecycle()
     val nextThree by viewModel.playerNextThree.collectAsStateWithLifecycle()
@@ -839,6 +851,7 @@ private fun PlayerHost(
         queueEntryIds = entries?.entries?.map { it.entryId }.orEmpty(),
         queueCursorIndex = entries?.cursorIndex ?: -1,
         queueModes = queueModes,
+        queueHearts = queueHearts,
         onEntrySelect = viewModel::playEntry,
         carLayout = carLayout,
         nextThree = nextThree,

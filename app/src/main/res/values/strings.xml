@@ -747,6 +747,8 @@
     <string name="quality_short_economy">economy</string>
     <string name="queue_previous">Previous</string>
     <string name="queue_previous_hint">Previous: %1$d</string>
+    <string name="cd_queue_like">Like “%1$s”</string>
+    <string name="cd_queue_unlike">Remove “%1$s” from favourites</string>
     <string name="quality_now_metered">Now: metered</string>
     <string name="quality_now_unmetered">Now: unmetered</string>
     <string name="account_auto_download_liked">Auto-download liked</string>

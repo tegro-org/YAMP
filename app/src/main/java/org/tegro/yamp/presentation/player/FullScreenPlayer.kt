@@ -242,6 +242,8 @@ fun FullScreenPlayer(
     queueEntryIds: List<Long> = emptyList(),
     queueCursorIndex: Int = -1,
     queueModes: QueueModes = QueueModes(),
+    /** The queue rows' hearts (Phase 11-a A); null = none. */
+    queueHearts: QueueHearts? = null,
     onEntrySelect: (Long) -> Unit = {},
     /** Settings → Player: the Car layout (on a wide screen), three next tracks, likes by gestures. */
     carLayout: Boolean = false,
@@ -594,7 +596,8 @@ fun FullScreenPlayer(
             onMove = onMoveInQueue,
             onLoadMore = onLoadMoreQueue,
             modes = queueModes,
-            onEntrySelect = onEntrySelect
+            onEntrySelect = onEntrySelect,
+            queueHearts = queueHearts
         )
     }
 }

@@ -33,10 +33,13 @@ internal fun CarPlayerForTest(
     waveTuning: org.tegro.yamp.domain.model.WaveTuning = org.tegro.yamp.domain.model.WaveTuning(),
     trackWaveSeed: Track? = null,
     initialTuneOpen: Boolean = false,
-    initialMoreOpen: Boolean = false
+    initialMoreOpen: Boolean = false,
+    queueHearts: org.tegro.yamp.presentation.player.QueueHearts? = null,
+    /** The playing entry's account: the Now playing row's heart is written in it (null: none, as before). */
+    playingAccount: org.tegro.yamp.domain.account.AccountId? = null
 ) = CompositionLocalProvider(LocalCarClock provides { CAR_FIXED_TIME }) {
     FullScreenPlayer(
-        account = null,
+        account = playingAccount,
         track = track, isPlaying = true, isLiked = true, progress = { 82_000L }, queue = queue,
         onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},
         onTrackSelect = {}, onRemoveFromQueue = {}, onCollapse = {}, onCloseAndClear = {}, onDislikeClick = {},
@@ -45,6 +48,6 @@ internal fun CarPlayerForTest(
         carLayout = true, nextThree = nextThree, likeGestures = likeGestures, upcoming = upcoming,
         caption = if (track.isRadio) "" else caption, queueName = queueName,
         upcomingLoading = upcomingLoading, showClock = showClock, waveTuning = waveTuning, trackWaveSeed = trackWaveSeed,
-        initialTuneOpen = initialTuneOpen, initialMoreOpen = initialMoreOpen
+        initialTuneOpen = initialTuneOpen, initialMoreOpen = initialMoreOpen, queueHearts = queueHearts
     )
 }
