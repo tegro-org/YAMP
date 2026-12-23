@@ -10,6 +10,8 @@ import org.tegro.yamp.domain.queue.QueueSummary
 
 /** An in-memory [QueueStore] that counts its writes: the manager must write on every mutation (E3). */
 class FakeQueueStore : QueueStore {
+    override suspend fun <T> atomic(block: suspend () -> T): T = block()
+
     private var nextQueueId = 1L
     private var nextEntryId = 100L
     val queuesById = linkedMapOf<Long, PlayQueue>()

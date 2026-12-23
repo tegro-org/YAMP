@@ -1,6 +1,9 @@
 package org.tegro.yamp.data.queue
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -76,13 +79,14 @@ class QueueManager @Inject constructor(
     /** Reads the active queue from the store. Writes nothing. */
     suspend fun load() = mutation {
         val id = store.activeQueueIdOnce()
-        _active.value = id?.let { readActive(it) }
-        _loaded.value = true
+        selection = id?.let { readActive(it) }
+        loadedSuccessfully = true
     }
 
-    suspend fun snapshot(): List<PlayQueue> = mutation { store.queues() }
+    // Single SELECTs already read a consistent snapshot. Avoid a writer transaction for these.
+    suspend fun snapshot(): List<PlayQueue> = mutex.withLock { withContext(dispatchers.io) { store.queues() } }
 
-    suspend fun queue(id: Long): PlayQueue? = mutation { store.queue(id) }
+    suspend fun queue(id: Long): PlayQueue? = mutex.withLock { withContext(dispatchers.io) { store.queue(id) } }
 
     // ---- queues
 
@@ -114,7 +118,7 @@ class QueueManager @Inject constructor(
         val index = before.indexOfFirst { it.id == queueId }
         if (index < 0) return@mutation false
         store.delete(queueId)
-        if (_active.value?.queue?.id == queueId) {
+        if (selection?.queue?.id == queueId) {
             // Visibility limits the replacement, not which saved queue its user may explicitly delete.
             fun eligible(queue: PlayQueue) = visible(queue.account) && queue.origin != PlayQueue.OFFLINE_MIX_ORIGIN
             val next = before.drop(index + 1).firstOrNull(::eligible) ?: before.take(index).lastOrNull(::eligible)
@@ -149,13 +153,13 @@ class QueueManager @Inject constructor(
     /** Saves the active queue's position, then makes [queueId] active; the caller shows it paused at its cursor. */
     suspend fun switchTo(queueId: Long, currentPositionMs: Long?) = mutation {
         if (store.queue(queueId) == null) return@mutation
-        if (currentPositionMs != null) _active.value?.let { store.saveCursor(it.queue.id, it.cursorEntry?.entryId, currentPositionMs) }
+        if (currentPositionMs != null) selection?.let { store.saveCursor(it.queue.id, it.cursorEntry?.entryId, currentPositionMs) }
         activate(queueId)
     }
 
     /** Saves the active queue's position and makes no queue active (the last account signed out, D62). */
     suspend fun leave(currentPositionMs: Long?) = mutation {
-        if (currentPositionMs != null) _active.value?.let { store.saveCursor(it.queue.id, it.cursorEntry?.entryId, currentPositionMs) }
+        if (currentPositionMs != null) selection?.let { store.saveCursor(it.queue.id, it.cursorEntry?.entryId, currentPositionMs) }
         activate(null)
     }
 
@@ -174,7 +178,7 @@ class QueueManager @Inject constructor(
         allowed: (AccountId) -> Boolean
     ): ActiveQueue? = mutation {
         if (start !in list.indices || list.any { !it.ref.fitsQueueOf(source, source) }) return@mutation null
-        val current = _active.value
+        val current = selection
         val all = store.queues()
         val mix = origin == PlayQueue.OFFLINE_MIX_ORIGIN
         val compatible = current?.queue?.takeIf { q ->
@@ -202,7 +206,7 @@ class QueueManager @Inject constructor(
         }
         store.saveCursor(queue.id, entries[start].entryId, 0L)
         activate(queue.id)
-        _active.value
+        selection
     }
 
     /** Re-read the named destination under the mutation lock; never accept a partial batch. */
@@ -216,7 +220,7 @@ class QueueManager @Inject constructor(
     ): Boolean = mutation {
         val queue = store.queue(queueId) ?: return@mutation false
         val owner = queue.account?.let(::AccountId) ?: return@mutation false
-        val current = _active.value?.takeIf { it.queue.id == queueId && it.queue.account == queue.account }
+        val current = selection?.takeIf { it.queue.id == queueId && it.queue.account == queue.account }
         val editable = if (activeOnly) current != null && queue.acceptsActiveEdits else queue.acceptsAdditions
         if (!editable || list.isEmpty() || !allowed(owner)) return@mutation false
         if (list.any { !it.ref.fitsQueueOf(owner, source) }) return@mutation false
@@ -251,7 +255,7 @@ class QueueManager @Inject constructor(
     // ---- content
 
     suspend fun remove(entryId: Long) = mutation {
-        val active = _active.value ?: return@mutation
+        val active = selection ?: return@mutation
         if (active.indexOfEntry(entryId) < 0 || active.cursorEntry?.entryId == entryId) return@mutation
         store.removeEntry(entryId)
         store.reorder(active.queue.id, store.entries(active.queue.id).map { it.entryId })
@@ -273,7 +277,7 @@ class QueueManager @Inject constructor(
 
     /** Moves an entry to the place of [targetEntryId] (drag in the queue sheet). */
     suspend fun move(entryId: Long, targetEntryId: Long) = mutation {
-        val active = _active.value ?: return@mutation
+        val active = selection ?: return@mutation
         val ids = active.entries.map { it.entryId }.toMutableList()
         val from = ids.indexOf(entryId)
         val to = ids.indexOf(targetEntryId)
@@ -286,23 +290,23 @@ class QueueManager @Inject constructor(
     // ---- cursor and modes
 
     suspend fun moveCursor(entryId: Long, positionMs: Long = 0L) = mutation {
-        val active = _active.value ?: return@mutation
+        val active = selection ?: return@mutation
         val index = active.indexOfEntry(entryId)
         if (index < 0) return@mutation
         store.saveCursor(active.queue.id, entryId, positionMs)
-        _active.value = active.copy(queue = active.queue.copy(cursorEntryId = entryId, positionMs = positionMs), cursorIndex = index)
+        selection = active.copy(queue = active.queue.copy(cursorEntryId = entryId, positionMs = positionMs), cursorIndex = index)
     }
 
     /** The periodic and on-pause save of where the cursor track is. */
     suspend fun savePosition(positionMs: Long, expectedEntry: Long? = null) = mutation {
-        val active = _active.value ?: return@mutation
+        val active = selection ?: return@mutation
         if (expectedEntry != null && active.cursorEntry?.entryId != expectedEntry) return@mutation
         store.saveCursor(active.queue.id, active.cursorEntry?.entryId, positionMs)
-        _active.value = active.copy(queue = active.queue.copy(positionMs = positionMs))
+        selection = active.copy(queue = active.queue.copy(positionMs = positionMs))
     }
 
     suspend fun setShuffle(on: Boolean) = mutation {
-        val active = _active.value ?: return@mutation
+        val active = selection ?: return@mutation
         val order = if (on) QueuePolicy.shuffled(active.entries, active.cursorEntry?.entryId) else QueuePolicy.unshuffled(active.entries)
         store.reorder(active.queue.id, order)
         store.update(active.queue.copy(shuffle = on))
@@ -310,9 +314,9 @@ class QueueManager @Inject constructor(
     }
 
     suspend fun setRepeat(mode: RepeatMode) = mutation {
-        val active = _active.value ?: return@mutation
+        val active = selection ?: return@mutation
         store.update(active.queue.copy(repeat = mode))
-        _active.value = active.copy(queue = active.queue.copy(repeat = mode))
+        selection = active.copy(queue = active.queue.copy(repeat = mode))
     }
 
     /** The first ordinary queue of a Jellyfin or device account, created only when none exists. */
@@ -342,7 +346,7 @@ class QueueManager @Inject constructor(
         val have = existing.map { it.ref.id }.toSet()
         val fresh = tracks.filter { it.ref.id !in have }
         if (fresh.isEmpty()) return@mutation
-        this.tracks.remember(fresh)
+        this@QueueManager.tracks.remember(fresh)
         store.insertEntries(queueId, existing.size, fresh.map { entryOf(it) })
         if (queue.kind == QueueKind.RADIO) {
             val cursor = queue.cursorEntryId?.let { id -> existing.indexOfFirst { it.entryId == id } } ?: -1
@@ -386,7 +390,7 @@ class QueueManager @Inject constructor(
                 checkNotNull(previous).copy(name = name, seed = seed, keepHistory = keepHistory, origin = null, shuffle = false)
             }
         }
-        this.tracks.remember(first)
+        this@QueueManager.tracks.remember(first)
         val written = store.replaceEntries(queue.id, first.map { entryOf(it) })
         val cursor = written.firstOrNull()?.entryId
         store.update(queue)
@@ -406,9 +410,9 @@ class QueueManager @Inject constructor(
     /** A dynamic queue switches its seed (wave by track, return to My Wave): new content after the cursor. */
     suspend fun restartDynamic(queueId: Long, seed: String?, keepUpToCursor: Boolean, tracks: List<Track>) = mutation {
         val queue = store.queue(queueId) ?: return@mutation
-        val active = _active.value?.takeIf { it.queue.id == queueId }
+        val active = selection?.takeIf { it.queue.id == queueId }
         val kept = active?.takeIf { keepUpToCursor && it.cursorIndex >= 0 }
-        this.tracks.remember(tracks)
+        this@QueueManager.tracks.remember(tracks)
         // The playing entry and its history keep their IDs across tuning and seed changes.
         val cursor = if (kept == null) {
             store.replaceEntries(queueId, tracks.map { entryOf(it) }).firstOrNull()?.entryId
@@ -425,19 +429,37 @@ class QueueManager @Inject constructor(
 
     // ---- internals
 
-    private suspend fun <T> mutation(block: suspend () -> T): T = mutex.withLock { withContext(dispatchers.io) { store.atomic(block) } }
+    private class Pending(var selection: ActiveQueue?, var loadedSuccessfully: Boolean)
 
-    private suspend fun activate(queueId: Long?) {
+    // Keep publication inside the lock. Check the caller before Room commits, then finish
+    // publishing even if cancellation arrives while Room is returning to the IO dispatcher.
+    private suspend fun <T> mutation(block: suspend Pending.() -> T): T = mutex.withLock {
+        withContext(dispatchers.io) {
+            val caller = currentCoroutineContext()
+            val pending = Pending(_active.value, _loaded.value)
+            withContext(NonCancellable) {
+                val result = store.atomic {
+                    caller.ensureActive()
+                    pending.block().also { caller.ensureActive() }
+                }
+                _active.value = pending.selection
+                _loaded.value = pending.loadedSuccessfully
+                result
+            }
+        }
+    }
+
+    private suspend fun Pending.activate(queueId: Long?) {
         store.setActiveQueueId(queueId)
-        _active.value = queueId?.let { readActive(it) }
+        selection = queueId?.let { readActive(it) }
     }
 
-    private suspend fun refreshActive() {
-        _active.value?.let { _active.value = readActive(it.queue.id) }
+    private suspend fun Pending.refreshActive() {
+        selection?.let { selection = readActive(it.queue.id) }
     }
 
-    private suspend fun refreshIfActive(queueId: Long) {
-        if (_active.value?.queue?.id == queueId) refreshActive()
+    private suspend fun Pending.refreshIfActive(queueId: Long) {
+        if (selection?.queue?.id == queueId) refreshActive()
     }
 
     private suspend fun readActive(queueId: Long): ActiveQueue? {

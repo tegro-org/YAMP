@@ -33,7 +33,7 @@ class RoomQueueStore(
     @Inject
     constructor(database: CacheDatabase) : this(database.queueDao(), database.dao(), database, System::currentTimeMillis)
 
-    internal suspend fun <T> transaction(block: suspend () -> T): T =
+    override suspend fun <T> atomic(block: suspend () -> T): T =
         if (database != null) database.withTransaction(block) else block()
 
     override fun summaries(activeQueueId: Flow<Long?>): Flow<List<QueueSummary>> =
@@ -92,9 +92,6 @@ class RoomQueueStore(
         const val ACTIVE_QUEUE = "active_queue"
     }
 }
-
-internal suspend fun <T> QueueStore.atomic(block: suspend () -> T): T =
-    if (this is RoomQueueStore) transaction(block) else block()
 
 internal fun QueueEntity.toDomain() = PlayQueue(
     id = id, name = name, kind = QueueKind.valueOf(kind), origin = origin, seed = seed, account = account,

@@ -40,13 +40,31 @@ class QueueManagerTest {
     private fun dto(id: String, title: String = "Track $id"): Track =
         TrackDetailsDto(id = JsonPrimitive(id), title = title, artists = listOf(ArtistDto(name = "Band"))).toTrack()
 
-    private fun manager(dispatcher: kotlinx.coroutines.CoroutineDispatcher): QueueManager {
+    private fun manager(dispatcher: kotlinx.coroutines.CoroutineDispatcher, backing: org.tegro.yamp.domain.queue.QueueStore = store): QueueManager {
         val dispatchers = object : DispatcherProvider {
             override val main get() = dispatcher
             override val io get() = dispatcher
             override val default get() = dispatcher
         }
-        return QueueManager(store, bridge, CoroutineScope(SupervisorJob() + dispatcher), dispatchers)
+        return QueueManager(backing, bridge, CoroutineScope(SupervisorJob() + dispatcher), dispatchers)
+    }
+
+    @Test
+    fun cursorAndPositionArePrivateUntilStorageReturns() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        var atCommit: () -> Unit = {}
+        val backing = object : org.tegro.yamp.domain.queue.QueueStore by store {
+            override suspend fun <T> atomic(block: suspend () -> T): T = block().also { atCommit() }
+        }
+        val manager = manager(dispatcher, backing)
+        val before = manager.play(listOf(dto("1"), dto("2")))
+        atCommit = { assertEquals(before, manager.active.value) }
+        manager.moveCursor(before.entries.last().entryId, 20L)
+        val moved = manager.active.value!!
+        assertEquals(1, moved.cursorIndex)
+        atCommit = { assertEquals(moved, manager.active.value) }
+        manager.savePosition(42L)
+        assertEquals(42L, manager.active.value!!.queue.positionMs)
     }
 
     @Test

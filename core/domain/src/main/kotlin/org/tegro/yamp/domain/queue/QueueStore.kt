@@ -7,6 +7,9 @@ import kotlinx.coroutines.flow.Flow
  * returns; nothing is held only in memory. Implemented over Room in `data/queue`.
  */
 interface QueueStore {
+    /** Complete only after the transaction commits. Propagate rollback and cancellation. */
+    suspend fun <T> atomic(block: suspend () -> T): T
+
     /** All queues in [PlayQueue.sortOrder], with their size and cursor entry — for the switcher. */
     fun summaries(activeQueueId: Flow<Long?>): Flow<List<QueueSummary>>
 

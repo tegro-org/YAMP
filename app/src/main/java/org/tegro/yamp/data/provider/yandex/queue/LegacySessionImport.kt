@@ -5,7 +5,6 @@ import org.tegro.yamp.data.provider.yandex.cache.PlaybackStateStore
 import org.tegro.yamp.data.provider.yandex.cache.PlaylistCacheManager
 import org.tegro.yamp.data.dto.TrackDetailsDto
 import org.tegro.yamp.data.provider.yandex.toTrack
-import org.tegro.yamp.data.queue.atomic
 import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.account.Provider
 import org.tegro.yamp.domain.queue.PlayQueue
