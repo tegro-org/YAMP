@@ -81,6 +81,9 @@ class MusicService : MediaLibraryService() {
     @Inject
     lateinit var fixedOutput: FixedOutputRate
 
+    @Inject
+    lateinit var lagMonitor: org.tegro.yamp.data.diagnostics.MainLagMonitor
+
     private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private var mediaLibrarySession: MediaLibrarySession? = null
     private var audioManager: AudioManager? = null
@@ -145,7 +148,33 @@ class MusicService : MediaLibraryService() {
         return SoundTaker.byUsages(usages)
     }
 
+    /** The thread of the `FOCUS` lines' binder reads and writes: the focus listener itself never waits for them. */
+    private val focusTraceThread by lazy {
+        java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "yamp-focus-trace").apply { isDaemon = true } }
+    }
+
+    /** One `FOCUS` line per focus callback, for the diagnostic log only (docs/diagnostic-log.md); it changes nothing the listener does. */
+    private val focusDiagnostics by lazy {
+        FocusDiagnostics(
+            trace = journal.trace,
+            lagNowMs = lagMonitor::lagNowMs,
+            settings = { duckForAnnouncements to resumeWhenQuiet },
+            audio = {
+                val am = audioManager
+                FocusDiagnostics.AudioState(
+                    mode = am?.mode ?: AudioManager.MODE_NORMAL,
+                    musicActive = am?.isMusicActive == true,
+                    usages = runCatching { am?.activePlaybackConfigurations?.map { it.audioAttributes.usage } }.getOrNull().orEmpty()
+                )
+            },
+            write = { diagnosticLog.event("FOCUS", it) },
+            offMain = focusTraceThread
+        )
+    }
+
     private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
+        // First, and only an observation: the line is written off the main thread, nothing below depends on it
+        runCatching { focusDiagnostics.onChange(focusChange) }
         when (focusChange) {
             AudioManager.AUDIOFOCUS_LOSS -> {
                 transientDuckJob?.cancel()
@@ -171,7 +200,10 @@ class MusicService : MediaLibraryService() {
                         // Phone call, voice assistant: pause and resume afterwards. A start in flight counts as
                         // playing: the loss came while the music was on its way, so it resumes on the gain (R12)
                         wasPlayingBeforeTransientLoss = playbackController.isPlaying.value
-                        journal.record(PlaybackJournal.Kind.FOCUS, detail = "lost for a while, by ${soundTakenBy()}" + (if (wasPlayingBeforeTransientLoss) ", resumes after" else ""))
+                        val by = soundTakenBy()
+                        journal.record(PlaybackJournal.Kind.FOCUS, detail = "lost for a while, by $by" + (if (wasPlayingBeforeTransientLoss) ", resumes after" else ""))
+                        // The pause below goes to the engine directly: nothing else writes the pause line
+                        journal.record(PlaybackJournal.Kind.PAUSE, detail = "audio focus lost for a while, by $by")
                         playerRepository.pause()
                     }
                 }
@@ -265,6 +297,8 @@ class MusicService : MediaLibraryService() {
         // Track isPlaying via StateFlow to request/abandon system audio focus without dropping it during player swaps
         serviceScope.launch {
             playerRepository.isPlaying.collect { isPlaying ->
+                // The main-thread lag monitor ticks only while the music plays (diagnostic log only)
+                lagMonitor.setPlaying(isPlaying)
                 if (isPlaying) {
                     if (!hasAudioFocus && !requestSystemAudioFocus()) {
                         // Focus denied (e.g. an active phone call): don't play over it
@@ -717,6 +751,8 @@ class MusicService : MediaLibraryService() {
         // The duck factor lives in the engine, which outlives the service: a duck active now would quiet the next
         // lifetime until a focus event. With the focus abandoned below nobody is ducking us any more
         playerRepository.setDucked(false)
+        lagMonitor.setPlaying(false)
+        runCatching { focusTraceThread.shutdown() }
         abandonSystemAudioFocus()
         equalizer.close()
         mediaLibrarySession?.run {

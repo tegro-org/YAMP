@@ -9,6 +9,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.tegro.yamp.data.cache.CoverRef
 import org.tegro.yamp.data.diagnostics.DiagnosticLog
+import org.tegro.yamp.data.diagnostics.PlaybackTrace
 import org.tegro.yamp.data.player.BrowseArtwork
 import org.tegro.yamp.utils.isCoverTemplate
 import org.tegro.yamp.utils.normalizeCoverKey
@@ -37,12 +38,14 @@ class StoredCovers internal constructor(
     refs: Flow<List<CoverRef>>,
     private val store: CoverStore,
     scope: CoroutineScope,
+    /** Only for the duration of a rebuild in the journal line. */
+    private val trace: PlaybackTrace = PlaybackTrace.NONE,
     /** One line of the journal, tag already chosen; may be called from any thread but the main one. */
     private val journal: (String) -> Unit = {}
 ) {
     @Inject
-    constructor(index: DownloadIndex, store: CoverStore, log: DiagnosticLog) :
-        this(index.coverRefs, store, CoroutineScope(SupervisorJob() + Dispatchers.Default), { log.event(JOURNAL_TAG, it) })
+    constructor(index: DownloadIndex, store: CoverStore, log: DiagnosticLog, trace: PlaybackTrace) :
+        this(index.coverRefs, store, CoroutineScope(SupervisorJob() + Dispatchers.Default), trace, { log.event(JOURNAL_TAG, it) })
 
     private val stats = CoverLookupStats(journal, scope)
 
@@ -59,9 +62,10 @@ class StoredCovers internal constructor(
         BrowseArtwork.storedHash = ::hashFor
         scope.launch {
             refs.collectLatest {
+                val startedAt = trace.now()
                 val built = build(it)
                 keys = built
-                journal("index rebuilt: ${built.templates.size} template keys, ${built.fixed.size} fixed keys")
+                journal("index rebuilt: ${built.templates.size} template keys, ${built.fixed.size} fixed keys in ${trace.now() - startedAt} ms")
             }
         }
     }

@@ -65,9 +65,12 @@ class PlayerRepositoryImpl(
     private val outputRoute: () -> String? = { null }
 ) : PlayerRepository, org.tegro.yamp.data.player.SessionPlayers {
 
-    private fun note(kind: org.tegro.yamp.data.player.PlaybackJournal.Kind, title: CharSequence? = null, detail: String? = null, valueMs: Long = 0L) {
-        journal?.record(kind, title?.toString(), detail, valueMs)
+    private fun note(kind: org.tegro.yamp.data.player.PlaybackJournal.Kind, title: CharSequence? = null, detail: String? = null, valueMs: Long = 0L, fileOnly: String? = null) {
+        journal?.record(kind, title?.toString(), detail, valueMs, fileOnly)
     }
+
+    /** `account yandex#1a2b3c4d` of the account [trackId] was resolved under, for the START lines of the diagnostic log only. */
+    private fun accountOf(trackId: String?): String? = journal?.trace?.accountOf(trackId)
 
     /** Underrun and start-timing lines for the journal (see [org.tegro.yamp.data.player.EngineDiagnostics]). */
     private val diagnostics = org.tegro.yamp.data.player.EngineDiagnostics(journal) { if (it === outgoingPlayer) "outgoing" else if (it === activePlayer) "active" else "standby" }
@@ -902,7 +905,7 @@ class PlayerRepositoryImpl(
         outgoingShape = if (skipCrossfade || pickAt > 0L) OutputGain.Shape.LINEAR else OutputGain.Shape.EQUAL_POWER
         skipCrossfade = false
         // A pick writes its START once it is ready, with the wait
-        if (pickAt == 0L) note(org.tegro.yamp.data.player.PlaybackJournal.Kind.START, item.mediaMetadata.title, if (crossfade) "crossfade" else "cut", startPositionMs)
+        if (pickAt == 0L) note(org.tegro.yamp.data.player.PlaybackJournal.Kind.START, item.mediaMetadata.title, if (crossfade) "crossfade" else "cut", startPositionMs, accountOf(trackId))
 
         val incoming = standbyPlayer
         val reusePreloaded = preloadedTrackId == trackId &&
@@ -1008,7 +1011,7 @@ class PlayerRepositoryImpl(
         _currentTrackId.value = item.mediaId
         _progress.value = p.currentPosition
         _bufferedProgress.value = p.bufferedPosition
-        note(org.tegro.yamp.data.player.PlaybackJournal.Kind.START, item.mediaMetadata.title, "gapless")
+        note(org.tegro.yamp.data.player.PlaybackJournal.Kind.START, item.mediaMetadata.title, "gapless", fileOnly = accountOf(item.mediaId))
         if (p.currentMediaItemIndex > 0) p.removeMediaItems(0, p.currentMediaItemIndex)
         diagnostics.started(p, item.mediaMetadata.title, ready = true)
         // "Fade then rise" issued the rise with the fade-out, as one ramp of this player's output (D98)
@@ -1088,7 +1091,7 @@ class PlayerRepositoryImpl(
         awaitingIncoming = (fadeRise || pickAt > 0L) && !late
         val pick = pickAt > 0L
         if (pick) {
-            note(org.tegro.yamp.data.player.PlaybackJournal.Kind.START, incoming.mediaMetadata.title, "pick, tap→ready ${SystemClock.elapsedRealtime() - pickAt} ms")
+            note(org.tegro.yamp.data.player.PlaybackJournal.Kind.START, incoming.mediaMetadata.title, "pick, tap→ready ${SystemClock.elapsedRealtime() - pickAt} ms", fileOnly = accountOf(incoming.currentMediaItem?.mediaId))
             pickAt = 0L
         }
         if (pick && overlapsOnSkip() && !late) {
@@ -1938,6 +1941,15 @@ class PlayerRepositoryImpl(
         duckFactor = if (ducked) DUCK_VOLUME else 1f
         applyVolume(playerA)
         applyVolume(playerB)
+        noteDuck(ducked)
+    }
+
+    /** One `DUCK` line of the diagnostic log (and the trace's flag) per change: both players' fade level and the scale they got. */
+    private fun noteDuck(ducked: Boolean) {
+        val journal = journal ?: return
+        journal.trace.ducked = ducked
+        fun levels(player: ExoPlayer) = "lvl %.2f scale %.2f".format(java.util.Locale.US, fader(player).level, (duckFactor * gainOf(player)).coerceIn(0f, 1f))
+        journal.diag("DUCK", "${if (ducked) "on" else "off"} A ${levels(playerA)}, B ${levels(playerB)}")
     }
 
     override fun setCrossfadeDuration(durationMs: Long) {

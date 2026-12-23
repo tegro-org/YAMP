@@ -121,9 +121,9 @@ class CoverSyncTest {
         assertEquals(
             listOf(
                 "run start (pull): 4 rows without a hash",
-                "run end: stored 2, reused 0, failed 0 (2 rows)",
+                "run end: stored 2, reused 0, failed 0 (2 rows) in 0 ms",
                 "run start (network-back): 2 rows without a hash",
-                "run end: stored 0, reused 0, failed 0 (0 rows)"
+                "run end: stored 0, reused 0, failed 0 (0 rows) in 0 ms"
             ),
             lines
         )

@@ -20,13 +20,19 @@ class PlaybackJournal(
     /** Every event is also written to the diagnostic log file, which outlives the process. */
     private val file: org.tegro.yamp.data.diagnostics.DiagnosticLog? = null,
     /** Android's word on how the previous run ended, if it has one (Android 11+); null where it cannot say. */
-    private val exitSince: ((Long) -> ProcessExit?)? = null
+    private val exitSince: ((Long) -> ProcessExit?)? = null,
+    /**
+     * What was going on around a line (focus, ducking, link, background jobs, the account a track resolved under): read only
+     * when a line is written to the file, never shown in the app (docs/diagnostic-log.md). Anything may write into it.
+     */
+    val trace: org.tegro.yamp.data.diagnostics.PlaybackTrace = org.tegro.yamp.data.diagnostics.PlaybackTrace.NONE
 ) {
     @Inject
     constructor(
         file: org.tegro.yamp.data.diagnostics.DiagnosticLog,
-        @ApplicationContext context: Context
-    ) : this(System::currentTimeMillis, file, ProcessExits(context)::lastSince)
+        @ApplicationContext context: Context,
+        trace: org.tegro.yamp.data.diagnostics.PlaybackTrace
+    ) : this(System::currentTimeMillis, file, ProcessExits(context)::lastSince, trace)
 
     enum class Kind {
         /** A track started sounding (or was asked to). */
@@ -143,11 +149,28 @@ class PlaybackJournal(
     /** Android's word on the previous run has been asked for: once per run of the app. */
     private var exitChecked = false
 
+    /**
+     * [fileOnly] is an addition for the diagnostic log line that the in-app journal does not show (the account a start was resolved
+     * under). The lines of [CONTEXT_KINDS] also get the trace's context at the end of the file line, e.g. `{focus GAIN 12 s ago, link GOOD}`.
+     */
     @Synchronized
-    fun record(kind: Kind, title: String? = null, detail: String? = null, valueMs: Long = 0L) {
+    fun record(kind: Kind, title: String? = null, detail: String? = null, valueMs: Long = 0L, fileOnly: String? = null) {
         events.addLast(Event(now(), kind, title, detail, valueMs))
         publish()
-        file?.event("PLAYBACK", listOfNotNull(kind.name, detail, title?.let { "«$it»" }, valueMs.takeIf { it > 0 }?.let { "${it} ms" }).joinToString(" "))
+        // The line (with its context) is only built when the log is on
+        file?.takeIf { it.enabled }?.event("PLAYBACK", fileLine(kind, title, detail, valueMs, fileOnly))
+    }
+
+    /** The text of a journal line as the diagnostic log gets it. Pure but for the trace's clock. */
+    internal fun fileLine(kind: Kind, title: String?, detail: String?, valueMs: Long, fileOnly: String?): String =
+        listOfNotNull(
+            kind.name, detail, title?.let { "«$it»" }, valueMs.takeIf { it > 0 }?.let { "${it} ms" }, fileOnly,
+            trace.context().takeIf { kind in CONTEXT_KINDS }
+        ).joinToString(" ")
+
+    /** A line for the diagnostic log only (never in the in-app journal): the engine's ducking levels, for one. */
+    fun diag(tag: String, message: String) {
+        file?.event(tag, message)
     }
 
     /** The playing track has just paused, for [kind]: the last one tells whether the output went away a moment ago. */
@@ -222,6 +245,9 @@ class PlaybackJournal(
 
     companion object {
         const val WINDOW_MS = 60 * 60_000L
+
+        /** The kinds whose file line says what was going on around them (a stall, a dry sound card, a start, a fade). */
+        val CONTEXT_KINDS = setOf(Kind.STALL, Kind.UNDERRUN, Kind.OUTPUT_STALL, Kind.FADE, Kind.START)
         private const val MAX_KEPT = 200
 
         /** The headphones or the Bluetooth back within this: the music plays on by itself (R12). */

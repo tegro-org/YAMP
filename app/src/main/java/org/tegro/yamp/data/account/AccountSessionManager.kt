@@ -18,6 +18,7 @@ import org.tegro.yamp.data.download.DownloadTriggers
 import org.tegro.yamp.data.download.DownloadCleanup
 import org.tegro.yamp.data.network.YandexClients
 import org.tegro.yamp.data.player.PlaybackController
+import org.tegro.yamp.data.diagnostics.PlaybackTrace
 import org.tegro.yamp.data.player.PlaybackJournal
 import org.tegro.yamp.data.provider.yandex.repository.LibraryRepository
 import org.tegro.yamp.data.provider.yandex.repository.UserPlaylistsRepository
@@ -157,10 +158,18 @@ class AccountSessionManager @Inject constructor(
      * account the Plus gate refuses is not asked, and one account's failure leaves the others their turn.
      */
     suspend fun syncLikes(first: AccountId? = null, maxAgeMs: Long = 0L) {
-        libraryRepository.loadCachedAll()
-        plusGate.awaitReady()
-        syncLikesOf(accounts = namedAccounts(first), blocks = plusGate::blocks) { account ->
-            libraryRepository.refreshLikes(account, if (account == first) 0L else maxAgeMs)
+        // The trace only tells the diagnostic log that a sync ran and how long it took
+        val startedAt = journal.trace.now()
+        journal.trace.begin(PlaybackTrace.Bg.LIKES)
+        try {
+            libraryRepository.loadCachedAll()
+            plusGate.awaitReady()
+            syncLikesOf(accounts = namedAccounts(first), blocks = plusGate::blocks) { account ->
+                libraryRepository.refreshLikes(account, if (account == first) 0L else maxAgeMs)
+            }
+        } finally {
+            journal.trace.end(PlaybackTrace.Bg.LIKES)
+            journal.trace.slow("AccountSession.syncLikes", startedAt)
         }
     }
 
@@ -171,7 +180,16 @@ class AccountSessionManager @Inject constructor(
         }
 
     /** Refreshes every account's subscription status (hasPlus) and profile from the server, those not refreshed yet in this process. */
-    suspend fun refreshAccountStatus() = statusLock.withLock { refresher.refreshAll() }
+    suspend fun refreshAccountStatus() {
+        val startedAt = journal.trace.now()
+        journal.trace.begin(PlaybackTrace.Bg.REFRESH)
+        try {
+            statusLock.withLock { refresher.refreshAll() }
+        } finally {
+            journal.trace.end(PlaybackTrace.Bg.REFRESH)
+            journal.trace.slow("AccountSession.refreshStatus", startedAt)
+        }
+    }
 
     /** One account's status from the server (profile and Plus), journaled; null when there was no usable answer. */
     private suspend fun requestStatus(asked: UserAccount): StatusReply? = withContext(Dispatchers.IO) {
@@ -244,7 +262,16 @@ class AccountSessionManager @Inject constructor(
     /** Asks at once, without the throttle: the user came back from the subscribe page (D101). */
     fun recheckPlus() {
         plusThrottle.asked(android.os.SystemClock.elapsedRealtime())
-        scope.launch { statusLock.withLock { refresher.askPlusOfAll() } }
+        scope.launch {
+            val startedAt = journal.trace.now()
+            journal.trace.begin(PlaybackTrace.Bg.REFRESH)
+            try {
+                statusLock.withLock { refresher.askPlusOfAll() }
+            } finally {
+                journal.trace.end(PlaybackTrace.Bg.REFRESH)
+                journal.trace.slow("AccountSession.recheckPlus", startedAt)
+            }
+        }
     }
 
     /** One account's Plus answer: true or false only when the server gave a clear one (a failure or a partial answer keeps what was known). */

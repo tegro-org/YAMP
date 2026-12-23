@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import org.tegro.yamp.data.cache.OriginCoverWrite
 import org.tegro.yamp.data.diagnostics.DiagnosticLog
+import org.tegro.yamp.data.diagnostics.PlaybackTrace
 import org.tegro.yamp.data.cache.TrackCoverWrite
 import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
@@ -65,20 +66,24 @@ data class CoverSyncResult(val stored: Int, val reused: Int, val failed: Int, va
 class CoverSync internal constructor(
     private val index: DownloadIndex,
     private val store: CoverStore,
+    /** What runs now and how long work took, for the diagnostic log's context and `SLOW` lines only. */
+    private val trace: PlaybackTrace = PlaybackTrace.NONE,
     /** One line of the journal (tag `COVERS`, no URL, token or id ever); may be called from any thread but the main one. */
     private val journal: (String) -> Unit = {}
 ) {
     @Inject
-    constructor(index: DownloadIndex, store: CoverStore, log: DiagnosticLog) :
-        this(index, store, { log.event(StoredCovers.JOURNAL_TAG, it) })
+    constructor(index: DownloadIndex, store: CoverStore, log: DiagnosticLog, trace: PlaybackTrace) :
+        this(index, store, trace, { log.event(StoredCovers.JOURNAL_TAG, it) })
 
     /**
      * One run. Its journal lines: `run start (pull): 14 rows without a hash` (all download rows and items with a NULL hash; of those
-     * [CoverCandidates] have a URL to fetch), then `run end: stored 2, reused 1, failed 0 (14 rows)`, or `run failed: IOException`.
+     * [CoverCandidates] have a URL to fetch), then `run end: stored 2, reused 1, failed 0 (14 rows) in 340 ms`, or `run failed: IOException`.
      * The summary also goes to logcat.
      */
     suspend fun run(why: CoverSyncWhy = CoverSyncWhy.UNKNOWN): CoverSyncResult {
+        val startedAt = trace.now()
         journal("run start (${why.label}): ${index.rowsWithoutCoverHash()} rows without a hash")
+        trace.begin(PlaybackTrace.Bg.COVERS)
         try {
             val run = Run()
             while (true) {
@@ -89,7 +94,7 @@ class CoverSync internal constructor(
             val rows = run.rows + index.inheritOriginCovers()
             return CoverSyncResult(run.stored, run.reused, run.failed, rows).also {
                 Log.i(TAG, it.summary)
-                journal("run end: ${it.summary.removePrefix("Covers: ")}")
+                journal("run end: ${it.summary.removePrefix("Covers: ")} in ${trace.now() - startedAt} ms")
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             journal("run cut")
@@ -98,6 +103,8 @@ class CoverSync internal constructor(
             // Only the kind of failure: a message may carry a URL
             journal("run failed: ${e.javaClass.simpleName}")
             throw e
+        } finally {
+            trace.end(PlaybackTrace.Bg.COVERS)
         }
     }
 
@@ -120,7 +127,9 @@ class CoverSync internal constructor(
             urls.forEach { fetch(it) }
             val originWrites = origins.mapNotNull { origin -> hashFor(origin.coverUrl, urls)?.let { (url, hash) -> OriginCoverWrite(origin.id, url, hash) } }
             val trackWrites = tracks.mapNotNull { row -> hashFor(row.coverUrl, urls)?.let { (url, hash) -> TrackCoverWrite(row.trackId, url, hash) } }
+            val writeStart = trace.now()
             rows += index.writeCovers(trackWrites, originWrites)
+            trace.slow("CoverSync.writeCovers", writeStart)
             lostFiles((originWrites.map { it.hash } + trackWrites.map { it.hash }).distinct())
             return true
         }

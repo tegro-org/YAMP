@@ -177,7 +177,7 @@ class StoredCoversTest {
         val fixed = "https://example.org/pic/200x200"
         val refs = MutableStateFlow(listOf(CoverRef(jf, hashA), CoverRef(yandex, hashB), CoverRef(fixed, hashB)))
         val covers = StoredCovers(refs, store, CoroutineScope(Job() + Dispatchers.Unconfined)) { lines += it }
-        assertEquals(listOf("index rebuilt: 2 template keys, 1 fixed keys"), lines)
+        assertEquals(listOf("index rebuilt: 2 template keys, 1 fixed keys in 0 ms"), lines)
 
         val unknown = "https://srv/Items/9/Images/Primary?fillWidth=400&fillHeight=400&tag=z"
         covers.fileFor(unknown)
@@ -188,7 +188,7 @@ class StoredCoversTest {
         val tagOf = { url: String -> "key" + org.tegro.yamp.data.diagnostics.logHash(org.tegro.yamp.utils.normalizeCoverKey(url)) }
         assertEquals(
             listOf(
-                "index rebuilt: 2 template keys, 1 fixed keys",
+                "index rebuilt: 2 template keys, 1 fixed keys in 0 ms",
                 "miss no-entry ${tagOf(unknown)}",
                 "miss file-missing ${tagOf(jf)}"
             ),
@@ -197,7 +197,7 @@ class StoredCoversTest {
         assertTrue(lines.toString(), Regex("key#[0-9a-f]{8}").containsMatchIn(lines[1]))
 
         refs.value = listOf(CoverRef(jf, hashA))
-        assertEquals("index rebuilt: 1 template keys, 0 fixed keys", lines.last())
+        assertEquals("index rebuilt: 1 template keys, 0 fixed keys in 0 ms", lines.last())
         // Nothing names a server, an item, a tag or a file
         assertTrue(lines.toString(), lines.none { "srv" in it || "Items" in it || "tag" in it || hashA in it || "example" in it })
     }

@@ -41,6 +41,9 @@ open class ItemDownloadWorker(
         fun itemDownloads(): ItemDownloads
 
         fun likedDownloads(): LikedDownloads
+
+        /** Only for the diagnostic log: a download run marks itself as background work. */
+        fun trace(): org.tegro.yamp.data.diagnostics.PlaybackTrace
     }
 
     protected val deps: Dependencies = EntryPointAccessors.fromApplication(context.applicationContext, Dependencies::class.java)
@@ -53,7 +56,13 @@ open class ItemDownloadWorker(
     protected open val upgrade: Boolean get() = false
 
     override suspend fun doWork(): Result {
-        val done = download { current, total, title -> goForeground(foregroundInfo(current, total, title)) }
+        val trace = deps.trace()
+        trace.begin(org.tegro.yamp.data.diagnostics.PlaybackTrace.Bg.DOWNLOAD)
+        val done = try {
+            download { current, total, title -> goForeground(foregroundInfo(current, total, title)) }
+        } finally {
+            trace.end(org.tegro.yamp.data.diagnostics.PlaybackTrace.Bg.DOWNLOAD)
+        }
         // A track that cannot be had (gone from the catalogue, not for this region) failed every run, so with the rest done the job
         // waited "for the network" forever on a good connection: retried only when the network is gone (upstream 1.14.12)
         if (done.failed > 0 && DownloadOutcome.shouldRetry(done.failed, online = ItemDownloads.isOnline(applicationContext))) return Result.retry()

@@ -59,11 +59,13 @@ class DownloadIndex internal constructor(
     private val daoOf: () -> DownloadDao,
     /** Whether the card's folder is there: a `CARD` row while it is not is not a download that can play. */
     private val cardMounted: () -> Boolean,
-    private val clock: () -> Long = System::currentTimeMillis
+    private val clock: () -> Long = System::currentTimeMillis,
+    /** Only for the diagnostic log: a [reload] that takes long writes a `SLOW` line. */
+    private val trace: org.tegro.yamp.data.diagnostics.PlaybackTrace = org.tegro.yamp.data.diagnostics.PlaybackTrace.NONE
 ) {
     @Inject
-    constructor(@ApplicationContext context: Context, card: CardStorage) :
-        this({ CacheDatabase.get(context).downloads() }, { card.cardRoot() != null })
+    constructor(@ApplicationContext context: Context, card: CardStorage, trace: org.tegro.yamp.data.diagnostics.PlaybackTrace) :
+        this({ CacheDatabase.get(context).downloads() }, { card.cardRoot() != null }, trace = trace)
 
     private val dao by lazy(daoOf)
 
@@ -139,6 +141,7 @@ class DownloadIndex internal constructor(
     @Suppress("TooGenericExceptionCaught")
     @Synchronized
     fun reload() {
+        val startedAt = trace.now()
         try {
             val rows = dao.doneRows()
             val mounted = if (rows.any { it.location == Downloads.CARD }) cardMounted() else false
@@ -169,6 +172,7 @@ class DownloadIndex internal constructor(
             Log.w(TAG, "The download rows could not be read", e)
         } finally {
             ready.countDown()
+            trace.slow("DownloadIndex.reload", startedAt)
         }
     }
 

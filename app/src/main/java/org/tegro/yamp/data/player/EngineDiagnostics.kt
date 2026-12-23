@@ -217,7 +217,11 @@ class EngineDiagnostics(
             t.readyAt.takeIf { it > 0L }?.let { "→ready ${it - from} ms" },
             "→sounding ${now - from} ms"
         )
-        journal?.record(PlaybackJournal.Kind.TIMING, t.title?.toString(), parts.joinToString(", "))
+        // The account the track was resolved under goes to the diagnostic log line only
+        journal?.record(
+            PlaybackJournal.Kind.TIMING, t.title?.toString(), parts.joinToString(", "),
+            fileOnly = journal.trace.accountOf(player.currentMediaItem?.mediaId)
+        )
         format(player, t.title)
     }
 

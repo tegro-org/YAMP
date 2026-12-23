@@ -60,7 +60,9 @@ class QueueManager @Inject constructor(
     private val store: QueueStore,
     private val tracks: QueueTrackBridgeApi,
     @AppScope private val scope: CoroutineScope,
-    private val dispatchers: DispatcherProvider
+    private val dispatchers: DispatcherProvider,
+    /** Only for the diagnostic log: a cursor move or a position save that takes long writes a `SLOW` line. */
+    private val trace: org.tegro.yamp.data.diagnostics.PlaybackTrace = org.tegro.yamp.data.diagnostics.PlaybackTrace.NONE
 ) {
     private val mutex = Mutex()
 
@@ -244,19 +246,31 @@ class QueueManager @Inject constructor(
 
     // ---- cursor and modes
 
-    suspend fun moveCursor(entryId: Long, positionMs: Long = 0L) = mutation {
-        val active = _active.value ?: return@mutation
-        val index = active.indexOfEntry(entryId)
-        if (index < 0) return@mutation
-        store.saveCursor(active.queue.id, entryId, positionMs)
-        _active.value = active.copy(queue = active.queue.copy(cursorEntryId = entryId, positionMs = positionMs), cursorIndex = index)
+    suspend fun moveCursor(entryId: Long, positionMs: Long = 0L) {
+        val asked = trace.now()
+        var locked = asked
+        mutation {
+            locked = trace.now()
+            val active = _active.value ?: return@mutation
+            val index = active.indexOfEntry(entryId)
+            if (index < 0) return@mutation
+            store.saveCursor(active.queue.id, entryId, positionMs)
+            _active.value = active.copy(queue = active.queue.copy(cursorEntryId = entryId, positionMs = positionMs), cursorIndex = index)
+        }
+        trace.slow("QueueManager.moveCursor", asked, detail = "lock wait ${locked - asked} ms")
     }
 
     /** The periodic and on-pause save of where the cursor track is. */
-    suspend fun savePosition(positionMs: Long) = mutation {
-        val active = _active.value ?: return@mutation
-        store.saveCursor(active.queue.id, active.cursorEntry?.entryId, positionMs)
-        _active.value = active.copy(queue = active.queue.copy(positionMs = positionMs))
+    suspend fun savePosition(positionMs: Long) {
+        val asked = trace.now()
+        var locked = asked
+        mutation {
+            locked = trace.now()
+            val active = _active.value ?: return@mutation
+            store.saveCursor(active.queue.id, active.cursorEntry?.entryId, positionMs)
+            _active.value = active.copy(queue = active.queue.copy(positionMs = positionMs))
+        }
+        trace.slow("QueueManager.savePosition", asked, detail = "lock wait ${locked - asked} ms")
     }
 
     suspend fun setShuffle(on: Boolean) = mutation {

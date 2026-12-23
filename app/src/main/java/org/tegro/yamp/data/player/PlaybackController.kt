@@ -2530,6 +2530,8 @@ class PlaybackController @Inject internal constructor(
         val title = track.title
         val artist = track.artists.firstOrNull()?.name
         val coverUrl = coverUrlFor(track)
+        // For the diagnostic log's START / TIMING lines: the account this track is resolved under (null: none)
+        journal.trace.resolved(trackId, playbackAccount)
         _isStarting.value = true
         _streamQuality.value = null
 
@@ -2963,6 +2965,7 @@ class PlaybackController @Inject internal constructor(
         val before = link.state
         link.change()
         _linkState.value = link.state
+        journal.trace.link = link.state.name
         if (link.state != before) {
             val why = link.lastReason?.name
             diagnosticLog.event("LINK", "${before.name} → ${link.state.name}${why?.let { " ($it)" } ?: ""}")
@@ -3150,7 +3153,10 @@ class PlaybackController @Inject internal constructor(
         )
         // The streams failed the music: the way back to them is a trial, and not at once
         if (networkFailure) streamReturn.onStreamsFailed()
-        journal.record(PlaybackJournal.Kind.ERROR, current.title, "${failure.reason} at ${failure.positionMs / 1000} s → $action" + (if (action == Recovery.RETRY) " new link" else "") + (failure.httpCode?.let { " (HTTP $it, $midTrack)" } ?: ""))
+        journal.record(PlaybackJournal.Kind.ERROR, current.title, "${failure.reason} at ${failure.positionMs / 1000} s → $action" + (if (action == Recovery.RETRY) " new link" else "") + (failure.httpCode?.let { " (HTTP $it, $midTrack)" } ?: ""),
+            // The diagnostic log says which account the new link is for
+            fileOnly = if (action == Recovery.RETRY) "account " + org.tegro.yamp.data.diagnostics.PlaybackTrace.tag(playbackAccount) else null
+        )
         // A start the user never heard (Play's rise began, no sound came out of it) restarts with the same rise: the
         // restart would else take the short path and could sound at full level. A failure after the first sound
         // is a mid-track one and recovers as it always did
@@ -3401,6 +3407,7 @@ class PlaybackController @Inject internal constructor(
         scope.launch {
             val ref = track.ref
             val account = accountOf(track)
+            journal.trace.resolved(nextId, account)
             val stream = when {
                 // A local file: on the device whatever the link (§9)
                 ref.service == org.tegro.yamp.domain.account.Provider.LOCAL -> streams.forAccount(account).resolve(ref).getOrNull()
