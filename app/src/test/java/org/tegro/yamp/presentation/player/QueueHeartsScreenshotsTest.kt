@@ -129,6 +129,7 @@ class QueueHeartsScreenshotsTest {
         list: List<Track>, cursor: Int, hearts: QueueHearts,
         queueAccount: org.tegro.yamp.presentation.account.AccountTag? = null
     ) = FullScreenPlayer(
+        coverNeighbours = org.tegro.yamp.presentation.player.CoverNeighbours.NONE, onSwipePrevious = {},
         account = anna,
         track = list[cursor], canDislike = list[cursor].supportsDislikes, isPlaying = true, isLiked = false, progress = { 82_000L }, queue = list,
         onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},

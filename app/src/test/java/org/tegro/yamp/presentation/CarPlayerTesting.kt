@@ -42,6 +42,7 @@ internal fun CarPlayerForTest(
     canDislike: Boolean = track.supportsDislikes
 ) = CompositionLocalProvider(LocalCarClock provides { CAR_FIXED_TIME }) {
     FullScreenPlayer(
+        coverNeighbours = org.tegro.yamp.presentation.player.CoverNeighbours.NONE, onSwipePrevious = {},
         account = playingAccount,
         track = track, isPlaying = true, isLiked = true, progress = { 82_000L }, queue = queue,
         onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},

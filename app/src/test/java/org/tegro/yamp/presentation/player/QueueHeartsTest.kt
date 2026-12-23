@@ -126,6 +126,7 @@ class QueueHeartsTest {
                             onToggle = { track, account -> toggled += track to account }
                         )
                         FullScreenPlayer(
+                            coverNeighbours = org.tegro.yamp.presentation.player.CoverNeighbours.NONE, onSwipePrevious = {},
                             account = playing,
                             track = list[cursor], canDislike = list[cursor].supportsDislikes, isPlaying = true, isLiked = false, progress = { 82_000L }, queue = list,
                             onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},

@@ -133,6 +133,7 @@ class ScreenInsetsInstrumentedTest {
         show {
             // The player's Car layout (the car screen is retired)
             FullScreenPlayer(
+                coverNeighbours = org.tegro.yamp.presentation.player.CoverNeighbours.NONE, onSwipePrevious = {},
                 account = null,
                 track = tracks[0].toTrack(), canDislike = tracks[0].toTrack().supportsDislikes, isPlaying = true, isLiked = false, progress = { 60_000L }, queue = tracks.map { it.toTrack() },
                 onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},

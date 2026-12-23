@@ -2,6 +2,8 @@ package org.tegro.yamp.presentation.player
 
 import org.tegro.yamp.domain.queue.service
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -330,6 +332,8 @@ internal fun WidePlayer(
     onUpcomingClick: (Track) -> Unit,
     onOpenQueue: () -> Unit,
     onNextBounds: (Rect) -> Unit,
+    /** The swipe with neighbour covers (Phase 11-a, C); the car layout, lite mode, a station and the Plus panel keep the plain swipe. */
+    carousel: CoverCarouselState,
     coverGestures: Modifier = Modifier,
     coverOverlay: @Composable BoxScope.() -> Unit = {},
     showClock: Boolean = true,
@@ -579,14 +583,29 @@ internal fun WidePlayer(
                 .graphicsLayer { alpha = farAlpha },
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // The cover follows a sideways drag and skips, as in portrait (the car's swipe anywhere else stays)
-            SwipeableCover(onPrev, onNext, Modifier.size(u(g.cover)).then(coverGestures)) {
+            // The cover follows a sideways drag and skips, as in portrait (the car's swipe anywhere else stays). Off the car, lite mode,
+            // a station and the Plus panel, the neighbours come in over the player while the finger drags
+            val coverBody: @Composable BoxScope.() -> Unit = {
                 if (plusBlock != null) {
                     PlusPanel(plusBlock, radio = isRadio, big = spec.car, onQueues = onQueues)
                 } else {
-                    WideCover(track, s, Modifier.fillMaxSize())
+                    WideCover(track, s, Modifier.fillMaxSize(), decorative = false, carousel = carousel)
                     coverOverlay()
                 }
+            }
+            val plainSwipe = spec.car || LocalHiFiLite.current || isRadio || plusBlock != null
+            if (plainSwipe) {
+                SwipeableCover(onPrev, onNext, Modifier.size(u(g.cover)).then(coverGestures), coverBody)
+            } else {
+                CarouselCover(
+                    carousel,
+                    { neighbour, faceModifier ->
+                        if (neighbour != null) WideCover(neighbour, s, faceModifier, decorative = true, carousel = carousel)
+                        else CoverLoadingCard(RoundedCornerShape((36 * s).dp), faceModifier)
+                    },
+                    Modifier.size(u(g.cover)).then(coverGestures),
+                    coverBody
+                )
             }
             if (!isRadio) {
                 Spacer(Modifier.height(u(NEXT_BLOCK_GAP)))
@@ -750,7 +769,7 @@ private fun CarClock(s: Float) {
 
 /** The cover with a gloss and a coloured shadow; a station's logo sits on white. */
 @Composable
-private fun WideCover(track: Track, s: Float, modifier: Modifier) {
+private fun WideCover(track: Track, s: Float, modifier: Modifier, decorative: Boolean, carousel: CoverCarouselState) {
     val context = LocalContext.current
     val tint = LocalArtworkTint.current
     val shape = RoundedCornerShape((36 * s).dp)
@@ -762,7 +781,11 @@ private fun WideCover(track: Track, s: Float, modifier: Modifier) {
     ) {
         AnimatedContent(
             targetState = track.coverUri,
-            transitionSpec = { fadeIn(HiFiMotion.large()) togetherWith fadeOut(HiFiMotion.large()) },
+            // Not when the swipe has just brought this very cover in over the player (the neighbour was already there)
+            transitionSpec = {
+                if (carousel.swallowsSlide(track)) EnterTransition.None togetherWith ExitTransition.None
+                else fadeIn(HiFiMotion.large()) togetherWith fadeOut(HiFiMotion.large())
+            },
             label = "wide_cover"
         ) { uri ->
             AsyncImage(
@@ -771,7 +794,7 @@ private fun WideCover(track: Track, s: Float, modifier: Modifier) {
                     .crossfade(true)
                     .apply { if (track.isRadio) browserUserAgent() }
                     .build(),
-                contentDescription = track.title.ifEmpty { null },
+                contentDescription = if (decorative) null else track.title.ifEmpty { null },
                 contentScale = if (track.isRadio) ContentScale.Fit else ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()

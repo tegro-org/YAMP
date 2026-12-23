@@ -136,6 +136,7 @@ class PlayerHeartScreenshotsTest {
         queue: List<Track>, liked: Boolean, canDislike: Boolean, likeGestures: Boolean = false, moreOpen: Boolean = false,
         onDislikeGesture: () -> Unit = {}, startRadio: Boolean = false
     ) = FullScreenPlayer(
+        coverNeighbours = org.tegro.yamp.presentation.player.CoverNeighbours.NONE, onSwipePrevious = {},
         account = null,
         track = queue[0], isPlaying = true, isLiked = liked, progress = { 82_000L }, queue = queue,
         onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},

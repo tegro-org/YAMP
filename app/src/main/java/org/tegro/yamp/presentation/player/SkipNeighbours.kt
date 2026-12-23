@@ -76,3 +76,37 @@ fun previousCoverTrack(active: ActiveQueue?, current: MediaTrack?, skipExplicit:
     val previous = active.skipNeighbours(isRadio = false, skipExplicit = skipExplicit).previous
     return (previous as? Neighbour.Track)?.let { active.tracks[it.index] }
 }
+
+/** One slot beside the cover as the swipe draws it (Phase 11-a, C): the [Neighbour] with its track resolved. */
+sealed interface CoverSlot {
+    /** Nothing to go to. */
+    data object None : CoverSlot
+
+    /** A wave at the end of its fetched list: a placeholder card. */
+    data object Loading : CoverSlot
+
+    /** The entry [entryId] (never the track id: a track may be queued twice) and its [track], for the cover. */
+    data class Entry(val entryId: Long, val track: MediaTrack) : CoverSlot
+}
+
+/**
+ * What `PlayerHost` hands the player for the swipe: the cursor entry ([centre], the key the swipe's rebase compares)
+ * and the two slots next to it. [NONE]: no active queue shown, a station, FM.
+ */
+data class CoverNeighbours(val centre: Long?, val previous: CoverSlot, val next: CoverSlot) {
+    companion object {
+        val NONE = CoverNeighbours(null, CoverSlot.None, CoverSlot.None)
+    }
+}
+
+/** [skipNeighbours] of an [ActiveQueue] with the tracks the covers are drawn from, and the cursor entry's id. */
+fun ActiveQueue.coverNeighbours(isRadio: Boolean, skipExplicit: Boolean): CoverNeighbours {
+    if (isRadio) return CoverNeighbours.NONE
+    val found = skipNeighbours(isRadio = false, skipExplicit = skipExplicit)
+    fun slot(n: Neighbour): CoverSlot = when (n) {
+        Neighbour.None -> CoverSlot.None
+        Neighbour.Loading -> CoverSlot.Loading
+        is Neighbour.Track -> CoverSlot.Entry(n.entry.entryId, tracks[n.index])
+    }
+    return CoverNeighbours(cursorEntry?.entryId, slot(found.previous), slot(found.next))
+}

@@ -83,6 +83,7 @@ class NextButtonGeometryTest {
 
     @Composable
     private fun Phone() = FullScreenPlayer(
+        coverNeighbours = org.tegro.yamp.presentation.player.CoverNeighbours.NONE, onSwipePrevious = {},
         account = null,
         track = tracks[0], canDislike = tracks[0].supportsDislikes, isPlaying = true, isLiked = true, progress = { 82_000L }, queue = tracks,
         onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},

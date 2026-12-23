@@ -68,6 +68,7 @@ class PlayerPullTest {
         compose.setContent {
             YandexMusicTheme {
                 FullScreenPlayer(
+                    coverNeighbours = org.tegro.yamp.presentation.player.CoverNeighbours.NONE, onSwipePrevious = {},
                     account = null,
                     track = current, canDislike = current.supportsDislikes, isPlaying = true, isLiked = true, progress = { 82_000L }, queue = tracks,
                     onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},

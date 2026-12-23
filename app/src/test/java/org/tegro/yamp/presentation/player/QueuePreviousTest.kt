@@ -106,6 +106,7 @@ class QueuePreviousTest {
     @Composable
     private fun Player(cursor: Int, list: List<Track> = queue, ids: List<Long> = entries, source: String = "With family") {
         FullScreenPlayer(
+            coverNeighbours = org.tegro.yamp.presentation.player.CoverNeighbours.NONE, onSwipePrevious = {},
             account = null,
             track = list[cursor], canDislike = list[cursor].supportsDislikes, isPlaying = true, isLiked = true, progress = { 82_000L }, queue = list,
             onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},

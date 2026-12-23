@@ -176,4 +176,42 @@ class SkipNeighboursTest {
         val radio = Track(ref = TrackRef.of("radio", "fm1"), title = "FM", artists = emptyList(), album = null, durationMs = null, cover = null, explicit = false)
         assertNull("a station has none", previousCoverTrack(active(listOf("a", "b"), 1), radio, false))
     }
+
+    // ---- what PlayerHost hands the player: the slots with their tracks ----
+
+    @Test
+    fun theCoverSlotsCarryTheEntryAndItsTrackAndTheCentreKey() {
+        val q = active(listOf("a", "b", "c"), cursor = 1)
+        val n = q.coverNeighbours(isRadio = false, skipExplicit = false)
+        assertEquals(101L, n.centre)
+        assertEquals(CoverSlot.Entry(100L, q.tracks[0]), n.previous)
+        assertEquals(CoverSlot.Entry(102L, q.tracks[2]), n.next)
+    }
+
+    @Test
+    fun aTrackQueuedTwiceIsToldApartByItsEntryInTheCoverSlots() {
+        val q = active(listOf("a", "b", "a"), cursor = 1)
+        val n = q.coverNeighbours(isRadio = false, skipExplicit = false)
+        assertEquals(100L, (n.previous as CoverSlot.Entry).entryId)
+        assertEquals(102L, (n.next as CoverSlot.Entry).entryId)
+        assertEquals(q.tracks[0], (n.previous as CoverSlot.Entry).track)
+    }
+
+    @Test
+    fun theEndsAndAWaveAreNoneAndLoadingInTheCoverSlots() {
+        val first = active(listOf("a", "b"), cursor = 0).coverNeighbours(isRadio = false, skipExplicit = false)
+        assertEquals(CoverSlot.None, first.previous)
+        val last = active(listOf("a", "b"), cursor = 1).coverNeighbours(isRadio = false, skipExplicit = false)
+        assertEquals(CoverSlot.None, last.next)
+        val wave = active(listOf("a", "b"), cursor = 1).let { it.copy(queue = it.queue.copy(kind = QueueKind.WAVE)) }
+            .coverNeighbours(isRadio = false, skipExplicit = false)
+        assertEquals(CoverSlot.Loading, wave.next)
+        val wrap = active(listOf("a", "b"), cursor = 1, repeat = RepeatMode.ALL).coverNeighbours(isRadio = false, skipExplicit = false)
+        assertEquals("a", (wrap.next as CoverSlot.Entry).track.ref.id)
+    }
+
+    @Test
+    fun aStationHasNoCoverSlotsAtAll() {
+        assertEquals(CoverNeighbours.NONE, active(listOf("a", "b", "c"), cursor = 1).coverNeighbours(isRadio = true, skipExplicit = false))
+    }
 }

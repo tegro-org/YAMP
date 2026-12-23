@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -275,6 +276,14 @@ fun FullScreenPlayer(
      * missing call site is a compile error (lesson 2026-12-21).
      */
     canDislike: Boolean,
+    /**
+     * The swipe with neighbour covers (Phase 11-a, C): the cursor entry and the slots beside it, from the active queue (`PlayerHost`:
+     * `ActiveQueue.coverNeighbours`; [CoverNeighbours.NONE] where no queue is shown), and what a swipe to the right calls
+     * (`playPreviousTrack()`: always the previous track, not the Prev button's restart rule); a swipe to the left calls [onNextClick].
+     * No defaults, so a missing call site is a compile error (lesson 2026-12-21).
+     */
+    coverNeighbours: CoverNeighbours,
+    onSwipePrevious: () -> Unit,
     /** Opens with "Tune the wave" up (screenshots). */
     initialTuneOpen: Boolean = false,
     /** The wide layouts' ⋮ → quality: the playing account's quality sheet. */
@@ -290,8 +299,11 @@ fun FullScreenPlayer(
      * False while MainScreen is hiding the player (its exit animation keeps it composed); shown again before that
      * ends, a player left pulled down by the closing gesture returns to the top.
      */
-    shown: Boolean = true
+    shown: Boolean = true,
+    /** The swipe's drag, release and neighbours, hoisted here so that the overlay draws above every widget; tests may hold one. */
+    carousel: CoverCarouselState = rememberCoverCarouselState()
 ) {
+    SideEffect { carousel.accept(coverNeighbours, onNextClick, onSwipePrevious) }
     // The queue sheet follows the finger (a drag up from the bottom edge or the next tracks, D: pl-drag)
     val sheet = rememberQueueSheetState(initialQueueOpen)
     val scope = rememberCoroutineScope()
@@ -348,7 +360,7 @@ fun FullScreenPlayer(
             if (plusBlock != null) {
                 org.tegro.yamp.presentation.common.PlusPanel(plusBlock, radio = track.isRadio, big = false, onQueues = onQueues)
             } else {
-                PlayerCover(track, direction, isPlaying, coverModifier, onPrevClick, onNextClick, Modifier.fillMaxSize())
+                PlayerCover(track, direction, isPlaying, coverModifier, onPrevClick, onNextClick, carousel, Modifier.fillMaxSize())
                 LikeBurst(burst)
             }
         }
@@ -458,6 +470,7 @@ fun FullScreenPlayer(
                 onUpcomingClick = pickUpcoming,
                 onOpenQueue = openQueue,
                 onNextBounds = { nextBounds = it },
+                carousel = carousel,
                 coverGestures = coverGestures,
                 coverOverlay = { LikeBurst(burst) },
                 showClock = showClock,
@@ -590,6 +603,9 @@ fun FullScreenPlayer(
                 org.tegro.yamp.presentation.main.components.WaveTuneSheet(waveTuning, onChange = onWaveTuningChange, onDismiss = { tuneOpen = false })
             }
         }
+
+        // The swipe's neighbours: above the player's widgets, below the queue sheet; nothing is composed in it at rest
+        CoverCarouselOverlay(carousel)
 
         QueueSheet(
             playingAccount = account,

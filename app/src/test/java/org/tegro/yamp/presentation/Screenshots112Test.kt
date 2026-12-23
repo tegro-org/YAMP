@@ -279,6 +279,7 @@ class Screenshots112Test {
     private fun Player() {
         CompositionLocalProvider(org.tegro.yamp.utils.LocalStreamQuality provides "MP3 · 320 кбит/с") {
             FullScreenPlayer(
+                coverNeighbours = org.tegro.yamp.presentation.player.CoverNeighbours.NONE, onSwipePrevious = {},
                 account = null,
                 track = tracks[1].toTrack(), canDislike = tracks[1].toTrack().supportsDislikes, isPlaying = true, isLiked = true, progress = { 82_000L }, queue = tracks.map { it.toTrack() },
                 onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},

@@ -59,6 +59,7 @@ class FullPlayerInstrumentedTest {
         compose.setContent {
             YandexMusicTheme {
                 FullScreenPlayer(
+                    coverNeighbours = org.tegro.yamp.presentation.player.CoverNeighbours.NONE, onSwipePrevious = {},
                     account = null,
                     track = queue[0].toTrack(), canDislike = queue[0].toTrack().supportsDislikes, isPlaying = false, isLiked = true, progress = { position.longValue }, queue = queue.map { it.toTrack() },
                     onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {},
@@ -112,6 +113,7 @@ class FullPlayerInstrumentedTest {
         compose.setContent {
             YandexMusicTheme {
                 FullScreenPlayer(
+                    coverNeighbours = org.tegro.yamp.presentation.player.CoverNeighbours.NONE, onSwipePrevious = {},
                     account = null,
                     track = queue[0].toTrack(), canDislike = queue[0].toTrack().supportsDislikes, isPlaying = false, isLiked = false, progress = { 0L }, queue = queue.map { it.toTrack() },
                     onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {},

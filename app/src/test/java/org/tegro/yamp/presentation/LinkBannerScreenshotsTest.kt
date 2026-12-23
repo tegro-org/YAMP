@@ -202,6 +202,7 @@ class LinkBannerScreenshotsTest {
     private fun Player(state: LinkBannerState) {
         Box(Modifier.fillMaxSize()) {
             FullScreenPlayer(
+                coverNeighbours = org.tegro.yamp.presentation.player.CoverNeighbours.NONE, onSwipePrevious = {},
                 account = null,
                 track = tracks[0], canDislike = tracks[0].supportsDislikes, isPlaying = true, isLiked = false, progress = { 106_000L }, queue = tracks,
                 onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},

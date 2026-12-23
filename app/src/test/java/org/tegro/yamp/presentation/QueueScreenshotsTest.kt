@@ -325,6 +325,7 @@ class QueueScreenshotsTest {
     fun playerQueueWithModes() {
         show {
             FullScreenPlayer(
+                coverNeighbours = org.tegro.yamp.presentation.player.CoverNeighbours.NONE, onSwipePrevious = {},
                 account = null,
                 track = tracks[0].toTrack(), canDislike = tracks[0].toTrack().supportsDislikes, isPlaying = true, isLiked = true, progress = { 82_000L }, queue = tracks.map { it.toTrack() },
                 onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},
@@ -342,6 +343,7 @@ class QueueScreenshotsTest {
     fun playerQueueLongName() {
         show {
             FullScreenPlayer(
+                coverNeighbours = org.tegro.yamp.presentation.player.CoverNeighbours.NONE, onSwipePrevious = {},
                 account = null,
                 track = tracks[0].toTrack(), canDislike = tracks[0].toTrack().supportsDislikes, isPlaying = true, isLiked = true, progress = { 82_000L }, queue = tracks.map { it.toTrack() },
                 onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},
@@ -726,6 +728,7 @@ class QueueScreenshotsTest {
     fun playerQueueWithAccount() {
         show {
             FullScreenPlayer(
+                coverNeighbours = org.tegro.yamp.presentation.player.CoverNeighbours.NONE, onSwipePrevious = {},
                 account = null,
                 track = tracks[0].toTrack(), canDislike = tracks[0].toTrack().supportsDislikes, isPlaying = true, isLiked = true, progress = { 82_000L }, queue = tracks.map { it.toTrack() },
                 onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},

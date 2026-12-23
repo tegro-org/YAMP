@@ -223,4 +223,12 @@ class CarouselMathTest {
         val step = CarouselMath.reduce(committing, Event.CentreChanged(newKey = 11L, previousKey = 9L, nextKey = 11L, pitchPx = pitch))
         assertEquals(State.Settled, step.state)
     }
+
+    @Test
+    fun aCancelledGestureSpringsBackAndCallsNothingWhateverTheDistance() {
+        val step = CarouselMath.reduce(drag(-0.9f * pitch), Event.Cancel)
+        assertEquals(State.Cancelling, step.state)
+        assertNull("a cancel is not a lift: no skip", step.effect)
+        assertEquals("only a drag can be cancelled", State.Idle, CarouselMath.reduce(State.Idle, Event.Cancel).state)
+    }
 }

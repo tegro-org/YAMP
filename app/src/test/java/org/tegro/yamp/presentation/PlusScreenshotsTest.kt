@@ -177,6 +177,7 @@ class PlusScreenshotsTest {
     @Composable
     private fun Player(block: PlusBlock) = CompositionLocalProvider(LocalPlusBlock provides block) {
         FullScreenPlayer(
+            coverNeighbours = org.tegro.yamp.presentation.player.CoverNeighbours.NONE, onSwipePrevious = {},
             account = null,
             track = tracks[0], canDislike = tracks[0].supportsDislikes, isPlaying = false, isLiked = true, progress = { 0L }, queue = tracks,
             onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},

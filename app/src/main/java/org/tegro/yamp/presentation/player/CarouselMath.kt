@@ -120,6 +120,9 @@ object CarouselMath {
 
         data class DragBy(val deltaPx: Float) : Event
 
+        /** The system took the gesture away (a cancel, not a lift): the strip springs back and nothing is called. */
+        data object Cancel : Event
+
         /**
          * The finger lifted. [hasNeighbour]: the slot on the drag's side holds an entry or a loading placeholder;
          * [targetKey] its entry id (null for a placeholder). [pitchPx] and [velocityDpPerS] as in [shouldCommit].
@@ -163,6 +166,7 @@ object CarouselMath {
         is Event.DragStart -> Step(State.Dragging(event.carryPx))
         is Event.DragBy -> if (state is State.Dragging) Step(State.Dragging(state.dragPx + event.deltaPx)) else Step(state)
         is Event.Release -> if (state is State.Dragging) release(state, event) else Step(state)
+        Event.Cancel -> if (state is State.Dragging) Step(State.Cancelling) else Step(state)
         is Event.CentreChanged -> centreChanged(state, event)
         is Event.Timeout ->
             if (state is State.Committing && event.nowMs - state.startedAtMs >= NO_CHANGE_TIMEOUT_MS) Step(State.Cancelling, Effect.SpringBack)

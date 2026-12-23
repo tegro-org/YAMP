@@ -210,6 +210,7 @@ class PromoScreenshots {
             CompositionLocalProvider(LocalCarClock provides { noon }) {
                 // The player's Car layout (the car screen is retired)
                 FullScreenPlayer(
+                    coverNeighbours = org.tegro.yamp.presentation.player.CoverNeighbours.NONE, onSwipePrevious = {},
                     account = null,
                     track = nowPlaying.toTrack(), canDislike = nowPlaying.toTrack().supportsDislikes, isPlaying = true, isLiked = nowPlaying.id.toString() in liked,
                     progress = { 82_000L }, queue = tracks.map { it.toTrack() },
@@ -225,6 +226,7 @@ class PromoScreenshots {
     @Composable
     private fun Player(queueOpen: Boolean) {
         FullScreenPlayer(
+            coverNeighbours = org.tegro.yamp.presentation.player.CoverNeighbours.NONE, onSwipePrevious = {},
             account = null,
             track = nowPlaying.toTrack(), canDislike = nowPlaying.toTrack().supportsDislikes, isPlaying = true, isLiked = true, progress = { 82_000L }, queue = tracks.map { it.toTrack() },
             onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},

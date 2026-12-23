@@ -1,6 +1,8 @@
 package org.tegro.yamp.presentation.main
 
 import org.tegro.yamp.presentation.player.look
+import org.tegro.yamp.presentation.player.CoverNeighbours
+import org.tegro.yamp.presentation.player.coverNeighbours
 import org.tegro.yamp.presentation.player.previousCoverTrack
 import kotlinx.coroutines.launch
 import androidx.compose.material3.SnackbarResult
@@ -808,6 +810,10 @@ private fun PlayerHost(
         if (track.isRadio) emptyList()
         else org.tegro.yamp.data.player.PlaybackQueue.upcoming(queue, queue.indexOfFirst { it.id == now.trackId }, now.source, 3) { skipExplicit && it.explicit }
     }
+    // The swipe's neighbours: from the queue the sheet shows, as the engine would move (a station and a non-queue have none)
+    val swipeNeighbours = remember(entries, skipExplicit, track.isRadio) {
+        entries?.coverNeighbours(isRadio = track.isRadio, skipExplicit = skipExplicit) ?: CoverNeighbours.NONE
+    }
     val caption = entries?.let { stringResource(org.tegro.yamp.R.string.player_queue_position, it.cursorIndex + 1, it.entries.size) }
         ?: playerSourceLabelRes(now.source, track.isRadio)?.let { stringResource(it) }.orEmpty()
     FullScreenPlayer(
@@ -824,6 +830,8 @@ private fun PlayerHost(
         onToggleLike = { viewModel.togglePlayingLike(track, now.account) },
         onNextClick = { viewModel.playNext() },
         onPrevClick = { viewModel.playPrev() },
+        coverNeighbours = swipeNeighbours,
+        onSwipePrevious = { viewModel.playPreviousTrack() },
         onSeekTo = { viewModel.seekTo(it) },
         onTrackSelect = { id -> viewModel.playTrack(id, queue) },
         account = now.account,

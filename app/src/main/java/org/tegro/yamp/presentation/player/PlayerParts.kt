@@ -289,6 +289,8 @@ internal fun PlayerCover(
     coverModifier: Modifier,
     onPrev: () -> Unit,
     onNext: () -> Unit,
+    /** The swipe with neighbour covers (Phase 11-a, C); lite mode and a station keep the plain [SwipeableCover] with [onPrev] / [onNext]. */
+    carousel: CoverCarouselState,
     modifier: Modifier
 ) {
     val context = LocalContext.current
@@ -304,7 +306,7 @@ internal fun PlayerCover(
     } else null
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val side = min(min(maxWidth, maxHeight), 440.dp)
-        SwipeableCover(onPrev, onNext, Modifier.size(side)) {
+        val body: @Composable BoxScope.() -> Unit = {
             if (track.isRadio) {
                 RadioCoverCard(
                     coverUrl = track.coverUri.toCoverUrl(CoverSize.Large) ?: "",
@@ -320,11 +322,15 @@ internal fun PlayerCover(
                         .clip(CoverShape)
                         .background(HiFi.Placeholder)
                 ) {
-                    // A new track's cover slides in from the side it came from, inside the same frame
+                    // A new track's cover slides in from the side it came from, inside the same frame; not when the swipe has
+                    // just brought this very cover in (the overlay's neighbour was already there)
                     AnimatedContent(
                         targetState = track,
                         contentKey = { it.id },
-                        transitionSpec = { trackChange(direction, lite) },
+                        transitionSpec = {
+                            if (carousel.swallowsSlide(targetState)) EnterTransition.None togetherWith ExitTransition.None
+                            else trackChange(direction, lite)
+                        },
                         label = "cover_change"
                     ) { shown ->
                         AsyncImage(
@@ -340,29 +346,53 @@ internal fun PlayerCover(
                                 }
                         )
                     }
-                    // Gloss from the top-left and a hairline rim
-                    Spacer(
-                        Modifier
-                            .fillMaxSize()
-                            .drawWithCache {
-                                val gloss = Brush.linearGradient(
-                                    0f to Color.White.copy(alpha = 0.20f),
-                                    0.4f to Color.Transparent,
-                                    start = Offset(size.width * 0.33f, 0f),
-                                    end = Offset(size.width * 0.67f, size.height)
-                                )
-                                val r = CornerRadius(24.dp.toPx())
-                                onDrawBehind {
-                                    drawRect(gloss)
-                                    drawRoundRect(Color.White.copy(alpha = 0.10f), cornerRadius = r, style = Stroke(1.dp.toPx()))
-                                }
-                            }
-                    )
+                    CoverGloss(Modifier.fillMaxSize())
                 }
             }
             // A station's cover has "В эфире" in this corner
             HiFiLinkBadge(Modifier.align(if (track.isRadio) Alignment.TopEnd else Alignment.TopStart).padding(14.dp), height = 30.dp)
         }
+        if (lite || track.isRadio) SwipeableCover(onPrev, onNext, Modifier.size(side), body)
+        else CarouselCover(carousel, { neighbour, faceModifier -> PortraitNeighbourFace(neighbour, faceModifier) }, Modifier.size(side), body)
+    }
+}
+
+/** Gloss from the top-left and a hairline rim over a portrait cover. */
+@Composable
+private fun CoverGloss(modifier: Modifier) {
+    Spacer(
+        modifier.drawWithCache {
+            val gloss = Brush.linearGradient(
+                0f to Color.White.copy(alpha = 0.20f),
+                0.4f to Color.Transparent,
+                start = Offset(size.width * 0.33f, 0f),
+                end = Offset(size.width * 0.67f, size.height)
+            )
+            val r = CornerRadius(24.dp.toPx())
+            onDrawBehind {
+                drawRect(gloss)
+                drawRoundRect(Color.White.copy(alpha = 0.10f), cornerRadius = r, style = Stroke(1.dp.toPx()))
+            }
+        }
+    )
+}
+
+/** A swipe's neighbour in the portrait cover's look (decorative: no description); [track] null = the loading placeholder. */
+@Composable
+private fun PortraitNeighbourFace(track: org.tegro.yamp.domain.media.Track?, modifier: Modifier) {
+    if (track == null) {
+        CoverLoadingCard(CoverShape, modifier.hifiSoftShadow(CoverShape, 30.dp, Color.Black.copy(alpha = 0.55f)))
+        return
+    }
+    val context = LocalContext.current
+    Box(modifier.hifiSoftShadow(CoverShape, 30.dp, Color.Black.copy(alpha = 0.55f)).clip(CoverShape).background(HiFi.Placeholder)) {
+        AsyncImage(
+            model = ImageRequest.Builder(context).cover(track.coverUri, CoverSize.Large).crossfade(true).build(),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+        CoverGloss(Modifier.fillMaxSize())
     }
 }
 

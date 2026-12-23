@@ -735,6 +735,7 @@ class ScreenshotTest {
     ) {
         CompositionLocalProvider(org.tegro.yamp.utils.LocalStreamQuality provides quality) {
             FullScreenPlayer(
+                coverNeighbours = org.tegro.yamp.presentation.player.CoverNeighbours.NONE, onSwipePrevious = {},
                 account = null,
                 track = track.toTrack(), canDislike = track.toTrack().supportsDislikes, isPlaying = isPlaying, isLiked = true, progress = { 82_000L }, queue = tracks.map { it.toTrack() },
                 onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},
