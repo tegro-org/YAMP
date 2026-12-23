@@ -216,10 +216,13 @@ class PlayerEngineInstrumentedTest {
 /** No account: this engine test drives live radio streams, so stream resolution never asks about auth. */
 private class NoAuth : AuthRepository {
     override val allAccounts = MutableStateFlow<List<UserAccount>>(emptyList())
+    override fun recoverToken(token: String): Boolean = error("No credential store in fixture")
     override fun saveToken(token: String) {}
     override fun isAuthorized() = flowOf(false)
     override fun getAllAccounts(): List<UserAccount> = emptyList()
-    override fun saveOrUpdateAccount(account: UserAccount) {}
+    override fun saveOrUpdateAccount(account: UserAccount) = false
+    override fun removeAccounts(uids: Set<String>, keepCredentials: Boolean): Boolean = error("No credential store in fixture")
+    override fun restoreHiddenAccount(uid: String): Boolean = error("No credential store in fixture")
     override fun removeAccount(uid: String): UserAccount? = null
     override fun clearAllAccounts() {}
 }

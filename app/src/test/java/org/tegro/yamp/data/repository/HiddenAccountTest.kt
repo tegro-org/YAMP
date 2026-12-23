@@ -3,7 +3,7 @@ package org.tegro.yamp.data.repository
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -29,18 +29,16 @@ class HiddenAccountTest {
         auth.saveOrUpdateAccount(rock)
 
         // What the sign-out does with keepCredentials = true
-        auth.stashHiddenAccount(rock)
-        auth.removeAccount(rock.uid)
+        assertTrue(auth.removeAccounts(setOf(rock.uid), keepCredentials = true))
         assertTrue("signed out like a real sign-out", auth.getAllAccounts().none { it.uid == rock.uid })
 
         val restarted = AuthRepositoryImpl(context)
         assertEquals("the token is kept", "token-rock", restarted.hiddenAccounts.value.single().token)
         assertTrue(restarted.getAllAccounts().none { it.uid == rock.uid })
 
-        val back = restarted.takeHiddenAccount(rock.uid)!!
-        restarted.saveOrUpdateAccount(back)
+        assertTrue(restarted.restoreHiddenAccount(rock.uid))
         assertEquals("token-rock", restarted.getAllAccounts().single { it.uid == rock.uid }.token)
         assertTrue("taken out of the stash", restarted.hiddenAccounts.value.isEmpty())
-        assertNull(restarted.takeHiddenAccount(rock.uid))
+        assertFalse(restarted.restoreHiddenAccount(rock.uid))
     }
 }

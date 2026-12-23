@@ -20,4 +20,12 @@
     <string name="settings_launch_wave_owner">My Wave: %1$s</string>
     <string name="settings_all_lists_hint">Refresh cached library lists for all supported accounts. Pending changes, queues and downloads stay.</string>
     <string name="settings_pending_sign_in">Incomplete Yandex sign-in</string>
+    <string name="recover_title">Restore access?</string>
+    <string name="recover_continue">Continue</string>
+    <string name="recover_yandex">YAMP cannot read the saved Yandex logins. Start a fresh list with this login? Your queues and downloads stay with their original accounts. Sign in again to restore each one.</string>
+    <string name="recover_jellyfin_known">The saved logins cannot be read. %1$s matches a saved Jellyfin user and server. Reconnect this account? Other users keep their data and must sign in again.</string>
+    <string name="recover_jellyfin_unknown">The saved logins cannot be read. YAMP could not confirm a previous match for %1$s. Start a fresh Jellyfin login list? Only data for the same user and server will be available. Other data stays on this device.</string>
+    <string name="login_again_jellyfin">Unable to read Jellyfin logins. Sign in with the same user on the same server to reconnect your queues and downloads.</string>
+    <string name="login_again_yandex">Unable to read Yandex logins. Sign in again with the same account to reconnect your queues and downloads.</string>
+    <string name="account_write_failed">Could not save account changes. Check available storage and try again.</string>
 </resources>

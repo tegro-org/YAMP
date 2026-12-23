@@ -25,6 +25,20 @@ class JellyfinAccountStoreTest {
     )
 
     @Test
+    fun failedChangesPreserveTheSavedUserAndReportedVersion() {
+        val original = account()
+        assertTrue(JellyfinAccountStore { prefs }.add(original))
+        val before = prefs.all
+        val store = JellyfinAccountStore { org.tegro.yamp.data.repository.FailingPreferences(prefs) }
+        assertFalse(store.add(account(user = "u2")))
+        assertFalse(store.updateServerVersion(original.id, "11", 5))
+        assertNull(store.remove(original.id))
+        assertTrue(before == prefs.all)
+        assertEquals(listOf(original.id), store.accounts.value.map { it.id })
+        assertEquals(original.serverVersion, JellyfinAccountStore { prefs }.account(original.id)?.serverVersion)
+    }
+
+    @Test
     fun oneServerAndUserIsOneAccountASecondSignInIsRefused() {
         val store = JellyfinAccountStore { prefs }
         assertTrue(store.add(account()))

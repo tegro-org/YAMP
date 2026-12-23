@@ -2,7 +2,7 @@ package org.tegro.yamp.data.provider.jellyfin
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.core.content.edit
+import org.tegro.yamp.data.security.commitCredentials
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,6 +20,9 @@ import javax.inject.Singleton
  * refused (D78).
  */
 open class JellyfinAccountStore internal constructor(private val prefs: () -> SharedPreferences?) {
+
+    private var recovered: SharedPreferences? = null
+    private fun storage() = recovered ?: prefs()
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val serializer = ListSerializer(JellyfinAccount.serializer())
@@ -54,28 +57,38 @@ open class JellyfinAccountStore internal constructor(private val prefs: () -> Sh
     @Synchronized
     fun add(account: JellyfinAccount): Boolean {
         if (!retryDirectory() || _accounts.value.any { it.id == account.id }) return false
-        write(_accounts.value + account)
+        return write(_accounts.value + account)
+    }
+
+    /** Only the confirmed sign-in flow calls this. Retry once more before switching stores. */
+    @Synchronized
+    internal fun recover(account: JellyfinAccount): Boolean {
+        if (retryDirectory()) return add(account)
+        val list = listOf(account)
+        recovered = recoverDirectory(KEY, json.encodeToString(serializer, list)) ?: return false
+        accountsReadable = true
+        _accounts.value = list
         return true
     }
+
+    protected open fun recoverDirectory(key: String, value: String): SharedPreferences? = null
 
     /** Stores the server's [version] read at [at]; false when the account is gone (signed out meanwhile). */
     @Synchronized
     fun updateServerVersion(id: AccountId, version: String, at: Long): Boolean {
         if (_accounts.value.none { it.id == id }) return false
-        write(_accounts.value.map { if (it.id == id) it.copy(serverVersion = version, serverVersionAt = at) else it })
-        return true
+        return write(_accounts.value.map { if (it.id == id) it.copy(serverVersion = version, serverVersionAt = at) else it })
     }
 
     /** Removes [id] with its token; the removed record, or null when it was not there. */
     @Synchronized
     fun remove(id: AccountId): JellyfinAccount? {
         val gone = account(id) ?: return null
-        write(_accounts.value.filterNot { it.id == id })
-        return gone
+        return gone.takeIf { write(_accounts.value.filterNot { it.id == id }) }
     }
 
     private fun read(): List<JellyfinAccount>? {
-        val storage = prefs() ?: return null
+        val storage = storage() ?: return null
         if (!storage.contains(KEY)) return emptyList()
         val raw = storage.getString(KEY, null) ?: return null
         return try {
@@ -86,9 +99,11 @@ open class JellyfinAccountStore internal constructor(private val prefs: () -> Sh
         }
     }
 
-    private fun write(accounts: List<JellyfinAccount>) {
-        checkNotNull(prefs()).edit { if (accounts.isEmpty()) remove(KEY) else putString(KEY, json.encodeToString(serializer, accounts)) }
+    private fun write(accounts: List<JellyfinAccount>): Boolean {
+        val value = if (accounts.isEmpty()) null else json.encodeToString(serializer, accounts)
+        if (storage()?.commitCredentials(mapOf(KEY to value)) != true) return false
         _accounts.value = accounts
+        return true
     }
 
     private companion object {
@@ -101,15 +116,23 @@ open class JellyfinAccountStore internal constructor(private val prefs: () -> Sh
 class KeystoreJellyfinAccountStore @Inject constructor(@ApplicationContext context: Context) :
     JellyfinAccountStore(lazyPrefs(context)) {
 
+    private val recovery = org.tegro.yamp.data.security.RecoveredLogins(context, "jellyfin_recovered")
+
+    override fun recoverDirectory(key: String, value: String) =
+        runCatching { recovery.start(key, value) }.getOrNull()
+
     private companion object {
         const val FILE = "jellyfin_secure"
         const val FALLBACK_FILE = "jellyfin_prefs_fallback"
         const val ALIAS = "yamp_jellyfin_accounts"
 
         fun lazyPrefs(context: Context): () -> SharedPreferences? {
+            val recovery = org.tegro.yamp.data.security.RecoveredLogins(context, "jellyfin_recovered")
             var opened: SharedPreferences? = null
             return {
-                opened ?: run {
+                if (recovery.exists) {
+                    opened ?: runCatching { recovery.open() }.getOrNull()?.also { opened = it }
+                } else opened ?: run {
                     val secure = runCatching { KeystoreStringPreferences(context, FILE, ALIAS) }.getOrNull()
                     val saved = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).contains("jellyfin_accounts_json")
                     // Never mask a temporarily inaccessible encrypted directory with an empty fallback.

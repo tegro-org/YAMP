@@ -27,6 +27,7 @@ import org.tegro.yamp.domain.repository.SettingsRepository
 import org.tegro.yamp.utils.DisplayScale
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import android.Manifest
@@ -273,6 +274,14 @@ fun AppNavigation(
                 popUpTo(0) { inclusive = true }
             }
         }
+    }
+
+    val current by navController.currentBackStackEntryAsState()
+    if (current?.destination?.route in setOf("welcome", "main")) {
+        org.tegro.yamp.presentation.account.SignInReminder(
+            mainViewModel.needsYandexSignIn, mainViewModel.needsJellyfinSignIn,
+            onYandex = { navController.navigate("auth") }
+        )
     }
 
     NavHost(

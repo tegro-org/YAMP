@@ -23,7 +23,7 @@ class KeystoreStringPreferences(
     private val keyAlias: String
 ) : SharedPreferences {
 
-    private val backing: SharedPreferences = context.getSharedPreferences(fileName, Context.MODE_PRIVATE)
+    internal val backing: SharedPreferences = context.getSharedPreferences(fileName, Context.MODE_PRIVATE)
     @Volatile
     private var secretKey: SecretKey = loadOrCreateKey()
 

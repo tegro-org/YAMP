@@ -11,6 +11,7 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import org.tegro.yamp.data.account.RemovedAccounts
 import org.tegro.yamp.data.security.KeystoreStringPreferences
+import org.tegro.yamp.data.security.commitCredentials
 import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.account.accountId
 import org.tegro.yamp.domain.model.UserAccount
@@ -25,6 +26,7 @@ import javax.inject.Inject
 class AuthRepositoryImpl @Inject constructor(context: Context) : AuthRepository {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; encodeDefaults = true }
     private val appContext = context.applicationContext
+    private val recovery = org.tegro.yamp.data.security.RecoveredLogins(appContext, "auth_recovered")
     private var prefs = createSecurePreferences(appContext)
     private val removedAccounts = RemovedAccounts(context)
     override val removedAccountNames: StateFlow<Map<String, String>> get() = removedAccounts.names
@@ -58,29 +60,26 @@ class AuthRepositoryImpl @Inject constructor(context: Context) : AuthRepository 
         stored.value = accounts
     }
 
+    /** Hide and unhide move both lists in a single preferences commit. */
     @Synchronized
-    override fun stashHiddenAccount(account: UserAccount) {
-        writeHiddenAccounts(hidden.value.filterNot { it.uid == account.uid } + account)
+    override fun removeAccounts(uids: Set<String>, keepCredentials: Boolean): Boolean {
+        val (leaving, remaining) = stored.value.partition { it.uid in uids }
+        if (leaving.size != uids.size) return false
+        if (!keepCredentials) return persist(remaining)
+        val saved = readAccounts(KEY_HIDDEN_ACCOUNTS_JSON) ?: return false
+        return persist(remaining, saved.filterNot { it.uid in uids } + leaving)
     }
 
     @Synchronized
-    override fun takeHiddenAccount(uid: String): UserAccount? {
-        val account = hidden.value.firstOrNull { it.uid == uid } ?: return null
-        writeHiddenAccounts(hidden.value.filterNot { it.uid == uid })
-        return account
-    }
-
-    private fun writeHiddenAccounts(accounts: List<UserAccount>) {
-        val storage = prefs ?: return
-        if (readAccounts(KEY_HIDDEN_ACCOUNTS_JSON) == null) return
-        storage.edit {
-            if (accounts.isEmpty()) remove(KEY_HIDDEN_ACCOUNTS_JSON)
-            else putString(KEY_HIDDEN_ACCOUNTS_JSON, json.encodeToString(accounts))
-        }
-        hidden.value = accounts
+    override fun restoreHiddenAccount(uid: String): Boolean {
+        val saved = readAccounts(KEY_HIDDEN_ACCOUNTS_JSON) ?: return false
+        val user = saved.singleOrNull { it.uid == uid } ?: return false
+        if (stored.value.any { it.uid == uid }) return false
+        return persist(stored.value + user, saved - user)
     }
 
     private fun createSecurePreferences(context: Context): SharedPreferences? {
+        if (recovery.exists) return readStorage { recovery.open() }
         val secure = readStorage { KeystoreStringPreferences(context, SECURE_PREFS_FILE, KEYSTORE_ALIAS) }
         if (secure == null) {
             // An unavailable Keystore is not a clean installation. Never start a second store over it.
@@ -128,9 +127,7 @@ class AuthRepositoryImpl @Inject constructor(context: Context) : AuthRepository 
         for (source in listOfNotNull(legacyEncrypted, legacyPlain)) {
             val values = MIGRATED_KEYS.mapNotNull { key -> source.getString(key, null)?.let { key to it } }
             if (values.isEmpty()) continue
-            val edit = target.edit()
-            values.forEach { (key, value) -> edit.putString(key, value) }
-            if (!edit.commit() || values.any { (key, value) -> target.getString(key, null) != value }) return false
+            if (!target.commitCredentials(values.toMap())) return false
             source.edit(commit = true) { values.forEach { (key, _) -> remove(key) } }
             if (source === legacyEncrypted) context.deleteSharedPreferences(LEGACY_PREFS_FILE)
             break
@@ -156,11 +153,7 @@ class AuthRepositoryImpl @Inject constructor(context: Context) : AuthRepository 
         if (accounts.isEmpty() && storage.contains(KEY_LEGACY_TOKEN)) {
             val legacy = storage.getString(KEY_LEGACY_TOKEN, null)?.takeIf { it.isNotBlank() } ?: return null
             accounts = listOf(UserAccount(uid = "me", displayName = "Яндекс Аккаунт", token = legacy))
-            // Keep the legacy token if the synchronous write fails. KTX edit discards the result.
-            val edit = storage.edit()
-            edit.putString(KEY_ACCOUNTS_JSON, json.encodeToString(accounts))
-            if (!edit.commit()) return null
-            if (readAccounts(KEY_ACCOUNTS_JSON) != accounts) return null
+            if (!storage.commitCredentials(mapOf(KEY_ACCOUNTS_JSON to json.encodeToString(accounts)))) return null
         }
         if (storage.contains(KEY_ACCOUNTS_JSON) && OBSOLETE_KEYS.any(storage::contains)) {
             storage.edit { OBSOLETE_KEYS.forEach { remove(it) } }
@@ -168,10 +161,14 @@ class AuthRepositoryImpl @Inject constructor(context: Context) : AuthRepository 
         return accounts
     }
 
-    private fun persist(accounts: List<UserAccount>) {
-        if (!accountsReadable) return
-        prefs?.edit { putString(KEY_ACCOUNTS_JSON, json.encodeToString(accounts)) }
+    private fun persist(accounts: List<UserAccount>, saved: List<UserAccount>? = null): Boolean {
+        if (!accountsReadable) return false
+        val values = mutableMapOf<String, String?>(KEY_ACCOUNTS_JSON to json.encodeToString(accounts))
+        if (saved != null) values[KEY_HIDDEN_ACCOUNTS_JSON] = if (saved.isEmpty()) null else json.encodeToString(saved)
+        if (prefs?.commitCredentials(values) != true) return false
+        if (saved != null) hidden.value = saved
         publish(accounts)
+        return true
     }
 
     /** Re-open on a later sign-in. A transient Keystore failure must not discard the saved directory. */
@@ -192,8 +189,22 @@ class AuthRepositoryImpl @Inject constructor(context: Context) : AuthRepository 
     }
 
     @Synchronized
-    override fun saveOrUpdateAccount(account: UserAccount) {
-        if (account.token.isBlank() || account.uid.isBlank()) return
+    override fun recoverToken(token: String): Boolean {
+        if (token.isBlank()) return false
+        if (retryDirectory()) {
+            saveToken(token)
+            return stored.value.any { it.token == token }
+        }
+        val users = listOf(UserAccount(uid = "temp_${UUID.randomUUID()}", displayName = "Яндекс Аккаунт", token = token))
+        prefs = readStorage { recovery.start(KEY_ACCOUNTS_JSON, json.encodeToString(users)) } ?: return false
+        accountsReadable = true
+        publish(users)
+        return true
+    }
+
+    @Synchronized
+    override fun saveOrUpdateAccount(account: UserAccount): Boolean {
+        if (account.token.isBlank() || account.uid.isBlank()) return false
         val accounts = stored.value.toMutableList()
         val provisional = accounts.indexOfFirst { !it.hasRealUid && it.token == account.token }
         val existing = accounts.indexOfFirst { it.uid == account.uid }
@@ -213,7 +224,7 @@ class AuthRepositoryImpl @Inject constructor(context: Context) : AuthRepository 
         } else {
             accounts.add(account)
         }
-        persist(accounts)
+        return persist(accounts)
     }
 
     @Synchronized
@@ -225,19 +236,17 @@ class AuthRepositoryImpl @Inject constructor(context: Context) : AuthRepository 
     @Synchronized
     override fun updateProfile(uid: String, login: String, displayName: String, avatarUrl: String?): Boolean {
         val old = stored.value.firstOrNull { it.uid == uid } ?: return false
-        saveOrUpdateAccount(old.copy(login = login, displayName = displayName, avatarUrl = avatarUrl))
-        return true
+        return saveOrUpdateAccount(old.copy(login = login, displayName = displayName, avatarUrl = avatarUrl))
     }
 
     @Synchronized
     override fun removeAccount(uid: String): UserAccount? {
         val removed = stored.value.firstOrNull { it.uid == uid } ?: return null
-        persist(stored.value - removed)
-        return removed
+        return removed.takeIf { persist(stored.value - removed) }
     }
 
     @Synchronized
-    override fun clearAllAccounts() = persist(emptyList())
+    override fun clearAllAccounts() { persist(emptyList()) }
 
     private companion object {
         const val TAG = "AuthRepository"

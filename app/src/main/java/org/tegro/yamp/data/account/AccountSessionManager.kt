@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -68,6 +69,13 @@ class AccountSessionManager @Inject constructor(
     private val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, e -> Log.e(TAG, "Session job failed", e) }
     )
+    private val errors = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+    val storageErrors = errors.receiveAsFlow()
+
+    fun storageFailed() {
+        errors.trySend(Unit)
+    }
+
     private val statusLocks = ConcurrentHashMap<AccountId, Mutex>()
     private val refreshed = ConcurrentHashMap<AccountId, Any>()
     private val plusThrottle = PlusAskThrottle(PLUS_RECHECK_MS)
@@ -211,8 +219,7 @@ class AccountSessionManager @Inject constructor(
         if (!BuildConfig.DEBUG) return
         AccountStatusWriter.membership.withLock {
             if (authRepository.getAllAccounts().any { it.uid == uid }) return@withLock
-            val user = authRepository.takeHiddenAccount(uid) ?: return@withLock
-            authRepository.saveOrUpdateAccount(user)
+            if (!withContext(Dispatchers.IO) { authRepository.restoreHiddenAccount(uid) }) storageFailed()
         }
     }
 
@@ -220,15 +227,17 @@ class AccountSessionManager @Inject constructor(
     private suspend fun signOut(leaving: List<UserAccount>, keepCredentials: Boolean = false) {
         if (leaving.isEmpty()) return
         val ids = leaving.map { it.accountId() }.toSet()
+        val fallback = playbackController.fallbackAccount(ids)
+        val saved = withContext(Dispatchers.IO) {
+            authRepository.removeAccounts(leaving.map { it.uid }.toSet(), keepCredentials)
+        }
+        if (!saved) return storageFailed()
         if (!keepCredentials) likedDownloadActivity.leaving(ids)
         try {
-            val fallback = playbackController.fallbackAccount(ids)
             ids.forEach { playbackController.leaveAccount(it, fallback) }
             leaving.forEach { user ->
                 val id = user.accountId()
                 authRepository.rememberRemovedAccount(id.value, user.displayName.ifBlank { user.login })
-                if (keepCredentials) authRepository.stashHiddenAccount(user)
-                authRepository.removeAccount(user.uid)
                 refreshed.remove(id)
                 statusLocks.remove(id)
                 providers.get().forget(id)

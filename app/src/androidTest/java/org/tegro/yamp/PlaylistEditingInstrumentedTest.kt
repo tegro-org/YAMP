@@ -262,8 +262,11 @@ class PlaylistEditingInstrumentedTest {
 
 private class SingleAccountAuth(account: UserAccount) : AuthRepository {
     override val allAccounts = MutableStateFlow(listOf(account))
+    override fun recoverToken(token: String): Boolean = error("No credential store in fixture")
     override fun saveToken(token: String) = unsupported()
     override fun saveOrUpdateAccount(account: UserAccount) = unsupported()
+    override fun removeAccounts(uids: Set<String>, keepCredentials: Boolean): Boolean = error("No credential store in fixture")
+    override fun restoreHiddenAccount(uid: String): Boolean = error("No credential store in fixture")
     override fun removeAccount(uid: String): UserAccount? = unsupported()
     override fun clearAllAccounts() = unsupported()
     private fun unsupported(): Nothing = throw UnsupportedOperationException()

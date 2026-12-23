@@ -10,12 +10,14 @@ class FakeAuthRepository(
 ) : AuthRepository {
     override val allAccounts = MutableStateFlow(listOfNotNull(account))
 
+    override fun recoverToken(token: String): Boolean = error("No credential store in fixture")
     override fun saveToken(token: String) = Unit
-    override fun saveOrUpdateAccount(account: UserAccount) {
+    override fun saveOrUpdateAccount(account: UserAccount): Boolean {
         val remaining = allAccounts.value.filterNot { !it.hasRealUid && it.token == account.token }
         allAccounts.value = if (remaining.any { it.uid == account.uid }) {
             remaining.map { if (it.uid == account.uid) account else it }
         } else remaining + account
+        return true
     }
     override fun updatePlus(uid: String, hasPlus: Boolean, checkedAt: Long) {
         allAccounts.value = allAccounts.value.map { if (it.uid == uid) it.copy(hasPlus = hasPlus, plusCheckedAt = checkedAt) else it }
@@ -27,6 +29,8 @@ class FakeAuthRepository(
         }
         return true
     }
+    override fun removeAccounts(uids: Set<String>, keepCredentials: Boolean): Boolean = error("No credential store in fixture")
+    override fun restoreHiddenAccount(uid: String): Boolean = error("No credential store in fixture")
     override fun removeAccount(uid: String): UserAccount? {
         val removed = allAccounts.value.firstOrNull { it.uid == uid } ?: return null
         allAccounts.value = allAccounts.value - removed

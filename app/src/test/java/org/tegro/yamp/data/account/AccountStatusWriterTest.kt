@@ -102,4 +102,16 @@ class AccountStatusWriterTest {
         assertFalse(throttle.due(30_000L))
         assertTrue(throttle.due(61_000L))
     }
+
+    @Test
+    fun aDelayedPlusResponseCannotUpdateANewSessionWithTheSameUid() {
+        val auth = twoAccounts()
+        val old = auth.session(anna.accountId())!!
+        auth.removeAccount(anna.uid)
+        auth.saveOrUpdateAccount(anna.copy(token = "new"))
+        val delayed = status("""{"plus":{"hasPlus":false}}""")
+        assertNull(AccountStatusWriter.apply(auth, anna, delayed, null, 10_000L, old))
+        assertTrue(auth.getAllAccounts().single { it.uid == anna.uid }.hasPlus)
+    }
+
 }

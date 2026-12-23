@@ -51,6 +51,31 @@ fun AuthScreen(
     val phoneState by viewModel.phone.collectAsStateWithLifecycle()
     val signedIn by viewModel.signedIn.collectAsStateWithLifecycle()
     LaunchedEffect(signedIn) { if (signedIn) onAuthSuccess() }
+    val recovering by viewModel.recovering.collectAsStateWithLifecycle()
+    val writeFailed by viewModel.writeFailed.collectAsStateWithLifecycle()
+    if (writeFailed) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = viewModel::cancelRecovery,
+            text = { androidx.compose.material3.Text(stringResource(R.string.account_write_failed)) },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = viewModel::retrySave) {
+                    androidx.compose.material3.Text(stringResource(R.string.download_retry))
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = viewModel::cancelRecovery) {
+                    androidx.compose.material3.Text(stringResource(android.R.string.cancel))
+                }
+            }
+        )
+    }
+    if (recovering) {
+        org.tegro.yamp.presentation.account.SignInRecoveryDialog(
+            org.tegro.yamp.presentation.account.SignInRecovery(null),
+            onConfirm = viewModel::confirmRecovery,
+            onCancel = viewModel::cancelRecovery
+        )
+    }
 
     // A crash before signing in never reaches the journal in the settings: offer it here, once
     val crashReports by crashVm.reports.collectAsStateWithLifecycle()
@@ -114,9 +139,8 @@ fun AuthScreen(
                 fun handleTokenUrl(url: String): Boolean {
                     if (tokenHandled || !isTrustedYandexUrl(url)) return false
                     val token = extractTokenFromUrl(url) ?: return false
-                    if (!viewModel.saveToken(token)) return true
                     tokenHandled = true
-                    onAuthSuccess()
+                    viewModel.saveToken(token)
                     return true
                 }
 

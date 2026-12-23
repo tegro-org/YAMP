@@ -240,6 +240,12 @@ internal fun AccountHost(
     onCloseQualitySheet: () -> Unit,
     wheelLeft: Boolean
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(accountVm) {
+        accountVm.storageErrors.collect {
+            android.widget.Toast.makeText(context, R.string.account_write_failed, android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
     var jellyfinSignIn by remember { mutableStateOf(false) }
     var addLocal by remember { mutableStateOf(false) }
     qualitySheet?.let { (key, name, jellyfin) ->

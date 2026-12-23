@@ -80,6 +80,8 @@ class MainViewModel @Inject constructor(
     val hasAnyAccount: StateFlow<Boolean> = signedInAccounts.accounts.map { it.isNotEmpty() }
         .stateIn(viewModelScope, SharingStarted.Eagerly, signedInAccounts.current().isNotEmpty())
 
+    val needsYandexSignIn get() = signedInAccounts.needsYandexSignIn
+    val needsJellyfinSignIn get() = signedInAccounts.needsJellyfinSignIn
     val canOpenMain = kotlinx.coroutines.flow.combine(hasAnyAccount, signedInAccounts.hasPendingSignIn) { ready, pending ->
         ready || pending
     }.stateIn(viewModelScope, SharingStarted.Eagerly, hasAnyAccount.value || signedInAccounts.hasPendingSignIn.value)

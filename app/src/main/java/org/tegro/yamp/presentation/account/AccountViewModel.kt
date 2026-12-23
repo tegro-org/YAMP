@@ -39,6 +39,7 @@ class AccountViewModel @Inject constructor(
     val allowWithoutPlus: StateFlow<Boolean> =
         settings.allowYandexWithoutPlus.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
+    val storageErrors = session.storageErrors
     val directory = signedInAccounts.accounts
 
     /** This device's sources, tracks and scan, for the card's lines. */
@@ -123,7 +124,7 @@ class AccountViewModel @Inject constructor(
     fun removeAccount(id: AccountId) {
         when (id.provider) {
             Provider.YANDEX -> session.launch { removeAccount(id.id) }
-            Provider.JELLYFIN -> jellyfinSession.signOut(id)
+            Provider.JELLYFIN -> session.launch { if (!jellyfinSession.signOut(id)) storageFailed() }
             else -> Unit // This device leaves with its last folder in Sources.
         }
     }

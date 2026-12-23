@@ -32,6 +32,8 @@ class SignedInAccounts @Inject constructor(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val readable: Boolean get() = authRepository.accountsReadable && jellyfin.accountsReadable
+    val needsYandexSignIn: Boolean get() = !authRepository.accountsReadable
+    val needsJellyfinSignIn: Boolean get() = !jellyfin.accountsReadable
 
     /** An unfinished sign-in can be removed in Settings but never owns a page or a queue. */
     val hasPendingSignIn = authRepository.allAccounts.map { users -> users.any { !it.hasRealUid } }

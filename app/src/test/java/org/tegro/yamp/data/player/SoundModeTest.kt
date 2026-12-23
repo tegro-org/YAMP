@@ -81,6 +81,33 @@ class SoundModeTest {
     /** Wait for the mode to load: [SoundMode.compatible] is the main thread's quick answer. */
     private suspend fun SoundMode.loaded(value: Boolean) = apply { withTimeout(2_000) { compatible.first { it == value } } }
 
+    @Test
+    fun aLinkIsReusedOnlyInItsOwnAccountSessionAndSoundMode() {
+        val other = AccountId.yandex("2")
+        var compatible = false
+        val choices = object : AccountQualitySource {
+            override fun chosen(account: String, metered: Boolean) = account == other.value || compatible
+            override fun isMetered() = false
+        }
+        val mode = SoundMode(flowOf(false), {}, { true }, choices)
+        val auth = org.tegro.yamp.data.player.fakes.FakeAuthRepository(UserAccount("1", token = "first"))
+        auth.saveOrUpdateAccount(UserAccount("2", token = "second"))
+        val links = TrackPreloadManager(FixedYandexClients(api, client), TrackDownloadManager(context, client), auth, mode)
+        links.seedForTest("x", "best", TrackPreloadManager.StreamQuality("flac", 900), owner)
+        assertNull(links.getResolvedUrl("x", other))
+        links.seedForTest("x", "ordinary", TrackPreloadManager.StreamQuality("mp3", 320), other)
+        repeat(10) {
+            assertEquals("best", links.getResolvedUrl("x", owner))
+            assertEquals("ordinary", links.getResolvedUrl("x", other))
+        }
+        compatible = true
+        assertNull(links.getResolvedUrl("x", owner))
+        assertEquals("ordinary", links.getResolvedUrl("x", other))
+        compatible = false
+        auth.saveOrUpdateAccount(UserAccount("1", token = "new-login"))
+        assertNull(links.getResolvedUrl("x", owner))
+    }
+
     private fun saved(trackId: String, quality: String?): TrackDownloadManager {
         val dir = File(context.filesDir, "tracks").apply { mkdirs() }
         File(dir, "$trackId.mp3").writeBytes(ByteArray(16))
@@ -189,8 +216,11 @@ class SoundModeTest {
 
     private object NoAuth : AuthRepository {
         override val allAccounts = MutableStateFlow(emptyList<UserAccount>())
+        override fun recoverToken(token: String): Boolean = error("No credential store in fixture")
         override fun saveToken(token: String) = Unit
-        override fun saveOrUpdateAccount(account: UserAccount) = Unit
+        override fun saveOrUpdateAccount(account: UserAccount) = false
+        override fun removeAccounts(uids: Set<String>, keepCredentials: Boolean): Boolean = error("No credential store in fixture")
+        override fun restoreHiddenAccount(uid: String): Boolean = error("No credential store in fixture")
         override fun removeAccount(uid: String): UserAccount? = null
         override fun clearAllAccounts() = Unit
     }

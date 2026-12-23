@@ -23,7 +23,9 @@ internal object AccountStatusWriter {
             if (!asked.copy(uid = status.uid).hasRealUid) return@withLock null
             keys.adoptRealUid(asked, status.uid)
         }
-        apply(auth, asked, status, avatar, System.currentTimeMillis(), session)
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            apply(auth, asked, status, avatar, System.currentTimeMillis(), session)
+        }
     }
 
     fun apply(
@@ -35,7 +37,7 @@ internal object AccountStatusWriter {
         val uid = if (stored.hasRealUid) stored.uid else status.uid
         if (!stored.copy(uid = uid).hasRealUid) return null
         val existing = auth.getAllAccounts().firstOrNull { it.uid == uid } ?: stored
-        auth.saveOrUpdateAccount(
+        val saved = auth.saveOrUpdateAccount(
             existing.copy(
                 uid = uid, token = stored.token, displayName = status.displayName.ifBlank { existing.displayName },
                 login = status.login?.takeIf { it.isNotBlank() } ?: existing.login, avatarUrl = avatar ?: existing.avatarUrl,
@@ -43,7 +45,7 @@ internal object AccountStatusWriter {
                 plusCheckedAt = if (status.plus != null) nowMs else existing.plusCheckedAt
             )
         )
-        uid
+        uid.takeIf { saved }
     }
 }
 

@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -36,7 +37,7 @@ data class JellyfinSignInUiState(
     val done: Boolean = false
 ) {
     enum class Way { QUICK_CONNECT, PASSWORD }
-    enum class Failure { WRONG_CREDENTIALS, CODE_EXPIRED, UNREACHABLE, STORAGE }
+    enum class Failure { WRITE, WRONG_CREDENTIALS, CODE_EXPIRED, UNREACHABLE, STORAGE }
 
     sealed interface AddressCheck {
         data object Idle : AddressCheck
@@ -54,18 +55,36 @@ data class JellyfinSignInUiState(
 @HiltViewModel
 class JellyfinSignInViewModel @Inject constructor(
     clients: JellyfinClients,
-    private val session: JellyfinAccountSession
+    private val session: JellyfinAccountSession,
+    private val order: org.tegro.yamp.data.account.AccountOrderStore
 ) : ViewModel() {
 
     private val signIn: JellyfinSignIn = clients.signIn()
     private val _state = MutableStateFlow(JellyfinSignInUiState())
     val state: StateFlow<JellyfinSignInUiState> = _state.asStateFlow()
 
+    private var pending: SignedIn? = null
+    private val _recovery = MutableStateFlow<SignInRecovery?>(null)
+    val recovery = _recovery.asStateFlow()
+
+    fun cancelRecovery() {
+        pending = null
+        _recovery.value = null
+    }
+
+    fun confirmRecovery() {
+        val signed = pending ?: return
+        cancelRecovery()
+        _state.update { it.copy(busy = true) }
+        job = viewModelScope.launch { finish(signed, confirmed = true) }
+    }
+
     private var server: ServerCheck.Found? = null
     private var job: Job? = null
 
     /** A fresh form each time the sheet opens: the view model outlives one sign-in (activity scope). */
     fun reset() {
+        cancelRecovery()
         job?.cancel()
         server = null
         _state.value = JellyfinSignInUiState()
@@ -149,10 +168,23 @@ class JellyfinSignInViewModel @Inject constructor(
         }
     }
 
-    private fun finish(signed: SignedIn) {
-        when (val added = session.add(signed)) {
-            JellyfinAdded.StorageUnavailable -> _state.update {
-                it.copy(busy = false, password = "", code = null, approved = false, error = JellyfinSignInUiState.Failure.STORAGE)
+    private suspend fun finish(signed: SignedIn, confirmed: Boolean = false) {
+        val added = session.add(signed, confirmed)
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        when (added) {
+            JellyfinAdded.WriteFailed -> _state.update {
+                it.copy(busy = false, password = "", code = null, approved = false, error = JellyfinSignInUiState.Failure.WRITE)
+            }
+            JellyfinAdded.StorageUnavailable -> {
+                if (!confirmed) {
+                    pending = signed
+                    val key = org.tegro.yamp.domain.account.AccountId.jellyfin(signed.serverId, signed.userId)
+                    _recovery.value = SignInRecovery("${signed.userName} · ${signed.serverName}", key.value in order.keys.value)
+                }
+                _state.update {
+                    val error = JellyfinSignInUiState.Failure.STORAGE.takeIf { confirmed }
+                    it.copy(busy = false, password = "", code = null, approved = false, error = error)
+                }
             }
             is JellyfinAdded.Added -> _state.update { it.copy(busy = false, password = "", done = true) }
             is JellyfinAdded.Duplicate -> _state.update { it.copy(busy = false, password = "", code = null, approved = false, duplicate = added.existing.label) }

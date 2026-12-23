@@ -14,6 +14,7 @@ import javax.inject.Singleton
 sealed interface JellyfinAdded {
     data class Added(val account: JellyfinAccount) : JellyfinAdded
     data object StorageUnavailable : JellyfinAdded
+    data object WriteFailed : JellyfinAdded
 
     /** The same server + user is already signed in: nothing stored, nothing created twice (D78). */
     data class Duplicate(val existing: JellyfinAccount) : JellyfinAdded
@@ -39,8 +40,19 @@ class JellyfinAccountSession @Inject constructor(
     /** Removing a signed-out account's downloads touches the disk: off the caller's thread. */
     private val io = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
 
-    fun add(signedIn: SignedIn): JellyfinAdded {
-        if (!store.retryDirectory()) return JellyfinAdded.StorageUnavailable
+    suspend fun add(signedIn: SignedIn, confirmedRecovery: Boolean = false): JellyfinAdded =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+            val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { save(signedIn, confirmedRecovery) }
+            if (result is JellyfinAdded.Added) {
+                val account = result.account
+                authRepository.forgetRemovedAccount(account.id.value)
+                playbackController.ensureDefaultQueue(account.id, account.serverName.ifBlank { "Jellyfin" })
+            }
+            result
+        }
+
+    private fun save(signedIn: SignedIn, confirmedRecovery: Boolean): JellyfinAdded {
+        val readable = store.retryDirectory()
         val account = JellyfinAccount(
             serverUrl = signedIn.serverUrl,
             serverId = signedIn.serverId,
@@ -52,10 +64,11 @@ class JellyfinAccountSession @Inject constructor(
             token = signedIn.token
         )
         store.account(account.id)?.let { return JellyfinAdded.Duplicate(it) }
-        if (!store.add(account)) return JellyfinAdded.Duplicate(store.account(account.id) ?: account)
-        // Its queues come back if it was signed out before (D62); else its empty default queue is made (D83)
-        authRepository.forgetRemovedAccount(account.id.value)
-        playbackController.ensureDefaultQueue(account.id, account.serverName.ifBlank { "Jellyfin" })
+        val saved = if (readable) store.add(account) else confirmedRecovery && store.recover(account)
+        if (!saved) {
+            store.account(account.id)?.let { return JellyfinAdded.Duplicate(it) }
+            return if (readable) JellyfinAdded.WriteFailed else JellyfinAdded.StorageUnavailable
+        }
         return JellyfinAdded.Added(account)
     }
 
@@ -64,11 +77,11 @@ class JellyfinAccountSession @Inject constructor(
      * active, playback leaves it for a remaining queue, paused. The token, the HTTP
      * cache and its database go, and its downloads no other signed-in account of the same server saved (gap b).
      */
-    fun signOut(id: AccountId) {
-        val account = store.account(id) ?: return
-        playbackController.leaveAccount(id, playbackController.fallbackAccount(setOf(id)))
+    suspend fun signOut(id: AccountId): Boolean {
+        val fallback = playbackController.fallbackAccount(setOf(id))
+        val account = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { store.remove(id) } ?: return false
+        playbackController.leaveAccount(id, fallback)
         authRepository.rememberRemovedAccount(id.value, account.label)
-        store.remove(id)
         registry.forget(id)
         clients.forget(id)
         databases.delete(id)
@@ -77,5 +90,6 @@ class JellyfinAccountSession @Inject constructor(
             downloads.removeAccount(id)
             streamCache.removeAccount(id.value)
         }
+        return true
     }
 }

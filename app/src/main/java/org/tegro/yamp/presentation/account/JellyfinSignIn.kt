@@ -119,6 +119,9 @@ private fun ChooserRow(icon: ImageVector, title: String, sub: String, onClick: (
 fun JellyfinSignInHost(onDismiss: () -> Unit) {
     val vm: JellyfinSignInViewModel = hiltViewModel()
     val state by vm.state.collectAsStateWithLifecycle()
+    val recovery by vm.recovery.collectAsStateWithLifecycle()
+    androidx.compose.runtime.DisposableEffect(vm) { onDispose { vm.cancelRecovery() } }
+    recovery?.let { SignInRecoveryDialog(it, vm::confirmRecovery, vm::cancelRecovery) }
     LaunchedEffect(Unit) { vm.reset() }
     LaunchedEffect(state.done) { if (state.done) onDismiss() }
     JellyfinSignInSheet(
@@ -199,6 +202,7 @@ fun JellyfinSignInSheet(state: JellyfinSignInUiState, actions: JellyfinSignInAct
                     JellyfinSignInUiState.Failure.WRONG_CREDENTIALS -> R.string.jellyfin_error_credentials
                     JellyfinSignInUiState.Failure.CODE_EXPIRED -> R.string.jellyfin_error_code
                     JellyfinSignInUiState.Failure.UNREACHABLE -> R.string.jellyfin_unreachable
+                    JellyfinSignInUiState.Failure.WRITE -> R.string.account_write_failed
                     JellyfinSignInUiState.Failure.STORAGE -> R.string.settings_accounts_unreadable
                 }
                 StatusLine(Icons.Default.Error, stringResource(text), HiFi.Danger)

@@ -10,12 +10,14 @@ import kotlinx.coroutines.flow.map
 
 interface AuthRepository {
     fun saveToken(token: String)
+    /** After explicit confirmation on an unreadable provider directory. */
+    fun recoverToken(token: String): Boolean
     fun isAuthorized(): Flow<Boolean> = allAccounts.map { it.any { user -> user.token.isNotBlank() } }.distinctUntilChanged()
     val allAccounts: StateFlow<List<UserAccount>>
     fun getAllAccounts(): List<UserAccount> = allAccounts.value
     /** False when the saved directory could not be read. Never reconcile or overwrite it as an empty list. */
     val accountsReadable: Boolean get() = true
-    fun saveOrUpdateAccount(account: UserAccount)
+    fun saveOrUpdateAccount(account: UserAccount): Boolean
 
     /** The server's clear answer about Plus for [uid], kept when it is not older than the one known. */
     fun updatePlus(uid: String, hasPlus: Boolean, checkedAt: Long) = Unit
@@ -42,8 +44,8 @@ interface AuthRepository {
      * (D62), but their record — token included — is kept here, so "Unhide" can sign the same uid in again.
      */
     val hiddenAccounts: StateFlow<List<UserAccount>> get() = NoHiddenAccounts
-    fun stashHiddenAccount(account: UserAccount) = Unit
-    fun takeHiddenAccount(uid: String): UserAccount? = null
+    fun removeAccounts(uids: Set<String>, keepCredentials: Boolean): Boolean
+    fun restoreHiddenAccount(uid: String): Boolean
 
     fun token(account: AccountId): String? =
         getAllAccounts().firstOrNull { it.accountId() == account }?.token?.takeIf { it.isNotBlank() }

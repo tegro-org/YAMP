@@ -59,9 +59,50 @@ class AuthViewModel @Inject constructor(
         }
     }
 
-    fun saveToken(token: String): Boolean {
-        authRepository.saveToken(token)
-        return authRepository.getAllAccounts().any { it.token == token }
+    private var pending: String? = null
+    private val _recovering = MutableStateFlow(false)
+    val recovering = _recovering.asStateFlow()
+
+    fun cancelRecovery() {
+        pending = null
+        _recovering.value = false
+        _writeFailed.value = false
+        if (phoneJob != null) _phone.value = PhoneSignInState.Denied
+    }
+
+    private val _writeFailed = MutableStateFlow(false)
+    val writeFailed = _writeFailed.asStateFlow()
+    private var saving: Job? = null
+
+    fun confirmRecovery() {
+        pending?.let { saveToken(it, confirmed = true) }
+    }
+
+    fun retrySave() {
+        pending?.let { saveToken(it) }
+    }
+
+    fun saveToken(token: String, confirmed: Boolean = false) {
+        if (saving?.isActive == true) return
+        pending = token
+        _recovering.value = false
+        _writeFailed.value = false
+        saving = viewModelScope.launch {
+            val saved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                if (confirmed) authRepository.recoverToken(token) else {
+                    authRepository.saveToken(token)
+                    authRepository.getAllAccounts().any { it.token == token }
+                }
+            }
+            when {
+                saved -> {
+                    pending = null
+                    _signedIn.value = true
+                }
+                !confirmed && !authRepository.accountsReadable -> _recovering.value = true
+                else -> _writeFailed.value = true
+            }
+        }
     }
 
     /** Starts the sign-in by code once; the screen calls it whenever it is shown. */
@@ -104,7 +145,7 @@ class AuthViewModel @Inject constructor(
                     _phone.value = PhoneSignInState.Waiting(code, expiresAt)
                 }
                 is DeviceSignIn.Poll.Token -> {
-                    if (saveToken(answer.token)) _signedIn.value = true else _phone.value = PhoneSignInState.Denied
+                    saveToken(answer.token)
                     return
                 }
                 DeviceSignIn.Poll.Expired -> {
