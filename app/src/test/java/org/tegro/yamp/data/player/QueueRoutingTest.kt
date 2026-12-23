@@ -2,9 +2,12 @@ package org.tegro.yamp.data.player
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.tegro.yamp.domain.account.AccountId
+import org.tegro.yamp.domain.media.Track
+import org.tegro.yamp.domain.queue.MediaRef
 import org.tegro.yamp.domain.queue.PlayQueue
 import org.tegro.yamp.domain.queue.QueueKind
 import org.tegro.yamp.domain.queue.TrackRef
@@ -63,5 +66,32 @@ class QueueRoutingTest {
         assertTrue(queueTakesRow(file, device, queue(device)))
         assertFalse(queueTakesRow(file, device, queue(anna)))
         assertEquals(false, queueTakesRow(yandexTrack, anna, queue(device)))
+    }
+
+    private fun song(ref: TrackRef) = Track(ref, "Song", emptyList(), album = null, durationMs = null, cover = null, explicit = false)
+
+    @Test
+    fun aQueueRowsHeartGoesToTheQueuesAccountWhenTheTrackFitsIt() {
+        assertEquals(anna, queueRowAccount(song(yandexTrack), anna))
+        assertEquals("D57: a Yandex track fits any Yandex account", rock, queueRowAccount(song(yandexTrack), rock))
+        assertEquals(alex, queueRowAccount(song(jellyfinTrack), alex))
+        assertEquals(device, queueRowAccount(song(TrackRef.of("local", "SD/01.mp3")), device))
+    }
+
+    @Test
+    fun aTrackThatDoesNotFitTheAccountHasNoHeart() {
+        assertNull("a Jellyfin track in a Yandex queue", queueRowAccount(song(jellyfinTrack), anna))
+        assertNull("a Yandex track in a Jellyfin queue", queueRowAccount(song(yandexTrack), alex))
+        assertNull("another server", queueRowAccount(song(otherServer), alex))
+        assertNull("a local file in a Yandex queue", queueRowAccount(song(TrackRef.of("local", "SD/01.mp3")), anna))
+        assertNull("a Jellyfin track in This device's queue", queueRowAccount(song(jellyfinTrack), device))
+    }
+
+    @Test
+    fun aRadioEntryAndANullAccountHaveNoHeart() {
+        val station = song(TrackRef.of(MediaRef.PROVIDER_RADIO, "radio_7"))
+        for (account in listOf(anna, alex, device, null)) assertNull(queueRowAccount(station, account))
+        assertNull("null never means current", queueRowAccount(song(yandexTrack), null))
+        assertNull(queueRowAccount(song(jellyfinTrack), null))
     }
 }
