@@ -57,6 +57,8 @@ class FakePlayerRepository(private val context: Context) : PlayerRepository, org
     /** A burst of skips still runs: the controller holds back the next track's preparation (F4, D80). */
     @Volatile
     var unsettled = false
+    override var outgoingPositionMs: Long? = null
+    override val inTransition get() = outgoingPositionMs != null
     override val settled: Boolean get() = !unsettled
 
     /** Only MusicService reads this; built on first use so the tests never pay for an ExoPlayer. */
@@ -92,7 +94,7 @@ class FakePlayerRepository(private val context: Context) : PlayerRepository, org
     ) {
         calls += Call("playTrack", trackId, stream?.uri.orEmpty(), startPositionMs, pick = pickAtMs > 0L).also { it.key = stream?.cacheKey; it.crossfade = crossfade }
         currentTrackId.value = trackId
-        soundingTrackId.value = null
+        if (!inTransition) soundingTrackId.value = null
         progress.value = startPositionMs
         isBuffering.value = true
         isPlaying.value = true

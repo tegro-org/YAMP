@@ -364,6 +364,9 @@ class MusicService : MediaLibraryService() {
         }
     }
 
+    private fun canReact(controller: MediaSession.ControllerInfo): Boolean =
+        controller.isTrusted || controller.packageName == packageName || controller.packageName in CAR_HOSTS
+
     private fun setupMediaSession(forwardingPlayer: ForwardingPlayer = createForwardingPlayer(sessionPlayers.getPlayer())) {
         // Tapping the notification opens the full-screen player, like Apple Music
         val intent = Intent(this, org.tegro.yamp.MainActivity::class.java).apply {
@@ -384,13 +387,8 @@ class MusicService : MediaLibraryService() {
                 session: MediaSession,
                 controller: MediaSession.ControllerInfo
             ): MediaSession.ConnectionResult {
-                if (controller.isTrusted || controller.packageName == packageName || controller.packageName in CAR_HOSTS) {
-                    // Everything, plus the heart and "Не нравится" of the notification and the car
-                    val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
-                        .add(SessionButtons.LIKE)
-                        .add(SessionButtons.LIKED)
-                        .add(SessionButtons.DISLIKE)
-                        .build()
+                if (canReact(controller)) {
+                    val commands = SessionButtons.commandsFor(playbackController.nowPlayingItem.value)
                     return MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
                         .setAvailableSessionCommands(commands)
                         .build()
@@ -513,11 +511,9 @@ class MusicService : MediaLibraryService() {
             ): ListenableFuture<SessionResult> {
                 val item = playbackController.nowPlayingItem.value
                     ?: return Futures.immediateFuture(SessionResult(SessionError.ERROR_INVALID_STATE))
-                val target = customCommand.customExtras.getString(SessionButtons.TARGET)
-                if (target != null && item.reactionKey != target) {
-                    return Futures.immediateFuture(SessionResult(SessionError.ERROR_INVALID_STATE))
-                }
-                if (!reactions.onSessionAction(item.track, item.account, customCommand.customAction)) {
+                val action = SessionButtons.actionForItem(customCommand, item)
+                    ?: return Futures.immediateFuture(SessionResult(SessionError.ERROR_INVALID_STATE))
+                if (!reactions.onSessionAction(item.track, item.account, action)) {
                     return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
                 }
                 return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
@@ -569,6 +565,10 @@ class MusicService : MediaLibraryService() {
             }
                 .distinctUntilChanged()
                 .collect { (item, liked, canHeart) ->
+                    val commands = SessionButtons.commandsFor(item)
+                    session.connectedControllers.filter(::canReact).forEach {
+                        session.setAvailableCommands(it, commands, MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS)
+                    }
                     session.setMediaButtonPreferences(SessionButtons.buttonsFor(this@MusicService, item?.track, liked, canHeart, item?.reactionKey))
                 }
         }

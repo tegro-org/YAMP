@@ -170,6 +170,7 @@ class PlayerRepositoryImpl(
     private val _soundingTrackId = MutableStateFlow<String?>(null)
     override val soundingTrackId: StateFlow<String?> = _soundingTrackId.asStateFlow()
 
+    override val outgoingPositionMs: Long? get() = outgoingPlayer?.currentPosition
     override val inTransition: Boolean get() = outgoingPlayer != null || awaitingIncoming
     private var crossfadeJob: Job? = null
     private var playJob: Job? = null

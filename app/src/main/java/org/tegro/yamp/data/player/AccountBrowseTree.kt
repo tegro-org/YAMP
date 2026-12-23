@@ -22,8 +22,8 @@ import org.tegro.yamp.data.folders.folderRefOf
 
 /** Where a pick in the car plays (the app's rules, D84). */
 interface BrowsePlayer {
-    /** [tracks] of [account] from [startId] (a track ref's id; null: the first). */
-    fun play(account: AccountId, tracks: List<Track>, startId: String?)
+    /** [tracks] of [account] from [startIndex], including repeated tracks. */
+    fun play(account: AccountId, tracks: List<Track>, startIndex: Int)
 
     /** Whether [account]'s My Wave can be started from the car. */
     fun hasWave(account: AccountId): Boolean
@@ -61,7 +61,7 @@ data class BrowseLabels(
  * the Jellyfin header).
  *
  * Ids: a node is `n|<kind>|<account>|<arg>` (arg: a [MediaRef] value, a search text, or empty); a track is its
- * node's id + `|` + the track's ref. Account keys, refs and ids never hold `|`; no id holds a token.
+ * node followed by an occurrence, list revision and ref. Old ref-only picks must be unambiguous.
  */
 class AccountBrowseTree(
     accounts: () -> List<ProviderAccount>,
@@ -102,7 +102,7 @@ class AccountBrowseTree(
     }
 
     /** Whether [mediaId] belongs to this part of the tree. */
-    fun owns(mediaId: String): Boolean = mediaId.startsWith(NODE + SEP)
+    fun owns(mediaId: String): Boolean = mediaId.startsWith(NODE + SEP) || mediaId.startsWith(ENCODED + SEP)
 
     /** Children of an account node; null for an unknown node or an account that is not signed in. */
     suspend fun children(parentId: String): List<MediaItem>? {
@@ -124,9 +124,9 @@ class AccountBrowseTree(
             FOLDERS, FOLDER -> folderLevel(account.id, provider, id.arg.takeIf { id.kind == FOLDER }?.let(MediaRef::parse))
             DOWNLOADED -> downloadedGroups(account.id, provider, account.provider).flatMap { group ->
                 val groupNode = node(DOWNLOADED, account.id, group.arg)
-                group.tracks.map { trackItem(groupNode, it, group = group.title) }
+                trackItems(groupNode, group.tracks, group = group.title)
             }
-            else -> tracksOf(id, provider)?.map { trackItem(parentId, it) }
+            else -> tracksOf(id, provider)?.let { trackItems(parentId, it) }
         }
     }
 
@@ -155,7 +155,12 @@ class AccountBrowseTree(
     suspend fun item(mediaId: String): MediaItem? {
         val id = parse(mediaId) ?: return null
         if (!available(id.account)) return null
-        if (id.trackRef != null) return children(mediaId.substringBeforeLast(SEP))?.firstOrNull { it.mediaId == mediaId }
+        if (id.trackRef != null) {
+            val provider = providers(id.account) ?: return null
+            val tracks = tracksOf(id, provider) ?: return null
+            val index = id.indexIn(tracks) ?: return null
+            return trackItem(mediaId, tracks[index])
+        }
         val parent = when (id.kind) {
             ACCOUNT -> return top().firstOrNull { it.mediaId == mediaId }
             PLAYLIST -> node(PLAYLISTS, id.account)
@@ -178,8 +183,15 @@ class AccountBrowseTree(
         val provider = providers(account) ?: return null
         if (id.kind == WAVE) return if (player.hasWave(account)) ({ if (available(account)) player.playWave(account) }) else null
         val tracks = tracksOf(id, provider)?.takeIf { it.isNotEmpty() } ?: return null
-        val start = id.trackRef?.let { ref -> tracks.firstOrNull { it.ref.value == ref }?.ref?.id ?: return null }
-        return { if (available(account)) player.play(account, tracks, start) }
+        val index = id.indexIn(tracks) ?: return null
+        return {
+            // A second browse can refresh the list between resolution and dispatch.
+            val latest = memo[node(id.kind, account, id.arg)]?.second
+            val samePick = id.trackRef == null || latest == null || id.indexIn(latest) == index
+            if (samePick && available(account)) {
+                player.play(account, tracks, index)
+            }
+        }
     }
 
     /** Search results for the car's search: each account's tracks, then its albums, in the accounts' order. */
@@ -193,7 +205,7 @@ class AccountBrowseTree(
             val searchNode = node(SEARCH, account.id, text)
             remember(searchNode, found.tracks)
             val who = account.displayName.takeIf { all.size > 1 }
-            found.tracks.map { trackItem(searchNode, it, who) } +
+            trackItems(searchNode, found.tracks, who) +
                 found.albums.map { album ->
                     folder(
                         node(ALBUM, account.id, album.ref.value), album.title, MediaMetadata.MEDIA_TYPE_ALBUM,
@@ -228,7 +240,7 @@ class AccountBrowseTree(
 
     /** Plays [tracks] of [account] from the top: what a [voiceHit] starts. */
     fun playHit(account: AccountId, tracks: List<Track>) {
-        if (available(account)) player.play(account, tracks, tracks.first().ref.id)
+        if (available(account)) player.play(account, tracks, 0)
     }
 
     private suspend fun rowsOf(account: ProviderAccount): List<MediaItem> {
@@ -293,7 +305,7 @@ class AccountBrowseTree(
                 folderItem(account, ref, title, coverOf[ref.id]?.url(ART_PX) ?: pinCovers[ref.id]?.replace(SIZE, ART_PX.toString()), availableOf[ref.id] ?: true)
             } +
             level.folders.filter { it.ref.id !in pinnedIds }.map { folderItem(account, it.ref, it.title, it.cover?.url(ART_PX), it.available) } +
-            level.tracks.map { trackItem(levelNode, it) }
+            trackItems(levelNode, level.tracks)
     }
 
     /**
@@ -336,8 +348,15 @@ class AccountBrowseTree(
         memo[key] = nowMs() to tracks
     }
 
+    private fun trackItems(parent: String, tracks: List<Track>, lead: String? = null, group: String? = null): List<MediaItem> {
+        val revision = revisionOf(tracks)
+        return tracks.mapIndexed { index, track ->
+            trackItem("$parent|@$index.$revision|${track.ref.value}", track, lead, group)
+        }
+    }
+
     private fun trackItem(nodeId: String, track: Track, lead: String? = null, group: String? = null): MediaItem = playable(
-        nodeId + SEP + track.ref.value,
+        nodeId,
         track.title,
         listOfNotNull(lead, track.artists.joinToString(", ") { it.name }.ifBlank { null }).joinToString(" · "),
         artwork(track.cover?.url(ART_PX), accountOf(nodeId)),
@@ -413,17 +432,43 @@ class AccountBrowseTree(
     fun accountOf(mediaId: String): AccountId? = parse(mediaId)?.account
 
     /** A parsed id: [trackRef] is set for a track item. */
-    private data class NodeId(val kind: String, val account: AccountId, val arg: String, val trackRef: String?)
+    private data class NodeId(
+        val kind: String, val account: AccountId, val arg: String, val trackRef: String?,
+        val slot: Int? = null, val revision: String? = null
+    ) {
+        fun indexIn(tracks: List<Track>): Int? {
+            if (trackRef == null) return 0
+            if (slot == null) return tracks.indices.singleOrNull { tracks[it].ref.value == trackRef }
+            return slot.takeIf { tracks.getOrNull(it)?.ref?.value == trackRef && revisionOf(tracks) == revision }
+        }
+    }
 
     private fun parse(mediaId: String): NodeId? {
         val parts = mediaId.split(SEP, limit = 5)
-        if (parts.size < 4 || parts[0] != NODE || parts[2].isEmpty()) return null
-        return NodeId(parts[1], AccountId(parts[2]), parts[3], parts.getOrNull(4)?.takeIf { TrackRef.parse(it) != null })
-            .takeIf { parts.size == 4 || it.trackRef != null }
+        if (parts.size < 4 || !owns(mediaId) || parts[2].isEmpty()) return null
+        fun field(index: Int) = if (parts[0] == ENCODED) Uri.decode(parts[index]) else parts[index]
+        val node = NodeId(parts[1], AccountId(field(2)), field(3), null)
+        val pick = parts.getOrNull(4) ?: return node
+        if (!pick.startsWith('@')) return node.copy(trackRef = TrackRef.parse(pick)?.value ?: return null)
+        val position = pick.substringBefore(SEP)
+        val slot = position.substringAfter('@').substringBefore('.').toIntOrNull() ?: return null
+        val ref = TrackRef.parse(pick.substringAfter(SEP, "")) ?: return null
+        return node.copy(trackRef = ref.value, slot = slot, revision = position.substringAfter('.', ""))
     }
 
     companion object {
         private const val NODE = "n"
+        private const val ENCODED = "n2"
+
+        // Length prefixes distinguish ids with embedded delimiters. Metadata changes leave a pick valid.
+        private fun revisionOf(tracks: List<Track>): String {
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            tracks.forEach { track ->
+                val ref = track.ref.value
+                digest.update("${ref.length}:$ref".toByteArray())
+            }
+            return android.util.Base64.encodeToString(digest.digest(), android.util.Base64.NO_WRAP or android.util.Base64.URL_SAFE)
+        }
         private const val SEP = '|'
         const val ACCOUNT = "acc"
         const val WAVE = "wave"
@@ -443,7 +488,9 @@ class AccountBrowseTree(
         private const val GROUP_TITLE_HINT = "android.media.browse.CONTENT_STYLE_GROUP_TITLE_HINT"
 
         /** A node's id: `n|<kind>|<account>|<arg>`. */
-        fun node(kind: String, account: AccountId, arg: String = ""): String = listOf(NODE, kind, account.value, arg).joinToString(SEP.toString())
+        fun node(kind: String, account: AccountId, arg: String = ""): String =
+            if (SEP in account.value || SEP in arg) "$ENCODED|$kind|${Uri.encode(account.value)}|${Uri.encode(arg)}"
+            else "$NODE|$kind|${account.value}|$arg"
 
         /** Covers at the car's list size (the Medium cover tier). */
         private const val ART_PX = 400

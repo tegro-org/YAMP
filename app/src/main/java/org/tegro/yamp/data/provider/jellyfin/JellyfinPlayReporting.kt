@@ -49,7 +49,7 @@ class JellyfinPlayReporting @Inject constructor(
             itemId = item?.track?.ref?.id?.takeIf { account != null },
             account = account,
             playing = playback.isPlaying.value,
-            positionMs = playback.progress.value,
+            positionMs = playback.displayedProgress.value,
             nowMs = System.currentTimeMillis()
         )
     }

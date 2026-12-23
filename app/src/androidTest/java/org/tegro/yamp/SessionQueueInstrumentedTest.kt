@@ -18,6 +18,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.tegro.yamp.data.player.PlayingItem
+import org.tegro.yamp.data.player.SessionButtons
+import org.tegro.yamp.data.player.reactionKey
+import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.data.player.SeekAwarePlayer
 import org.tegro.yamp.data.player.SessionQueue
 import org.tegro.yamp.data.queue.ActiveQueue
@@ -92,6 +96,49 @@ class SessionQueueInstrumentedTest {
         instrumentation.uiAutomation.executeShellCommand("dumpsys media_session").let { fd ->
             android.os.ParcelFileDescriptor.AutoCloseInputStream(fd).use { it.readBytes().decodeToString() }
         }
+
+    @Test
+    fun aLegacyControllerDroppingExtrasCannotReactToTheNextUsersSong() {
+        val first = PlayingItem(queueOf(1, 0).tracks.first(), AccountId.yandex("11"), 1, 1000)
+        val second = first.copy(account = AccountId.yandex("22"), queueId = 2, entryId = 2000)
+        var current = first
+        val writes = CopyOnWriteArrayList<Long>()
+        val callback = object : MediaSession.Callback {
+            override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo) =
+                MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
+                    .setAvailableSessionCommands(SessionButtons.commandsFor(current)).build()
+
+            override fun onCustomCommand(
+                session: MediaSession, controller: MediaSession.ControllerInfo,
+                customCommand: androidx.media3.session.SessionCommand, args: android.os.Bundle
+            ): ListenableFuture<androidx.media3.session.SessionResult> {
+                val action = SessionButtons.actionForItem(customCommand, current)
+                if (action == SessionButtons.LIKE_ACTION) writes.add(current.queueId!!)
+                return Futures.immediateFuture(androidx.media3.session.SessionResult(0))
+            }
+        }
+        fun heart(item: PlayingItem) = SessionButtons.buttonsFor(context, item.track, false, true, item.reactionKey)
+            .last().sessionCommand!!.customAction
+        instrumentation.runOnMainSync {
+            session = MediaSession.Builder(context, Engine("t0")).setId("handover").setCallback(callback).build()
+        }
+        val platform = MediaController(context, session.platformToken)
+        val old = heart(first)
+        platform.transportControls.sendCustomAction(old, null)
+        waitUntil("first targeted heart") { writes.size == 1 }
+        instrumentation.runOnMainSync {
+            current = second
+            session.connectedControllers.forEach {
+                session.setAvailableCommands(it, SessionButtons.commandsFor(second), MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS)
+            }
+        }
+        platform.transportControls.sendCustomAction(old, null)
+        platform.transportControls.sendCustomAction(SessionButtons.LIKE_ACTION, null)
+        platform.transportControls.sendCustomAction(heart(second), null)
+        waitUntil("second targeted heart") { writes.size >= 2 }
+        instrumentation.waitForIdleSync()
+        assertEquals(listOf(1L, 2L), writes.toList())
+    }
 
     @Test
     fun thePlatformSessionPublishesTheQueueAndATapPicks() {

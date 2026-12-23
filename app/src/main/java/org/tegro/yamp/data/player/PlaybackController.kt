@@ -98,7 +98,14 @@ import javax.inject.Singleton
 import org.tegro.yamp.data.provider.yandex.wave.WaveQueue
 import org.tegro.yamp.data.provider.yandex.wave.RecentlyPlayed
 
-data class PlayingItem(val track: Track, val account: AccountId?, val queueId: Long?, val entryId: Long?)
+data class PlayingItem(val track: Track, val account: AccountId?, val queueId: Long?, val entryId: Long?) {
+    /** Metadata can refresh while a stream is loading. Only a different occurrence invalidates it. */
+    fun sameEntry(other: PlayingItem?): Boolean =
+        other != null && queueId == other.queueId && entryId == other.entryId &&
+            account == other.account && track.ref == other.track.ref
+}
+
+private fun PlayingItem?.matches(other: PlayingItem?): Boolean = this?.sameEntry(other) ?: (other == null)
 
 /**
  * Makes every playback decision (next/previous, My Wave refill, error recovery) over the queues that
@@ -179,7 +186,7 @@ class PlaybackController @Inject internal constructor(
     /** The cursor track (or the station on air); see [currentPlaylist]. */
     val currentTrack: StateFlow<Track?> = _currentTrack.asStateFlow()
 
-    private data class LoadedItem(val item: PlayingItem, val queue: PlayQueue?, val lossless: Boolean)
+    private data class LoadedItem(val item: PlayingItem, val queue: PlayQueue?, val lossless: Boolean, val play: Any)
 
     private val loadedItem = MutableStateFlow<LoadedItem?>(null)
     private val outgoingItem = MutableStateFlow<LoadedItem?>(null)
@@ -203,12 +210,13 @@ class PlaybackController @Inject internal constructor(
         sounding?.item ?: selected
     }.stateIn(scope, SharingStarted.Eagerly, null)
 
-    private fun markLoaded(lossless: Boolean? = null) {
+    private fun markLoaded(lossless: Boolean? = null, continues: Boolean = false) {
         val item = selectedItem() ?: return
         val previousQuality = loadedItem.value?.takeIf { it.item.account == item.account && it.item.track.ref == item.track.ref }?.lossless
-        val incoming = LoadedItem(item, active?.queue?.takeIf { it.id == item.queueId }, lossless ?: previousQuality ?: false)
         val previous = soundingItem.value
-        outgoingItem.value = previous?.takeIf { it.item != item && playerRepository.inTransition }
+        val play = previous?.takeIf { continues && it.item.track.ref == item.track.ref && it.item.account == item.account }?.play
+        val incoming = LoadedItem(item, active?.queue?.takeIf { it.id == item.queueId }, lossless ?: previousQuality ?: false, play ?: Any())
+        outgoingItem.value = previous?.takeIf { !it.item.sameEntry(item) && playerRepository.inTransition }
         loadedItem.value = incoming
         if (outgoingItem.value != null) scope.launch {
             // For the same song across owners, the engine's track-id flow need not emit at all.
@@ -289,6 +297,11 @@ class PlaybackController @Inject internal constructor(
         restoredPositionMs
     ) { position, loadedId, restored ->
         if (loadedId == null) restored else position
+    }.stateIn(scope, SharingStarted.Eagerly, 0L)
+
+    /** During a pick or crossfade the old title still belongs to the outgoing player. */
+    val displayedProgress = combine(nowPlayingItem, progress, outgoingItem) { shown, position, outgoing ->
+        if (outgoing != null && outgoing.item.sameEntry(shown)) playerRepository.outgoingPositionMs ?: position else position
     }.stateIn(scope, SharingStarted.Eagerly, 0L)
 
     private val recentPlayedTrackIds = RecentlyPlayed(RECENT_LIMIT)
@@ -654,7 +667,7 @@ class PlaybackController @Inject internal constructor(
         combine(soundingItem, playerRepository.isBuffering) { sounding, buffering ->
             sounding?.takeUnless { buffering }
         }
-            .distinctUntilChanged()
+            .distinctUntilChanged { old, new -> old?.play === new?.play }
             .onEach { loaded ->
                 if (heard != null) {
                     history.stopped(android.os.SystemClock.elapsedRealtime() - heardSince)
@@ -966,15 +979,19 @@ class PlaybackController @Inject internal constructor(
     }
 
     fun assignLegacyQueue(queueId: Long, owner: AccountId) = queueEdit(owner) { allowed ->
-        queueManager.assignLegacy(queueId, owner, allowed)
+        val assigned = queueManager.assignLegacy(queueId, owner, allowed)
+        if (assigned) {
+            if (active?.queue?.id == queueId) loadQueueState() else switchQueueNow(queueId, play = false)
+        }
+        assigned
     }
 
     fun renameQueue(queueId: Long, name: String) = queueOp { queueManager.rename(queueId, name) }
 
     /** Deleting the active queue: the next one becomes active, shown paused at its cursor (open question 5). */
-    fun deleteQueue(queueId: Long) = playOp {
+    fun deleteQueue(queueId: Long) = queueOp {
         val wasActive = active?.queue?.id == queueId
-        if (!queueManager.delete(queueId, accountContext::signedInAnyProvider)) return@playOp
+        if (!queueManager.delete(queueId, accountContext::signedInAnyProvider)) return@queueOp
         if (wasActive) {
             currentPlayJob?.cancel()
             _isStarting.value = false
@@ -1034,22 +1051,20 @@ class PlaybackController @Inject internal constructor(
 
     fun play() {
         if (!sessionRestored.isCompleted || !queueManager.loaded.value) {
-            queueOp { play() }
+            playOp { play() }
             return
         }
         // A Play in the offline mix, with the link back, returns to the queue it left (the banner's «Повторить»):
         // that check suspends, so only that case goes through the queue operation
         if (returnPoint != null) {
-            queueOp {
-                if (returnFromOfflineMixNow()) return@queueOp
-                plusGate.awaitReady()
-                playNow()
+            playOp {
+                if (!returnFromOfflineMixNow()) playNow()
             }
             return
         }
         // The developer option is read from preferences: a Play that comes before it waits for it (D101)
         if (!plusGate.isReady) {
-            queueOp { plusGate.awaitReady(); playNow() }
+            playOp { playNow() }
             return
         }
         playNow()
@@ -1073,7 +1088,7 @@ class PlaybackController @Inject internal constructor(
         // A start is already in flight (e.g. a second Play from a headset): don't restart it
         if (_isStarting.value) return
         // Play rises over the play/pause length (0: at once)
-        if (playerRepository.currentTrackId.value == current.idString && loadedItem.value?.item == selectedItem()) {
+        if (playerRepository.currentTrackId.value == current.idString && loadedItem.value?.item.matches(selectedItem())) {
             // The head unit slept with the track paused: its link and sound output are gone, it opens afresh
             val rested = afterRest.staleFor()
             if (rested == null) {
@@ -1219,11 +1234,11 @@ class PlaybackController @Inject internal constructor(
         val undo = DislikeUndo(trackId)
         val shown = nowPlayingItem.value ?: return undo
         val owner = shown.account ?: return undo
-        if (!isYandex(owner) || playbackAccount != owner || shown != selectedItem()) return undo
+        if (!isYandex(owner) || playbackAccount != owner || !shown.sameEntry(selectedItem())) return undo
         val session = authRepository.session(owner) ?: return undo
         queueOp {
             val before = active?.takeIf { it.queue.id == shown.queueId && playbackAccount == owner } ?: return@queueOp
-            if (session !== authRepository.session(owner) || nowPlayingItem.value != shown || shown != selectedItem()) return@queueOp
+            if (session !== authRepository.session(owner) || !shown.sameEntry(nowPlayingItem.value) || !shown.sameEntry(selectedItem())) return@queueOp
             wave.remove(trackId)
             undo.queueId = before.queue.id
             undo.owner = owner
@@ -1285,7 +1300,17 @@ class PlaybackController @Inject internal constructor(
     }
 
     private suspend fun selectFirst(queue: PlayQueue) {
-        if (active != null || !signedIn.readable) return
+        // UID adoption can change the stored owner while the in-memory cursor still has the temporary key.
+        if (active != null && playbackAccount == null) queueManager.load()
+        if (playbackAccount != null) {
+            // Reauthentication can restore membership without changing the saved queue ID.
+            if (stateOwner.value != playbackAccount) {
+                restoredPositionMs.value = active?.queue?.positionMs ?: 0L
+                loadQueueState()
+            }
+            return
+        }
+        if (awaitingOwner()) return
         queueManager.switchTo(queue.id, null)
         restoredPositionMs.value = queue.positionMs
         loadQueueState()
@@ -1429,7 +1454,7 @@ class PlaybackController @Inject internal constructor(
         val target = active?.entries?.lastOrNull() ?: return
         if (playsOn) {
             queueManager.moveCursor(target.entryId, progress.value)
-            markLoaded()
+            markLoaded(continues = true)
             dropNext()
             wave.fetchMore()
         } else {
@@ -1542,7 +1567,7 @@ class PlaybackController @Inject internal constructor(
         if (track != null && track.ref.value != seed.ref.value) return
         val left = active
         val sounding = soundingItem.value?.item
-        val playsOn = sounding != null && sounding.account == owner && sounding == selectedItem() && sounding.track.ref == track?.ref
+        val playsOn = sounding != null && sounding.account == owner && sounding.sameEntry(selectedItem()) && sounding.track.ref == track?.ref
         val name = context.getString(R.string.radio_queue_name, seed.title)
         val radioQueue = queueManager.startRadio(target, seed.ref.value, name, keepHistory, listOfNotNull(track), owner.value) {
             it == owner && present(owner) && !plusGate.blocks(owner)
@@ -1558,7 +1583,7 @@ class PlaybackController @Inject internal constructor(
         when {
             first != null && playsOn -> {
                 queueManager.moveCursor(first.entryId, progress.value)
-                markLoaded()
+                markLoaded(continues = true)
                 dropNext()
                 fetchRadio()
             }
@@ -1641,15 +1666,18 @@ class PlaybackController @Inject internal constructor(
         sessionRestored.await()
         plusGate.awaitReady()
         val shown = nowPlayingItem.value ?: return null
-        val track = shown.track
-        if (!track.isRadio && (shown.account == null || shown.account != playbackAccount)) return null
+        if (!shown.track.isRadio && (shown.account == null || shown.account != playbackAccount)) return null
         // A headset, wheel, widget or Android Auto Play after power-on starts nothing for an account without Plus (D101)
         if (plusGate.blocks(gateAccount())) return null
         if (startPlayback) {
             play()
             withTimeoutOrNull(RESUMPTION_START_TIMEOUT_MS) { playerRepository.isPlaying.first { it } }
         }
-        if (nowPlayingItem.value != shown) return null
+        val resumed = nowPlayingItem.value ?: return null
+        val continuedOffline = active?.queue?.origin == OFFLINE_MIX_ORIGIN && resumed.account == shown.account
+        val switchedToMix = startPlayback && continuedOffline && resumed.sameEntry(selectedItem())
+        if (!shown.sameEntry(resumed) && !switchedToMix) return null
+        val track = resumed.track
         val metadata = MediaMetadata.Builder()
             .setTitle(track.title)
             .setArtist(track.artists.firstOrNull()?.name)
@@ -2079,7 +2107,7 @@ class PlaybackController @Inject internal constructor(
             // taken out) gives the stream instead of a failure (upstream Н2)
             currentPlayJob = scope.launch {
                 val stream = streams.forAccount(account).resolve(ref).getOrNull()
-                if (selectedItem() != expected || playbackAccount != account) return@launch
+                if (!selectedItem().matches(expected) || playbackAccount != account) return@launch
                 playerRepository.playTrack(trackId, stream, title, artist, coverUrl, crossfade, startPositionMs, pickAt)
                 markLoaded()
             }
@@ -2130,10 +2158,10 @@ class PlaybackController @Inject internal constructor(
             val stream = streams.forAccount(account).resolve(ref).getOrNull()
                 ?: run {
                     delay(URL_RETRY_DELAY_MS)
-                    if (selectedItem() != expected || playbackAccount != account) return@launch
+                    if (!selectedItem().matches(expected) || playbackAccount != account) return@launch
                     streams.forAccount(account).resolve(ref).getOrNull()
                 }
-            if (selectedItem() != expected || playbackAccount != account) return@launch
+            if (!selectedItem().matches(expected) || playbackAccount != account) return@launch
             if (stream != null) {
                 unresolved.onResolved()
                 playStreamOrEqualCopy(track, stream, crossfade, startPositionMs, pickAt)
@@ -2169,7 +2197,7 @@ class PlaybackController @Inject internal constructor(
         val expected = selectedItem()
         currentPlayJob = scope.launch {
             val result = resolver.resolve(track.ref)
-            if (selectedItem() != expected || playbackAccount != expected?.account) return@launch
+            if (!selectedItem().matches(expected) || playbackAccount != expected?.account) return@launch
             when (result) {
                 is org.tegro.yamp.domain.provider.Outcome.Ok -> {
                     localStarted(track)
@@ -2249,7 +2277,7 @@ class PlaybackController @Inject internal constructor(
         val track = currentTrackNow()?.takeIf { !it.isRadio }
         val id = track?.idString
         val playingFlac = id != null && playingCopyId != id && if (streamingTrackId == id) {
-            loadedItem.value?.takeIf { it.item == selectedItem() }?.lossless == true
+            loadedItem.value?.takeIf { it.item.sameEntry(selectedItem()) }?.lossless == true
         } else {
             downloadManager.downloadedQuality(id)?.isLossless == true
         }
@@ -2343,7 +2371,7 @@ class PlaybackController @Inject internal constructor(
         val expected = selectedItem()
         currentPlayJob = scope.launch {
             val stored = streamOfCopy(track, copy)
-            if (selectedItem() != expected || playbackAccount != expected?.account) return@launch
+            if (!selectedItem().matches(expected) || playbackAccount != expected?.account) return@launch
             if (stored == null) {
                 playbackCache.remove(copy.key)
                 otherwise()
@@ -2561,7 +2589,7 @@ class PlaybackController @Inject internal constructor(
                 delay(TRIAL_POLL_MS)
                 val current = currentTrackNow() ?: return@launch
                 // Moved on, back on the device already (a failure got there first), or paused: nothing to judge
-                if (selectedItem() != target || returnPoint != null) return@launch
+                if (!selectedItem().matches(target) || returnPoint != null) return@launch
                 if (!(playerRepository.isPlaying.value || _isStarting.value)) return@launch
                 // The first sound ends the trial: a later stall is the usual recovery's business
                 if (playerRepository.isPlaying.value && !isBuffering.value && playerRepository.soundingTrackId.value == current.idString) return@launch
@@ -2624,7 +2652,7 @@ class PlaybackController @Inject internal constructor(
         if (reported.reason == PlaybackFailure.PICK_FAILED) {
             journal.record(PlaybackJournal.Kind.ERROR, current.title, "pick failed, back to the previous track")
             val failed = selectedItem()
-            queueOp { if (selectedItem() == failed) revertFailedPick() }
+            queueOp { if (selectedItem().matches(failed)) revertFailedPick() }
             return
         }
 
@@ -2789,12 +2817,12 @@ class PlaybackController @Inject internal constructor(
 
     fun play(expected: PlayingItem) = queueOp {
         plusGate.awaitReady()
-        if (selectedItem() == expected && nowPlayingItem.value == expected && !returnFromOfflineMixNow()) playNow()
+        if (selectedItem().matches(expected) && expected.sameEntry(nowPlayingItem.value) && !returnFromOfflineMixNow()) playNow()
     }
 
     fun playOfflineMix(expected: PlayingItem) = queueOp {
         plusGate.awaitReady()
-        if (selectedItem() == expected && nowPlayingItem.value == expected) {
+        if (selectedItem().matches(expected) && expected.sameEntry(nowPlayingItem.value)) {
             playOfflineMixNow(ReturnPoint(expected.queueId, expected.entryId, wave = false), announce = false)
         }
     }
@@ -2912,10 +2940,10 @@ class PlaybackController @Inject internal constructor(
         standbyJob = scope.launch {
             // A burst of skips is not over until the engine is settled (F4): nothing is fetched for a passing track
             while (!playerRepository.settled || playerRepository.bufferedAheadMs < RESERVE_HEADROOM_MS || playerRepository.currentTrackId.value != current) {
-                if (selectedItem() != expected) return@launch
+                if (!selectedItem().matches(expected)) return@launch
                 delay(STANDBY_POLL_MS)
             }
-            if (selectedItem() == expected) prepareStandby(track)
+            if (selectedItem().matches(expected)) prepareStandby(track)
         }
     }
 
@@ -2947,7 +2975,7 @@ class PlaybackController @Inject internal constructor(
                     if (copy != null && copy.key != stream.cacheKey) copyStream(track) ?: stream else stream
                 }
             }
-            if (expected != selectedItem() || playbackAccount != account) return@launch
+            if (!expected.matches(selectedItem()) || playbackAccount != account) return@launch
             standbyStreamKey = nextId to stream?.takeIf { !it.localFile }?.cacheKey
             if (stream == null) {
                 if (_nextTrack.value.trackId == nextId) setNext(NextTrack.Failed(nextId, if (currentLink() == LinkState.NONE) "offline" else "no link"))
@@ -3305,7 +3333,7 @@ class PlaybackController @Inject internal constructor(
         if (!sessionRestored.isCompleted || !queueManager.loaded.value) return
         if (liveStation.value != null || playbackAccount == null) return
         val item = selectedItem() ?: return
-        if (playerRepository.currentTrackId.value != null && loadedItem.value?.item != item) return
+        if (playerRepository.currentTrackId.value != null && !loadedItem.value?.item.matches(item)) return
         queueManager.savePosition(progress.value, item.entryId)
     }
 
@@ -3339,6 +3367,18 @@ class PlaybackController @Inject internal constructor(
     }
 
     /** No selection or empty write until both the directory and the saved active ID have been read. */
+    private fun awaitingOwner(): Boolean {
+        val saved = active?.queue ?: return false
+        val owner = saved.account ?: return true
+        return when (AccountId(owner).provider) {
+            Provider.JELLYFIN -> signedIn.needsJellyfinSignIn
+            Provider.YANDEX -> signedIn.needsYandexSignIn || authRepository.getAllAccounts().any {
+                !it.hasRealUid && it.accountId().value == owner
+            }
+            else -> false
+        }
+    }
+
     private suspend fun restoreSession() {
         if (signedIn.readable) {
             try {
@@ -3350,7 +3390,7 @@ class PlaybackController @Inject internal constructor(
             }
         }
         queueManager.load()
-        if (signedIn.readable && playbackAccount == null) {
+        if (playbackAccount == null && !awaitingOwner()) {
             enterFallback(signedIn.current().map { it.id }, position = null)
         }
         // Keep the saved position even when an optional provider cache cannot be restored.

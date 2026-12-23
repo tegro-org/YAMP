@@ -230,4 +230,16 @@ class LinkBannerTest {
         runCurrent()
         assertEquals(LinkBannerState.ThisTrack, model.state.value)
     }
+
+    @Test
+    fun anFmStationUsesItsOwnNetworkStateWithoutAQueueEntry() = runTest {
+        val inputs = Inputs()
+        inputs.queue.value = queue(2, 0)
+        inputs.current.value = PlayingItem(track(TrackRef.of("radio", "station")), null, null, null)
+        val banner = model(inputs)
+        runCurrent()
+        assertEquals(LinkBannerState.ThisTrack, banner.state.value)
+        assertEquals(inputs.current.value, banner.snapshot.value.item)
+    }
+
 }

@@ -124,6 +124,9 @@ interface PlayerRepository {
     val inHandover: Boolean get() = false
     /** A track change (a crossfade, its wait) is under way: the line belongs to it. */
     val inTransition: Boolean get() = false
+
+    /** Main thread. The active engine may already be timing the next song. */
+    val outgoingPositionMs: Long? get() = null
     /** Lowers the volume to silence over [durationMs], then pauses (sleep timer). */
     fun fadeOutAndPause(durationMs: Long)
     /** Resumes the loaded item. Returns false when nothing is loaded and the caller must start the track itself. */

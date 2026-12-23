@@ -70,6 +70,8 @@ class AccountBrowseTreeTest {
         "f11" to FolderLevel(emptyList(), listOf(track(jfProvider, "m1")))
     )
 
+    private var playlistIds = listOf("pt1")
+    private var clock = 0L
     private val drive = Playlist(MediaRef(jfProvider, "playlist", "p1"), "Drive", 1, null, false)
 
     /** Also stands in for "This device" (its [playlists] are its own, none at first). */
@@ -79,7 +81,7 @@ class AccountBrowseTreeTest {
         override val library = object : Library {
             override suspend fun likedTracks() = Outcome.Ok(listOf(track(jfProvider, "fav1"), track(jfProvider, "fav2")))
             override suspend fun playlists() = Outcome.Ok(playlists)
-            override suspend fun playlistTracks(playlist: MediaRef) = Outcome.Ok(listOf(track(jfProvider, "pt1")))
+            override suspend fun playlistTracks(playlist: MediaRef) = Outcome.Ok(playlistIds.map { track(jfProvider, it) })
         }
         override val browse = object : Browse {
             override suspend fun counts() = Outcome.Ok(BrowseCounts(1, 0, 0, 1))
@@ -122,7 +124,7 @@ class AccountBrowseTreeTest {
         }
     }
 
-    private data class Played(val account: AccountId, val tracks: List<String>, val start: String?)
+    private data class Played(val account: AccountId, val tracks: List<String>, val start: Int?)
 
     private val played = mutableListOf<Played>()
     private var signedIn = listOf(
@@ -133,6 +135,7 @@ class AccountBrowseTreeTest {
     private var localPlaylists = emptyList<Playlist>()
 
     private val tree = AccountBrowseTree(
+        nowMs = { clock },
         accounts = { signedIn },
         providers = { id -> if (id == yandex) FakeYandex() else if (id == jellyfin) FakeJellyfin() else if (id == AccountId.local()) FakeJellyfin(localPlaylists) else null },
         pins = { if (it == jellyfin) pins else emptyList() },
@@ -143,8 +146,8 @@ class AccountBrowseTreeTest {
             downloadedSongs = "Songs", itemTitle = { type, name -> "$type $name" }
         ),
         player = object : BrowsePlayer {
-            override fun play(account: AccountId, tracks: List<Track>, startId: String?) {
-                played += Played(account, tracks.map { it.ref.id }, startId)
+            override fun play(account: AccountId, tracks: List<Track>, startIndex: Int) {
+                played += Played(account, tracks.map { it.ref.id }, startIndex)
             }
             override fun hasWave(account: AccountId) = account == yandex
             override fun playWave(account: AccountId) {
@@ -161,6 +164,55 @@ class AccountBrowseTreeTest {
     )
 
     private fun node(kind: String, account: AccountId, arg: String = "") = AccountBrowseTree.node(kind, account, arg)
+
+    @Test
+    fun reactionCommandsRetainTheirTargetEvenWhenOnlyTheActionSurvives() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<Application>()
+        val a = PlayingItem(track("yandex", "x"), yandex, 1, 21)
+        val b = a.copy(account = AccountId.yandex("2002"), queueId = 2, entryId = 22)
+        val another = a.copy(entryId = 23)
+        for (liked in listOf(false, true)) {
+            val buttons = SessionButtons.buttonsFor(context, a.track, liked, true, a.reactionKey)
+            assertEquals(2, buttons.size)
+            buttons.forEach { button ->
+                val original = button.sessionCommand!!
+                val stripped = androidx.media3.session.SessionCommand(original.customAction, android.os.Bundle.EMPTY)
+                assertTrue(SessionButtons.commandsFor(a).contains(stripped))
+                assertFalse(SessionButtons.commandsFor(b).contains(stripped))
+                assertFalse(SessionButtons.commandsFor(null).contains(stripped))
+                assertNotNull(SessionButtons.actionForItem(original, a))
+                assertEquals(SessionButtons.actionForItem(original, a), SessionButtons.actionForItem(stripped, a))
+                assertNull(SessionButtons.actionForItem(original, b))
+                assertNull(SessionButtons.actionForItem(stripped, b))
+                assertNull(SessionButtons.actionForItem(stripped, another))
+            }
+        }
+        assertNull(SessionButtons.actionForItem(SessionButtons.LIKE, b))
+        assertNull(SessionButtons.actionForItem(SessionButtons.DISLIKE, b))
+    }
+
+    @Test
+    fun duplicatePicksBindTheSlotAndListAndRejectAnAmbiguousLegacyId() = runTest {
+        playlistIds = listOf("x|1", "y", "x|1", "z")
+        val parent = node("pl", jellyfin, "$jfProvider:playlist:p|1")
+        val items = tree.children(parent)!!
+        val third = items[2].mediaId
+        assertTrue(items.first().mediaId != third)
+        assertEquals(third, tree.item(third)?.mediaId)
+        tree.startAction(third)!!()
+        tree.startAction(items.first().mediaId)!!()
+        assertEquals(listOf(Played(jellyfin, playlistIds, 2), Played(jellyfin, playlistIds, 0)), played)
+        assertNull(tree.startAction(parent + "|" + track(jfProvider, "x|1").ref.value))
+        val delayed = tree.startAction(third)!!
+        val removed = tree.startAction(items.first().mediaId)!!
+        playlistIds = listOf("x|1", "z", "x|1", "y")
+        clock += 70000
+        assertNull(tree.startAction(third))
+        delayed()
+        signedIn = emptyList()
+        removed()
+        assertEquals(2, played.size)
+    }
 
     @Test
     fun accountFoldersFollowTheAccountOrder() = runTest {
@@ -217,7 +269,7 @@ class AccountBrowseTreeTest {
         assertEquals(true, listed.all { it.mediaMetadata.isBrowsable == true })
         assertEquals(listOf("pt1"), tree.children(listed.last().mediaId)!!.map { it.mediaId.substringAfterLast(":") })
         tree.startAction(listed.last().mediaId)!!.invoke()
-        assertEquals(Played(local, listOf("pt1"), null), played.single())
+        assertEquals(Played(local, listOf("pt1"), 0), played.single())
         // The last one deleted: the node goes again
         localPlaylists = emptyList()
         assertEquals(listOf("Favourites", "Albums", "Folders"), tree.top().map { it.mediaMetadata.title.toString() })
@@ -270,16 +322,16 @@ class AccountBrowseTreeTest {
     fun aTrackPlaysItsListFromItInItsAccount() = runTest {
         val loose = tree.children(node("fd", jellyfin, "$jfProvider:folder:f1"))!!.last()
         tree.startAction(loose.mediaId)!!()
-        assertEquals(Played(jellyfin, listOf("j1", "j2"), "j2"), played.single())
+        assertEquals(Played(jellyfin, listOf("j1", "j2"), 1), played.single())
 
         val liked = tree.children(node("liked", yandex))!!
         tree.startAction(liked[1].mediaId)!!()
-        assertEquals(Played(yandex, listOf("y1", "y2"), "y2"), played[1])
+        assertEquals(Played(yandex, listOf("y1", "y2"), 1), played[1])
 
         val album = tree.children(node("albs", jellyfin))!!.single()
         val albumTracks = tree.children(album.mediaId)!!
         tree.startAction(albumTracks.first().mediaId)!!()
-        assertEquals(Played(jellyfin, listOf("k1", "k2"), "k1"), played[2])
+        assertEquals(Played(jellyfin, listOf("k1", "k2"), 0), played[2])
 
         tree.startAction(node("wave", yandex))!!()
         assertEquals(listOf("wave"), played[3].tracks)
@@ -297,7 +349,7 @@ class AccountBrowseTreeTest {
         val found = tree.search("miles")
         assertEquals(listOf("T s1"), found.map { it.mediaMetadata.title.toString() })
         tree.startAction(found.single().mediaId)!!()
-        assertEquals(Played(jellyfin, listOf("s1"), "s1"), played.single())
+        assertEquals(Played(jellyfin, listOf("s1"), 0), played.single())
         tree.voiceSearch("miles")!!()
         assertEquals(jellyfin, played[1].account)
     }
@@ -378,14 +430,14 @@ class AccountBrowseTreeTest {
         tree.startAction(ids.first { it.contains("|o2|") && it.endsWith("y1") })!!()
         tree.startAction(ids.first { it.contains("|o4|") && it.endsWith("y1") })!!()
         tree.startAction(ids.first { it.contains("|songs|") && it.endsWith("s2") })!!()
-        tree.startAction(ids.first { it.endsWith("||" + track("yandex", "y1").ref.value) })!!()
+        tree.startAction(ids.first { it.startsWith(node("dl", yandex) + "|") && it.endsWith("y1") })!!()
 
         assertEquals(
             listOf(
-                Played(yandex, listOf("a1", "y1", "a3"), "y1"),
-                Played(yandex, listOf("y1", "a2"), "y1"),
-                Played(yandex, listOf("s1", "s2"), "s2"),
-                Played(yandex, listOf("y1"), "y1")
+                Played(yandex, listOf("a1", "y1", "a3"), 1),
+                Played(yandex, listOf("y1", "a2"), 0),
+                Played(yandex, listOf("s1", "s2"), 1),
+                Played(yandex, listOf("y1"), 0)
             ),
             played
         )
@@ -396,6 +448,6 @@ class AccountBrowseTreeTest {
         assertEquals(listOf("y1"), tree.children(node("dl", yandex))!!.map { it.mediaId.substringAfterLast(":") })
         // The id an older build handed out (an empty arg) is the Liked group
         tree.startAction(node("dl", yandex) + "|" + track("yandex", "y1").ref.value)!!()
-        assertEquals(listOf(Played(yandex, listOf("y1"), "y1")), played)
+        assertEquals(listOf(Played(yandex, listOf("y1"), 0)), played)
     }
 }

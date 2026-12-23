@@ -5,6 +5,8 @@ import android.content.Context
 import android.os.Bundle
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.CommandButton
+import androidx.media3.session.MediaSession
+import androidx.media3.session.SessionCommands
 import androidx.media3.session.SessionCommand
 import org.tegro.yamp.R
 
@@ -111,8 +113,29 @@ internal object SessionButtons {
             }
         }
 
+    // Media3 compares commands by action, ignoring extras. Legacy clients can also drop the
+    // bundle. Bind the action itself to the displayed entry, including when only the name returns.
+    private fun actionFor(action: String, target: String): String =
+        "$action.${java.util.UUID.nameUUIDFromBytes(target.toByteArray())}"
+
     private fun SessionCommand.forTarget(target: String?): SessionCommand =
-        if (target == null) this else SessionCommand(customAction, Bundle().apply { putString(TARGET, target) })
+        if (target == null) this else SessionCommand(actionFor(customAction, target), Bundle().apply { putString(TARGET, target) })
+
+    fun commandsFor(item: PlayingItem?): SessionCommands {
+        val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
+        if (item != null) {
+            for (command in listOf(LIKE, LIKED, DISLIKE)) commands.add(command.forTarget(item.reactionKey))
+        }
+        return commands.build()
+    }
+
+    fun actionForItem(command: SessionCommand, item: PlayingItem): String? {
+        val target = command.customExtras.getString(TARGET)
+        if (target != null && target != item.reactionKey) return null
+        return listOf(LIKE_ACTION, LIKED_ACTION, DISLIKE_ACTION).firstOrNull {
+            command.customAction == actionFor(it, item.reactionKey)
+        }
+    }
 }
 
 /** Queue ownership is permanent. Two users can play the very same catalogue ref. */

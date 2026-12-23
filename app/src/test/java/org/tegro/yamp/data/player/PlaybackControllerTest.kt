@@ -595,6 +595,57 @@ class PlaybackControllerTest {
     }
 
     @Test
+    fun sameServerHistoryPreservesTheOtherUsersEntriesAndCursorInBothDirections() {
+        val first = org.tegro.yamp.data.provider.jellyfin.JellyfinAccount(
+            serverUrl = "http://10.0.2.2:8096", serverId = "srv1", serverName = "Home Media", userId = "u1", userName = "alex", token = "t1"
+        )
+        val second = first.copy(userId = "u2", userName = "sam", token = "t2")
+        val store = org.tegro.yamp.data.provider.jellyfin.JellyfinAccountStore {
+            context.getSharedPreferences("review_same_server", android.content.Context.MODE_PRIVATE)
+        }.apply { add(first); add(second) }
+        val streams = object : org.tegro.yamp.domain.provider.StreamResolver {
+            override fun cached(track: org.tegro.yamp.domain.queue.TrackRef): org.tegro.yamp.domain.provider.ResolvedStream? = null
+            override suspend fun resolve(
+                track: org.tegro.yamp.domain.queue.TrackRef,
+                prefs: org.tegro.yamp.domain.provider.StreamPrefs
+            ): org.tegro.yamp.domain.provider.Outcome<org.tegro.yamp.domain.provider.ResolvedStream> =
+                org.tegro.yamp.domain.provider.Outcome.Ok(org.tegro.yamp.domain.provider.ResolvedStream("http://10.0.2.2:8096/Audio/${track.id}/universal"))
+            override fun invalidate(track: org.tegro.yamp.domain.queue.TrackRef) = Unit
+        }
+        val controller = controller(jellyfin = store, otherStreams = { who -> streams.takeIf { who == first.id || who == second.id } })
+        val refs = org.tegro.yamp.provider.jellyfin.JellyfinRefs("srv1")
+        fun song(id: String) = Track(ref = refs.track(id), title = "Song $id", artists = emptyList(), album = null, durationMs = 180_000L, cover = null, explicit = false)
+        controller.playInAccount(second.id, listOf(song("s1"), song("s2")), "s1")
+        controller.settle()
+        controller.playInAccount(first.id, listOf(song("a1"), song("a2")), "a1")
+        controller.settle()
+
+        for ((outgoing, incoming) in listOf(first to second, second to first)) {
+            val old = controller.activeQueue.value!!
+            assertEquals(outgoing.id.value, old.queue.account)
+            controller.playNowKeepQueue(song("j9"), incoming.id)
+            controller.settle()
+            assertEquals(incoming.id.value, controller.activeQueue.value!!.queue.account)
+            val saved = await { controller.peekQueue(old.queue.id) }!!
+            assertEquals(old.cursorEntry, saved.cursorEntry)
+            assertEquals(old.entries, saved.entries)
+            assertEquals(1, controller.activeQueue.value!!.cursorIndex)
+            val initial = if (incoming == first) "a" else "s"
+            assertEquals(listOf(initial + "1", "j9", initial + "2"), controller.currentPlaylist.value.ids)
+        }
+    }
+
+    @Test
+    fun aCarPickOfTheSecondOccurrenceKeepsItsNeighbours() {
+        val (controller, home, tracks) = jellyfinSetup("car_duplicate")
+        val third = tracks[1].copy(ref = org.tegro.yamp.provider.jellyfin.JellyfinRefs("srv1").track("j3"))
+        controller.playInAccount(home.id, listOf(tracks[0], tracks[1], tracks[0], third), 2, PlaylistSource.LIBRARY)
+        controller.settle()
+        assertEquals(2, controller.activeQueue.value!!.cursorIndex)
+        assertEquals(listOf("j1", "j2", "j1", "j3"), controller.currentPlaylist.value.ids)
+    }
+
+    @Test
     fun sameServerUsersCannotAddToEachOthersQueuesOrCreateForTheOtherUser() {
         val (_, home, tracks) = jellyfinSetup("controller_same_server")
         val other = home.copy(userId = "different", userName = "other")
@@ -3106,6 +3157,9 @@ class PlaybackControllerTest {
             val deadline = System.currentTimeMillis() + 25_000
             while (!condition()) {
                 check(System.currentTimeMillis() < deadline) { "never: $what" }
+                // IO may finish after the one advance immediately following save(). Keep ticking
+                // the keeper's virtual clock while this real-time poll drains IO continuations.
+                passes(100)
                 kotlinx.coroutines.delay(10)
             }
         }
@@ -3208,4 +3262,101 @@ class PlaybackControllerTest {
     }
 
     // endregion
+
+    @Test
+    fun aCrossfadeKeepsTheOutgoingTitleAndPositionTogether() {
+        val controller = controller()
+        controller.playing("1", playlist("1", "2"))
+        engine.sounds()
+        engine.progress.value = 42_000L
+        engine.outgoingPositionMs = 42_100L
+        controller.playEntry(controller.activeQueue.value!!.entries.last().entryId)
+        controller.settle()
+        assertEquals("2", engine.currentTrackId.value)
+        assertEquals("1", controller.nowPlayingItem.value?.track?.idString)
+        assertEquals(42_100L, controller.displayedProgress.value)
+        engine.outgoingPositionMs = null
+        engine.sounds()
+        controller.settle()
+        assertEquals("2", controller.nowPlayingItem.value?.track?.idString)
+        assertEquals(0L, controller.displayedProgress.value)
+    }
+
+    @Test
+    fun metadataDoesNotChangeTheLoadedOccurrence() {
+        val item = PlayingItem(playlist("1").first(), anna, 1, 2)
+        assertTrue(item.sameEntry(item.copy(track = item.track.copy(title = "Updated"))))
+        assertFalse(item.sameEntry(item.copy(entryId = 3)))
+        assertFalse(item.sameEntry(item.copy(queueId = 3)))
+        assertFalse(item.sameEntry(item.copy(track = playlist("2").first())))
+    }
+
+    @Test
+    fun aSavedSelectionWinsOverANewerQueueAndAnotherUnreadableProvider() {
+        val manager = manager()
+        val saved = await { manager.create("Saved", anna.value) }
+        await { manager.switchTo(saved.id, null) }
+        val newer = await { manager.create("New", anna.value) }
+        await { manager.rename(newer.id, "Edited") }
+        val first = controller()
+        assertEquals(saved.id, first.activeQueue.value?.queue?.id)
+        val unavailable = org.tegro.yamp.data.provider.jellyfin.JellyfinAccountStore { null }
+        val next = controller(FakePlayerRepository(context), jellyfin = unavailable)
+        assertEquals(saved.id, next.activeQueue.value?.queue?.id)
+    }
+
+    @Test
+    fun aPendingLoginKeepsItsSavedQueueDuringRestore() {
+        val manager = manager()
+        val saved = await { manager.create("Saved", "yandex:me") }
+        await { manager.switchTo(saved.id, null) }
+        auth.allAccounts.value = listOf(auth.allAccounts.value.single().copy(uid = "me"))
+        val controller = controller()
+        assertEquals(saved.id, controller.activeQueue.value?.queue?.id)
+        assertEquals(saved.id, await { RoomQueueStore(db).activeQueueId().first() })
+    }
+
+    @Test
+    fun pauseCancelsPlayWhileTheGateIsStarting() {
+        val (controller, coldEngine, option) = coldStart()
+        controller.play()
+        controller.pause()
+        option.tryEmit(true)
+        controller.settle()
+        assertTrue(coldEngine.played.isEmpty())
+    }
+
+    @Test
+    fun deletingAnUnrelatedQueueKeepsAPendingPlay() {
+        val (controller, coldEngine, option) = coldStart()
+        val other = await { manager().create("Other", anna.value) }
+        controller.play()
+        controller.deleteQueue(other.id)
+        option.tryEmit(true)
+        controller.settle()
+        assertEquals(listOf("2"), coldEngine.played.map { it.trackId })
+    }
+
+    @Test
+    fun pauseThenPlayResumesTheLoadedTrackAfterAWaveRestart() {
+        val manager = manager()
+        val controller = controller(queueManager = manager)
+        val id = controller.waveWaiting(manager, anna, "c1", "c2", "c3")
+        controller.playMyVibeOf(anna)
+        controller.settle()
+        engine.sounds()
+        engine.progress.value = 18_000L
+        controller.settle()
+        val before = controller.nowPlayingItem.value!!
+        assertEquals(id, before.queueId)
+        await { manager.restartDynamic(id, null, keepUpToCursor = true, tracks = emptyList()) }
+        controller.pause()
+        controller.settle()
+        controller.play()
+        controller.settle()
+        assertTrue(before.sameEntry(controller.nowPlayingItem.value))
+        assertEquals(1, engine.played.size)
+        assertEquals(18_000L, engine.progress.value)
+    }
+
 }

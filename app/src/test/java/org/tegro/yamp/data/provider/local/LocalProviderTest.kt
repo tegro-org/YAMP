@@ -185,7 +185,7 @@ class LocalProviderTest {
             artwork = { url, _ -> url?.let(Uri::parse) },
             labels = BrowseLabels("Wave", "", null, "Liked", "Favourites", "Playlists", "Albums", "Folders", "Downloaded", "Play all", "Not connected"),
             player = object : BrowsePlayer {
-                override fun play(account: AccountId, tracks: List<Track>, startId: String?) {
+                override fun play(account: AccountId, tracks: List<Track>, startIndex: Int) {
                     played += tracks.map { it.title }
                 }
                 override fun hasWave(account: AccountId) = false

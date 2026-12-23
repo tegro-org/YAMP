@@ -21,6 +21,7 @@ import org.tegro.yamp.data.queue.ActiveQueue
 import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.account.Provider
 import org.tegro.yamp.domain.media.Track
+import org.tegro.yamp.presentation.common.isRadio
 import org.tegro.yamp.domain.queue.QueuePolicy
 import org.tegro.yamp.domain.queue.service
 
@@ -116,11 +117,12 @@ class LinkBannerModel(
     val snapshot: StateFlow<LinkBannerSnapshot> = combine(
         problem, current, selected, dismissed, availabilityMoved.map { }.onStart { emit(Unit) }
     ) { p, cur, (q, now), gone, _ ->
-        val item = cur?.takeIf {
+        val item = if (cur?.track?.isRadio == true) cur else cur?.takeIf {
             q != null && it.account != null && it.queueId == now.queueId && it.account.value == q.queue.account &&
                 it.entryId == q.cursorEntry?.entryId && it.track.ref == q.cursorTrack?.ref
         }
-        val state = linkBannerState(p, item?.track, nextTrackOf(q), { available(it, item?.account) }, gone, now)
+        val next = if (item?.track?.isRadio == true) null else nextTrackOf(q)
+        val state = linkBannerState(p, item?.track, next, { available(it, item?.account) }, gone, now)
         LinkBannerSnapshot(state, item, now)
     }.distinctUntilChanged().flowOn(context).stateIn(
         scope, SharingStarted.Eagerly, LinkBannerSnapshot(LinkBannerState.Hidden, null, BannerStamp(null, 0))

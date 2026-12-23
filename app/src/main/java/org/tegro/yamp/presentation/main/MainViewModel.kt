@@ -158,7 +158,7 @@ class MainViewModel @Inject constructor(
     val nowPlayingItem = playbackController.nowPlayingItem
     val isPlaying: StateFlow<Boolean> = playbackController.isPlaying
     val isBuffering: StateFlow<Boolean> = playbackController.isBuffering
-    val progress: StateFlow<Long> = playbackController.progress
+    val progress: StateFlow<Long> = playbackController.displayedProgress
     /** How far the current track is loaded: the lighter part of the progress bars ([Long.MAX_VALUE] = all of it). */
     val bufferedProgress: StateFlow<Long> = playbackController.bufferedProgress
     val seekLock: StateFlow<Float?> = playbackController.seekLock
@@ -383,7 +383,8 @@ class MainViewModel @Inject constructor(
 
     fun actOnBanner(shown: LinkBannerSnapshot, offline: Boolean) {
         val item = shown.item ?: return
-        if (shown != linkBanner.value || item != nowPlayingItem.value || item.queueId != activeQueue.value?.queue?.id) return
+        if (shown != linkBanner.value || !item.sameEntry(nowPlayingItem.value)) return
+        if (!item.track.isRadio && item.queueId != activeQueue.value?.queue?.id) return
         if (offline) playbackController.playOfflineMix(item) else playbackController.play(item)
     }
 

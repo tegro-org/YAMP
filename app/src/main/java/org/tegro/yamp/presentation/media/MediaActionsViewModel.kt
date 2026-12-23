@@ -95,7 +95,7 @@ class MediaActionsViewModel internal constructor(
     val artistDialog: StateFlow<ArtistDialogState?> = _artistDialog.asStateFlow()
 
     fun destination(target: MediaTarget): PlayQueue? = player.activeQueue()?.takeIf {
-        it.acceptsAdditions &&
+        it.acceptsActiveEdits &&
             target.ref.fitsQueueOf(it.account?.let(::AccountId), target.account)
     }
 

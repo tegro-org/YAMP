@@ -77,8 +77,8 @@ class MediaLibraryTree @Inject constructor(
         ),
         downloads = downloadedLibrary::snapshot,
         player = object : BrowsePlayer {
-            override fun play(account: AccountId, tracks: List<Track>, startId: String?) {
-                playbackController.playInAccount(account, tracks, startId, PlaylistSource.LIBRARY)
+            override fun play(account: AccountId, tracks: List<Track>, startIndex: Int) {
+                playbackController.playInAccount(account, tracks, startIndex, PlaylistSource.LIBRARY)
             }
 
             override fun hasWave(account: AccountId): Boolean = account.provider == Provider.YANDEX
