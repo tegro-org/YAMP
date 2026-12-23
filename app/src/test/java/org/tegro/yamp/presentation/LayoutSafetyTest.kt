@@ -389,6 +389,16 @@ class LayoutSafetyTest {
      * Phase 11 step 5 (D115, D116): there is no "current account" lookup. A surface with no section and no queue uses a named
      * rule (`firstYandex`, `lastUsedYandex`, the no-queue resume); every other call names its account.
      */
+    /** A faded carousel cover must not use an offscreen layer: it cuts the soft shadow at the cover's box (grey corners seen on b456). */
+    @Test
+    fun theCarouselFadesWithoutAnOffscreenLayer() {
+        val source = File(sourceDir, "presentation/player/CoverCarousel.kt").readText()
+        val fades = Regex("""alpha = carousel\.(coverAlpha|neighbourAlpha)""").findAll(source).count()
+        val modulated = Regex("""compositingStrategy = CompositingStrategy\.ModulateAlpha""").findAll(source).count()
+        assertTrue("both carousel layers fade", fades == 2)
+        assertTrue("every carousel fade uses ModulateAlpha", modulated == fades)
+    }
+
     @Test
     fun noCurrentAccountLookupAppearsInMain() {
         val retired = listOf(

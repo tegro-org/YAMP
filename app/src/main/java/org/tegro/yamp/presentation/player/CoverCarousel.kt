@@ -35,6 +35,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
@@ -369,6 +370,9 @@ internal fun CarouselCover(
                 scaleX = scale
                 scaleY = scale
                 alpha = carousel.coverAlpha
+                // The soft shadow is drawn behind the cover and outside its box: an offscreen layer (the default for alpha < 1)
+                // cuts it at the box and leaves grey squares at the rounded corners, so the fade is applied per draw call
+                compositingStrategy = CompositingStrategy.ModulateAlpha
             },
         content = content
     )
@@ -443,6 +447,7 @@ internal fun CoverCarouselOverlay(carousel: CoverCarouselState) {
                         scaleX = scale
                         scaleY = scale
                         alpha = carousel.neighbourAlpha(direction)
+                        compositingStrategy = CompositingStrategy.ModulateAlpha
                     }
                     .clearAndSetSemantics { testTag = if (direction == SwipeDirection.PREVIOUS) NEIGHBOUR_PREVIOUS_TAG else NEIGHBOUR_NEXT_TAG }
             ) {
