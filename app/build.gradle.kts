@@ -45,7 +45,7 @@ composeCompiler {
 //   on a tag vX.Y.Z            -> versionName "X.Y.Z"                      (release)
 //   N commits after that tag   -> versionName "X.Y.Z-dev.N+<sha>"          (debug / untagged)
 //   no tag yet                 -> "0.0.0-dev.<commits>+<sha>"; no git at all -> "0.0.0-local"
-//   versionCode = number of commits on the branch (monotonic, so the updater's "higher code wins" holds).
+//   versionCode: see appVersionCode below (not from git).
 fun git(vararg args: String): String? = runCatching {
     providers.exec {
         commandLine("git", *args)
@@ -64,14 +64,11 @@ val appVersionName = when {
     describeMatch != null && versionDistance == 0 -> versionBase
     else -> "$versionBase-dev.$versionDistance+$gitSha"
 }
-// Debug builds from scripts/build-apk.sh pass -Pyamp.buildNumber=<N> (a local counter, see the script) so two
-// builds of the same commit never share a versionCode; release builds keep the commit count.
-// The public repository starts a new history, while the earlier releases used the old repository's count (up to
-// 167). The base keeps every new build above them, so an update installs over an existing app; the count keeps
-// the code monotonic.
-val versionCodeBase = 180
-val appVersionCode = versionCodeBase +
-    (providers.gradleProperty("yamp.buildNumber").orNull?.toIntOrNull() ?: gitCount ?: 1)
+// The build number (versionCode), D123: one sequence, never derived from git and with no base added.
+//   release (and any build without the property): .github/build-number, the latest release's number
+//   test builds: scripts/build-apk.sh passes -Pyamp.buildNumber=<N>, its own local counter above that number
+val releaseBuildNumber = providers.fileContents(rootProject.layout.projectDirectory.file(".github/build-number")).asText.get().trim().toInt()
+val appVersionCode = providers.gradleProperty("yamp.buildNumber").orNull?.toIntOrNull() ?: releaseBuildNumber
 
 android {
     namespace = "org.tegro.yamp"

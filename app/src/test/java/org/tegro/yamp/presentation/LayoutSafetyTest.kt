@@ -469,9 +469,10 @@ class LayoutSafetyTest {
             manifestFile.contains("application/vnd.android.package-archive"))
 
         val buildGradle = File("build.gradle.kts").readText()
-        // Versions come from git (D37); the file must not carry hand-written numbers.
-        assertTrue("build.gradle.kts must take versionCode from git",
-            buildGradle.contains("versionCode = appVersionCode"))
+        // The version name comes from git (D37), the build number from .github/build-number (D123); neither is written here by hand.
+        assertTrue("build.gradle.kts must take versionCode from .github/build-number",
+            buildGradle.contains("versionCode = appVersionCode") && buildGradle.contains("file(\".github/build-number\")"))
+        assertTrue("the build number is a plain positive number", File("../.github/build-number").readText().trim().toInt() > 0)
         assertTrue("build.gradle.kts must take versionName from git",
             buildGradle.contains("versionName = appVersionName"))
     }

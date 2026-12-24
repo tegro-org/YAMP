@@ -1,7 +1,7 @@
 name: Build & Publish Release APK
 
 # Releasing = pushing a tag vX.Y.Z. The build derives versionName X.Y.Z from the tag and versionCode from
-# the commit count (D37). The in-app updater takes the first .apk asset of the latest release and its digest.
+# .github/build-number (D37, D123). The in-app updater takes the first .apk asset of the latest release and its digest.
 
 on:
   push:
@@ -20,6 +20,16 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      # The updater installs only a higher build number, so a release that forgot to take a new one would never arrive
+      - name: Check the build number is above the previous release's
+        run: |
+          NUMBER=$(cat .github/build-number)
+          PREV=$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$GITHUB_REF_NAME^")
+          # 334 = v0.11.0, numbered before the file existed
+          PREV_NUMBER=$(git show "$PREV:.github/build-number" 2>/dev/null || echo 334)
+          echo "build number $NUMBER, previous release $PREV had $PREV_NUMBER"
+          [ "$NUMBER" -gt "$PREV_NUMBER" ] || { echo "::error::.github/build-number $NUMBER is not above $PREV ($PREV_NUMBER)"; exit 1; }
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
