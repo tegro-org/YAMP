@@ -866,7 +866,7 @@ class PlaybackController @Inject internal constructor(
      * the Plus gate refuses the account (nothing is touched) or the list gave no entry to play.
      */
     private suspend fun startListIn(account: AccountId, tracks: List<Track>, start: Track, origin: String?): Boolean {
-        if (plusRefuses(account, start.title)) return false
+        if (isGone(account, start.title) || plusRefuses(account, start.title)) return false
         val target = ownQueueOf(account)
         // The list that is already the queue's (a second tap on a page): the queue stays as it is
         val same = active?.takeIf { q -> q.queue.id == target && q.tracks.map { it.idString } == tracks.map { it.idString } }
@@ -877,6 +877,17 @@ class PlaybackController @Inject internal constructor(
             queueManager.replaceActive(tracks, origin, start.ref, nameIfNew = mainName, accountIfNew = account.value).cursorEntry
         }
         startEntry(entry?.entryId ?: return false, crossfade = true, startPositionMs = 0L)
+        return true
+    }
+
+    /**
+     * [account] was removed meanwhile (a Library read that ended late, a row still on screen): it gets no queue, and nothing of it
+     * starts or is added.
+     */
+    private fun isGone(account: AccountId, title: String? = null): Boolean {
+        if (accountContext.signedInAnyProvider(account.value)) return false
+        journal.record(PlaybackJournal.Kind.STOP, title, "no-account")
+        _isStarting.value = false
         return true
     }
 
@@ -912,7 +923,11 @@ class PlaybackController @Inject internal constructor(
     fun playNowKeepQueue(track: Track, rowAccount: AccountId?) {
         returnPoint = null
         pickOp(track.title) {
-            if (active?.let { queueTakesRow(track.ref, rowAccount, it.queue) } != true && !enterQueueFor(track, rowAccount)) return@pickOp
+            // The queue of a removed account takes nothing, also while it is still the active one
+            val takes = active?.queue?.let { queue ->
+                queue.account?.let(accountContext::signedInAnyProvider) != false && queueTakesRow(track.ref, rowAccount, queue)
+            } == true
+            if (!takes && !enterQueueFor(track, rowAccount)) return@pickOp
             val queue = active ?: return@pickOp
             queueManager.insertAfterCursor(listOf(track))
             val entry = active?.entries?.getOrNull(queue.cursorIndex + 1) ?: return@pickOp
@@ -1115,6 +1130,7 @@ class PlaybackController @Inject internal constructor(
      */
     fun addToEnd(tracks: List<Track>, account: AccountId): Deferred<Int> = queueOpResult {
         val fitting = (if (active == null) tracks.filter { fits(it, account.value) } else fittingActive(tracks)).ifEmpty { return@queueOpResult 0 }
+        if (active == null && isGone(account)) return@queueOpResult 0
         val queueId = active?.queue?.id ?: ownQueueOf(account).also { queueManager.switchTo(it, null) }
         queueManager.appendTo(queueId, fitting)
         fitting.size
@@ -1208,7 +1224,8 @@ class PlaybackController @Inject internal constructor(
     val listenerPauses: SharedFlow<Unit> = _listenerPauses
 
     fun togglePlayPause() {
-        if (isPlaying.value) pause() else play()
+        // The start-up claim's silent clip "plays" for a moment and the screen shows Pause: a press then means Play
+        if (isPlaying.value && !playerRepository.holdsClaimedSilence.value) pause() else play()
     }
 
     fun play() {

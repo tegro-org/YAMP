@@ -561,8 +561,11 @@ class PlayerRepositoryImpl(
         val waited = SystemClock.elapsedRealtime() - started
         val state = player.playbackState
         val error = player.playerError?.errorCodeName
-        player.seekTo(position)
-        player.pause()
+        // Two starts during the wait come back to this very player: the clip's place and pause are not for that song
+        if (player.currentMediaItem?.mediaId == SilenceMediaSource.MEDIA_ID) {
+            player.seekTo(position)
+            player.pause()
+        }
         refreshPlaybackState()
         val detail = if (sounded) "played after $waited ms" else "no audio after $waited ms (state=$state, error=$error)"
         return org.tegro.yamp.domain.repository.ClaimResult(sounded, waited, detail)

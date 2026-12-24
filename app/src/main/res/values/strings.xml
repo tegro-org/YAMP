@@ -693,6 +693,7 @@
     <string name="media_load_failed">Couldn’t load the tracks</string>
     <string name="media_added">Added: %1$s</string>
     <string name="media_not_added">Not added: the queue can’t take these tracks</string>
+    <string name="media_add_failed">Couldn’t add the tracks</string>
     <string name="media_albums_one" tools:ignore="PluralsCandidate">%d album</string>
     <string name="media_albums_few" tools:ignore="PluralsCandidate">%d albums</string>
     <string name="media_albums_many" tools:ignore="PluralsCandidate">%d albums</string>

@@ -1,8 +1,10 @@
 package org.tegro.yamp.presentation.media
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -109,14 +111,15 @@ class MediaActionsViewModel internal constructor(
     /**
      * An album's action at once; an artist's after the dialog ([chooseArtist] opens it). [onAddTo] opens the queue
      * picker with the loaded tracks; [onDone] reports how many really went into the queue (never 0), [onFailed] that
-     * nothing could be loaded, with the error when the service gave one, [onNotAdded] that the queue took none.
+     * nothing could be loaded, with the error when the service gave one, [onNotAdded] that the queue took none, or that
+     * writing to it failed.
      */
     fun albumAction(
         target: MediaTarget,
         action: MediaAction,
         onAddTo: (List<Track>, String) -> Unit,
         onDone: (Int) -> Unit,
-        onNotAdded: () -> Unit,
+        onNotAdded: (writeFailed: Boolean) -> Unit,
         onFailed: (ProviderError?) -> Unit,
         onAddToPlaylist: (List<Track>) -> Unit = {}
     ) {
@@ -155,7 +158,7 @@ class MediaActionsViewModel internal constructor(
         withExtras: Boolean,
         onAddTo: (List<Track>, String) -> Unit,
         onDone: (Int) -> Unit,
-        onNotAdded: () -> Unit,
+        onNotAdded: (writeFailed: Boolean) -> Unit,
         onFailed: (ProviderError?) -> Unit,
         onAddToPlaylist: (List<Track>) -> Unit = {}
     ) {
@@ -178,7 +181,7 @@ class MediaActionsViewModel internal constructor(
         tracks: List<Track>,
         onAddTo: (List<Track>, String) -> Unit,
         onDone: (Int) -> Unit,
-        onNotAdded: () -> Unit,
+        onNotAdded: (writeFailed: Boolean) -> Unit,
         onAddToPlaylist: (List<Track>) -> Unit
     ) {
         val what = when {
@@ -194,8 +197,8 @@ class MediaActionsViewModel internal constructor(
                 player.playInAccount(target.account, if (action == MediaAction.SHUFFLE) tracks.shuffled() else tracks)
             }
             // The queue answers after its operation ran: it may take only some of the tracks, or none (D84)
-            MediaAction.PLAY_NEXT -> reportAdded(player.playNextTracks(tracks, target.account), onDone, onNotAdded)
-            MediaAction.ADD_TO_END -> reportAdded(player.addToEnd(tracks, target.account), onDone, onNotAdded)
+            MediaAction.PLAY_NEXT -> reportAdded({ player.playNextTracks(tracks, target.account) }, onDone, onNotAdded)
+            MediaAction.ADD_TO_END -> reportAdded({ player.addToEnd(tracks, target.account) }, onDone, onNotAdded)
             MediaAction.ADD_TO_QUEUE -> onAddTo(tracks, target.title)
             MediaAction.ADD_TO_PLAYLIST -> onAddToPlaylist(tracks)
             // A download counts and starts through the downloads view model, never through the queue
@@ -203,8 +206,18 @@ class MediaActionsViewModel internal constructor(
         }
     }
 
-    private fun reportAdded(inserted: Int, onDone: (Int) -> Unit, onNotAdded: () -> Unit) {
-        if (inserted > 0) onDone(inserted) else onNotAdded()
+    private suspend fun reportAdded(add: suspend () -> Int, onDone: (Int) -> Unit, onNotAdded: (writeFailed: Boolean) -> Unit) {
+        val inserted = try {
+            add()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (@Suppress("TooGenericExceptionCaught") failure: Exception) {
+            // The queue could not be written (a full disk): said here, it must not end the app from this scope
+            Log.e("MediaActions", "Adding to the queue failed", failure)
+            onNotAdded(true)
+            return
+        }
+        if (inserted > 0) onDone(inserted) else onNotAdded(false)
     }
 
     /** Every track under a folder, subfolders included, in folder order (Phase 4b). */

@@ -230,7 +230,7 @@ class PageAccountViewModelsTest {
     private val mediaCalls = java.util.concurrent.CopyOnWriteArrayList<String>()
 
     /** [inserted]: what the fake queue answers to "Play next" / "Add to end" (the tracks it really took). */
-    private fun media(queueAccount: AccountId = f.idA, inserted: Int = 1) = MediaActionsViewModel(
+    private fun media(queueAccount: AccountId = f.idA, inserted: Int = 1, writeFails: Boolean = false) = MediaActionsViewModel(
         MediaAccounts { f.registry.provider(it) },
         object : MediaPlayer {
             override fun activeQueueAccount() = queueAccount
@@ -240,10 +240,12 @@ class PageAccountViewModelsTest {
             }
             override suspend fun playNextTracks(tracks: List<Track>, account: AccountId): Int {
                 mediaCalls += "next ${account.value}: ${tracks.joinToString { it.ref.id }}"
+                check(!writeFails) { "disk full" }
                 return inserted
             }
             override suspend fun addToEnd(tracks: List<Track>, account: AccountId): Int {
                 mediaCalls += "end ${account.value}: ${tracks.joinToString { it.ref.id }}"
+                check(!writeFails) { "disk full" }
                 return inserted
             }
         },
@@ -260,7 +262,7 @@ class PageAccountViewModelsTest {
         done: (Int) -> Unit = {},
         notAdded: () -> Unit = {},
         failed: (ProviderError?) -> Unit = {}
-    ) = albumAction(target, action, { _, _ -> }, done, notAdded, failed)
+    ) = albumAction(target, action, { _, _ -> }, done, { notAdded() }, failed)
 
     @Test
     fun playNowOnTheOtherAccountsAlbumGoesToItsQueueWithItsToken() {
@@ -301,6 +303,17 @@ class PageAccountViewModelsTest {
             f.await("failure said") { notAdded.get() > 0 }
             Thread.sleep(50)
             assertEquals("one message", 1, notAdded.get())
+            assertTrue("no \"Added: N\": $done", done.isEmpty())
+        }
+    }
+
+    @Test
+    fun aQueueWriteThatFailsIsSaidAndDoesNotEscape() {
+        for (action in listOf(MediaAction.ADD_TO_END, MediaAction.PLAY_NEXT)) {
+            val done = java.util.concurrent.CopyOnWriteArrayList<Int>()
+            val notAdded = java.util.concurrent.atomic.AtomicInteger()
+            media(writeFails = true).run(albumTarget(f.idB), action, done = { done += it }, notAdded = { notAdded.incrementAndGet() })
+            f.await("failure said") { notAdded.get() > 0 }
             assertTrue("no \"Added: N\": $done", done.isEmpty())
         }
     }

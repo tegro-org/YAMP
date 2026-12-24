@@ -335,6 +335,61 @@ class PlayerEngineTest {
         assertEquals("t1", b.itemId)
     }
 
+    /** A paused t1 on B and the claim started but still waiting: its clip does not sound until the test says so. */
+    private fun claimStillWaiting(): kotlinx.coroutines.Job {
+        a.readyOnPrepare = true
+        b.readyOnPrepare = true
+        firstTrackSounds()
+        engine.pause()
+        a.readyOnPrepare = false
+        b.readyOnPrepare = false
+        val claim = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+            engine.claimMediaSession("T1", "Artist", null, durationMs = 200_000L, positionMs = 30_000L)
+        }.also { collectors += it }
+        looper.idle()
+        assertTrue("the clip is on the player", engine.holdsClaimedSilence.value)
+        assertFalse("and the claim still waits", claim.isCompleted)
+        return claim
+    }
+
+    @Test
+    fun aClaimStillWaitingReportsPlaying() {
+        claimStillWaiting()
+        b.becomeReady()
+
+        assertTrue("why a Play / pause press then must not mean pause", engine.isPlaying.value)
+    }
+
+    @Test
+    fun aPlayWhileTheClaimWaitsKeepsPlaying() {
+        claimStillWaiting()
+        b.becomeReady()
+        play("t2", pick = true)
+        advance(100)
+        a.becomeReady()
+        advance(1_000)
+
+        assertTrue("t2 sounds", a.isPlaying)
+        assertEquals("from its start", 0L, a.currentPosition)
+    }
+
+    @Test
+    fun twoStartsWhileTheClaimWaitsAreNeitherSeekedNorPausedByIt() {
+        // The second start goes back to the player the claim holds: its late seek and pause are not for that song
+        claimStillWaiting()
+        play("t2")
+        play("t3")
+        advance(PlayerRepositoryImpl.CROSSFADE_DURATION_MS + 1_000)
+        a.becomeReady()
+        b.becomeReady()
+        advance(PlayerRepositoryImpl.CROSSFADE_DURATION_MS + 1_000)
+
+        assertEquals("t3", engine.currentTrackId.value)
+        assertEquals("t3", b.itemId)
+        assertTrue("t3 sounds", b.isPlaying)
+        assertEquals("from its start", 0L, b.currentPosition)
+    }
+
     // endregion
 
     // region The Play rise of a start that failed before any sound (kb/hu-silent-resume.md, fix 2)

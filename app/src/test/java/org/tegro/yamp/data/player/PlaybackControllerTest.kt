@@ -3386,6 +3386,63 @@ class PlaybackControllerTest {
         assertEquals("the focus loss used the plain pause", 2, engine.names.count { it == "pause" })
     }
 
+    // region A removed account starts no queue (round 3: B7, REV-1)
+
+    private fun removedAccount() = org.tegro.yamp.domain.account.AccountId.jellyfin("srv1", "gone")
+
+    private fun removedTrack(id: String) = Track(
+        ref = org.tegro.yamp.provider.jellyfin.JellyfinRefs("srv1").track(id), title = "Song $id", artists = emptyList(),
+        album = null, durationMs = 180_000L, cover = null, explicit = false
+    )
+
+    /** A Yandex queue plays; then something still names an account that is no longer signed in. */
+    private fun assertNothingFor(act: PlaybackController.() -> Unit) {
+        val controller = controller()
+        controller.playing("1", playlist("1", "2"))
+        val queue = controller.activeQueue.value!!.queue.id
+        val queues = controller.queues.value.size
+
+        controller.act()
+        controller.settle()
+
+        assertEquals("the queue in force stays", queue, controller.activeQueue.value!!.queue.id)
+        assertEquals("no queue is made for it", queues, controller.queues.value.size)
+        assertEquals("nothing starts", emptyList<String>(), engine.played.drop(1).map { it.trackId })
+        assertFalse("no spinner left", controller.isStarting.value)
+    }
+
+    @Test
+    fun aLibraryReadThatEndsAfterItsAccountWasRemovedPlaysNothing() =
+        assertNothingFor { playInAccount(removedAccount(), listOf(removedTrack("j1")), "j1") }
+
+    @Test
+    fun aRemovedAccountsQueueTakesNoHistoryRowWhileItIsStillActive() {
+        val queues = manager()
+        val controller = controller(queueManager = queues)
+        val ghost = await { queues.create("Gone", account = removedAccount().value) }.id
+        controller.switchQueue(ghost)
+        controller.settle()
+        assertEquals(ghost, controller.activeQueue.value?.queue?.id)
+
+        controller.playNowKeepQueue(removedTrack("j9"), removedAccount())
+        controller.settle()
+
+        assertEquals("the queue takes nothing", emptyList<String>(), controller.activeQueue.value!!.tracks.map { it.ref.id })
+        assertEquals("nothing starts", emptyList<String>(), engine.played.map { it.trackId })
+    }
+
+    @Test
+    fun addToEndWithNoQueueForARemovedAccountAddsNothing() {
+        val controller = controller()
+
+        val added = await { controller.addToEnd(listOf(removedTrack("j1")), removedAccount()).await() }
+
+        assertEquals(0, added)
+        assertEquals(null, controller.activeQueue.value)
+    }
+
+    // endregion
+
     // region The start-up claim's silent clip (kb/hu-silent-resume.md)
 
     /** A process that survived: the track played, the user paused, the app was opened again and the claim ran. */
@@ -3417,6 +3474,18 @@ class PlaybackControllerTest {
         assertEquals("with the Play rise, as a cold Play", rises + 1, engine.riseOnNextStartCalls)
         assertFalse("the clip is never resumed", "resume" in engine.smoothCalls || "resume" in engine.names)
         assertFalse("a real start clears the marker", engine.holdsClaimedSilence.value)
+    }
+
+    @Test
+    fun theButtonPressedWhileTheClaimStillSoundsPlaysInsteadOfPausing() {
+        // The claim's clip reports "playing" until the claim pauses it, so the screen shows Pause for that moment
+        val controller = claimedAfterAPause()
+        engine.isPlaying.value = true
+
+        controller.togglePlayPause()
+        controller.settle()
+
+        assertEquals("the real stream starts", listOf("1"), engine.played.map { it.trackId })
     }
 
     @Test

@@ -216,6 +216,7 @@
     <string name="media_load_failed">Не удалось загрузить треки</string>
     <string name="media_added">Добавлено: %1$s</string>
     <string name="media_not_added">Не добавлено: очередь не принимает эти треки</string>
+    <string name="media_add_failed">Не удалось добавить треки</string>
     <string name="media_albums_one">%d альбом</string>
     <string name="media_albums_few">%d альбома</string>
     <string name="media_albums_many">%d альбомов</string>

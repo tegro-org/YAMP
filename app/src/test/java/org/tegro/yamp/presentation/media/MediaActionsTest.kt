@@ -38,6 +38,25 @@ class MediaActionsTest {
     )
 
     @Test
+    fun `the playlist picker takes only what its own request loaded`() {
+        val picker = PickerTracks()
+        val first = picker.request()
+        first.deliver(listOf(track("popular")))
+        picker.drop() // Back to the menu
+        assertEquals("what was loaded is dropped", null, picker.tracks)
+
+        val second = picker.request()
+        first.deliver(listOf(track("popular"))) // the first answer arrives late
+        assertEquals(null, picker.tracks)
+        assertFalse("and its failure must not close the new choice", first.isCurrent())
+
+        second.deliver(listOf(track("albums")))
+        first.deliver(listOf(track("popular"))) // or after the second one
+        assertEquals(listOf("albums"), picker.tracks?.map { it.ref.id })
+        assertTrue(second.isCurrent())
+    }
+
+    @Test
     fun `a Yandex item gets every row, a Jellyfin one no radio`() {
         assertEquals(
             listOf(MediaMenuRow.PLAY_NOW, MediaMenuRow.PLAY_NEXT, MediaMenuRow.ADD_TO_END, MediaMenuRow.ADD_TO_QUEUE, MediaMenuRow.ADD_TO_PLAYLIST, MediaMenuRow.START_RADIO),

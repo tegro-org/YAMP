@@ -120,7 +120,8 @@ fun MediaMenuHost(
         say(resources.getString(R.string.media_added, counted))
     }
     val notAdded = stringResource(R.string.media_not_added)
-    val onNotAdded: () -> Unit = { say(notAdded) }
+    val addFailed = stringResource(R.string.media_add_failed)
+    val onNotAdded: (Boolean) -> Unit = { writeFailed -> say(if (writeFailed) addFailed else notAdded) }
     val refused = stringResource(R.string.playlist_msg_unavailable)
     // The service refusing the account (no Plus) is said as such; anything else is "couldn't load"
     val onFailed: (org.tegro.yamp.domain.provider.ProviderError?) -> Unit = { error ->
@@ -131,19 +132,18 @@ fun MediaMenuHost(
     val playlistsVm: org.tegro.yamp.presentation.main.PlaylistsViewModel = hiltViewModel()
     var picking by remember(target) { mutableStateOf(false) }
     var naming by remember(target) { mutableStateOf(false) }
-    var loaded by remember(target) { mutableStateOf<List<org.tegro.yamp.domain.media.Track>?>(null) }
+    val picker = remember(target) { PickerTracks() }
     var chosen by remember(target) { mutableStateOf<org.tegro.yamp.domain.media.Playlist?>(null) }
     var newTitle by remember(target) { mutableStateOf<String?>(null) }
     var renaming by remember(target) { mutableStateOf(false) }
     var deleting by remember(target) { mutableStateOf(false) }
     val pickerPlaylists by playlistsVm.pickerPlaylists.collectAsStateWithLifecycle()
-    val onAddToPlaylist: (List<org.tegro.yamp.domain.media.Track>) -> Unit = { tracks -> loaded = tracks }
     val startPicking = {
         playlistsVm.loadPickerFor(target.ref, target.account)
         picking = true
     }
-    androidx.compose.runtime.LaunchedEffect(loaded, chosen, newTitle) {
-        val tracks = loaded ?: return@LaunchedEffect
+    androidx.compose.runtime.LaunchedEffect(picker.tracks, chosen, newTitle) {
+        val tracks = picker.tracks ?: return@LaunchedEffect
         when {
             chosen != null -> playlistsVm.addTracks(chosen!!, tracks, target.account)
             newTitle != null -> playlistsVm.createWith(newTitle!!, tracks, target.account)
@@ -158,9 +158,10 @@ fun MediaMenuHost(
             canCreate = playlistsVm.canCreatePlaylist(target.ref, target.account),
             account = accountTag,
             onNew = { naming = true },
-            onPick = { picking = false; chosen = it; if (loaded == null) say(resources.getString(R.string.media_loading)) },
+            onPick = { picking = false; chosen = it; if (picker.tracks == null) say(resources.getString(R.string.media_loading)) },
             onDismiss = { picking = false; onDismiss() },
-            onBack = { picking = false; menuOpen = true }
+            // Back drops what this choice loaded, or still loads: the next choice waits for its own
+            onBack = { picking = false; menuOpen = true; picker.drop() }
         )
     }
     if (naming) {
@@ -238,7 +239,9 @@ fun MediaMenuHost(
                     MediaMenuRow.ADD_TO_PLAYLIST -> {
                         if (target.isArtist) vm.chooseArtist(target, MediaAction.ADD_TO_PLAYLIST)
                         else {
-                            vm.albumAction(target, MediaAction.ADD_TO_PLAYLIST, onAddTo, onDone, onNotAdded, { onFailed(it); onDismiss() }, onAddToPlaylist)
+                            val request = picker.request()
+                            val failedToLoad: (org.tegro.yamp.domain.provider.ProviderError?) -> Unit = { if (request.isCurrent()) { onFailed(it); onDismiss() } }
+                            vm.albumAction(target, MediaAction.ADD_TO_PLAYLIST, onAddTo, onDone, onNotAdded, failedToLoad, request.deliver)
                             startPicking()
                         }
                     }
@@ -272,7 +275,9 @@ fun MediaMenuHost(
                     downloadsVm.downloadItem(downloadSpec(state.target, account, expand))
                     onDismiss()
                 } else if (state.action == MediaAction.ADD_TO_PLAYLIST) {
-                    vm.artistAction(choice, extras, onAddTo, onDone, onNotAdded, { onFailed(it); onDismiss() }, onAddToPlaylist)
+                    val request = picker.request()
+                    val failedToLoad: (org.tegro.yamp.domain.provider.ProviderError?) -> Unit = { if (request.isCurrent()) { onFailed(it); onDismiss() } }
+                    vm.artistAction(choice, extras, onAddTo, onDone, onNotAdded, failedToLoad, request.deliver)
                     startPicking()
                 } else {
                     vm.artistAction(choice, extras, onAddTo, onDone, onNotAdded, onFailed)
