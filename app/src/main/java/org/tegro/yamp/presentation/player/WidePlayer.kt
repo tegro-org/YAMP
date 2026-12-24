@@ -11,7 +11,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -65,7 +64,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -74,14 +72,10 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -107,9 +101,7 @@ import org.tegro.yamp.domain.model.WaveTuning
 import org.tegro.yamp.presentation.account.AccountMark
 import org.tegro.yamp.presentation.account.AccountTag
 import org.tegro.yamp.presentation.car.CAR_MAX_FONT_SCALE
-import org.tegro.yamp.presentation.car.CarSwipeThreshold
 import org.tegro.yamp.presentation.car.LocalCarClock
-import org.tegro.yamp.presentation.car.carSwipeStep
 import org.tegro.yamp.presentation.common.artistNames
 import org.tegro.yamp.presentation.common.artistAlbumLine
 import org.tegro.yamp.presentation.common.autoScrollTitle
@@ -177,7 +169,7 @@ internal data class WideSpec(
     val cardArtist: Float,
     val nextCaps: Float,
     val oneHeight: Float,
-    /** The car layout: the clock in the far corner, a horizontal swipe switches tracks, the screen stays on. */
+    /** The car layout: the clock in the far corner, the screen stays on. */
     val car: Boolean
 ) {
     /** One scale for the whole layout: whichever side runs out first. Pure; unit-tested. */
@@ -331,9 +323,11 @@ internal fun WidePlayer(
     onSeek: (Long) -> Unit,
     onUpcomingClick: (Track) -> Unit,
     onOpenQueue: () -> Unit,
-    onNextBounds: (Rect) -> Unit,
-    /** The swipe with neighbour covers (Phase 11-a, C); the car layout, lite mode, a station and the Plus panel keep the plain swipe. */
+    /** A swipe right on a [plainSwipe] cover: always the previous track (not [onPrev], the button's restart rule). */
+    onSwipePrevious: () -> Unit,
+    /** The swipe with neighbour covers (Phase 11-a, C); lite mode, a station and the Plus panel keep the plain swipe ([plainSwipe]). */
     carousel: CoverCarouselState,
+    plainSwipe: Boolean,
     coverGestures: Modifier = Modifier,
     coverOverlay: @Composable BoxScope.() -> Unit = {},
     showClock: Boolean = true,
@@ -374,8 +368,6 @@ internal fun WidePlayer(
             onDispose { view.keepScreenOn = false }
         }
     }
-    val latestPrev by rememberUpdatedState(onPrev)
-    val latestNext by rememberUpdatedState(onNext)
     val isRadio = track.isRadio
     val plusBlock = LocalPlusBlock.current
     val ringMode = when {
@@ -391,27 +383,7 @@ internal fun WidePlayer(
         if (!spec.car) systemDensity else androidx.compose.ui.unit.Density(systemDensity.density, systemDensity.fontScale.coerceAtMost(CAR_MAX_FONT_SCALE))
     }
     CompositionLocalProvider(LocalDensity provides density) {
-    Box(
-        Modifier
-            .fillMaxSize()
-            .then(
-                if (!spec.car) Modifier else Modifier.pointerInput(Unit) {
-                    // One track per swipe: the distance adds up over the whole gesture and counts once the finger lifts
-                    var travelled = 0f
-                    detectHorizontalDragGestures(
-                        onDragStart = { travelled = 0f },
-                        onDragEnd = {
-                            when (carSwipeStep(travelled, CarSwipeThreshold.toPx())) {
-                                1 -> latestPrev()
-                                -1 -> latestNext()
-                            }
-                            travelled = 0f
-                        },
-                        onDragCancel = { travelled = 0f }
-                    ) { _, dragAmount -> travelled += dragAmount }
-                }
-            )
-    ) {
+    Box(Modifier.fillMaxSize()) {
         // Darken the wheel side so the text reads at a glance — over the whole screen, behind the status bar too,
         // like the portrait player's backdrop (no band under the status bar)
         Box(
@@ -583,9 +555,9 @@ internal fun WidePlayer(
                 .graphicsLayer { alpha = farAlpha },
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // The cover follows a sideways drag and skips, as in portrait (the car's swipe anywhere else stays). Except in lite mode,
-            // on a station and on the Plus panel, the neighbours come in over the player while the finger drags: in the car layout
-            // too (the cover's drag consumes the gesture, so the car's screen-wide swipe does not skip a second time)
+            // The cover follows a sideways drag and skips, as in portrait. Except in lite mode, on a station and on the Plus panel,
+            // the neighbours come in over the player while the finger drags. The cover's drag consumes the gesture, so the
+            // player's root (the swipe anywhere else) does not skip a second time
             val coverBody: @Composable BoxScope.() -> Unit = {
                 if (plusBlock != null) {
                     PlusPanel(plusBlock, radio = isRadio, big = spec.car, onQueues = onQueues)
@@ -594,9 +566,8 @@ internal fun WidePlayer(
                     coverOverlay()
                 }
             }
-            val plainSwipe = LocalHiFiLite.current || isRadio || plusBlock != null
             if (plainSwipe) {
-                SwipeableCover(onPrev, onNext, Modifier.size(u(g.cover)).then(coverGestures), coverBody)
+                SwipeableCover(onSwipePrevious, onNext, Modifier.size(u(g.cover)).then(coverGestures), coverBody)
             } else {
                 CarouselCover(
                     carousel,
@@ -610,7 +581,7 @@ internal fun WidePlayer(
             }
             if (!isRadio) {
                 Spacer(Modifier.height(u(NEXT_BLOCK_GAP)))
-                Box(Modifier.plusDim(plusBlock).onGloballyPositioned { onNextBounds(it.boundsInRoot()) }) {
+                Box(Modifier.plusDim(plusBlock)) {
                     if (nextThree) {
                         NextCards(upcoming, upcomingLoading, s, spec, u(g.card), onClick = onUpcomingClick)
                     } else {

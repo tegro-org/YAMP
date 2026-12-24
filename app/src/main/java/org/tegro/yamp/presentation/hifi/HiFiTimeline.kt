@@ -44,6 +44,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -193,7 +195,11 @@ fun HiFiTimeline(
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     down.consume()
-                    if (duration <= 0L) return@awaitEachGesture
+                    if (duration <= 0L) {
+                        // Nothing to seek in, but the touch is still the bar's: no skip or queue swipe from it
+                        consumeUntilLifted(down.id)
+                        return@awaitEachGesture
+                    }
                     if (lockOf() != null) {
                         // Seeking waits for the copy: the bead stays, one refusal (with its message) per touch
                         scope.launch {
@@ -202,10 +208,7 @@ fun HiFiTimeline(
                         }
                         view.performHapticFeedback(if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.CONTEXT_CLICK)
                         seek(TimelineMath.seekPosition(TimelineMath.fractionAt(down.position.x, size.width.toFloat()), duration))
-                        do {
-                            val event = awaitPointerEvent()
-                            event.changes.forEach { it.consume() }
-                        } while (event.changes.any { it.id == down.id && it.pressed })
+                        consumeUntilLifted(down.id)
                         return@awaitEachGesture
                     }
                     touching = true
@@ -303,6 +306,13 @@ fun HiFiTimeline(
 private const val LOCK_FILL_MS = 150
 private const val LOCK_FLASH_MS = 600
 private const val LOCKED_PLAYED_ALPHA = 0.75f
+
+private suspend fun AwaitPointerEventScope.consumeUntilLifted(pointer: PointerId) {
+    do {
+        val event = awaitPointerEvent()
+        event.changes.forEach { it.consume() }
+    } while (event.changes.any { it.id == pointer && it.pressed })
+}
 
 /** A live stream has no timeline: a quiet line with the blinking on-air mark in the middle. */
 @Composable

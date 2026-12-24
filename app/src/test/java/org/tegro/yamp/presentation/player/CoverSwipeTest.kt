@@ -50,8 +50,8 @@ import kotlin.math.abs
 /**
  * Swiping the cover sideways (user, head unit; Phase 11-a C): in portrait and in the wide player, the car layout included (a phone, a
  * foldable's inner screen or a head unit), the neighbours come in while the finger drags, the skip is called at release, and nothing
- * extra exists at rest; the car's screen-wide swipe never adds a second skip. Lite mode and a station keep the plain swipe: the cover
- * follows the finger, springs back and one swipe past the threshold skips exactly one track, as it always did. All through the production `FullScreenPlayer`, wired as `PlayerHost` does:
+ * extra exists at rest; the player's screen-wide swipe ([PlayerSwipeTest]) never adds a second skip. Lite mode and a station keep the
+ * plain swipe: the cover follows the finger, springs back and one swipe past the threshold skips exactly one track. All through the production `FullScreenPlayer`, wired as `PlayerHost` does:
  * `coverNeighbours` from an `ActiveQueue`, `onSwipePrevious` apart from the Prev button's `onPrevClick`.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -230,14 +230,14 @@ class CoverSwipeTest {
             up()
         }
         settle()
-        assertEquals("one swipe right: exactly one previous (the Prev button's own rule)", 1 to 1, prevs to nexts)
-        assertEquals("the plain swipe never calls the carousel's previous", 0, swipePrevs)
+        assertEquals("one swipe right: exactly one previous track, as with the carousel", 1 to 1, swipePrevs to nexts)
+        assertEquals("the Prev button's restart rule is not used", 0, prevs)
         assertNoNeighboursComposed("the plain swipe draws no neighbours")
     }
 
     /**
      * The car layout (large controls on a phone on its side, a head unit, a big inner screen) has the carousel too: the neighbours come
-     * in while the finger drags, and one swipe skips exactly once: the car's screen-wide swipe must not add a second skip.
+     * in while the finger drags, and one swipe skips exactly once: the screen-wide swipe must not add a second skip.
      */
     private fun assertCarLayoutHasTheCarousel() {
         engine = Engine.FOLLOWS
@@ -281,7 +281,6 @@ class CoverSwipeTest {
     fun liteModeKeepsThePlainSwipe() {
         show(lite = true)
         assertFollowsAndSkips()
-        assertEquals(0, swipePrevs)
     }
 
     @Test
@@ -291,7 +290,7 @@ class CoverSwipeTest {
         assertFollowsAndSkips()
     }
 
-    /** A station's cover (FM / radio): unchanged, the plain swipe with the Prev button's rule. */
+    /** A station's cover (FM / radio): the plain swipe; to the right is the previous track's call (it steps the station). */
     @Test
     fun aStationKeepsThePlainSwipe() {
         val station = Track(
@@ -305,8 +304,8 @@ class CoverSwipeTest {
             up()
         }
         settle()
-        assertEquals("the plain swipe right is the Prev button's call", 1 to 0, prevs to nexts)
-        assertEquals(0, swipePrevs)
+        assertEquals("the plain swipe right is the previous track's call", 1 to 0, swipePrevs to nexts)
+        assertEquals(0, prevs)
         assertNoNeighboursComposed("a station has no neighbours")
     }
 

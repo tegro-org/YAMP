@@ -134,18 +134,28 @@ import org.tegro.yamp.presentation.player.components.AudioVisualizer
 
 // --- Queue sheet ------------------------------------------------------------------------------------
 
-/** How a drag of the queue sheet ends: open or closed, by the fling's speed or by how far up it is. Pure; unit-tested. */
+/** How a drag of the queue sheet ends (open or closed, by the fling's speed or by how far up it is) and how it fades. Pure; unit-tested. */
 object QueueDrag {
     /** A fling this fast (px/s) decides on its own; slower, the sheet goes where it is nearer. */
     const val FLING_VELOCITY = 1200f
     const val HALF = 0.5f
+    /** A drag up that started with the sheet closed opens it from this far. */
+    const val OPEN_SHARE = 0.25f
+    /** The sheet is opaque from this far up. */
+    const val OPAQUE_AT = 0.6f
 
-    /** [velocity] is the finger's vertical speed, positive downwards (Compose's convention). */
-    fun settlesOpen(fraction: Float, velocity: Float): Boolean = when {
+    /**
+     * [velocity] is the finger's vertical speed, positive downwards (Compose's convention). Slower than a fling, a drag that
+     * [startedClosed] (the player's swipe up) opens from a quarter; one of the open sheet closes below half.
+     */
+    fun settlesOpen(fraction: Float, velocity: Float, startedClosed: Boolean): Boolean = when {
         velocity < -FLING_VELOCITY -> true
         velocity > FLING_VELOCITY -> false
-        else -> fraction >= HALF
+        else -> fraction >= if (startedClosed) OPEN_SHARE else HALF
     }
+
+    /** The sheet fades in as it rises; in lite mode it only slides. */
+    fun alpha(fraction: Float, lite: Boolean): Float = if (lite) 1f else (fraction / OPAQUE_AT).coerceIn(0f, 1f)
 
     /** The new open fraction after the finger moved [deltaPx] (positive = down) over a sheet [heightPx] tall. */
     fun dragged(fraction: Float, deltaPx: Float, heightPx: Float): Float =
@@ -153,8 +163,8 @@ object QueueDrag {
 }
 
 /**
- * Where the queue sheet is: [fraction] 0 = hidden, 1 = fully up. A drag moves it with the finger (from the player's
- * bottom edge or next tracks, from the sheet's header, or from its list once scrolled to the top); a release
+ * Where the queue sheet is: [fraction] 0 = hidden, 1 = fully up. A drag moves it with the finger (a swipe up anywhere on the
+ * player, from the sheet's header, or from its list once scrolled to the top); a release
  * settles it ([QueueDrag.settlesOpen]). [heightPx] is the sheet's full height, set by the screen that holds it.
  */
 @androidx.compose.runtime.Stable
@@ -171,7 +181,9 @@ class QueueSheetState(initiallyOpen: Boolean) {
         fraction = QueueDrag.dragged(fraction, deltaPx, heightPx)
     }
 
-    fun settle(scope: kotlinx.coroutines.CoroutineScope, velocity: Float) = animateTo(scope, if (QueueDrag.settlesOpen(fraction, velocity)) 1f else 0f)
+    /** [startedClosed]: the drag that ends here began with the sheet hidden (the player's swipe up). */
+    fun settle(scope: kotlinx.coroutines.CoroutineScope, velocity: Float, startedClosed: Boolean) =
+        animateTo(scope, if (QueueDrag.settlesOpen(fraction, velocity, startedClosed)) 1f else 0f)
     fun open(scope: kotlinx.coroutines.CoroutineScope) = animateTo(scope, 1f)
     fun close(scope: kotlinx.coroutines.CoroutineScope) = animateTo(scope, 0f)
 
@@ -221,6 +233,7 @@ internal fun QueueSheet(
     val visible by remember(state) { androidx.compose.runtime.derivedStateOf { state.isVisible } }
     val back = rememberPredictiveBack(enabled = visible, onBack = onDismiss)
     if (!visible) return
+    val lite = LocalHiFiLite.current
     // The scrim darkens with how far up the sheet is
     Box(
         Modifier
@@ -250,7 +263,10 @@ internal fun QueueSheet(
             hearts = queueHearts,
             modifier = Modifier
                 // Follows the finger: hidden below the screen at 0, fully up at 1
-                .graphicsLayer { translationY = (1f - state.fraction) * size.height + back.value * 160.dp.toPx() }
+                .graphicsLayer {
+                    translationY = (1f - state.fraction) * size.height + back.value * 160.dp.toPx()
+                    alpha = QueueDrag.alpha(state.fraction, lite)
+                }
                 .widthIn(max = 640.dp)
                 .fillMaxWidth()
                 .fillMaxHeight(if (fullHeight) QueueSheetHeight.FULL else QueueSheetHeight.PART)
@@ -342,7 +358,7 @@ private fun QueueSheetContent(
             Modifier.draggable(
                 orientation = Orientation.Vertical,
                 state = rememberDraggableState { delta -> state.dragBy(delta) },
-                onDragStopped = { velocity -> state.settle(scope, velocity) }
+                onDragStopped = { velocity -> state.settle(scope, velocity, startedClosed = false) }
             )
         ) {
             Box(
@@ -566,7 +582,7 @@ private class QueueListDrag(
 
     override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
         if (state.fraction >= 1f) return androidx.compose.ui.unit.Velocity.Zero
-        state.settle(scope, available.y)
+        state.settle(scope, available.y, startedClosed = false)
         return available
     }
 }

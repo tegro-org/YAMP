@@ -74,9 +74,9 @@ private val ReleaseEasing = CubicBezierEasing(0.33f, 1f, 0.68f, 1f)
 /**
  * The swipe with neighbour covers (Phase 11-a, C; canvas `sw-*`): the drag, the release and the neighbours' poses, hoisted to the
  * player's root so that the overlay ([CoverCarouselOverlay]) can draw the neighbours above every other widget and unclipped, while
- * the cover ([CarouselCover]) only hosts the gesture and reports its bounds. The rules are [CarouselMath]'s: this class feeds its
- * reducer with the gesture, the engine's answer ([accept]) and the clock, and carries out its effects. It never touches playback
- * itself: the only calls are the two skip callbacks given to [accept] (`playNext()` / `playPreviousTrack()`).
+ * the cover ([CarouselCover]) reports its bounds; it and the player's root host the gesture. The rules are [CarouselMath]'s:
+ * this class feeds its reducer with the gesture, the engine's answer ([accept]) and the clock, and carries out its effects. It
+ * never touches playback itself: the only calls are the two skip callbacks given to [accept] (`playNext()` / `playPreviousTrack()`).
  *
  * Everything runs on the main thread (the gesture, the animations, the composition's side effect).
  */
@@ -117,6 +117,9 @@ class CoverCarouselState internal constructor(private val scope: CoroutineScope,
     private var committedTrack: MediaTrack? = null
     private var animation: Job? = null
     private var timeout: Job? = null
+
+    /** The finger's side of the swipe, for [detectPlayerSwipe]: on the cover and, beside it, on the player's root. */
+    internal val swipe = SwipeTarget(start = ::start, dragBy = ::dragBy, release = ::release, cancel = ::cancel)
 
     /** The neighbours are composed and drawn (during a drag, a release animation and a wait for the engine). */
     internal val showsNeighbours: Boolean
@@ -189,7 +192,7 @@ class CoverCarouselState internal constructor(private val scope: CoroutineScope,
 
     // ---- the finger's side -------------------------------------------------------------------------------------
 
-    /** A drag on the cover passed the touch slop: the neighbours are composed in the slots beside it. */
+    /** A sideways drag on the player passed the touch slop: the neighbours are composed in the slots beside it. */
     internal fun start() {
         animation?.cancel()
         timeout?.cancel()
@@ -367,7 +370,7 @@ internal fun CarouselCover(
     Box(
         modifier
             .onGloballyPositioned { carousel.cover = it }
-            .pointerInput(carousel) { dragCover(carousel) }
+            .pointerInput(carousel) { detectPlayerSwipe { carousel.swipe } }
             .graphicsLayer {
                 translationX = carousel.offsetPx
                 val scale = carousel.coverScale
@@ -382,38 +385,57 @@ internal fun CarouselCover(
     )
 }
 
+/** What a sideways drag drives: the carousel's strip ([CoverCarouselState.swipe]) or a plain skip. */
+internal class SwipeTarget(
+    val start: () -> Unit,
+    val dragBy: (deltaPx: Float) -> Unit,
+    /** The finger lifted, at this horizontal velocity (px/s, signed as the drag). */
+    val release: (velocityPxPerS: Float) -> Unit,
+    val cancel: () -> Unit
+)
+
 /**
- * Horizontal drag with the touch slop and a velocity, for [CoverCarouselState]: what `detectHorizontalDragGestures` does, plus
- * the velocity at the lift (none when the finger rested before it) and a separate cancel. Nothing is consumed before the slop,
- * so the double tap / long press above it and the vertical pull keep working as they do for the plain swipe.
+ * The player's sideways drag, shared by the covers and the player's root: what `detectHorizontalDragGestures` does, plus the
+ * velocity at the lift (none when the finger rested before it) and a separate cancel. [target] is asked when the finger goes
+ * down; null = no swipe now. The drag is taken only when it is more sideways than up or down as it passes the touch slop, so a
+ * quick, slanted swipe up or down stays the vertical drag's (the queue, closing the player). Nothing is consumed before the
+ * slop, so taps, the double tap / long press and the vertical pull keep working, and a drag a child has consumed is left to it:
+ * one swipe is one skip.
  */
-private suspend fun PointerInputScope.dragCover(carousel: CoverCarouselState) {
+internal suspend fun PointerInputScope.detectPlayerSwipe(target: () -> SwipeTarget?) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
+        val swipe = target() ?: return@awaitEachGesture
         val tracker = VelocityTracker()
         tracker.addPointerInputChange(down)
         var over = 0f
+        var upOrDown = false
         val slop = awaitHorizontalTouchSlopOrCancellation(down.id) { change, overSlop ->
-            change.consume()
-            over = overSlop
+            val moved = change.position - down.position
+            // Once up or down, the gesture is never taken back, however it turns
+            if (abs(moved.y) > abs(moved.x)) upOrDown = true
+            if (!upOrDown) {
+                change.consume()
+                over = overSlop
+            }
         } ?: return@awaitEachGesture
         tracker.addPointerInputChange(slop)
         var lastMove = slop.uptimeMillis
-        carousel.start()
-        carousel.dragBy(over)
+        swipe.start()
+        swipe.dragBy(over)
         val lifted = horizontalDrag(slop.id) { change ->
             tracker.addPointerInputChange(change)
             lastMove = change.uptimeMillis
-            carousel.dragBy(change.positionChange().x)
+            swipe.dragBy(change.positionChange().x)
             change.consume()
         }
         if (!lifted) {
-            carousel.cancel()
+            swipe.cancel()
             return@awaitEachGesture
         }
         val up = currentEvent.changes.firstOrNull { it.id == slop.id }
         val rested = up != null && up.uptimeMillis - lastMove > FLICK_STALE_MS
-        carousel.release(if (rested) 0f else tracker.calculateVelocity().x)
+        swipe.release(if (rested) 0f else tracker.calculateVelocity().x)
     }
 }
 

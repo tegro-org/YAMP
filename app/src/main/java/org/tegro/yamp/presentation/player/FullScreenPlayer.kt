@@ -38,8 +38,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -63,6 +61,7 @@ import org.tegro.yamp.presentation.hifi.HiFi
 import org.tegro.yamp.presentation.hifi.HiFiBackdrop
 import org.tegro.yamp.presentation.hifi.HiFiLiveLine
 import org.tegro.yamp.presentation.hifi.HiFiMotion
+import org.tegro.yamp.presentation.hifi.LocalHiFiLite
 import org.tegro.yamp.presentation.hifi.rememberPredictiveBack
 import org.tegro.yamp.utils.CoverSize
 import org.tegro.yamp.utils.toCoverUrl
@@ -103,7 +102,7 @@ fun playerSourceLabelRes(source: PlaylistSource, isRadio: Boolean): Int? = when 
     else -> null
 }
 
-/** When a pull-down closes the player. Pure; unit-tested. */
+/** The full player's gestures: when a pull-down closes it, what a swipe does. Pure; unit-tested. */
 object PlayerGesture {
     /** Share of the player's height it must be pulled down by. */
     const val CLOSE_FRACTION = 0.22f
@@ -116,24 +115,22 @@ object PlayerGesture {
     /** +1 when the new track is further on in the queue (or its place is unknown), −1 when it is earlier. */
     fun direction(previousIndex: Int, newIndex: Int): Int = if (previousIndex >= 0 && newIndex in 0 until previousIndex) -1 else 1
 
-    /** The bottom strip a swipe up may start from (canvas `pl-drag`), besides the next track(s). */
-    const val QUEUE_EDGE_DP = 56f
-    /** How far up a swipe goes to open the queue; or an upward fling this fast (px/s). */
-    const val OPEN_QUEUE_DP = 56f
-    const val OPEN_QUEUE_VELOCITY = 1200f
+    /** How far a finger travels sideways, beside the cover, for a plain skip (lite mode, a station, no Plus). */
+    const val PLAIN_SWIPE_DP = 72f
 
-    /** A swipe up opens the queue only from the bottom edge or over the next track(s). */
-    fun inQueueZone(x: Float, y: Float, heightPx: Float, edgePx: Float, next: androidx.compose.ui.geometry.Rect?): Boolean =
-        (heightPx > 0f && y >= heightPx - edgePx) || next?.contains(Offset(x, y)) == true
-
-    fun shouldOpenQueue(upPx: Float, distancePx: Float, velocity: Float): Boolean = upPx >= distancePx || velocity < -OPEN_QUEUE_VELOCITY
+    /** A plain swipe's skip: to the right — back a track, to the left — on to the next; null — too short. */
+    fun plainSwipe(travelledPx: Float, thresholdPx: Float): SwipeDirection? = when {
+        travelledPx >= thresholdPx -> SwipeDirection.PREVIOUS
+        travelledPx <= -thresholdPx -> SwipeDirection.NEXT
+        else -> null
+    }
 
     /**
-     * Whether a drag step that started in the queue zone moves the queue sheet (it rises with the finger, and sinks
-     * back if the finger goes down again) rather than pulling the player down to close it.
+     * Whether a drag step moves the queue sheet (it rises with the finger, and sinks back if the finger goes down again)
+     * rather than pulling the player down to close it. [hasQueue]: a station has none.
      */
-    fun sheetTakesDrag(fromQueueZone: Boolean, pulledPx: Float, delta: Float, sheetFraction: Float): Boolean = when {
-        !fromQueueZone || pulledPx > 0f -> false
+    fun sheetTakesDrag(hasQueue: Boolean, pulledPx: Float, delta: Float, sheetFraction: Float): Boolean = when {
+        !hasQueue || pulledPx > 0f -> false
         else -> delta < 0f || sheetFraction > 0f
     }
 }
@@ -278,8 +275,9 @@ fun FullScreenPlayer(
     canDislike: Boolean,
     /**
      * The swipe with neighbour covers (Phase 11-a, C): the cursor entry and the slots beside it, from the active queue (`PlayerHost`:
-     * `ActiveQueue.coverNeighbours`; [CoverNeighbours.NONE] where no queue is shown), and what a swipe to the right calls
-     * (`playPreviousTrack()`: always the previous track, not the Prev button's restart rule); a swipe to the left calls [onNextClick].
+     * `ActiveQueue.coverNeighbours`; [CoverNeighbours.NONE] where no queue is shown), and what a swipe to the right calls, with or
+     * without the carousel (`playPreviousTrack()`: always the previous track, not the Prev button's restart rule); a swipe to the
+     * left calls [onNextClick].
      * No defaults, so a missing call site is a compile error (lesson 2026-12-21).
      */
     coverNeighbours: CoverNeighbours,
@@ -304,7 +302,7 @@ fun FullScreenPlayer(
     carousel: CoverCarouselState = rememberCoverCarouselState()
 ) {
     SideEffect { carousel.accept(coverNeighbours, onNextClick, onSwipePrevious) }
-    // The queue sheet follows the finger (a drag up from the bottom edge or the next tracks, D: pl-drag)
+    // The queue sheet follows the finger (a drag up anywhere on the player)
     val sheet = rememberQueueSheetState(initialQueueOpen)
     val scope = rememberCoroutineScope()
     val showQueue by remember(sheet) { androidx.compose.runtime.derivedStateOf { sheet.isVisible } }
@@ -338,10 +336,8 @@ fun FullScreenPlayer(
             onLongPress = { if (dislikeAllowed) dislikeGesture() }
         )
     }
-    // The next track(s): a swipe up from there (or from the bottom edge) opens the queue
-    var nextBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
-    var fromQueueZone by remember { mutableStateOf(false) }
-    val density = LocalDensity.current
+    // A drag up raises the queue (D122); a station has none
+    var hasQueue by remember { mutableStateOf(false) }
     val durationMs = (track.durationMs ?: 0L).coerceAtLeast(0L)
     val direction = rememberTrackDirection(track.id, queue.indexOfFirst { it.id == track.id })
 
@@ -355,12 +351,17 @@ fun FullScreenPlayer(
 
     // The active queue's account has no Plus (D101): the panel takes the cover's place
     val plusBlock = org.tegro.yamp.presentation.common.LocalPlusBlock.current
+    // No carousel: a sideways swipe skips as it is, on the cover and beside it
+    val plainSwipe = LocalHiFiLite.current || track.isRadio || plusBlock != null
+    val latestPlainSwipe by rememberUpdatedState(plainSwipe)
+    val latestSwipePrevious by rememberUpdatedState(onSwipePrevious)
+    val latestNext by rememberUpdatedState(onNextClick)
     val cover = @Composable { modifier: Modifier ->
         Box(modifier.then(coverGestures).testTag(PLAYER_COVER_TAG), contentAlignment = Alignment.Center) {
             if (plusBlock != null) {
                 org.tegro.yamp.presentation.common.PlusPanel(plusBlock, radio = track.isRadio, big = false, onQueues = onQueues)
             } else {
-                PlayerCover(track, direction, isPlaying, coverModifier, onPrevClick, onNextClick, carousel, Modifier.fillMaxSize())
+                PlayerCover(track, direction, isPlaying, coverModifier, onSwipePrevious, onNextClick, carousel, plainSwipe, Modifier.fillMaxSize())
                 LikeBurst(burst)
             }
         }
@@ -388,30 +389,53 @@ fun FullScreenPlayer(
             .background(HiFi.Ground)
             .draggable(
                 orientation = Orientation.Vertical,
-                // A drag that runs is never switched off mid-way (the sheet becoming visible under a drag from the
-                // queue zone): a disabled draggable would drop the gesture without its end
+                // A drag that runs is never switched off mid-way (the sheet becoming visible under a drag up): a
+                // disabled draggable would drop the gesture without its end
                 enabled = !showQueue || pull.dragging,
-                onDragStarted = { start ->
-                    fromQueueZone = !track.isRadio && PlayerGesture.inQueueZone(
-                        start.x, start.y, heightPx, with(density) { PlayerGesture.QUEUE_EDGE_DP.dp.toPx() }, nextBounds
-                    )
+                onDragStarted = {
+                    hasQueue = !track.isRadio
                     pull.start()
                 },
                 state = rememberDraggableState { delta ->
-                    // From the queue zone the sheet rises with the finger (and sinks back if it goes down again)
-                    if (PlayerGesture.sheetTakesDrag(fromQueueZone, pull.offset, delta, sheet.fraction)) sheet.dragBy(delta)
+                    // A drag up raises the sheet with the finger (and it sinks back if the finger goes down again)
+                    if (PlayerGesture.sheetTakesDrag(hasQueue, pull.offset, delta, sheet.fraction)) sheet.dragBy(delta)
                     else pull.dragBy(delta)
                 },
                 // Lifted, flung or cancelled (velocity 0): the sheet or the player settles at an anchor
                 onDragStopped = { velocity ->
-                    if (fromQueueZone && sheet.fraction > 0f) {
-                        sheet.settle(scope, velocity)
+                    if (hasQueue && sheet.fraction > 0f) {
+                        // This drag is enabled only with the sheet hidden, so it started closed
+                        sheet.settle(scope, velocity, startedClosed = true)
                         pull.end(0f, heightPx, onClose = {})
                     } else {
                         pull.end(velocity, heightPx, onCollapse)
                     }
                 }
             )
+            // A sideways swipe anywhere (D122). The cover's own handler comes first and consumes, so one swipe is one skip;
+            // nothing here while the queue sheet lies over the player (the menus, panels and dialogs are windows of their own)
+            .pointerInput(carousel, sheet) {
+                var travelled = 0f
+                val plain = SwipeTarget(
+                    start = { travelled = 0f },
+                    dragBy = { travelled += it },
+                    release = {
+                        when (PlayerGesture.plainSwipe(travelled, PlayerGesture.PLAIN_SWIPE_DP.dp.toPx())) {
+                            SwipeDirection.PREVIOUS -> latestSwipePrevious()
+                            SwipeDirection.NEXT -> latestNext()
+                            null -> Unit
+                        }
+                    },
+                    cancel = {}
+                )
+                detectPlayerSwipe {
+                    when {
+                        sheet.isVisible -> null
+                        latestPlainSwipe -> plain
+                        else -> carousel.swipe
+                    }
+                }
+            }
     ) {
         // Living background: the app tint and (Android 12+) the cover itself, blurred; then a vignette
         // around the cover and a fade to the ground under the controls
@@ -469,8 +493,9 @@ fun FullScreenPlayer(
                 onSeek = onSeekTo,
                 onUpcomingClick = pickUpcoming,
                 onOpenQueue = openQueue,
-                onNextBounds = { nextBounds = it },
+                onSwipePrevious = onSwipePrevious,
                 carousel = carousel,
+                plainSwipe = plainSwipe,
                 coverGestures = coverGestures,
                 coverOverlay = { LikeBurst(burst) },
                 showClock = showClock,
@@ -494,7 +519,8 @@ fun FullScreenPlayer(
         } else {
             // Portrait (canvas `pl-player-*`, approved 2026-11-18): the top row ⋮ · queue (everything else in ⋮), the
             // cover, the labels centred between dislike and like, the progress with times, Prev · Play · Next and the
-            // next track(s) — one plate, or three cards of the landscape kind. Swipe down closes, swipe up — the queue.
+            // next track(s) — one plate, or three cards of the landscape kind. Swipe down closes, swipe up — the queue,
+            // left / right — the next / previous track.
             var tuneOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(initialTuneOpen) }
             if (tuneOpen) androidx.activity.compose.BackHandler { tuneOpen = false }
             val hearts = !likeGestures && canLike
@@ -583,9 +609,8 @@ fun FullScreenPlayer(
                 )
                 if (!track.isRadio) {
                     Spacer(Modifier.height(18.dp))
-                    // The place is kept while the queue loads, so the controls do not jump; a swipe up from here opens
-                    // the queue
-                    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().onGloballyPositioned { nextBounds = it.boundsInRoot() }) {
+                    // The place is kept while the queue loads, so the controls do not jump
+                    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
                         when {
                             nextTrack == null -> Spacer(Modifier.height(64.dp))
                             nextThree -> {

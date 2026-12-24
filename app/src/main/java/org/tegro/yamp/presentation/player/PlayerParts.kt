@@ -54,7 +54,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -287,10 +286,12 @@ internal fun PlayerCover(
     direction: Int,
     isPlaying: Boolean,
     coverModifier: Modifier,
-    onPrev: () -> Unit,
+    /** A swipe right in the plain swipe: always the previous track, as with the carousel (not the Prev button's restart rule). */
+    onSwipePrevious: () -> Unit,
     onNext: () -> Unit,
-    /** The swipe with neighbour covers (Phase 11-a, C); lite mode and a station keep the plain [SwipeableCover] with [onPrev] / [onNext]. */
+    /** The swipe with neighbour covers (Phase 11-a, C); a [plainSwipe] cover is a [SwipeableCover] instead. */
     carousel: CoverCarouselState,
+    plainSwipe: Boolean,
     modifier: Modifier
 ) {
     val context = LocalContext.current
@@ -352,7 +353,7 @@ internal fun PlayerCover(
             // A station's cover has "В эфире" in this corner
             HiFiLinkBadge(Modifier.align(if (track.isRadio) Alignment.TopEnd else Alignment.TopStart).padding(14.dp), height = 30.dp)
         }
-        if (lite || track.isRadio) SwipeableCover(onPrev, onNext, Modifier.size(side), body)
+        if (plainSwipe) SwipeableCover(onSwipePrevious, onNext, Modifier.size(side), body)
         else CarouselCover(carousel, { neighbour, faceModifier -> PortraitNeighbourFace(neighbour, faceModifier) }, Modifier.size(side), body)
     }
 }
@@ -410,16 +411,16 @@ internal fun SwipeableCover(onPrev: () -> Unit, onNext: () -> Unit, modifier: Mo
         modifier
             .graphicsLayer { translationX = shownSwipe }
             .pointerInput(Unit) {
-                detectHorizontalDragGestures(
-                    onDragEnd = {
+                val target = SwipeTarget(
+                    start = {},
+                    dragBy = { swipe = (swipe + it).coerceIn(-SWIPE_MAX_PX, SWIPE_MAX_PX) },
+                    release = {
                         if (swipe > SWIPE_SKIP_PX) prev() else if (swipe < -SWIPE_SKIP_PX) next()
                         swipe = 0f
                     },
-                    onDragCancel = { swipe = 0f }
-                ) { change, dragAmount ->
-                    change.consume()
-                    swipe = (swipe + dragAmount).coerceIn(-SWIPE_MAX_PX, SWIPE_MAX_PX)
-                }
+                    cancel = { swipe = 0f }
+                )
+                detectPlayerSwipe { target }
             },
         content = content
     )

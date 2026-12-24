@@ -1,12 +1,11 @@
 package org.tegro.yamp.presentation
 
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.dp
 import org.tegro.yamp.presentation.car.carScaleOf
-import org.tegro.yamp.presentation.car.carSwipeStep
 import org.tegro.yamp.presentation.player.LikeGesture
 import org.tegro.yamp.presentation.player.PlayerGesture
 import org.tegro.yamp.presentation.player.QueueDrag
+import org.tegro.yamp.presentation.player.SwipeDirection
 import org.tegro.yamp.presentation.player.WideSpec
 import org.tegro.yamp.presentation.player.CLOCK_INSET
 import org.tegro.yamp.presentation.player.PlayerMenuItem
@@ -148,17 +147,6 @@ class CarLayoutTest {
     }
 
     @Test
-    fun aSwipeUpOpensTheQueueOnlyFromTheEdgeOrTheNextTracks() {
-        val next = Rect(20f, 800f, 400f, 870f)
-        assertTrue("the bottom edge", PlayerGesture.inQueueZone(200f, 900f, heightPx = 915f, edgePx = 56f, next = next))
-        assertTrue("over the next track", PlayerGesture.inQueueZone(100f, 820f, 915f, 56f, next))
-        assertFalse("the cover is not a zone", PlayerGesture.inQueueZone(200f, 300f, 915f, 56f, next))
-        assertTrue("far enough", PlayerGesture.shouldOpenQueue(upPx = 60f, distancePx = 56f, velocity = 0f))
-        assertTrue("a fling up", PlayerGesture.shouldOpenQueue(10f, 56f, velocity = -1500f))
-        assertFalse("a short nudge", PlayerGesture.shouldOpenQueue(20f, 56f, velocity = -300f))
-    }
-
-    @Test
     fun theQueueSheetFollowsTheFingerAndSettlesByPlaceOrFling() {
         // 300 px up of a 600 px sheet = half open; down moves it back; it never goes past hidden or fully up
         assertEquals(0.5f, QueueDrag.dragged(0f, -300f, 600f), 0.001f)
@@ -166,14 +154,21 @@ class CarLayoutTest {
         assertEquals(0f, QueueDrag.dragged(0.1f, 500f, 600f), 0f)
         assertEquals(1f, QueueDrag.dragged(0.9f, -500f, 600f), 0f)
         assertEquals("no height yet: no move", 0.3f, QueueDrag.dragged(0.3f, -100f, 0f), 0f)
-        assertTrue("more than half up", QueueDrag.settlesOpen(0.6f, velocity = 0f))
-        assertFalse("less than half up", QueueDrag.settlesOpen(0.4f, velocity = 0f))
-        assertTrue("a fling up opens from low", QueueDrag.settlesOpen(0.1f, velocity = -1500f))
-        assertFalse("a fling down closes from high", QueueDrag.settlesOpen(0.9f, velocity = 1500f))
-        assertTrue("up from the zone lifts the sheet", PlayerGesture.sheetTakesDrag(true, 0f, delta = -10f, sheetFraction = 0f))
+        assertTrue("more than half up", QueueDrag.settlesOpen(0.6f, velocity = 0f, startedClosed = false))
+        assertFalse("less than half up", QueueDrag.settlesOpen(0.4f, velocity = 0f, startedClosed = false))
+        assertTrue("from closed a quarter is enough", QueueDrag.settlesOpen(0.25f, velocity = 0f, startedClosed = true))
+        assertFalse("less than a quarter", QueueDrag.settlesOpen(0.2f, velocity = 0f, startedClosed = true))
+        assertTrue("a fling up opens from low", QueueDrag.settlesOpen(0.1f, velocity = -1500f, startedClosed = true))
+        assertFalse("a fling down closes from high", QueueDrag.settlesOpen(0.9f, velocity = 1500f, startedClosed = false))
+        assertEquals("the sheet fades in as it rises", 0.5f, QueueDrag.alpha(0.3f, lite = false), 0.001f)
+        assertEquals("opaque from 60 %", 1f, QueueDrag.alpha(0.6f, lite = false), 0.001f)
+        assertEquals(1f, QueueDrag.alpha(1f, lite = false), 0f)
+        assertEquals("lite mode only slides", 1f, QueueDrag.alpha(0.1f, lite = true), 0f)
+        assertTrue("up lifts the sheet", PlayerGesture.sheetTakesDrag(true, 0f, delta = -10f, sheetFraction = 0f))
         assertTrue("down again while it is up sinks it", PlayerGesture.sheetTakesDrag(true, 0f, delta = 10f, sheetFraction = 0.3f))
         assertFalse("down with the sheet hidden pulls the player", PlayerGesture.sheetTakesDrag(true, 0f, delta = 10f, sheetFraction = 0f))
-        assertFalse("not from the zone", PlayerGesture.sheetTakesDrag(false, 0f, delta = -10f, sheetFraction = 0f))
+        assertFalse("a pulled player comes back first", PlayerGesture.sheetTakesDrag(true, 40f, delta = -10f, sheetFraction = 0f))
+        assertFalse("a station has no queue", PlayerGesture.sheetTakesDrag(false, 0f, delta = -10f, sheetFraction = 0f))
     }
 
     @Test
@@ -183,14 +178,11 @@ class CarLayoutTest {
     }
 
     @Test
-    fun oneTrackPerSwipeHoweverManyMovesItArrivesIn() {
+    fun aPlainSwipeSkipsOneTrackFromTheThreshold() {
         val threshold = 72f
-        assertEquals("a short drag does nothing", 0, carSwipeStep(40f, threshold))
-        assertEquals("to the right: the previous track", 1, carSwipeStep(72f, threshold))
-        assertEquals("to the left: the next one", -1, carSwipeStep(-300f, threshold))
-        // A quick swipe arrives as several moves; only their sum decides, once
-        val moves = listOf(-30f, -45f, -60f, -25f)
-        assertEquals(-1, carSwipeStep(moves.sum(), threshold))
+        assertEquals("a short drag does nothing", null, PlayerGesture.plainSwipe(40f, threshold))
+        assertEquals("to the right: the previous track", SwipeDirection.PREVIOUS, PlayerGesture.plainSwipe(72f, threshold))
+        assertEquals("to the left: the next one", SwipeDirection.NEXT, PlayerGesture.plainSwipe(-300f, threshold))
     }
 
     @Test
