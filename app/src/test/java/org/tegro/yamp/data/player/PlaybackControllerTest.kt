@@ -696,6 +696,8 @@ class PlaybackControllerTest {
 
         controller.playInAccount(home.id, jellyfinTracks, "j1")
         controller.settle()
+        // The queue operation is over before the playback job has resolved, dropped the copy and moved on
+        until("the next track starts") { engine.played.lastOrNull()?.key == second.key }
 
         assertEquals("the entry that cannot start goes", listOf(first.key), cache.removed.toList())
         assertEquals("the next track on the device plays", second.key, engine.played.lastOrNull()?.key)
@@ -4755,6 +4757,19 @@ class PlaybackControllerTest {
         }
     }
 
+    /**
+     * [until] for what also waits on virtual time: the clock goes on while the test waits. The keeper starts its pause between
+     * two tracks only after the save is reported, so one advance made too early would leave that pause running for good.
+     */
+    private fun passingUntil(what: String, condition: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + 25_000
+        while (!condition()) {
+            check(System.currentTimeMillis() < deadline) { "never: $what" }
+            passes(100)
+            await { kotlinx.coroutines.delay(10) }
+        }
+    }
+
     private fun jellyfinQueue(): Triple<PlaybackController, org.tegro.yamp.data.provider.jellyfin.JellyfinAccount, List<Track>> = run {
         val ahead = keeperCache
         val home = org.tegro.yamp.data.provider.jellyfin.JellyfinAccount(
@@ -4804,11 +4819,9 @@ class PlaybackControllerTest {
         // The keeper looks at the line again every half second (virtual time)
         passes(CacheKeeper.LINE_POLL_MS + 100)
 
-        until("j3 saved") { keeperCache.saved.size >= 1 }
-        passes(1_000)
-        until("j4 saved") { keeperCache.saved.size >= 2 }
-        passes(1_000)
-        until("j5 saved") { keeperCache.saved.size >= 3 }
+        passingUntil("j3 saved") { keeperCache.saved.size >= 1 }
+        passingUntil("j4 saved") { keeperCache.saved.size >= 2 }
+        passingUntil("j5 saved") { keeperCache.saved.size >= 3 }
 
         assertEquals(
             "the next track (j2) is the next-track cacher's, the playing one plays",
@@ -4844,9 +4857,8 @@ class PlaybackControllerTest {
         engine.progress.value = 40_000L
         passes(CacheKeeper.LINE_POLL_MS + 100)
 
-        until("3 saved") { keeperCache.saved.size >= 1 }
-        passes(1_000)
-        until("4 saved") { keeperCache.saved.size >= 2 }
+        passingUntil("3 saved") { keeperCache.saved.size >= 1 }
+        passingUntil("4 saved") { keeperCache.saved.size >= 2 }
 
         assertEquals(listOf("3", "4"), keeperCache.saved.map { it.split('|')[1] })
     }
