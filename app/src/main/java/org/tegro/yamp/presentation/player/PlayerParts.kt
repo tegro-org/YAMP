@@ -353,7 +353,7 @@ internal fun PlayerCover(
             // A station's cover has "В эфире" in this corner
             HiFiLinkBadge(Modifier.align(if (track.isRadio) Alignment.TopEnd else Alignment.TopStart).padding(14.dp), height = 30.dp)
         }
-        if (plainSwipe) SwipeableCover(onSwipePrevious, onNext, Modifier.size(side), body)
+        if (plainSwipe) SwipeableCover(carousel, onSwipePrevious, onNext, Modifier.size(side), body)
         else CarouselCover(carousel, { neighbour, faceModifier -> PortraitNeighbourFace(neighbour, faceModifier) }, Modifier.size(side), body)
     }
 }
@@ -402,9 +402,9 @@ private fun PortraitNeighbourFace(track: org.tegro.yamp.domain.media.Track?, mod
  * to the right for the previous track, to the left for the next. The portrait and the wide layouts share it.
  */
 @Composable
-internal fun SwipeableCover(onPrev: () -> Unit, onNext: () -> Unit, modifier: Modifier, content: @Composable BoxScope.() -> Unit) {
+internal fun SwipeableCover(carousel: CoverCarouselState, onPrev: () -> Unit, onNext: () -> Unit, modifier: Modifier, content: @Composable BoxScope.() -> Unit) {
     var swipe by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    val shownSwipe by animateFloatAsState(swipe, spring(stiffness = Spring.StiffnessMedium), label = "swipe_offset")
+    val shownSwipe by animateFloatAsState(swipe + carousel.plainDragPx, spring(stiffness = Spring.StiffnessMedium), label = "swipe_offset")
     val prev by rememberUpdatedState(onPrev)
     val next by rememberUpdatedState(onNext)
     Box(
@@ -428,7 +428,7 @@ internal fun SwipeableCover(onPrev: () -> Unit, onNext: () -> Unit, modifier: Mo
 
 /** How far the cover is dragged sideways to skip, and the most it follows the finger. */
 internal const val SWIPE_SKIP_PX = 150f
-private const val SWIPE_MAX_PX = 400f
+internal const val SWIPE_MAX_PX = 400f
 
 // --- Title, quality, timeline ------------------------------------------------------------------------
 

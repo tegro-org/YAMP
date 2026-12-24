@@ -567,7 +567,7 @@ internal fun WidePlayer(
                 }
             }
             if (plainSwipe) {
-                SwipeableCover(onSwipePrevious, onNext, Modifier.size(u(g.cover)).then(coverGestures), coverBody)
+                SwipeableCover(carousel, onSwipePrevious, onNext, Modifier.size(u(g.cover)).then(coverGestures), coverBody)
             } else {
                 CarouselCover(
                     carousel,

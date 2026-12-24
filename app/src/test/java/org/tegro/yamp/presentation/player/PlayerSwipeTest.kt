@@ -23,6 +23,7 @@ import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -259,9 +260,25 @@ class PlayerSwipeTest {
         assertEquals("no strip", CarouselMath.State.Idle, carousel.phase)
     }
 
+    private fun assertLiteCoverFollows() {
+        val rest = coverBounds().left.value
+        val at = besideCover()
+        compose.onRoot().performTouchInput {
+            down(at)
+            repeat(10) { moveBy(Offset(-5f * density, 0f), delayMillis = 16) }
+        }
+        settle()
+        assertTrue("cover follows an outside drag", coverBounds().left.value < rest - 10f)
+        compose.onRoot().performTouchInput { up() }
+        settle()
+        assertEquals(rest, coverBounds().left.value, 0.5f)
+        assertEquals(listOf(0, 0, 0), skips())
+    }
+
     @Test
     fun liteModeSwipeBesideTheCover() {
         show(lite = true)
+        assertLiteCoverFollows()
         assertPlainSwipeBesideTheCover(besideCover())
     }
 
@@ -269,6 +286,7 @@ class PlayerSwipeTest {
     @Config(qualifiers = "w1173dp-h480dp-land-hdpi")
     fun liteModeSwipeBesideTheCoverInTheCar() {
         show(car = true, lite = true)
+        assertLiteCoverFollows()
         assertPlainSwipeBesideTheCover(besideCover())
         sideways(onCover(), 300f)
         assertEquals("on the cover: once", listOf(0, 2, 1), skips())

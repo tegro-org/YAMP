@@ -354,6 +354,7 @@ fun FullScreenPlayer(
     // No carousel: a sideways swipe skips as it is, on the cover and beside it
     val plainSwipe = LocalHiFiLite.current || track.isRadio || plusBlock != null
     val latestPlainSwipe by rememberUpdatedState(plainSwipe)
+    val animatePlainDrag by rememberUpdatedState(!track.isRadio && plusBlock == null)
     val latestSwipePrevious by rememberUpdatedState(onSwipePrevious)
     val latestNext by rememberUpdatedState(onNextClick)
     val cover = @Composable { modifier: Modifier ->
@@ -418,15 +419,19 @@ fun FullScreenPlayer(
                 var travelled = 0f
                 val plain = SwipeTarget(
                     start = { travelled = 0f },
-                    dragBy = { travelled += it },
+                    dragBy = {
+                        travelled += it
+                        if (animatePlainDrag) carousel.plainDragPx = travelled.coerceIn(-SWIPE_MAX_PX, SWIPE_MAX_PX)
+                    },
                     release = {
+                        carousel.plainDragPx = 0f
                         when (PlayerGesture.plainSwipe(travelled, PlayerGesture.PLAIN_SWIPE_DP.dp.toPx())) {
                             SwipeDirection.PREVIOUS -> latestSwipePrevious()
                             SwipeDirection.NEXT -> latestNext()
                             null -> Unit
                         }
                     },
-                    cancel = {}
+                    cancel = { carousel.plainDragPx = 0f }
                 )
                 detectPlayerSwipe {
                     when {
