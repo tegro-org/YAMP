@@ -248,15 +248,45 @@ class PlayerSwipeTest {
 
     // ---- the plain swipe: lite mode, a station, no Plus -------------------------------------------------------------
 
-    /** Beside the cover the plain swipe skips at 72 dp; to the right it is the previous track. */
+    /** Beside the cover the plain swipe needs the cover's own travel; to the right it is the previous track. */
     private fun assertPlainSwipeBesideTheCover(at: Offset) {
-        sideways(at, 60f * density)
-        assertEquals("short of 72 dp", listOf(0, 0, 0), skips())
-        sideways(at, 100f * density)
+        sideways(at, 0.7f * SWIPE_SKIP_PX)
+        assertEquals("short of the cover's travel", listOf(0, 0, 0), skips())
+        sideways(at, 2f * SWIPE_SKIP_PX)
         assertEquals("right: the previous track", listOf(0, 1, 0), skips())
-        sideways(at, -100f * density)
+        sideways(at, -2f * SWIPE_SKIP_PX)
         assertEquals("left: the next one", listOf(0, 1, 1), skips())
         assertEquals("no strip", CarouselMath.State.Idle, carousel.phase)
+    }
+
+    /** A drag beside the cover moves it, as a drag on it does (head unit, 2026-12-24: it skipped but nothing moved). */
+    private fun assertTheCoverFollowsADragBesideIt() {
+        val resting = coverBounds().left.value * density
+        val at = besideCover()
+        compose.onRoot().performTouchInput {
+            down(at)
+            repeat(5) { moveBy(Offset(-40f, 0f), delayMillis = 16) }
+        }
+        settle()
+        val moved = coverBounds().left.value * density - resting
+        assertEquals("the cover follows the finger (moved $moved px)", true, moved < -100f)
+        compose.onRoot().performTouchInput { cancel() }
+        settle()
+        assertEquals("and comes back", resting, coverBounds().left.value * density, 1f)
+        assertEquals("a cancelled drag skips nothing", listOf(0, 0, 0), skips())
+    }
+
+    @Test
+    fun liteModeTheCoverFollowsADragBesideIt() {
+        show(lite = true)
+        assertTheCoverFollowsADragBesideIt()
+    }
+
+    @Test
+    @Config(qualifiers = "w1173dp-h480dp-land-hdpi")
+    fun liteModeTheCarCoverFollowsADragBesideIt() {
+        show(car = true, lite = true)
+        assertTheCoverFollowsADragBesideIt()
     }
 
     @Test

@@ -323,8 +323,8 @@ internal fun WidePlayer(
     onSeek: (Long) -> Unit,
     onUpcomingClick: (Track) -> Unit,
     onOpenQueue: () -> Unit,
-    /** A swipe right on a [plainSwipe] cover: always the previous track (not [onPrev], the button's restart rule). */
-    onSwipePrevious: () -> Unit,
+    /** The simple swipe of a [plainSwipe] cover, shared with the area around it. */
+    swipe: PlainSwipe,
     /** The swipe with neighbour covers (Phase 11-a, C); lite mode, a station and the Plus panel keep the plain swipe ([plainSwipe]). */
     carousel: CoverCarouselState,
     plainSwipe: Boolean,
@@ -567,7 +567,7 @@ internal fun WidePlayer(
                 }
             }
             if (plainSwipe) {
-                SwipeableCover(onSwipePrevious, onNext, Modifier.size(u(g.cover)).then(coverGestures), coverBody)
+                SwipeableCover(swipe, Modifier.size(u(g.cover)).then(coverGestures), coverBody)
             } else {
                 CarouselCover(
                     carousel,
