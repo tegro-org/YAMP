@@ -1,5 +1,7 @@
 package org.tegro.yamp.data.player
 
+import org.tegro.yamp.domain.account.AccountId
+import org.tegro.yamp.data.provider.jellyfin.CoverOwner
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.database.Cursor
@@ -53,15 +55,25 @@ object BrowseArtwork {
     fun storedUri(url: String): String? = storedHash(url)?.let { "content://$AUTHORITY/$STORED_PATH/$it" }
 
     /** A URI the car can load for [url]: bundled images as they are, a downloaded cover from its file, a remote one through [ArtworkProvider]. */
-    fun uriFor(url: String?): Uri? {
+    fun uriFor(url: String?, owner: AccountId?): Uri? {
         if (url.isNullOrBlank()) return null
         if (url.startsWith("android.resource://") || url.startsWith("content://")) return url.toUri()
         storedUri(url)?.let { return it.toUri() }
         if (!url.startsWith("http://") && !url.startsWith("https://")) return null
         val key = keyOf(url)
-        synchronized(known) { known[key] = url }
+        synchronized(known) {
+            known[key] = url
+            CoverOwner.headerValue(owner)?.let { owners[key] = it } ?: owners.remove(key)
+        }
         return Uri.Builder().scheme("content").authority(AUTHORITY).appendPath(key).build()
     }
+
+    /** Whose cover each key is (R2-10), for its fetch; the same bounds as [known]. */
+    private val owners = object : LinkedHashMap<String, String>(256, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > MAX_KNOWN
+    }
+
+    internal fun ownerOf(key: String): String? = synchronized(known) { owners[key] }
 
     /** The remote URL a key stands for, while this process knows it. */
     internal fun urlOf(key: String): String? = synchronized(known) { known[key] }
@@ -127,15 +139,16 @@ class ArtworkProvider : ContentProvider() {
         val file = File(dir, key)
         if (!file.exists()) {
             val url = BrowseArtwork.urlOf(key) ?: throw FileNotFoundException("unknown")
-            if (!fetch(url, file, dir)) throw FileNotFoundException("not loaded")
+            if (!fetch(url, BrowseArtwork.ownerOf(key), file, dir)) throw FileNotFoundException("not loaded")
             trim(dir)
         }
         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
     }
 
     /** Saves [url] as [file]; false on an HTTP or network error, or an image over [MAX_BYTES]. */
-    private fun fetch(url: String, file: File, dir: File): Boolean {
-        val request = Request.Builder().url(url).header("User-Agent", USER_AGENT).build()
+    private fun fetch(url: String, owner: String?, file: File, dir: File): Boolean {
+        val request = Request.Builder().url(url).header("User-Agent", USER_AGENT)
+            .apply { if (owner != null) header(CoverOwner.HEADER, owner) }.build()
         val part = File(dir, file.name + ".part")
         val saved = try {
             client.newCall(request).execute().use { response -> save(response, part) }

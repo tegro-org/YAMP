@@ -1,5 +1,6 @@
 package org.tegro.yamp.presentation.queues
 
+import org.tegro.yamp.domain.account.AccountId
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -526,7 +527,7 @@ private fun QueueCover(row: QueueRowState, d: RowDims) {
             Icon(kindIcon(row.kind), contentDescription = null, tint = HiFi.TextTertiary, modifier = Modifier.size(size / 2))
             if (row.coverUrl != null) {
                 AsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current).cover(row.coverUrl, CoverSize.Small).build(),
+                    model = ImageRequest.Builder(LocalContext.current).cover(row.coverUrl, CoverSize.Small, row.account?.let(::AccountId)).build(),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.size(size)

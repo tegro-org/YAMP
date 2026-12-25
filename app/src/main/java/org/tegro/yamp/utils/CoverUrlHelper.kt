@@ -1,5 +1,7 @@
 package org.tegro.yamp.utils
 
+import org.tegro.yamp.data.provider.jellyfin.CoverOwner
+import org.tegro.yamp.domain.account.AccountId
 import android.content.Context
 import coil3.SingletonImageLoader
 import coil3.network.httpHeaders
@@ -117,9 +119,10 @@ fun normalizeCoverKey(cover: String): String {
  * bigger cover loads the small one already in memory (from a row or the mini-player) shows in its
  * place, so the cover never appears as an empty square.
  */
-fun ImageRequest.Builder.cover(uri: String?, size: CoverSize): ImageRequest.Builder {
+fun ImageRequest.Builder.cover(uri: String?, size: CoverSize, owner: AccountId?): ImageRequest.Builder {
     val url = uri.toCoverUrl(size) ?: return data(null)
     data(url)
+    coverOwner(owner)
     size(size.px)
     memoryCacheKey(size.memoryKey(url))
     if (size != CoverSize.Small) {
@@ -128,15 +131,21 @@ fun ImageRequest.Builder.cover(uri: String?, size: CoverSize): ImageRequest.Buil
     return this
 }
 
+/** Names whose cover this is (R2-10): the request is made with that account's token. The cache keys stay the URL's. */
+fun ImageRequest.Builder.coverOwner(owner: AccountId?): ImageRequest.Builder {
+    val value = CoverOwner.headerValue(owner) ?: return this
+    return httpHeaders(coil3.network.NetworkHeaders.Builder().set(CoverOwner.HEADER, value).build())
+}
+
 /**
  * Fetches covers before they are shown: the playing track and the next ones in the player's size and
  * in the small one, so opening the player or moving on finds them ready.
  */
-fun prefetchCovers(context: Context, tracks: List<Track>, sizes: List<CoverSize>) {
+fun prefetchCovers(context: Context, tracks: List<Track>, sizes: List<CoverSize>, owner: AccountId?) {
     val loader = SingletonImageLoader.get(context)
     for (track in tracks) {
         if (track.isRadio) continue
-        for (size in sizes) loader.enqueue(ImageRequest.Builder(context).cover(track.coverUri, size).build())
+        for (size in sizes) loader.enqueue(ImageRequest.Builder(context).cover(track.coverUri, size, owner).build())
     }
 }
 

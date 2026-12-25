@@ -70,7 +70,8 @@ class AccountBrowseTree(
     private val providers: (AccountId) -> MusicProvider?,
     private val pins: (AccountId) -> List<PinnedFolder>,
     private val isDownloaded: (TrackRef) -> Boolean,
-    private val artwork: (String?) -> Uri?,
+    /** A cover as the car loads it, with the account that owns it (R2-10). */
+    private val artwork: (String?, AccountId?) -> Uri?,
     private val labels: BrowseLabels,
     private val player: BrowsePlayer,
     private val nowMs: () -> Long = System::currentTimeMillis,
@@ -333,7 +334,7 @@ class AccountBrowseTree(
         nodeId + SEP + track.ref.value,
         track.title,
         listOfNotNull(lead, track.artists.joinToString(", ") { it.name }.ifBlank { null }).joinToString(" · "),
-        artwork(track.cover?.url(ART_PX)),
+        artwork(track.cover?.url(ART_PX), accountOf(nodeId)),
         MediaMetadata.MEDIA_TYPE_MUSIC,
         group
     )
@@ -353,7 +354,7 @@ class AccountBrowseTree(
             MediaMetadata.Builder()
                 .setTitle(title)
                 .setArtist(subtitle)
-                .setArtworkUri(artwork(coverUrl))
+                .setArtworkUri(artwork(coverUrl, accountOf(id)))
                 .setIsBrowsable(browsable)
                 .setIsPlayable(playable)
                 .setMediaType(mediaType)

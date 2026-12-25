@@ -49,7 +49,7 @@ class ArtworkProviderStoredTest {
         val key = "https://new.example.test/Items/1/Images/Primary?fillWidth={px}&fillHeight={px}&tag=a"
         StoredCovers(MutableStateFlow(listOf(CoverRef(key, hash))), store, CoroutineScope(Job() + Dispatchers.Unconfined))
         store.file(hash).writeBytes(byteArrayOf(7, 8))
-        val uri = BrowseArtwork.uriFor("https://old.example.invalid/jellyfin/Items/1/Images/Primary?fillWidth=400&fillHeight=400&tag=a")!!
+        val uri = BrowseArtwork.uriFor("https://old.example.invalid/jellyfin/Items/1/Images/Primary?fillWidth=400&fillHeight=400&tag=a", null)!!
         assertEquals(listOf(BrowseArtwork.STORED_PATH, hash), uri.pathSegments)
         BrowseArtwork.openStored(uri.pathSegments[1], store).use { fd ->
             assertEquals(listOf<Byte>(7, 8), FileInputStream(fd.fileDescriptor).use { it.readBytes() }.toList())

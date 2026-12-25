@@ -515,7 +515,9 @@ internal fun AccountLibrarySection(
             }
             SectionRow(icon, title, section.counts[row]) { onRow(row, title) }
         }
-        RecentBlock(section.recent, showRecent, recentShelf, recentColumns, recentRows, onOpenRecent)
+        org.tegro.yamp.presentation.common.CoversOf(section.account) {
+            RecentBlock(section.recent, showRecent, recentShelf, recentColumns, recentRows, onOpenRecent)
+        }
     }
 }
 
@@ -633,7 +635,7 @@ private const val NARROW_LANDSCAPE_DP = 960
 private fun RecentAlbumCard(album: org.tegro.yamp.domain.media.Album, modifier: Modifier = Modifier, onClick: (org.tegro.yamp.domain.media.Album) -> Unit) {
     Column(modifier.hifiPress({ onClick(album) })) {
         AsyncImage(
-            model = ImageRequest.Builder(LocalContext.current).cover(album.cover?.key, CoverSize.Medium).crossfade(true).build(),
+            model = ImageRequest.Builder(LocalContext.current).cover(album.cover?.key, CoverSize.Medium, org.tegro.yamp.presentation.common.LocalCoverOwner.current).crossfade(true).build(),
             contentDescription = album.title.ifEmpty { null },
             contentScale = ContentScale.Crop,
             modifier = Modifier
@@ -669,7 +671,7 @@ internal fun CoverCard(track: Track, modifier: Modifier = Modifier, onClick: () 
             .hifiPress(onClick)
     ) {
         AsyncImage(
-            model = ImageRequest.Builder(context).cover(track.coverUri, CoverSize.Medium).crossfade(true).build(),
+            model = ImageRequest.Builder(context).cover(track.coverUri, CoverSize.Medium, org.tegro.yamp.presentation.common.LocalCoverOwner.current).crossfade(true).build(),
             contentDescription = track.title.ifEmpty { null },
             contentScale = ContentScale.Crop,
             modifier = Modifier

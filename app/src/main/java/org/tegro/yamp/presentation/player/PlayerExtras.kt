@@ -92,7 +92,7 @@ private fun NextStripCard(track: Track, look: NextLook, onClick: () -> Unit, mod
     ) {
         Box(contentAlignment = Alignment.Center) {
             AsyncImage(
-                model = ImageRequest.Builder(context).cover(track.coverUri, CoverSize.Small).crossfade(true).build(),
+                model = ImageRequest.Builder(context).cover(track.coverUri, CoverSize.Small, org.tegro.yamp.presentation.common.LocalCoverOwner.current).crossfade(true).build(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.size(43.dp).clip(RoundedCornerShape(10.dp)).background(HiFi.Placeholder)

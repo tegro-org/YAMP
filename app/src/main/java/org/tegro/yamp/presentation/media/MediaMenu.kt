@@ -367,7 +367,7 @@ internal fun MediaMenuContent(
             layout = layout,
             title = target.title.ifEmpty { stringResource(R.string.bez_nazvaniya) },
             account = accountTag,
-            cover = {
+            cover = { org.tegro.yamp.presentation.common.CoversOf(target.account) {
                 if (target.isFolder) {
                     org.tegro.yamp.presentation.folders.FolderArt(target.title, target.cover, 56.dp, radius = 12.dp)
                 } else Cover(
@@ -376,7 +376,7 @@ internal fun MediaMenuContent(
                     shape = if (target.isArtist) CircleShape else RoundedCornerShape(12.dp),
                     size = 56.dp
                 )
-            },
+            } },
             subtitle = {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
                     target.provider?.let {

@@ -1,5 +1,6 @@
 package org.tegro.yamp.presentation.main
 
+import org.tegro.yamp.presentation.common.CoversOf
 import org.tegro.yamp.domain.queue.service
 import org.tegro.yamp.presentation.common.ProviderBadge
 import androidx.compose.foundation.lazy.LazyListState
@@ -292,6 +293,8 @@ internal fun ResultsList(
                 Box(Modifier.padding(start = contentStart, end = 20.dp)) {
                     val artist = artists.firstOrNull()
                     val track = results.firstOrNull()
+                    // The best match's cover is asked for as the account that found it (R2-10)
+                    CoversOf((artists.firstOrNull()?.account ?: results.firstOrNull()?.account)) {
                     if (artist != null) {
                         BestResultCard(title = artist.item.name, subtitle = stringResource(R.string.search_artist_single), coverUri = artist.item.cover?.key, round = true, onClick = { openArtist(artist) }, onPlay = null, onLongClick = holdArtist(artist))
                     } else if (track != null) {
@@ -305,6 +308,7 @@ internal fun ResultsList(
                         )
                     }
                 }
+                    }
             }
         }
         if ((filter == SearchFilter.ALL || filter == SearchFilter.ARTISTS) && artists.isNotEmpty()) {
@@ -319,7 +323,9 @@ internal fun ResultsList(
                             Modifier.width(96.dp).hifiPress({ openArtist(found) }, onLongClick = holdArtist(found)),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Box(Modifier.hifiSoftShadow(CircleShape, 14.dp)) { Cover(artist.cover?.key, Icons.Rounded.Person, CircleShape, 88.dp) }
+                            Box(Modifier.hifiSoftShadow(CircleShape, 14.dp)) {
+                                CoversOf(found.account) { Cover(artist.cover?.key, Icons.Rounded.Person, CircleShape, 88.dp) }
+                            }
                             Spacer(Modifier.height(8.dp))
                             if (badges) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -368,7 +374,9 @@ internal fun ResultsList(
                     items(albums, key = { keyOf(it.account, it.item.ref.value) }) { found ->
                         val album = found.item
                         Column(Modifier.width(150.dp).hifiPress({ onAlbumClick(album, found.account) }, onLongClick = holdAlbum(found))) {
-                            Box(Modifier.hifiSoftShadow(RoundedCornerShape(16.dp), 18.dp)) { Cover(album.cover?.key, Icons.Rounded.Album, RoundedCornerShape(16.dp), 150.dp) }
+                            Box(Modifier.hifiSoftShadow(RoundedCornerShape(16.dp), 18.dp)) {
+                                CoversOf(found.account) { Cover(album.cover?.key, Icons.Rounded.Album, RoundedCornerShape(16.dp), 150.dp) }
+                            }
                             Spacer(Modifier.height(9.dp))
                             Text(album.title, style = HiFiType.CardTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             val albumLine = listOfNotNull(album.year?.toString(), album.artists.firstOrNull()?.name?.ifEmpty { null }).joinToString(" · ")

@@ -498,7 +498,7 @@ internal fun Cover(uri: String?, placeholder: ImageVector, shape: Shape, size: D
     ) {
         Icon(placeholder, contentDescription = null, tint = Color.White.copy(alpha = 0.35f), modifier = Modifier.size(size / 3))
         AsyncImage(
-            model = ImageRequest.Builder(LocalContext.current).cover(uri, CoverSize.Medium).build(),
+            model = ImageRequest.Builder(LocalContext.current).cover(uri, CoverSize.Medium, org.tegro.yamp.presentation.common.LocalCoverOwner.current).build(),
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize()

@@ -122,7 +122,7 @@ internal fun PlaylistCover(playlist: Playlist, modifier: Modifier) {
             modifier = Modifier.size(36.dp)
         )
         AsyncImage(
-            model = ImageRequest.Builder(LocalContext.current).cover(playlist.coverUri, CoverSize.Medium).build(),
+            model = ImageRequest.Builder(LocalContext.current).cover(playlist.coverUri, CoverSize.Medium, org.tegro.yamp.presentation.common.LocalCoverOwner.current).build(),
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize()

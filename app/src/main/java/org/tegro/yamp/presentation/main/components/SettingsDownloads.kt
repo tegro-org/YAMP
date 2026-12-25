@@ -1,5 +1,7 @@
 package org.tegro.yamp.presentation.main.components
 
+import org.tegro.yamp.domain.account.AccountId
+import org.tegro.yamp.presentation.common.CoversOf
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -155,7 +157,7 @@ private fun DownloadRowView(row: DownloadRow, onClick: () -> Unit) {
             .padding(start = 14.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        RowArt(item.origin.type, item.origin.coverUrl)
+        RowArt(item.origin.type, item.origin.coverUrl, item.origin.account)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(downloadRowTitle(row), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -172,11 +174,11 @@ private fun DownloadRowView(row: DownloadRow, onClick: () -> Unit) {
 }
 
 @Composable
-private fun RowArt(type: String, coverUrl: String?) {
+private fun RowArt(type: String, coverUrl: String?, account: String) {
     val shape = if (type == Downloads.ARTIST) CircleShape else RoundedCornerShape(10.dp)
     when (type) {
         Downloads.LIKES, Downloads.FAVOURITES -> IconPlaque(rowIcon(type), size = 40.dp)
-        else -> Cover(coverUrl, rowIcon(type), shape, 40.dp)
+        else -> CoversOf(AccountId(account)) { Cover(coverUrl, rowIcon(type), shape, 40.dp) }
     }
 }
 
@@ -200,7 +202,7 @@ internal fun ColumnScope.DownloadDetails(row: DownloadRow, actions: SettingsActi
         }
     }
     Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        RowArt(item.origin.type, item.origin.coverUrl)
+        RowArt(item.origin.type, item.origin.coverUrl, item.origin.account)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(downloadRowTitle(row), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -211,7 +213,7 @@ internal fun ColumnScope.DownloadDetails(row: DownloadRow, actions: SettingsActi
     Column(Modifier.fillMaxWidth()) {
         tracks.forEach { track ->
             Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Cover(track.coverUrl, Icons.Rounded.MusicNote, RoundedCornerShape(8.dp), 46.dp)
+                CoversOf(AccountId(item.origin.account)) { Cover(track.coverUrl, Icons.Rounded.MusicNote, RoundedCornerShape(8.dp), 46.dp) }
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(track.title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -334,7 +334,7 @@ internal fun PlayerCover(
                         label = "cover_change"
                     ) { shown ->
                         AsyncImage(
-                            model = ImageRequest.Builder(context).cover(shown.coverUri, CoverSize.Large).crossfade(true).build(),
+                            model = ImageRequest.Builder(context).cover(shown.coverUri, CoverSize.Large, org.tegro.yamp.presentation.common.LocalCoverOwner.current).crossfade(true).build(),
                             contentDescription = stringResource(R.string.cd_oblozhka),
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
@@ -387,7 +387,7 @@ private fun PortraitNeighbourFace(track: org.tegro.yamp.domain.media.Track?, mod
     val context = LocalContext.current
     Box(modifier.hifiSoftShadow(CoverShape, 30.dp, Color.Black.copy(alpha = 0.55f)).clip(CoverShape).background(HiFi.Placeholder)) {
         AsyncImage(
-            model = ImageRequest.Builder(context).cover(track.coverUri, CoverSize.Large).crossfade(true).build(),
+            model = ImageRequest.Builder(context).cover(track.coverUri, CoverSize.Large, org.tegro.yamp.presentation.common.LocalCoverOwner.current).crossfade(true).build(),
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize()
@@ -625,7 +625,7 @@ internal fun NextPlate(next: Track, onClick: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         AsyncImage(
-            model = ImageRequest.Builder(context).cover(next.coverUri, CoverSize.Small).crossfade(true).build(),
+            model = ImageRequest.Builder(context).cover(next.coverUri, CoverSize.Small, org.tegro.yamp.presentation.common.LocalCoverOwner.current).crossfade(true).build(),
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier

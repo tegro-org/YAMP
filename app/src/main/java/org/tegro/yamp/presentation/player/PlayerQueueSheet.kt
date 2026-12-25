@@ -689,7 +689,7 @@ private fun ModeToggle(icon: androidx.compose.ui.graphics.vector.ImageVector, on
 private fun QueueCover(track: Track) {
     val context = LocalContext.current
     AsyncImage(
-        model = ImageRequest.Builder(context).cover(track.coverUri, CoverSize.Small).build(),
+        model = ImageRequest.Builder(context).cover(track.coverUri, CoverSize.Small, org.tegro.yamp.presentation.common.LocalCoverOwner.current).build(),
         contentDescription = null,
         contentScale = ContentScale.Crop,
         modifier = Modifier

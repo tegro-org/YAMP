@@ -81,7 +81,7 @@ class CoverStoreTest {
         assertEquals(CoverStore.sha256(bytes(1)), hash)
         assertEquals(listOf("$hash.img"), stored())
         assertTrue(store.file(hash!!).readBytes().contentEquals(bytes(1)))
-        val again = store.save(jf)
+        val again = store.save(jf, null)
         assertEquals(SavedCover(hash, created = false), again)
         assertEquals(listOf("$hash.img"), stored())
     }

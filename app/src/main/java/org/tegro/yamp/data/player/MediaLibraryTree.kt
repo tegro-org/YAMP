@@ -148,7 +148,7 @@ class MediaLibraryTree internal constructor(
             RADIO_ID -> fmRadio.stations().map { station ->
                 playable(
                     RADIO_PREFIX + station.id, station.name, station.frequency,
-                    artwork = station.iconRes?.let { resourceUri(it) } ?: BrowseArtwork.uriFor(station.logoUrl),
+                    artwork = station.iconRes?.let { resourceUri(it) } ?: BrowseArtwork.uriFor(station.logoUrl, owner = null),
                     mediaType = MediaMetadata.MEDIA_TYPE_RADIO_STATION
                 )
             }
@@ -253,7 +253,7 @@ class MediaLibraryTree internal constructor(
         return playable(
             QUEUE_PREFIX + summary.queue.id, summary.queue.name,
             listOfNotNull(accountName, track.ifBlank { null }).joinToString(" · "),
-            artwork = BrowseArtwork.uriFor(summary.current?.coverUrl.toCoverUrl(CoverSize.Medium)),
+            artwork = BrowseArtwork.uriFor(summary.current?.coverUrl.toCoverUrl(CoverSize.Medium), summary.queue.account?.let(::AccountId)),
             mediaType = MediaMetadata.MEDIA_TYPE_PLAYLIST
         )
     }

@@ -1,5 +1,6 @@
 package org.tegro.yamp.widget
 
+import org.tegro.yamp.utils.coverOwner
 import android.appwidget.AppWidgetManager
 import android.content.BroadcastReceiver
 import android.content.ComponentName
@@ -204,7 +205,8 @@ class WidgetStateHub @Inject constructor(
     signedInAccounts: SignedInAccounts
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val covers = SingleFlightCache<String, WidgetArt>(COVER_CACHE, scope, { it.cover != null }) { loadArt(it) }
+    // Keyed by the URL and whose it is (R2-10): one account's refusal says nothing about another's
+    private val covers = SingleFlightCache<Pair<String, AccountId?>, WidgetArt>(COVER_CACHE, scope, { it.cover != null }) { (url, owner) -> loadArt(url, owner) }
 
     private val ledger = RenderLedger()
 
@@ -249,13 +251,13 @@ class WidgetStateHub @Inject constructor(
                 return@transformLatest
             }
             coroutineScope {
-                val pending = async { covers.get(url) }
+                val pending = async { covers.get(url to account) }
                 val quick = withTimeoutOrNull(ART_WAIT_MS) { pending.await() }
                 emit(Shown(track, quick ?: WidgetArt.None, account))
                 val art = quick ?: pending.await().also { emit(Shown(track, it, account)) }
                 if (art.cover == null) {
                     WidgetClock.tick.drop(1).first()
-                    val again = covers.get(url)
+                    val again = covers.get(url to account)
                     if (again.cover != null) emit(Shown(track, again, account))
                 }
             }
@@ -331,8 +333,8 @@ class WidgetStateHub @Inject constructor(
 
     fun staleAmong(placed: Collection<Int>): List<Int> = ledger.staleAmong(placed, now.value)
 
-    private suspend fun loadArt(url: String): WidgetArt = try {
-        val request = ImageRequest.Builder(context).data(url).size(COVER_PX).allowHardware(false).build()
+    private suspend fun loadArt(url: String, owner: AccountId?): WidgetArt = try {
+        val request = ImageRequest.Builder(context).data(url).coverOwner(owner).size(COVER_PX).allowHardware(false).build()
         val cover = (SingletonImageLoader.get(context).execute(request) as? SuccessResult)?.image?.toBitmap()
         // A widget cannot blur: the cover brought down to a few pixels and drawn large smooths into its own colours
         if (cover == null) WidgetArt.None else WidgetArt(cover, cover.scale(GLOW_TINY, GLOW_TINY).scale(GLOW_PX, GLOW_PX))

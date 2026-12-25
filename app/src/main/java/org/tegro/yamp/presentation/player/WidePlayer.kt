@@ -762,7 +762,7 @@ private fun WideCover(track: Track, s: Float, modifier: Modifier, decorative: Bo
         ) { uri ->
             AsyncImage(
                 model = ImageRequest.Builder(context)
-                    .cover(uri, CoverSize.Large)
+                    .cover(uri, CoverSize.Large, org.tegro.yamp.presentation.common.LocalCoverOwner.current)
                     .crossfade(true)
                     .apply { if (track.isRadio) browserUserAgent() }
                     .build(),
@@ -837,7 +837,7 @@ private fun NextCard(track: Track, size: Dp, s: Float, spec: WideSpec, look: Nex
     ) {
         Box(contentAlignment = Alignment.Center) {
             AsyncImage(
-                model = ImageRequest.Builder(context).cover(track.coverUri, CoverSize.Medium).crossfade(true).build(),
+                model = ImageRequest.Builder(context).cover(track.coverUri, CoverSize.Medium, org.tegro.yamp.presentation.common.LocalCoverOwner.current).crossfade(true).build(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
@@ -872,7 +872,7 @@ private fun NextOne(next: Track, s: Float, spec: WideSpec, modifier: Modifier, o
         verticalAlignment = Alignment.CenterVertically
     ) {
         AsyncImage(
-            model = ImageRequest.Builder(context).cover(next.coverUri, CoverSize.Small).crossfade(true).build(),
+            model = ImageRequest.Builder(context).cover(next.coverUri, CoverSize.Small, org.tegro.yamp.presentation.common.LocalCoverOwner.current).crossfade(true).build(),
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier.size(h * 0.68f).clip(RoundedCornerShape(h * 0.16f)).background(HiFi.Placeholder)

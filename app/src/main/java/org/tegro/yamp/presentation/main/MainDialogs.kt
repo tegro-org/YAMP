@@ -77,7 +77,7 @@ internal fun TrackMenuHost(
         else -> org.tegro.yamp.presentation.main.components.TrackDownloadMenu.Held(held)
     }
     val trackLabel = listOfNotNull(track.title.ifEmpty { null }, track.artists.joinToString { it.name }.takeIf { it.isNotBlank() }).joinToString(" · ")
-    TrackContextMenu(
+    org.tegro.yamp.presentation.common.CoversOf(account) { TrackContextMenu(
         track = track,
         inPlaylist = request.playlist,
         playlists = playlists,
@@ -119,7 +119,7 @@ internal fun TrackMenuHost(
                 catalogVm.openTrackAlbum(track, account)
             }
         } else null
-    )
+    ) }
 }
 
 /** The in-app update offer, while one is available. */

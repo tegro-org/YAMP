@@ -128,7 +128,7 @@ fun FolderArt(name: String, cover: String?, size: Dp, modifier: Modifier = Modif
         FolderPlaceholder(name, size, radius = radius, height = height)
         if (cover != null) {
             AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current).cover(cover, if (size >= 160.dp) CoverSize.Large else CoverSize.Medium).build(),
+                model = ImageRequest.Builder(LocalContext.current).cover(cover, if (size >= 160.dp) CoverSize.Large else CoverSize.Medium, org.tegro.yamp.presentation.common.LocalCoverOwner.current).build(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()

@@ -648,7 +648,7 @@ private fun UpNextCard(track: Track, size: Dp, onClick: () -> Unit) {
             .hifiPress(onClick)
     ) {
         AsyncImage(
-            model = ImageRequest.Builder(context).cover(track.coverUri, CoverSize.Medium).crossfade(true).size(320).build(),
+            model = ImageRequest.Builder(context).cover(track.coverUri, CoverSize.Medium, org.tegro.yamp.presentation.common.LocalCoverOwner.current).crossfade(true).size(320).build(),
             contentDescription = track.title.ifEmpty { null },
             contentScale = ContentScale.Crop,
             modifier = Modifier

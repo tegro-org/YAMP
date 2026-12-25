@@ -252,10 +252,12 @@ internal fun HomeWithGroups(
         Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
             Box(Modifier.fillMaxWidth().height(heroHeight)) { hero(0.dp) }
             groups.forEach { group ->
-                HomeJellyfinGroupView(
-                    group, tags.firstOrNull { it.key == group.account.value }, headers, actions,
-                    liked = likedIdsIn(group.account, likedIdsByAccount)
-                )
+                org.tegro.yamp.presentation.common.CoversOf(group.account) {
+                    HomeJellyfinGroupView(
+                        group, tags.firstOrNull { it.key == group.account.value }, headers, actions,
+                        liked = likedIdsIn(group.account, likedIdsByAccount)
+                    )
+                }
                 Spacer(Modifier.height(18.dp))
             }
             Spacer(Modifier.height(contentBottom))

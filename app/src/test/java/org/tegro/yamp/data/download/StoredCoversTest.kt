@@ -159,15 +159,15 @@ class StoredCoversTest {
         assertNotNull(covers)
         val url = jf.toCoverUrl(CoverSize.Medium)!!
         assertEquals("content://${BrowseArtwork.AUTHORITY}/stored/$hashA", BrowseArtwork.storedUri(url))
-        assertEquals("content://${BrowseArtwork.AUTHORITY}/stored/$hashA", BrowseArtwork.uriFor(url).toString())
+        assertEquals("content://${BrowseArtwork.AUTHORITY}/stored/$hashA", BrowseArtwork.uriFor(url, null).toString())
         // the same cover under the address a queue entry had before the server moved: the car and the notification find it too
         for (host in otherHosts) {
             assertEquals("content://${BrowseArtwork.AUTHORITY}/stored/$hashA", BrowseArtwork.storedUri(atHost(host)))
-            assertEquals("content://${BrowseArtwork.AUTHORITY}/stored/$hashA", BrowseArtwork.uriFor(atHost(host)).toString())
+            assertEquals("content://${BrowseArtwork.AUTHORITY}/stored/$hashA", BrowseArtwork.uriFor(atHost(host), null).toString())
         }
         assertNull(BrowseArtwork.storedUri("https://example.org/logo.png"))
         // No download has it: the remote URL through the provider's hashed key, as before
-        val remote = BrowseArtwork.uriFor("https://example.org/logo.png")!!
+        val remote = BrowseArtwork.uriFor("https://example.org/logo.png", null)!!
         assertTrue(BrowseArtwork.KEY.matches(remote.lastPathSegment!!))
     }
 

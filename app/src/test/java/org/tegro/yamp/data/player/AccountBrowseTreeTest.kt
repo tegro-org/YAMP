@@ -320,10 +320,10 @@ class AccountBrowseTreeTest {
 
     @Test
     fun bundledAndLocalArtStaysAndJunkIsDropped() {
-        assertEquals("android.resource://x/1", BrowseArtwork.uriFor("android.resource://x/1").toString())
-        assertNull(BrowseArtwork.uriFor("file:///sdcard/a.jpg"))
-        assertNull(BrowseArtwork.uriFor(null))
-        val uri = BrowseArtwork.uriFor("https://avatars.example/a/400x400")!!
+        assertEquals("android.resource://x/1", BrowseArtwork.uriFor("android.resource://x/1", null).toString())
+        assertNull(BrowseArtwork.uriFor("file:///sdcard/a.jpg", null))
+        assertNull(BrowseArtwork.uriFor(null, null))
+        val uri = BrowseArtwork.uriFor("https://avatars.example/a/400x400", null)!!
         assertTrue(BrowseArtwork.KEY.matches(uri.lastPathSegment!!))
     }
 

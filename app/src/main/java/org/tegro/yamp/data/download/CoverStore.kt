@@ -1,5 +1,7 @@
 package org.tegro.yamp.data.download
 
+import org.tegro.yamp.domain.account.AccountId
+import org.tegro.yamp.data.provider.jellyfin.CoverOwner
 import android.content.Context
 import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -62,12 +64,12 @@ class CoverStore internal constructor(
      * error, not an image, over the size cap, a disk error). Cover placeholders are resolved at the canonical 1000 px
      * ([CoverSize.Large]); a fixed-size URL is fetched as it is. A file already there for that hash is not written again.
      */
-    suspend fun store(url: String): String? = save(url)?.hash
+    suspend fun store(url: String, owner: AccountId? = null): String? = save(url, owner)?.hash
 
-    internal suspend fun save(url: String): SavedCover? = withContext(Dispatchers.IO) {
+    internal suspend fun save(url: String, owner: AccountId?): SavedCover? = withContext(Dispatchers.IO) {
         val target = fetchUrl(url) ?: return@withContext null
         try {
-            val bytes = fetch(target) ?: return@withContext null
+            val bytes = fetch(target, owner) ?: return@withContext null
             val hash = sha256(bytes)
             val file = file(hash)
             if (file.exists()) return@withContext SavedCover(hash, created = false)
@@ -89,8 +91,9 @@ class CoverStore internal constructor(
     private fun fetchUrl(url: String): String? =
         url.toCoverUrl(CoverSize.Large)?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
 
-    private fun fetch(url: String): ByteArray? {
-        val request = Request.Builder().url(url).header("User-Agent", USER_AGENT).build()
+    private fun fetch(url: String, owner: AccountId?): ByteArray? {
+        val request = Request.Builder().url(url).header("User-Agent", USER_AGENT)
+            .apply { CoverOwner.headerValue(owner)?.let { header(CoverOwner.HEADER, it) } }.build()
         return client.newCall(request).execute().use { response ->
             val body = response.body
             val image = body.contentType()?.type == "image"

@@ -408,7 +408,7 @@ internal fun PlaylistPickerRow(playlist: Playlist, onClick: () -> Unit) {
             PickerTile {
                 Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null, tint = Color.White.copy(alpha = 0.35f), modifier = Modifier.size(22.dp))
                 AsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current).cover(playlist.coverUri, CoverSize.Small).build(),
+                    model = ImageRequest.Builder(LocalContext.current).cover(playlist.coverUri, CoverSize.Small, org.tegro.yamp.presentation.common.LocalCoverOwner.current).build(),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()

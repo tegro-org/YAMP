@@ -1,5 +1,6 @@
 package org.tegro.yamp.data.player
 
+import org.tegro.yamp.domain.account.AccountId
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -42,7 +43,7 @@ internal data class SessionQueue(val entries: List<Entry>, val currentIndex: Int
                         MediaMetadata.Builder()
                             .setTitle(track.title)
                             .setArtist(track.artists.joinToString(", ") { it.name }.ifBlank { null })
-                            .setArtworkUri(BrowseArtwork.uriFor(track.cover?.url(ART_PX)))
+                            .setArtworkUri(BrowseArtwork.uriFor(track.cover?.url(ART_PX), queue.queue.account?.let(::AccountId)))
                             .setDurationMs(track.durationMs?.takeIf { it > 0L })
                             .setIsBrowsable(false)
                             .setIsPlayable(true)

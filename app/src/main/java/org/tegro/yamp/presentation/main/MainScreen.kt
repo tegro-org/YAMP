@@ -342,7 +342,7 @@ fun MainScreen(
         }
     }
     val coverForTint = if (currentTrack?.isRadio == true) null else currentTrack?.coverUri.toCoverUrl(CoverSize.Small)
-    val appTint = rememberArtworkTint(coverForTint, stationTint)
+    val appTint = rememberArtworkTint(coverForTint, stationTint, playingAccount)
     val tabStates = rememberSaveableStateHolder()
     val pageStates = rememberSaveableStateHolder()
     val contentBottom = if (isLandscape) DockClearance else if (currentTrack != null) 168.dp else 100.dp
@@ -374,6 +374,8 @@ fun MainScreen(
     val signInAgain = rememberSignInAgain(viewModel, accountVm, onSignInYandex = onNavigateToAuth)
     CompositionLocalProvider(
         org.tegro.yamp.presentation.account.LocalSignInAgain provides signInAgain,
+        // Covers are asked for with the playing account's token unless a page or a row names its own (R2-10)
+        org.tegro.yamp.presentation.common.LocalCoverOwner provides playingAccount,
         org.tegro.yamp.presentation.sources.LocalAbsentVolumes provides absentVolumes,
         LocalStreamQuality provides streamQuality,
         LocalLinkState provides linkState,
@@ -417,7 +419,9 @@ fun MainScreen(
                             modifier = if (isLandscape) Modifier.windowInsetsPadding(sideInsets) else Modifier
                         ) { (depthNow, catalogTop) ->
                         pageStates.SaveableStateProvider("${tab.route}:" + (if (catalogTop != null) "page:${depthNow - 1}:${catalogTop.page}" else "root")) {
-                        if (catalogTop != null) {
+                        if (catalogTop != null) CompositionLocalProvider(
+                            org.tegro.yamp.presentation.common.LocalCoverOwner provides catalogTop.page.account
+                        ) {
                             // Read here: a file saved recomposes the page, not the whole app
                             val downloadedIds by catalogVm.downloadedIds.collectAsStateWithLifecycle()
                             // The badge set stays a State (the rows read it) and the folded groups are read here too: only the page redraws
@@ -917,15 +921,16 @@ private fun PrefetchCovers(viewModel: MainViewModel, track: Track?) {
     val queue by viewModel.currentPlaylist.collectAsStateWithLifecycle()
     val wavePreview by viewModel.wavePreview.collectAsStateWithLifecycle()
     val active by viewModel.activeQueue.collectAsStateWithLifecycle()
+    val playingAccount by viewModel.playingAccount.collectAsStateWithLifecycle()
     val skipExplicit by viewModel.skipExplicit.collectAsStateWithLifecycle()
     val ahead = remember(queue, track?.id, active, skipExplicit) {
         listOfNotNull(track) + upcomingOf(queue, track?.id, limit = 2) + listOfNotNull(previousCoverTrack(active, track, skipExplicit))
     }
-    LaunchedEffect(ahead) {
-        org.tegro.yamp.utils.prefetchCovers(context, ahead, listOf(CoverSize.Large, CoverSize.Small))
+    LaunchedEffect(ahead, playingAccount) {
+        org.tegro.yamp.utils.prefetchCovers(context, ahead, listOf(CoverSize.Large, CoverSize.Small), playingAccount)
     }
     LaunchedEffect(wavePreview) {
-        org.tegro.yamp.utils.prefetchCovers(context, wavePreview.take(5), listOf(CoverSize.Medium))
+        org.tegro.yamp.utils.prefetchCovers(context, wavePreview.take(5), listOf(CoverSize.Medium), owner = null)
     }
 }
 

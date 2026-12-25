@@ -1,5 +1,7 @@
 package org.tegro.yamp.presentation.hifi
 
+import org.tegro.yamp.domain.account.AccountId
+import org.tegro.yamp.utils.coverOwner
 import android.content.Context
 import android.util.LruCache
 import androidx.compose.animation.animateColorAsState
@@ -82,11 +84,12 @@ private object TintCache {
     @Synchronized fun put(key: String, tint: ArtworkTint) { cache.put(key, tint) }
 }
 
-private suspend fun extractTint(context: Context, coverUrl: String): ArtworkTint? = withContext(Dispatchers.IO) {
+private suspend fun extractTint(context: Context, coverUrl: String, owner: AccountId?): ArtworkTint? = withContext(Dispatchers.IO) {
     runCatching {
         // A 64px copy is plenty for a palette and costs almost nothing to decode
         val request = ImageRequest.Builder(context)
             .data(coverUrl)
+            .coverOwner(owner)
             .size(64)
             .allowHardware(false)
             .build()
@@ -104,7 +107,7 @@ private suspend fun extractTint(context: Context, coverUrl: String): ArtworkTint
  * whole app changes color together when the track changes.
  */
 @Composable
-fun rememberArtworkTint(coverUrl: String?, override: ArtworkTint? = null): ArtworkTint {
+fun rememberArtworkTint(coverUrl: String?, override: ArtworkTint? = null, owner: AccountId? = null): ArtworkTint {
     val context = LocalContext.current
     var target by remember {
         mutableStateOf(override ?: coverUrl?.let { TintCache.get(it) } ?: ArtworkTint.Neutral)
@@ -113,7 +116,7 @@ fun rememberArtworkTint(coverUrl: String?, override: ArtworkTint? = null): Artwo
         target = when {
             override != null -> override
             coverUrl.isNullOrEmpty() -> ArtworkTint.Neutral
-            else -> TintCache.get(coverUrl) ?: extractTint(context, coverUrl)?.also { TintCache.put(coverUrl, it) } ?: target
+            else -> TintCache.get(coverUrl) ?: extractTint(context, coverUrl, owner)?.also { TintCache.put(coverUrl, it) } ?: target
         }
     }
     val primary by animateColorAsState(target.primary, HiFiMotion.tint(), label = "tint_primary")

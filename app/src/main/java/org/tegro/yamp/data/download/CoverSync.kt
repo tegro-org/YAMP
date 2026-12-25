@@ -1,5 +1,6 @@
 package org.tegro.yamp.data.download
 
+import org.tegro.yamp.domain.account.AccountId
 import android.content.Context
 import android.util.Log
 import androidx.work.Constraints
@@ -124,7 +125,11 @@ class CoverSync internal constructor(
             val tracks = found.tracks.filter { it.coverUrl !in attempted }
             val urls = (origins.mapNotNull { it.coverUrl } + tracks.mapNotNull { it.coverUrl }).distinct().take(BATCH_URLS)
             if (urls.isEmpty()) return false
-            urls.forEach { fetch(it) }
+            // Each URL is asked for as an account that holds it (R2-10): the item's, or the one that fetched the file
+            val owners = HashMap<String, AccountId>()
+            tracks.forEach { row -> row.coverUrl?.let { url -> row.fetchAccount?.let { owners[url] = AccountId(it) } } }
+            origins.forEach { origin -> origin.coverUrl?.let { owners[it] = AccountId(origin.account) } }
+            urls.forEach { fetch(it, owners[it]) }
             val originWrites = origins.mapNotNull { origin -> hashFor(origin.coverUrl, urls)?.let { (url, hash) -> OriginCoverWrite(origin.id, url, hash) } }
             val trackWrites = tracks.mapNotNull { row -> hashFor(row.coverUrl, urls)?.let { (url, hash) -> TrackCoverWrite(row.trackId, url, hash) } }
             val writeStart = trace.now()
@@ -145,10 +150,10 @@ class CoverSync internal constructor(
             failed += lost.size
         }
 
-        private suspend fun fetch(url: String) {
+        private suspend fun fetch(url: String, owner: AccountId?) {
             currentCoroutineContext().ensureActive()
             attempted += url
-            val saved = store.save(url)
+            val saved = store.save(url, owner)
             if (saved == null) {
                 failed++
             } else {

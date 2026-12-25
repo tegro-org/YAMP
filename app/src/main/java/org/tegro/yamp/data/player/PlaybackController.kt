@@ -448,7 +448,7 @@ class PlaybackController @Inject internal constructor(
         fetchMore = { wave.fetchMoreAwait() },
         beforeSave = { noteInCache(it) },
         report = { track, detail -> journal.record(PlaybackJournal.Kind.CACHE, track.title, detail) },
-        onStored = { prefetchCovers(context, listOf(it), listOf(CoverSize.Small, CoverSize.Medium, CoverSize.Large)) }
+        onStored = { prefetchCovers(context, listOf(it), listOf(CoverSize.Small, CoverSize.Medium, CoverSize.Large), accountOf(it)) }
     )
 
     /**
