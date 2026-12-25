@@ -160,22 +160,58 @@ class QueueManager @Inject constructor(
     // ---- content
 
     /**
-     * Replaces the content of the active queue (E5) — the only operation that replaces — and puts the cursor on
-     * [startRef] (its first occurrence) or on the first entry. Creates the queue when none is active.
+     * Replaces the content of the active queue (E5) — with [startList] the only operation that replaces — and puts the
+     * cursor on [startRef] (its first occurrence) or on the first entry. Creates the queue when none is active.
      */
     suspend fun replaceActive(tracks: List<Track>, origin: String?, startRef: TrackRef?, nameIfNew: String, accountIfNew: String? = null): ActiveQueue = mutation {
-        val queueId = _active.value?.queue?.id ?: run {
-            val order = (store.queues().maxOfOrNull { it.sortOrder } ?: -1) + 1
-            val q = store.create(PlayQueue(id = 0L, name = nameIfNew, kind = QueueKind.STATIC, account = accountIfNew, sortOrder = order))
-            store.setActiveQueueId(q.id)
-            q.id
-        }
+        replaceAndActivate(_active.value?.queue?.id, tracks, origin, startRef, nameIfNew, accountIfNew, leftPositionMs = null)
+    }
+
+    /**
+     * Starts a list (R2-13) as one change: saves where the queue being left is ([leftPositionMs]; null: nothing to save),
+     * makes [queueId] active — a new queue [newName] of [account] when it is null or gone —, replaces its content and puts
+     * the cursor on [startRef] or on the first entry. All of it or nothing, and [active] changes once, to the result.
+     */
+    suspend fun startList(
+        queueId: Long?,
+        tracks: List<Track>,
+        origin: String?,
+        startRef: TrackRef?,
+        newName: String,
+        account: String?,
+        leftPositionMs: Long?
+    ): ActiveQueue = mutation { replaceAndActivate(queueId, tracks, origin, startRef, newName, account, leftPositionMs) }
+
+    private suspend fun replaceAndActivate(
+        queueId: Long?,
+        tracks: List<Track>,
+        origin: String?,
+        startRef: TrackRef?,
+        newName: String,
+        account: String?,
+        leftPositionMs: Long?
+    ): ActiveQueue {
+        // The tracks' details are a cache beside the queues: kept whether or not the change below lands
         this.tracks.remember(tracks)
-        val entries = store.replaceEntries(queueId, tracks.map { entryOf(it) })
-        val cursor = startRef?.let { ref -> entries.firstOrNull { it.ref == ref } } ?: entries.firstOrNull()
-        store.queue(queueId)?.let { store.update(it.copy(origin = origin, shuffle = false)) }
-        store.saveCursor(queueId, cursor?.entryId, 0L)
-        checkNotNull(readActive(queueId)) { "queue $queueId vanished" }.also { _active.value = it }
+        val left = _active.value
+        val written = store.atomic {
+            val existing = queueId?.let { store.queue(it) }
+            if (left != null && leftPositionMs != null && left.queue.id != existing?.id) {
+                store.saveCursor(left.queue.id, left.cursorEntry?.entryId, leftPositionMs)
+            }
+            val target = existing ?: store.create(
+                PlayQueue(id = 0L, name = newName, kind = QueueKind.STATIC, account = accountForNew(account),
+                    sortOrder = (store.queues().maxOfOrNull { it.sortOrder } ?: -1) + 1)
+            )
+            if (left?.queue?.id != target.id) store.setActiveQueueId(target.id)
+            val entries = store.replaceEntries(target.id, tracks.map { entryOf(it) })
+            val cursor = startRef?.let { ref -> entries.firstOrNull { it.ref == ref } } ?: entries.firstOrNull()
+            store.update(target.copy(origin = origin, shuffle = false))
+            store.saveCursor(target.id, cursor?.entryId, 0L)
+            target.id
+        }
+        // Published after the commit: nobody sees the queue between the switch and its new content
+        return checkNotNull(readActive(written)) { "queue $written vanished" }.also { _active.value = it }
     }
 
     /** Appends to any queue ("Add to end of queue"); in shuffle mode the newcomers land after the cursor. */

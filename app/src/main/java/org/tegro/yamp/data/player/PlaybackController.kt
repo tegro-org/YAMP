@@ -932,14 +932,20 @@ class PlaybackController @Inject internal constructor(
      */
     private suspend fun startListIn(account: AccountId, tracks: List<Track>, start: Track, origin: String?): Boolean {
         if (isGone(account, start.title) || refuses(account, start.title)) return false
-        val target = ownQueueOf(account)
+        val target = existingOwnQueueOf(account)
         // The list that is already the queue's (a second tap on a page): the queue stays as it is
         val same = active?.takeIf { q -> q.queue.id == target && q.tracks.map { it.idString } == tracks.map { it.idString } }
         val entry = if (same != null) {
             same.entries.firstOrNull { it.ref.id == start.idString }
         } else {
-            if (active?.queue?.id != target) queueManager.switchTo(target, progress.value.takeIf { liveStation.value == null })
-            queueManager.replaceActive(tracks, origin, start.ref, nameIfNew = mainName, accountIfNew = account.value).cursorEntry
+            // Switch (or create), replace and cursor as one change (R2-13)
+            val started = queueManager.startList(
+                target, tracks, origin, start.ref, newName = ownQueueName(account), account = account.value,
+                leftPositionMs = progress.value.takeIf { liveStation.value == null }
+            )
+            // Before the start: what it records as heard belongs to this queue's account, and the collector may be later
+            followQueueAccount(started.queue.account)
+            started.cursorEntry
         }
         startEntry(entry?.entryId ?: return false, crossfade = true, startPositionMs = 0L)
         return true
@@ -965,13 +971,19 @@ class PlaybackController @Inject internal constructor(
      * The queue of the user's own that a start in [account] takes: the active one, else its latest, else a new one.
      * Only an ordinary queue ([isOrdinary]).
      */
-    private suspend fun ownQueueOf(account: AccountId): Long {
+    private suspend fun ownQueueOf(account: AccountId): Long =
+        existingOwnQueueOf(account) ?: queueManager.create(ownQueueName(account), account = account.value).id
+
+    /** [ownQueueOf] without creating one: null when the account has no queue of its own yet. */
+    private suspend fun existingOwnQueueOf(account: AccountId): Long? {
         val key = account.value
         active?.queue?.takeIf { it.account == key && isOrdinary(it) }?.let { return it.id }
         return queueManager.stored().filter { it.account == key && isOrdinary(it) }.maxByOrNull { it.updatedAt }?.id
-            // A Jellyfin account's and "This device"'s own queue is named after it (D83)
-            ?: queueManager.create(accountContext.otherAccounts().firstOrNull { it.first == account }?.second ?: mainName, account = key).id
     }
+
+    /** A Jellyfin account's and "This device"'s own queue is named after it (D83). */
+    private fun ownQueueName(account: AccountId): String =
+        accountContext.otherAccounts().firstOrNull { it.first == account }?.second ?: mainName
 
     /** A queue of the user's own lists: not My Wave, a radio or an offline mix, whose content the app owns. */
     private fun isOrdinary(queue: PlayQueue): Boolean = isOrdinaryQueue(queue)
@@ -2383,15 +2395,18 @@ class PlaybackController @Inject internal constructor(
         // Sign-in covers every service; Plus is Yandex's alone
         if (signInRefuses(owner)) return
         if (tracks.firstOrNull()?.ref?.service == org.tegro.yamp.domain.account.Provider.YANDEX && refuses(owner)) return
-        if (moves) {
-            // The wave is not editable: the list goes to the user's latest own queue, or a new one
-            val target = queueManager.queues.value
-                .filter { isOrdinary(it.queue) && it.queue.account == movesTo }
-                .maxByOrNull { it.queue.updatedAt }?.queue?.id
-                ?: queueManager.create(mainName, account = movesTo).id
-            queueManager.switchTo(target, progress.value.takeIf { liveStation.value == null })
-        }
-        val queue = queueManager.replaceActive(tracks, origin, startId?.let { TrackRef.yandex(it) }, nameIfNew = mainName, accountIfNew = accountForNew)
+        // The wave is not editable: the list goes to the user's latest own queue, or a new one
+        val target = if (!moves) left?.queue?.id else queueManager.queues.value
+            .filter { isOrdinary(it.queue) && it.queue.account == movesTo }
+            .maxByOrNull { it.queue.updatedAt }?.queue?.id
+        // Switch (or create), replace and cursor as one change (R2-13)
+        val queue = queueManager.startList(
+            target, tracks, origin, startId?.let { TrackRef.yandex(it) }, newName = mainName,
+            account = if (moves) movesTo else accountForNew,
+            leftPositionMs = progress.value.takeIf { liveStation.value == null }
+        )
+        // As in [startListIn]
+        followQueueAccount(queue.queue.account)
         val entry = queue.cursorEntry ?: return
         startEntry(entry.entryId, crossfade, startPositionMs)
     }

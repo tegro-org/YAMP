@@ -27,7 +27,7 @@ class RoomQueueStoreTest {
     private val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), CacheDatabase::class.java)
         .allowMainThreadQueries().build()
     private var clock = 1_000L
-    private val store = RoomQueueStore(db.queueDao(), db.dao(), now = { clock })
+    private val store = RoomQueueStore(db, now = { clock })
 
     private fun entry(id: String, title: String = "Track $id") =
         QueueEntry(entryId = 0L, queueId = 0L, position = 0, originalPosition = 0, ref = TrackRef.yandex(id), title = title, artist = "Band")
@@ -43,6 +43,26 @@ class RoomQueueStoreTest {
         assertEquals(listOf(0, 1, 2), entries.map { it.position })
         assertEquals("the same track twice is two entries", 3, entries.map { it.entryId }.distinct().size)
         assertEquals(listOf("yandex:track:1", "yandex:track:2", "yandex:track:1"), store.entries(q.id).map { it.ref.value })
+    }
+
+    @Test
+    fun aFailedChangeOfSeveralWritesLeavesNothingBehind() = runBlocking {
+        val q = store.create(PlayQueue(id = 0L, name = "Q", kind = QueueKind.STATIC))
+        store.replaceEntries(q.id, listOf(entry("1")))
+
+        val failed = runCatching {
+            store.atomic {
+                val made = store.create(PlayQueue(id = 0L, name = "New", kind = QueueKind.STATIC))
+                store.setActiveQueueId(made.id)
+                store.replaceEntries(q.id, listOf(entry("2")))
+                error("the process dies here")
+            }
+        }
+
+        assertTrue(failed.isFailure)
+        assertEquals(listOf("Q"), store.queues().map { it.name })
+        assertNull(store.activeQueueId().first())
+        assertEquals(listOf("1"), store.entries(q.id).map { it.ref.id })
     }
 
     @Test

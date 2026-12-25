@@ -14,12 +14,42 @@ class FakeQueueStore : QueueStore {
     private var nextEntryId = 100L
     val queuesById = linkedMapOf<Long, PlayQueue>()
     val entriesByQueue = linkedMapOf<Long, MutableList<QueueEntry>>()
+    /** What observers see: moves only when a change is complete. */
     private val active = MutableStateFlow<Long?>(null)
+    private var activeNow: Long? = null
+    private var inAtomic = false
+    /** Set to make the next [replaceEntries] fail, as a full disk would. */
+    var failReplace = false
     private val version = MutableStateFlow(0)
     var writes = 0
         private set
 
-    private fun touched() { writes++; version.value++ }
+    private fun touched() {
+        writes++
+        if (!inAtomic) publish()
+    }
+
+    private fun publish() {
+        active.value = activeNow
+        version.value++
+    }
+
+    override suspend fun <T> atomic(block: suspend () -> T): T {
+        val queuesBefore = LinkedHashMap(queuesById)
+        val entriesBefore = entriesByQueue.mapValues { it.value.toMutableList() }
+        val activeBefore = activeNow
+        inAtomic = true
+        try {
+            return block().also { publish() }
+        } catch (e: Throwable) {
+            queuesById.clear(); queuesById.putAll(queuesBefore)
+            entriesByQueue.clear(); entriesByQueue.putAll(entriesBefore)
+            activeNow = activeBefore
+            throw e
+        } finally {
+            inAtomic = false
+        }
+    }
 
     override fun summaries(activeQueueId: Flow<Long?>): Flow<List<QueueSummary>> = combine(version, activeQueueId) { _, a ->
         queuesById.values.sortedWith(compareBy({ it.sortOrder }, { it.id })).map { q ->
@@ -29,7 +59,7 @@ class FakeQueueStore : QueueStore {
     }
 
     override fun activeQueueId(): Flow<Long?> = active
-    override suspend fun setActiveQueueId(id: Long?) { active.value = id; touched() }
+    override suspend fun setActiveQueueId(id: Long?) { activeNow = id; touched() }
     override suspend fun queue(id: Long): PlayQueue? = queuesById[id]
     override suspend fun queues(): List<PlayQueue> = queuesById.values.sortedWith(compareBy({ it.sortOrder }, { it.id }))
     override suspend fun entries(queueId: Long): List<QueueEntry> = entriesByQueue[queueId].orEmpty().sortedBy { it.position }
@@ -46,6 +76,10 @@ class FakeQueueStore : QueueStore {
     override suspend fun delete(queueId: Long) { queuesById.remove(queueId); entriesByQueue.remove(queueId); touched() }
 
     override suspend fun replaceEntries(queueId: Long, entries: List<QueueEntry>): List<QueueEntry> {
+        if (failReplace) {
+            failReplace = false
+            throw java.io.IOException("write failed")
+        }
         val rows = entries.mapIndexed { i, e -> e.copy(entryId = nextEntryId++, queueId = queueId, position = i, originalPosition = i) }
         entriesByQueue[queueId] = rows.toMutableList()
         touched()

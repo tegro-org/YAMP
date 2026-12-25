@@ -118,7 +118,11 @@ class FakePlayerRepository(private val context: Context) : PlayerRepository, org
         calls += Call("prepareNextTrack", trackId, stream.uri).also { it.key = stream.cacheKey }
     }
 
+    /** The tracks of each gain map given, in order. */
+    val gained = mutableListOf<Set<String>>()
+
     override fun setTrackGains(gains: Map<String, Float>) {
+        gained += gains.keys.toSet()
         calls += Call("setTrackGains")
     }
 

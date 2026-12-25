@@ -312,7 +312,7 @@ class PlaybackControllerTest {
     /** A queue manager over this test's database, as the controller and the tests see the queues. */
     private fun manager(): QueueManager {
         val scope = CoroutineScope(SupervisorJob() + dispatcher).also { managerScopes += it }
-        return QueueManager(RoomQueueStore(db.queueDao(), db.dao()), QueueTrackBridge(db.dao(), json), scope, dispatchers)
+        return QueueManager(RoomQueueStore(db), QueueTrackBridge(db.dao(), json), scope, dispatchers)
     }
 
     /** The listening history over this test's database, written as the controller reports sound. */
@@ -346,7 +346,7 @@ class PlaybackControllerTest {
         offlineDownloads: org.tegro.yamp.data.download.OfflineDownloads = this.downloaded,
         signInGate: org.tegro.yamp.data.account.SignInGate = this.signInGate
     ): PlaybackController {
-        val legacyImport = LegacySessionImport(store, cacheManager, RoomQueueStore(db.queueDao(), db.dao()), QueueTrackBridge(db.dao(), json))
+        val legacyImport = LegacySessionImport(store, cacheManager, RoomQueueStore(db), QueueTrackBridge(db.dao(), json))
         val signedIn = org.tegro.yamp.data.account.SignedInAccounts(auth, jellyfin ?: noJellyfin(), accountOrder, local)
         val controller = PlaybackController(
             context, clients, auth, engine,
@@ -5288,6 +5288,51 @@ class PlaybackControllerTest {
         controller.settle()
         assertTrue(alex.calls.isEmpty())
         assertTrue(sam.calls.isEmpty())
+    }
+
+    @Test
+    fun aListStartedFromAnotherQueueShowsNoOldContentOfItsQueueFirst() {
+        val users = twoJellyfinUsers("controller_b7_start")
+        val controller = users.controller
+        controller.playInAccount(users.sam, users.songs, "j2")
+        controller.settle()
+        val sams = controller.activeQueue.value!!.queue.id
+        controller.playInAccount(users.alex, users.songs, "j1")
+        controller.settle()
+        val alexs = controller.activeQueue.value!!.queue.id
+        val shown = java.util.concurrent.CopyOnWriteArrayList<Pair<Long?, List<String>>>()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined).also { managerScopes += it }
+        scope.launch {
+            controller.activeQueue.collect { q -> shown += q?.queue?.id to q?.entries.orEmpty().map { it.ref.id } }
+        }
+
+        controller.playInAccount(users.sam, users.songs.take(1), "j1")
+        controller.settle()
+
+        assertEquals(sams, controller.activeQueue.value!!.queue.id)
+        val contents = shown.distinct()
+        assertEquals(listOf<Pair<Long?, List<String>>>(alexs to listOf("j1", "j2"), sams to listOf("j1")), contents)
+    }
+
+    @Test
+    fun theTrackFadingOutKeepsItsGainWhenAListStartsInAnotherQueue() {
+        await { settings.setNormalizeVolume(true) }
+        val users = twoJellyfinUsers("controller_b7_gains")
+        val controller = users.controller
+        fun loud(id: String) = users.songs[0].copy(
+            ref = org.tegro.yamp.provider.jellyfin.JellyfinRefs("srv1").track(id), loudness = org.tegro.yamp.domain.media.Loudness(-8.0, null)
+        )
+        controller.playInAccount(users.sam, listOf(loud("old")), "old")
+        controller.settle()
+        controller.playInAccount(users.alex, listOf(loud("out")), "out")
+        controller.settle()
+        eventually("alex's track has its gain") { "out" in engine.gained.lastOrNull().orEmpty() }
+
+        controller.playInAccount(users.sam, listOf(loud("in")), "in")
+        controller.settle()
+
+        eventually("the new list has its gain") { "in" in engine.gained.last() }
+        assertEquals("the one fading out and the one coming in", setOf("out", "in"), engine.gained.last())
     }
 
     /** An older mix queue of the driver whose track only the passenger has cached: it plays under the passenger. */

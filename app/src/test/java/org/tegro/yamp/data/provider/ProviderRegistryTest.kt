@@ -208,7 +208,7 @@ class ProviderRegistryTest {
         val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Unconfined)
         try {
             val queues = org.tegro.yamp.data.queue.QueueManager(
-                org.tegro.yamp.data.queue.RoomQueueStore(db.queueDao(), db.dao()),
+                org.tegro.yamp.data.queue.RoomQueueStore(db),
                 org.tegro.yamp.data.provider.yandex.queue.QueueTrackBridge(db.dao(), json), scope, dispatchers
             )
             queues.create("Rock", account = second.accountId().value)

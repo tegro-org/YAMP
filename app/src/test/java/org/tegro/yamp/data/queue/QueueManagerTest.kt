@@ -4,6 +4,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonPrimitive
@@ -58,6 +61,60 @@ class QueueManagerTest {
         assertEquals(listOf("1", "2", "1"), active.tracks.map { it.ref.id })
         assertTrue("the DTOs were remembered for playback", remembered.size == 3)
         assertEquals(active.queue.id, store.queuesById.keys.single())
+    }
+
+    /** "Old" is active on track 2; "Other" holds track 9 and is not. */
+    private suspend fun twoQueues(m: QueueManager): Pair<Long, Long> {
+        m.load()
+        val old = m.replaceActive(listOf(dto("1"), dto("2")), null, TrackRef.yandex("2"), "Old").queue.id
+        val other = m.create("Other").id
+        m.appendTo(other, listOf(dto("9")))
+        return old to other
+    }
+
+    @Test
+    fun aFailureBetweenTheSwitchAndTheReplaceLeavesTheOldQueue() = runTest {
+        val m = manager(StandardTestDispatcher(testScheduler))
+        val (old, other) = twoQueues(m)
+        val before = m.active.value
+        store.failReplace = true
+
+        val failed = runCatching {
+            m.startList(other, listOf(dto("3")), null, null, newName = "Main", account = null, leftPositionMs = 5_000L)
+        }
+
+        assertTrue(failed.isFailure)
+        assertEquals(before, m.active.value)
+        assertEquals(old, store.activeQueueId().first())
+        assertEquals(listOf("9"), store.entries(other).map { it.ref.id })
+        assertEquals("the left queue's position is part of the change", 0L, store.queuesById.getValue(old).positionMs)
+
+        store.failReplace = true
+        assertTrue(runCatching { m.startList(null, listOf(dto("3")), null, null, "New", null, null) }.isFailure)
+        assertEquals("no queue is left behind", setOf(old, other), store.queuesById.keys)
+    }
+
+    @Test
+    fun startingAListShowsOnlyTheFinalState() = runTest {
+        val m = manager(StandardTestDispatcher(testScheduler))
+        val (old, other) = twoQueues(m)
+        val shown = mutableListOf<Pair<Long?, List<String>>>()
+        val active = mutableListOf<Long?>()
+        val watch = UnconfinedTestDispatcher(testScheduler)
+        backgroundScope.launch(watch) { m.active.collect { q -> shown += q?.queue?.id to q?.entries.orEmpty().map { it.ref.id } } }
+        backgroundScope.launch(watch) { store.activeQueueId().collect { active += it } }
+
+        val started = m.startList(other, listOf(dto("3"), dto("4")), "album", TrackRef.yandex("4"), "Main", null, leftPositionMs = 5_000L)
+
+        assertEquals(1, started.cursorIndex)
+        assertEquals(listOf(old to listOf("1", "2"), other to listOf("3", "4")), shown)
+        assertEquals(listOf<Long?>(old, other), active)
+        assertEquals(5_000L, store.queuesById.getValue(old).positionMs)
+
+        val made = m.startList(null, listOf(dto("5")), null, null, "Made", "yandex:7", leftPositionMs = null)
+        assertEquals("Made", made.queue.name)
+        assertEquals("yandex:7", made.queue.account)
+        assertEquals(3, store.queuesById.size)
     }
 
     @Test

@@ -1,5 +1,6 @@
 package org.tegro.yamp.data.queue
 
+import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
@@ -22,13 +23,17 @@ import javax.inject.Singleton
  */
 @Singleton
 class RoomQueueStore(
-    private val dao: QueueDao,
-    private val values: CacheDao,
+    private val database: CacheDatabase,
     private val now: () -> Long
 ) : QueueStore {
     /** The injected form: the clock is a test seam only. */
     @Inject
-    constructor(dao: QueueDao, values: CacheDao) : this(dao, values, System::currentTimeMillis)
+    constructor(database: CacheDatabase) : this(database, System::currentTimeMillis)
+
+    private val dao: QueueDao = database.queueDao()
+    private val values: CacheDao = database.dao()
+
+    override suspend fun <T> atomic(block: suspend () -> T): T = database.withTransaction { block() }
 
     override fun summaries(activeQueueId: Flow<Long?>): Flow<List<QueueSummary>> =
         combine(dao.queuesFlow(), dao.sizesFlow(), dao.cursorsFlow(), activeQueueId) { queues, sizes, cursors, active ->
