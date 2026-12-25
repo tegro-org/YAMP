@@ -483,8 +483,10 @@ class MainViewModel @Inject constructor(
             }
             // "My Wave" is the first signed-in Yandex account's wave (D35, revised); with none the last queue resumes
             // A locked account's wave is not picked for the user (D126); with nothing else, its refusal is said
-            val all = signedInAccounts.current()
-            val usable = all.filterNot { signInGate.locks(it.id) }.ifEmpty { all }
+            val asked = playbackController.userIntentEpoch
+            val usable = StartMusicPlan.usable(signInGate, signedInAccounts::current)
+            // The listener did something during the wait
+            if (asked != playbackController.userIntentEpoch || playbackController.isPlaying.value) return@launch
             when (val action = StartMusicPlan.action(mode, usable)) {
                 StartMusicPlan.Action.Resume -> playbackController.play()
                 is StartMusicPlan.Action.PlayWave -> playbackController.playMyVibe(action.account)

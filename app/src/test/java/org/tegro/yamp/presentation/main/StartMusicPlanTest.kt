@@ -1,7 +1,12 @@
 package org.tegro.yamp.presentation.main
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
+import org.tegro.yamp.data.player.fakes.FakeSignInGate
 import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.account.Provider
 import org.tegro.yamp.domain.account.ProviderAccount
@@ -21,6 +26,21 @@ class StartMusicPlanTest {
     fun withoutYandexTheWaveChoiceResumesTheLastQueue() {
         assertEquals(StartMusicPlan.Action.Resume, StartMusicPlan.action(StartMusic.WAVE, listOf(jellyfin)))
         assertEquals(StartMusicPlan.Action.Resume, StartMusicPlan.action(StartMusic.WAVE, emptyList()))
+    }
+
+    @Test
+    fun anAccountStillBeingCheckedIsWaitedForNotDropped() = runTest(UnconfinedTestDispatcher()) {
+        val gate = FakeSignInGate()
+        val first = yandex("1")
+        gate.lock(first.id)
+        gate.ready.value = false
+
+        val usable = async { StartMusicPlan.usable(gate) { listOf(first, jellyfin) } }
+        assertFalse(usable.isCompleted)
+        gate.locked.value = emptySet()
+        gate.ready.value = true
+
+        assertEquals(listOf(first, jellyfin), usable.await())
     }
 
     @Test

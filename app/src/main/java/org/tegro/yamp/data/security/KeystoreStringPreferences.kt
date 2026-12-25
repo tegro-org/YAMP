@@ -33,7 +33,8 @@ class KeystoreStringPreferences(
         (keyStore.getEntry(keyAlias, null) as? KeyStore.SecretKeyEntry)?.secretKey.also { secretKey = it }
     }
 
-    private fun loadOrCreateKey(): SecretKey = existingKey() ?: createKey()
+    /** Looked up again under the lock: another store of the same alias may just have created it. */
+    private fun loadOrCreateKey(): SecretKey = existingKey() ?: synchronized(keyCreation) { existingKey() ?: createKey() }
 
     private fun createKey(): SecretKey {
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
@@ -54,9 +55,11 @@ class KeystoreStringPreferences(
         } catch (e: java.security.InvalidKeyException) {
             // The Keystore entry was removed or invalidated (restore, keystore reset): start over with a new
             // key. Values sealed with the old one were unreadable already.
-            KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }.deleteEntry(keyAlias)
-            secretKey = null
-            cipher.init(Cipher.ENCRYPT_MODE, createKey())
+            synchronized(keyCreation) {
+                KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }.deleteEntry(keyAlias)
+                secretKey = null
+                cipher.init(Cipher.ENCRYPT_MODE, createKey())
+            }
         }
         val sealed = cipher.iv + cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
         return Base64.encodeToString(sealed, Base64.NO_WRAP)
@@ -114,6 +117,8 @@ class KeystoreStringPreferences(
     private fun unsupported(): Nothing = throw UnsupportedOperationException("KeystoreStringPreferences stores strings only")
 
     private companion object {
+        /** One for every store: several share an alias. */
+        val keyCreation = Any()
         const val ANDROID_KEYSTORE = "AndroidKeyStore"
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val IV_BYTES = 12

@@ -974,6 +974,9 @@ class PlaybackController @Inject internal constructor(
                 choice is StartChoice.PlayIn && answer is StartAnswer.Elsewhere && answer.queues.any { it.queueId == choice.queueId } ->
                     insertAndPlay(question.request, list, choice.queueId, tapAt)
                 choice == StartChoice.NewQueue && answer is StartAnswer.Elsewhere -> replaceAndPlay(question.request, list, null, tapAt)
+                // Several accounts: the row of one whose start needs no queue question
+                choice == StartChoice.Play && plan !is StartPlan.Plan.Ask && plan != StartPlan.Plan.Refused ->
+                    startWithoutQuestion(question.request, list, plan, tapAt)
                 // What was chosen no longer holds (a station came on, an account was refused): the rules answer anew
                 else -> decide(question.request, tapAt)
             }
@@ -1536,16 +1539,20 @@ class PlaybackController @Inject internal constructor(
         // A Play in the offline mix, with the link back, returns to the queue it left (the banner's «Повторить»):
         // that check suspends, so only that case goes through the queue operation
         if (returnPoint != null) {
+            val asked = userIntentEpoch
             queueOp {
-                if (returnFromOfflineMixNow()) return@queueOp
+                if (asked != userIntentEpoch || returnFromOfflineMixNow()) return@queueOp
                 awaitGates()
-                playNow()
+                // A pause (or another press) during the wait wins
+                if (asked == userIntentEpoch) playNow()
             }
             return
         }
         // The developer option is read from preferences: a Play that comes before it waits for it (D101)
         if (!plusGate.isReady || !signInGate.isReady) {
-            queueOp { awaitGates(); playNow() }
+            val asked = userIntentEpoch
+            // A pause (or another press) during the wait wins
+            queueOp { awaitGates(); if (asked == userIntentEpoch) playNow() }
             return
         }
         playNow()

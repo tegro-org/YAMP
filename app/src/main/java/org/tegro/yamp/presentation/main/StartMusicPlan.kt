@@ -1,5 +1,6 @@
 package org.tegro.yamp.presentation.main
 
+import org.tegro.yamp.data.account.SignInGate
 import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.account.Provider
 import org.tegro.yamp.domain.account.ProviderAccount
@@ -15,6 +16,16 @@ internal object StartMusicPlan {
         data object Nothing : Action
         data object Resume : Action
         data class PlayWave(val account: AccountId) : Action
+    }
+
+    /**
+     * The accounts that may be picked for the user: not the locked ones (D126), unless nothing else is left, so that the
+     * refusal is said. Waits while a token is still being read: such an account is not locked yet.
+     */
+    suspend fun usable(gate: SignInGate, accounts: () -> List<ProviderAccount>): List<ProviderAccount> {
+        gate.awaitReady()
+        val all = accounts()
+        return all.filterNot { gate.locks(it.id) }.ifEmpty { all }
     }
 
     fun firstYandex(accounts: List<ProviderAccount>): AccountId? = accounts.firstOrNull { it.provider == Provider.YANDEX }?.id

@@ -1,5 +1,8 @@
 package org.tegro.yamp.data.player
 
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import org.tegro.yamp.data.account.unlockedAccounts
 import org.tegro.yamp.utils.CoverSize
 import android.content.Context
 import android.net.Uri
@@ -118,6 +121,8 @@ class MediaLibraryTree internal constructor(
 
     /** Children of [parentId], or null for an unknown node. */
     suspend fun children(parentId: String): List<MediaItem>? {
+        // An account still being checked is not listed as "Sign in again": the car may keep that row
+        signInGate.awaitReady()
         if (accountTree.owns(parentId)) return accountTree.children(parentId)
         if (parentId.startsWith(QUEUES_ACCOUNT_PREFIX)) {
             val account = parentId.removePrefix(QUEUES_ACCOUNT_PREFIX)
@@ -169,7 +174,14 @@ class MediaLibraryTree internal constructor(
     }
 
     /** The car's search (`onSearch`): every account's tracks and albums. */
-    suspend fun search(query: String): List<MediaItem> = accountTree.search(query)
+    suspend fun search(query: String): List<MediaItem> {
+        signInGate.awaitReady()
+        return accountTree.search(query)
+    }
+
+    /** The nodes to read again when accounts stop being locked: the root and theirs. */
+    val unlockedNodes: Flow<List<String>> = unlockedAccounts(signInGate.locked)
+        .map { keys -> listOf(ROOT_ID) + keys.map { accountTree.accountNode(AccountId(it)) } }
 
     /**
      * What a pick starts and the account whose Plus it needs (D101): the item's account, a queue's account, or the
@@ -200,7 +212,13 @@ class MediaLibraryTree internal constructor(
      * service to the foreground (Android 15 denies audio focus otherwise).
      * @return null for an id this tree does not know.
      */
-    suspend fun resolveStart(mediaId: String, searchQuery: String? = null): BrowseStart? = when {
+    suspend fun resolveStart(mediaId: String, searchQuery: String? = null): BrowseStart? {
+        // A pick at a cold start waits for the accounts' tokens (D126): a locked answer is then a final one
+        signInGate.awaitReady()
+        return startOf(mediaId, searchQuery)
+    }
+
+    private suspend fun startOf(mediaId: String, searchQuery: String?): BrowseStart? = when {
         mediaId.isEmpty() && !searchQuery.isNullOrBlank() -> searchStart(searchQuery.trim())
         mediaId.isEmpty() -> resumeStart()
         // Nothing of a locked account is read to say so (D126)

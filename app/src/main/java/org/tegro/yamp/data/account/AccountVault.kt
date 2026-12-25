@@ -151,7 +151,7 @@ internal class AccountVault<T>(
                 records.edit().putBoolean(doneKey(), true).commit()
             } else {
                 old = runCatching { source.read() }.getOrNull()
-                if (old == null) oldUnreadable = true else migrationPending = !migrate(old, store)
+                if (old == null) oldUnreadable = true else migrationPending = !migrate(source, old, store)
                 if (old == null || migrationPending) Log.e(TAG, "The old account list is not migrated yet: ${schema.service}")
             }
         }
@@ -245,7 +245,9 @@ internal class AccountVault<T>(
 
     /** Tokens of a time the Keystore did not work go into the sealed store; sealed old data, if there is any, wins. */
     private fun movePlainTokens() {
-        val mine = plainTokens.all.keys.filter { it.substringAfter(SECTION_MARK).startsWith(schema.service + ":") }
+        // A Jellyfin id holds the section mark itself ("jellyfin:<server>/<user>"): both forms of a key are matched
+        val prefix = schema.service + ":"
+        val mine = plainTokens.all.keys.filter { it.startsWith(prefix) || it.substringAfter(SECTION_MARK).startsWith(prefix) }
         if (mine.isEmpty()) return
         if (!records.getBoolean(doneKey(), false) && schema.oldSources.any { it.encrypted && it.hasData() }) return
         for (key in mine) {
@@ -258,7 +260,7 @@ internal class AccountVault<T>(
     // --- Migration
 
     /** Tokens first, then the records, both read back, then the marker. False leaves the old files to the next start. */
-    private fun migrate(old: Map<String, List<T>>, store: SharedPreferences?): Boolean {
+    private fun migrate(source: OldAccountSource<T>, old: Map<String, List<T>>, store: SharedPreferences?): Boolean {
         if (store == null) return false
         val dropped = dropped()
         val written = records.edit()
@@ -282,7 +284,16 @@ internal class AccountVault<T>(
             written.putString(recordsKey(section), raw)
         }
         if (!written.commit() || expected.any { (key, raw) -> records.getString(key, null) != raw }) return false
-        return records.edit().putBoolean(doneKey(), true).commit()
+        // In the same write as the marker: from then on the chosen source may be gone, and nothing to compare with
+        return records.edit().putBoolean(doneKey(), true).putBoolean(keepPlainKey(), plainHoldsMore(source, old)).commit()
+    }
+
+    /** Whether a plain list that was not migrated names an account the migrated one does not (or cannot be read). */
+    private fun plainHoldsMore(source: OldAccountSource<T>, migrated: Map<String, List<T>>): Boolean {
+        val ids = migrated.values.flatten().mapTo(mutableSetOf(), schema.id)
+        return schema.oldSources.filter { it !== source && !it.encrypted }.any { plain ->
+            runCatching { plain.hasData() && plain.read()!!.values.flatten().any { schema.id(it) !in ids } }.getOrDefault(true)
+        }
     }
 
     /** Only at a later start than the migration, and only once every account's new token has been read. */
@@ -290,7 +301,11 @@ internal class AccountVault<T>(
         val allRead = schema.sections.all { section ->
             readRecords(section).orEmpty().all { readToken(store, tokenKey(section, schema.id(it))) != null }
         }
-        if (allRead) schema.oldSources.forEach { source -> runCatching { if (source.hasData()) source.delete() } }
+        if (!allRead) return
+        // A plain file with an account that was never migrated is left as it is
+        val keepPlain = records.getBoolean(keepPlainKey(), false)
+        schema.oldSources.filter { it.encrypted || !keepPlain }
+            .forEach { source -> runCatching { if (source.hasData()) source.delete() } }
     }
 
     // --- Writing
@@ -353,6 +368,7 @@ internal class AccountVault<T>(
     private fun recordsKey(section: String) = if (section.isEmpty()) schema.service else "${schema.service}_$section"
     private fun doneKey() = "done_${schema.service}"
     private fun droppedKey() = "dropped_${schema.service}"
+    private fun keepPlainKey() = "keep_plain_${schema.service}"
 
     companion object {
         const val RECORDS_FILE = "accounts"

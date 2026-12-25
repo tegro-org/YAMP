@@ -356,6 +356,77 @@ class AccountVaultTest {
         assertEquals(listOf(anna), yandex().list())
     }
 
+    /** A Jellyfin id holds the section mark itself. */
+    @Test
+    fun aPlainJellyfinTokenMovesIntoTheSealedStoreToo() {
+        keystore.works = false
+        assertTrue(jellyfin().save(listOf(alex)))
+
+        keystore.works = true
+
+        assertEquals(listOf(alex), jellyfin().list())
+        assertEquals(setOf("jellyfin:srv/u1"), raw("account_tokens").keys)
+        assertTrue(raw("account_tokens_plain").isEmpty())
+    }
+
+    // --- Values and files that must not be lost or in the way
+
+    @Test
+    fun anUnreadableOptionalValueDoesNotHoldTheListBack() {
+        oldSealed()
+        keystore.open("auth_secure", "old").edit()
+            .putString("yandex_token", "token-single")
+            .putString("debug_hidden_accounts_json", yandexList(boris)).commit()
+        keystore.failKeys += listOf("yandex_token", "debug_hidden_accounts_json")
+
+        val vault = yandex()
+
+        assertTrue(vault.listReadable)
+        assertEquals(listOf(anna, boris), vault.list())
+        assertTrue(vault.locks.value.isEmpty())
+    }
+
+    @Test
+    fun anUnreadableSingleTokenWithNoListIsNotMigratedAsNothing() {
+        keystore.open("auth_secure", "old").edit().putString("yandex_token", "token-single").commit()
+        keystore.failKeys += "yandex_token"
+
+        val vault = yandex()
+
+        assertFalse(vault.listReadable)
+        assertTrue(newFiles.all { raw(it).isEmpty() })
+    }
+
+    private fun plainListAfterTwoLaterStarts(plain: String): Pair<Map<String, *>, Map<String, *>> {
+        oldSealed(anna)
+        prefs("auth_prefs_fallback").edit().putString("accounts_list_json", plain).commit()
+        val before = raw("auth_prefs_fallback")
+        repeat(3) { assertEquals(listOf(anna), yandex().list()) }
+        assertTrue("the sealed file is deleted as usual", raw("auth_secure").isEmpty())
+        return before to raw("auth_prefs_fallback")
+    }
+
+    @Test
+    fun aPlainListWithAnAccountOfItsOwnIsLeftUntouched() {
+        val (before, after) = plainListAfterTwoLaterStarts(yandexList(anna, boris))
+
+        assertEquals(before, after)
+    }
+
+    @Test
+    fun aPlainListThatCannotBeParsedIsLeftUntouched() {
+        val (before, after) = plainListAfterTwoLaterStarts("[{broken")
+
+        assertEquals(before, after)
+    }
+
+    @Test
+    fun aPlainListThatAddsNothingIsDeleted() {
+        val (_, after) = plainListAfterTwoLaterStarts(yandexList(anna.copy(token = "token-old")))
+
+        assertTrue(after.isEmpty())
+    }
+
     // --- Writes
 
     @Test

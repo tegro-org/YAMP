@@ -70,11 +70,17 @@ internal object AccountSchemas {
         }
     )
 
-    /** The list, or, with none recorded, the account the single old token stands for. Throws when the list cannot be parsed. */
-    private fun parseYandex(context: Context, values: Map<String, String>): Map<String, List<UserAccount>> {
+    /**
+     * The list, or, with none recorded, the account the single old token stands for. Throws when the list (or, without one,
+     * that token) cannot be read or parsed; other values that cannot be read are skipped.
+     */
+    private fun parseYandex(context: Context, values: Map<String, String?>): Map<String, List<UserAccount>> {
         val serializer = ListSerializer(UserAccount.serializer())
         val listed = values[YANDEX_LIST]?.takeIf { it.isNotEmpty() }?.let { json.decodeFromString(serializer, it) }.orEmpty()
         val token = values[YANDEX_TOKEN]
+        check(if (YANDEX_LIST in values) values[YANDEX_LIST] != null else YANDEX_TOKEN !in values || token != null) {
+            "The account list cannot be read"
+        }
         val accounts = if (listed.isEmpty() && !token.isNullOrEmpty()) {
             listOf(UserAccount(uid = "me", displayName = context.getString(R.string.account_unnamed_yandex), token = token))
         } else {
@@ -85,6 +91,8 @@ internal object AccountSchemas {
         return mapOf("" to accounts, HIDDEN to hidden)
     }
 
-    private fun parseJellyfin(values: Map<String, String>): Map<String, List<JellyfinAccount>> =
-        mapOf("" to values[JELLYFIN_LIST]?.let { json.decodeFromString(ListSerializer(JellyfinAccount.serializer()), it) }.orEmpty())
+    private fun parseJellyfin(values: Map<String, String?>): Map<String, List<JellyfinAccount>> {
+        check(JELLYFIN_LIST !in values || values[JELLYFIN_LIST] != null) { "The account list cannot be read" }
+        return mapOf("" to values[JELLYFIN_LIST]?.let { json.decodeFromString(ListSerializer(JellyfinAccount.serializer()), it) }.orEmpty())
+    }
 }

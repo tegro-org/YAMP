@@ -581,6 +581,12 @@ class MusicService : MediaLibraryService() {
                 .setSessionActivity(pendingIntent)
                 .build()
             mediaLibrarySession = session
+            // The car reads an unlocked account's nodes again instead of keeping "Sign in again"
+            serviceScope.launch {
+                libraryTree.unlockedNodes.collect { nodes ->
+                    nodes.forEach { session.notifyChildrenChanged(it, Int.MAX_VALUE, null) }
+                }
+            }
             addSession(session)
             showReactionButtons(session)
         } else {

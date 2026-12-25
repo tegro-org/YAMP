@@ -7,7 +7,8 @@ import java.io.File
 
 /**
  * One of the files a version up to 0.12.0 kept accounts in. [keys] are the values it could hold; [parse] turns those present
- * into the lists by section, and throws when they cannot be parsed.
+ * into the lists by section, and throws when they cannot be parsed. A value that is there but does not decrypt reaches it
+ * as null: it decides whether the list can do without.
  */
 internal class OldPrefsSource<T>(
     private val context: Context,
@@ -15,7 +16,7 @@ internal class OldPrefsSource<T>(
     private val keys: List<String>,
     override val encrypted: Boolean,
     private val open: () -> SharedPreferences?,
-    private val parse: (Map<String, String>) -> Map<String, List<T>>,
+    private val parse: (Map<String, String?>) -> Map<String, List<T>>,
     /** androidx.security seals the key names too: its file holds data when it holds more than its keysets. */
     private val sealedNames: Boolean = false
 ) : OldAccountSource<T> {
@@ -30,12 +31,8 @@ internal class OldPrefsSource<T>(
 
     override fun read(): Map<String, List<T>>? {
         val prefs = open() ?: return null
-        val values = mutableMapOf<String, String>()
-        for (key in keys) {
-            if (!prefs.contains(key)) continue
-            // There, but it does not decrypt: the whole list counts as unreadable
-            values[key] = prefs.getString(key, null) ?: return null
-        }
+        // androidx throws for a value it cannot decrypt, the Keystore store answers null
+        val values = keys.filter { prefs.contains(it) }.associateWith { runCatching { prefs.getString(it, null) }.getOrNull() }
         return parse(values)
     }
 
@@ -46,15 +43,15 @@ internal class OldPrefsSource<T>(
     companion object {
         fun <T> sealed(
             context: Context, secure: SecureStorage, file: String, alias: String, keys: List<String>,
-            parse: (Map<String, String>) -> Map<String, List<T>>
+            parse: (Map<String, String?>) -> Map<String, List<T>>
         ) = OldPrefsSource(context, file, keys, encrypted = true, open = { secure.open(file, alias) }, parse = parse)
 
         fun <T> androidx(
             context: Context, secure: SecureStorage, file: String, keys: List<String>,
-            parse: (Map<String, String>) -> Map<String, List<T>>
+            parse: (Map<String, String?>) -> Map<String, List<T>>
         ) = OldPrefsSource(context, file, keys, encrypted = true, open = { secure.openAndroidx(file) }, parse = parse, sealedNames = true)
 
-        fun <T> plain(context: Context, file: String, keys: List<String>, parse: (Map<String, String>) -> Map<String, List<T>>) =
+        fun <T> plain(context: Context, file: String, keys: List<String>, parse: (Map<String, String?>) -> Map<String, List<T>>) =
             OldPrefsSource(
                 context, file, keys, encrypted = false,
                 open = { context.getSharedPreferences(file, Context.MODE_PRIVATE) }, parse = parse

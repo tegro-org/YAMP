@@ -13,6 +13,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -198,6 +199,68 @@ class PlaybackControllerTest {
     // region Sign in again (D126): every way to start refuses a locked account
 
     @Test
+    fun aPauseWhileAPlayWaitsForTheTokenWins() {
+        val controller = controller()
+        controller.playing("2", playlist("1", "2", "3"))
+        controller.pause()
+        engine.calls.clear()
+        signInGate.ready.value = false
+
+        controller.play()
+        controller.pause()
+        signInGate.ready.value = true
+        controller.settle()
+
+        assertTrue("$engine.calls", engine.calls.none { it.name in setOf("playTrack", "resume") })
+    }
+
+    @Test
+    fun aPlayThatWaitedForTheTokenStarts() {
+        val controller = controller()
+        controller.playing("2", playlist("1", "2", "3"))
+        controller.pause()
+        engine.calls.clear()
+        signInGate.ready.value = false
+
+        controller.play()
+        signInGate.ready.value = true
+        controller.settle()
+
+        assertTrue("$engine.calls", engine.calls.any { it.name in setOf("playTrack", "resume") })
+    }
+
+    /** A head unit's cold start: the pick, the browse and the search come while the token is still being read. */
+    @Test
+    fun theCarWaitsForATokenStillBeingRead() = kotlinx.coroutines.test.runTest(kotlinx.coroutines.test.UnconfinedTestDispatcher()) {
+        val tree = carTree(controller())
+        signInGate.lock(anna)
+        signInGate.ready.value = false
+
+        val pick = async { tree.resolveStart("n|WAVE|${anna.value}|") }
+        val browse = async { tree.children("queues") }
+        val search = async { tree.search("x") }
+        assertFalse(pick.isCompleted || browse.isCompleted || search.isCompleted)
+        signInGate.locked.value = emptySet()
+        signInGate.ready.value = true
+
+        assertFalse(tree.needsSignIn(pick.await()?.account))
+        browse.await()
+        search.await()
+    }
+
+    @Test
+    fun anUnlockedAccountsNodesAreToBeReadAgain() = kotlinx.coroutines.test.runTest(kotlinx.coroutines.test.UnconfinedTestDispatcher()) {
+        val tree = carTree(controller())
+        signInGate.lock(anna)
+
+        val nodes = async { tree.unlockedNodes.first() }
+        signInGate.locked.value = emptySet()
+
+        assertEquals(2, nodes.await().size)
+        assertTrue(nodes.await().last().contains(anna.value))
+    }
+
+    @Test
     fun aLockedAccountStartsNothingByPlayNextPrevEntryOrList() {
         val controller = controller()
         controller.playing("2", playlist("1", "2", "3"))
@@ -294,6 +357,23 @@ class PlaybackControllerTest {
     // endregion
 
     // region Ask before playing (D125)
+
+    @Test
+    fun playInTheSeveralAccountsSheetPlays() {
+        auth.allAccounts.value = listOf(auth.allAccounts.value.first(), second)
+        val controller = controller()
+        val request = StartRequest.list(
+            listOf(StartList(anna, playlist("1", "2")), StartList(rockId, playlist("3"))), false, PlaylistSource.SEARCH, "Found"
+        )
+        val question = controller.asked(request)
+        assertTrue(question.options.all { it.answer == StartAnswer.Play })
+
+        controller.chose(StartChoice.Play, rockId)
+
+        assertNull(controller.startQuestion.value)
+        assertEquals(listOf("3"), controller.activeIds())
+        assertEquals(resolver.url("3"), engine.played.last().url)
+    }
 
     private fun songStart(tracks: List<Track>, id: String, account: org.tegro.yamp.domain.account.AccountId = anna) =
         StartRequest.song(account, tracks, tracks.first { it.idString == id }, PlaylistSource.SEARCH)
@@ -6004,7 +6084,8 @@ class PlaybackControllerTest {
         { null },
         org.tegro.yamp.data.folders.FolderPins { context.getSharedPreferences("controller_car_pins", android.content.Context.MODE_PRIVATE) },
         { org.tegro.yamp.data.download.AccountDownloads.Empty },
-        plusGate
+        plusGate,
+        signInGate
     )
 
     /** No queue is active, though some are stored: Anna's older, Rock's newer (the user's order is Anna, Rock). */

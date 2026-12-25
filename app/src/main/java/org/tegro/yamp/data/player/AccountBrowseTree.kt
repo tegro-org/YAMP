@@ -95,6 +95,9 @@ class AccountBrowseTree(
         }
     }
 
+    /** The node of [account]'s folder. */
+    fun accountNode(account: AccountId): String = node(ACCOUNT, account)
+
     /** Whether [mediaId] belongs to this part of the tree. */
     fun owns(mediaId: String): Boolean = mediaId.startsWith(NODE + SEP)
 
