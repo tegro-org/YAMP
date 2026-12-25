@@ -43,8 +43,8 @@ class StepBackNavigationInstrumentedTest {
         compose.setContent {
             YandexMusicTheme {
                 LibraryScreen(
-                    tracks = listOf(track.toTrack()), isLoading = false, downloadedTrackIds = emptySet(),
-                    onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
+                    tracks = listOf(track.toTrack()), isLoading = false,
+                    onTrackClick = {}, onPlayAccount = { _, _ -> },
                     onDownloadAllClick = {}, onCancelDownload = {},
                     settingsWindow = rememberSettingsWindow(),
                     accounts = accountsUi(accountEntries(listOf(account), emptyList(), emptyList()))

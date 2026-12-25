@@ -11,7 +11,6 @@ class OneApiClients(
     private val http: OkHttpClient = OkHttpClient()
 ) : YandexClients {
     override fun api(account: AccountId?): YandexMusicApi = api
-    override fun current(): YandexMusicApi = api
     override fun http(account: AccountId?): OkHttpClient = http
     override fun evictCaches() = Unit
 }

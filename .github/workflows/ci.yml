@@ -51,7 +51,7 @@ jobs:
             robolectric-
       - run: chmod +x gradlew
       # verifyRoborazziDebug runs all unit tests and compares the screens with app/src/test/screenshots
-      - run: ./gradlew verifyRoborazziDebug lintDebug :core:domain:test :provider:jellyfin:test :provider:local:test --no-daemon
+      - run: ./gradlew verifyRoborazziDebug lintDebug :core:domain:test :provider:jellyfin:test :provider:local:test :app:compileDebugAndroidTestKotlin --no-daemon
       - name: Screenshot differences
         if: failure()
         uses: actions/upload-artifact@v4

@@ -1,7 +1,6 @@
 package org.tegro.yamp
 
 import org.tegro.yamp.presentation.common.supportsDislikes
-import org.tegro.yamp.data.provider.yandex.toPlaylist
 import org.tegro.yamp.data.provider.yandex.toTrack
 import android.content.Intent
 import android.graphics.Bitmap
@@ -34,7 +33,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.tegro.yamp.data.dto.AlbumDto
 import org.tegro.yamp.data.dto.ArtistDto
 import org.tegro.yamp.data.dto.TrackDetailsDto
-import org.tegro.yamp.data.dto.UserPlaylistDto
 import org.tegro.yamp.data.repository.RadioRepository
 import org.tegro.yamp.domain.model.RadioCategory
 import org.tegro.yamp.presentation.car.LocalCarClock
@@ -56,6 +54,9 @@ import org.tegro.yamp.presentation.player.FullScreenPlayer
 import org.tegro.yamp.presentation.radio.RadioScreen
 import org.tegro.yamp.ui.theme.YandexMusicTheme
 import org.tegro.yamp.utils.LocalStreamQuality
+import org.tegro.yamp.domain.account.AccountId
+import org.tegro.yamp.presentation.catalog.AccountLibrary
+import org.tegro.yamp.presentation.catalog.LibraryRow
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -146,16 +147,18 @@ class PromoScreenshots {
 
     @Test
     fun library() = shoot("library") {
-        val playlists = listOf(
-            UserPlaylistDto(kind = JsonPrimitive(1), title = "В дорогу", trackCount = 42, revision = 1, ogImage = cover("p1", 4, 30f)),
-            UserPlaylistDto(kind = JsonPrimitive(2), title = "Спокойное", trackCount = 18, revision = 1, ogImage = cover("p2", 2, 200f))
-        ).mapNotNull { it.toPlaylist() }
         LibraryScreen(
             settingsWindow = org.tegro.yamp.presentation.main.components.SettingsWindow(), accounts = accountsUi(),
-            tracks = tracks.drop(1).map { it.toTrack() }, isLoading = false, downloadedTrackIds = setOf("2", "3", "4", "7"),
-            onTrackClick = {}, onPlayAllClick = {}, onShuffleClick = {},
+            tracks = tracks.drop(1).map { it.toTrack() }, isLoading = false,
+            onTrackClick = {}, onPlayAccount = { _, _ -> },
             onDownloadAllClick = {}, onCancelDownload = {},
-            hasActiveTrack = true, playlists = playlists
+            hasActiveTrack = true,
+            sections = listOf(
+                AccountLibrary(
+                    AccountId.yandex("1"), "test", "Yandex Music",
+                    mapOf(LibraryRow.LIKED to tracks.size, LibraryRow.PLAYLISTS to 2)
+                )
+            )
         )
         BottomChrome(MainTab.LIBRARY, mini = true)
     }
