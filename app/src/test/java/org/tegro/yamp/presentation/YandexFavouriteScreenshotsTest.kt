@@ -161,7 +161,7 @@ class YandexFavouriteScreenshotsTest {
             CompositionLocalProvider(LocalItemHearts provides hearts(on = setOf(likedPlaylistRef))) {
                 val favourite = rememberItemFavourite(account, FavKind.PLAYLIST, likedPlaylistRef)
                 PlaylistScreen(
-                    account = account, fitsActiveQueue = { true }, onAddToEnd = {},
+                    account = account, fitsActiveQueue = { _, _ -> true }, onAddToEnd = {},
                     opened = OpenedPlaylist(likedPlaylist, album.tracks, isLoading = false),
                     currentTrackId = null, isPlaying = false, likedTrackIds = liked, downloadedTrackIds = emptySet(), contentBottom = 0.dp,
                     onBack = {}, onPlay = {}, onTrackClick = {}, onToggleLike = {}, onRetry = {}, onRename = {}, onDelete = {},
@@ -191,7 +191,7 @@ class YandexFavouriteScreenshotsTest {
         CompositionLocalProvider(LocalItemHearts provides hearts) {
             val favourite = rememberItemFavourite(account, FavKind.PLAYLIST, ref)
             PlaylistScreen(
-                account = account, fitsActiveQueue = { true }, onAddToEnd = {},
+                account = account, fitsActiveQueue = { _, _ -> true }, onAddToEnd = {},
                 opened = OpenedPlaylist(Playlist(ref, "Mine", 5, null, false), album.tracks, isLoading = false),
                 currentTrackId = null, isPlaying = false, likedTrackIds = liked, downloadedTrackIds = emptySet(), contentBottom = 0.dp,
                 onBack = {}, onPlay = {}, onTrackClick = {}, onToggleLike = {}, onRetry = {}, onRename = {}, onDelete = {},

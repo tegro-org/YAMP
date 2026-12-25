@@ -137,7 +137,7 @@ fun PlaylistScreen(
     /** Whose playlist it is: its rows' menus and the header's "Add to queue…" act there. */
     account: org.tegro.yamp.domain.account.AccountId,
     /** Whether the active queue can take these tracks (D84): "Add to end" is hidden when it cannot. */
-    fitsActiveQueue: (List<org.tegro.yamp.domain.media.Track>) -> Boolean,
+    fitsActiveQueue: (List<org.tegro.yamp.domain.media.Track>, org.tegro.yamp.domain.account.AccountId) -> Boolean,
     currentTrackId: String?,
     isPlaying: Boolean,
     likedTrackIds: Set<String>,
@@ -237,7 +237,7 @@ fun PlaylistScreen(
         org.tegro.yamp.presentation.hifi.AppScale(appDensity) {
                     if (opened.tracks.isNotEmpty()) {
                         val queueSwitcher = org.tegro.yamp.presentation.queues.LocalQueueSwitcher.current
-                        if (fitsActiveQueue(opened.tracks)) DropdownMenuItem(
+                        if (fitsActiveQueue(opened.tracks, account)) DropdownMenuItem(
                             text = { Text(stringResource(R.string.track_menu_add_to_end)) },
                             leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, contentDescription = null) },
                             onClick = { showMenu = false; onAddToEnd(opened.tracks) }

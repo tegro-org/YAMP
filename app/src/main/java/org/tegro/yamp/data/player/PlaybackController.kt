@@ -572,9 +572,9 @@ class PlaybackController @Inject internal constructor(
     /** Whether [track] may go into the queue of [account] — a queue holds its own account's tracks (D84). */
     private fun fits(track: Track, account: String?): Boolean = track.ref.fitsQueueOf(account?.let(::AccountId))
 
-    /** [tracks] that may go into the active queue (D84); all of them while there is no queue. */
-    private fun fittingActive(tracks: List<Track>): List<Track> =
-        active?.queue?.let { queue -> tracks.filter { fits(it, queue.account) } } ?: tracks
+    /** [tracks] of [source] the user may add to the active queue (D124); all of them while there is no queue. */
+    private fun fittingActive(tracks: List<Track>, source: AccountId): List<Track> =
+        active?.queue?.let { queue -> tracks.filter { queueAcceptsEdit(it.ref, source, queue) } } ?: tracks
 
     /** Whether [account] is a Yandex account (or none, a start of Yandex music): the service-only helpers apply to it. */
     private fun isYandex(account: AccountId?): Boolean = account?.provider.let { it == null || it == org.tegro.yamp.domain.account.Provider.YANDEX }
@@ -1168,10 +1168,10 @@ class PlaybackController @Inject internal constructor(
 
     fun setRepeat(mode: RepeatMode) = queueOp { queueManager.setRepeat(mode) }
 
-    /** "Add to queue…": to the end of any queue, the active one included. */
-    fun addToQueue(queueId: Long, tracks: List<Track>) = queueOp {
-        val account = queueManager.queues.value.firstOrNull { it.queue.id == queueId }?.queue?.account
-        tracks.filter { fits(it, account) }.takeIf { it.isNotEmpty() }?.let { queueManager.appendTo(queueId, it) }
+    /** "Add to queue…" for [tracks] of [source]: to the end of any queue that takes them (D124), the active one included. */
+    fun addToQueue(queueId: Long, tracks: List<Track>, source: AccountId) = queueOp {
+        val queue = queueManager.queues.value.firstOrNull { it.queue.id == queueId }?.queue ?: return@queueOp
+        tracks.filter { queueAcceptsEdit(it.ref, source, queue) }.takeIf { it.isNotEmpty() }?.let { queueManager.appendTo(queueId, it) }
     }
 
     /**
@@ -1180,7 +1180,7 @@ class PlaybackController @Inject internal constructor(
      * may take only some of them (D84), or none (0).
      */
     fun addToEnd(tracks: List<Track>, account: AccountId): Deferred<Int> = queueOpResult {
-        val fitting = (if (active == null) tracks.filter { fits(it, account.value) } else fittingActive(tracks)).ifEmpty { return@queueOpResult 0 }
+        val fitting = (if (active == null) tracks.filter { fits(it, account.value) } else fittingActive(tracks, account)).ifEmpty { return@queueOpResult 0 }
         if (active == null && isGone(account)) return@queueOpResult 0
         val queueId = active?.queue?.id ?: ownQueueOf(account).also { queueManager.switchTo(it, null) }
         queueManager.appendTo(queueId, fitting)
@@ -1196,7 +1196,7 @@ class PlaybackController @Inject internal constructor(
             val own = tracks.filter { fits(it, account.value) }.ifEmpty { return@queueOpResult 0 }
             if (startListIn(account, own, own.first(), origin = null)) own.size else 0
         } else {
-            val fitting = fittingActive(tracks).ifEmpty { return@queueOpResult 0 }
+            val fitting = fittingActive(tracks, account).ifEmpty { return@queueOpResult 0 }
             queueManager.insertAfterCursor(fitting)
             fitting.size
         }
@@ -1206,10 +1206,10 @@ class PlaybackController @Inject internal constructor(
     /** [account]: the one chosen in "New queue" (D57); null = the active queue's account. */
     fun createQueue(name: String, account: String? = null) = queueOp { queueManager.create(name, account = account ?: accountForNew) }
 
-    /** A new queue that at once gets [tracks] ("New queue" in the "Add to queue…" picker). */
-    fun createQueueWith(name: String, tracks: List<Track>, account: String? = null) = queueOp {
+    /** A new queue that at once gets [tracks] of [source] ("New queue" in the "Add to queue…" picker). */
+    fun createQueueWith(name: String, tracks: List<Track>, source: AccountId, account: String? = null) = queueOp {
         val owner = account ?: accountForNew
-        val fitting = tracks.filter { fits(it, owner) }.ifEmpty { return@queueOp }
+        val fitting = tracks.filter { it.ref.fitsQueueOf(owner?.let(::AccountId), source) }.ifEmpty { return@queueOp }
         queueManager.appendTo(queueManager.create(name, account = owner).id, fitting)
     }
 
@@ -1461,10 +1461,10 @@ class PlaybackController @Inject internal constructor(
         keepingStandby { queueManager.move(entry.entryId, target.entryId) }
     }
 
-    /** Puts [track] right after the current one; with nothing (or a station) playing it just starts. */
-    fun enqueueNext(track: Track) = queueOp {
-        // Never into another account's queue (D84); the menu hides "Play next" then
-        if (active != null && !fits(track, active?.queue?.account)) return@queueOp
+    /** Puts [track] of [source] right after the current one; with nothing (or a station) playing it just starts. */
+    fun enqueueNext(track: Track, source: AccountId) = queueOp {
+        // Never into another account's queue or the offline mix (D124); the menu hides "Play next" then
+        if (active?.queue?.let { !queueAcceptsEdit(track.ref, source, it) } == true) return@queueOp
         val queue = active
         if (queue == null) {
             playFromNow(listOf(track), null, track.idString, crossfade = true, startPositionMs = 0L)

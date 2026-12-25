@@ -303,7 +303,7 @@ class ScreenshotTest {
                 opened = OpenedPlaylist(playlists[0], shown, isLoading = false),
                 currentTrackId = null, isPlaying = false, likedTrackIds = setOf("1"), downloadedTrackIds = emptySet(),
                 contentBottom = 0.dp, onBack = {}, onPlay = {}, onTrackClick = {}, onToggleLike = {}, onRetry = {},
-                account = pageAccount, fitsActiveQueue = { true }, onAddToEnd = {},
+                account = pageAccount, fitsActiveQueue = { _, _ -> true }, onAddToEnd = {},
                 onRename = {}, onDelete = {}
             )
         }
@@ -939,7 +939,7 @@ class ScreenshotTest {
                     opened = opened,
                     currentTrackId = null, isPlaying = false, likedTrackIds = setOf("1"), downloadedTrackIds = emptySet(),
                     contentBottom = DockClearance, onBack = {}, onPlay = {}, onTrackClick = {}, onToggleLike = {}, onRetry = {},
-                    account = pageAccount, fitsActiveQueue = { true }, onAddToEnd = {},
+                    account = pageAccount, fitsActiveQueue = { _, _ -> true }, onAddToEnd = {},
                     onRename = {}, onDelete = {}
                 )
             }
@@ -1394,7 +1394,7 @@ class ScreenshotTest {
                 opened = OpenedPlaylist(playlists[0], shown, isLoading = false),
                 currentTrackId = null, isPlaying = false, likedTrackIds = setOf("1"), downloadedTrackIds = emptySet(),
                 contentBottom = 0.dp, onBack = {}, onPlay = {}, onTrackClick = {}, onToggleLike = {}, onRetry = {},
-                account = pageAccount, fitsActiveQueue = { true }, onAddToEnd = {},
+                account = pageAccount, fitsActiveQueue = { _, _ -> true }, onAddToEnd = {},
                 onRename = {}, onDelete = {}, ops = ops, download = download
             )
         }

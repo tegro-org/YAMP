@@ -208,6 +208,18 @@ class QueueManagerTest {
         assertEquals(1, store.queuesById.values.count { it.account == account })
     }
 
+    @Test
+    fun anOfflineMixIsNotAnAccountsDefaultQueue() = runTest {
+        val m = manager(StandardTestDispatcher(testScheduler))
+        m.load()
+        val account = "jellyfin:srv1/u1"
+        val mix = m.create("Offline mix", account = account)
+        m.switchTo(mix.id, null)
+        m.replaceActive(listOf(dto("1")), org.tegro.yamp.data.player.PlaybackController.OFFLINE_MIX_ORIGIN, null, "x", account)
+
+        assertEquals("Home Media", m.defaultQueue(account, "Home Media").name)
+    }
+
     // ---- radios (docs/phase-2-radio.md §3)
 
     @Test

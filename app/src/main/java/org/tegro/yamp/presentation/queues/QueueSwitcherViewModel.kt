@@ -194,8 +194,8 @@ class QueueSwitcherViewModel @Inject constructor(
 
     /** The picker's row: the tracks of the open [QueueSwitcherRequest.AddTo] go to [queueId]. */
     fun addTo(queueId: Long) {
-        val tracks = (mode.value as? QueueSwitcherRequest.AddTo)?.tracks ?: return
-        playbackController.addToQueue(queueId, tracks)
+        val request = mode.value as? QueueSwitcherRequest.AddTo ?: return
+        playbackController.addToQueue(queueId, request.tracks, request.account)
     }
 
     /** The radio picker's row: [queueId] is re-seeded, keeping its account (D61), with the sheet's Keep switch. */
@@ -228,8 +228,8 @@ class QueueSwitcherViewModel @Inject constructor(
 
     /** The picker's "New queue": created and filled in one go. */
     fun createAndAdd(name: String, account: org.tegro.yamp.domain.account.AccountId) {
-        val tracks = (mode.value as? QueueSwitcherRequest.AddTo)?.tracks ?: return
-        playbackController.createQueueWith(name, tracks, account.value)
+        val request = mode.value as? QueueSwitcherRequest.AddTo ?: return
+        playbackController.createQueueWith(name, request.tracks, request.account, account.value)
     }
 
     private fun QueueSummary.toRow(): QueueRowState {

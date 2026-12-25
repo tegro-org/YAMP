@@ -168,7 +168,7 @@ class LocalFavouriteScreenshotsTest {
             CompositionLocalProvider(LocalItemHearts provides hearts) {
                 val favourite = rememberItemFavourite(device, FavKind.PLAYLIST, playlistRef)
                 PlaylistScreen(
-                    account = device, fitsActiveQueue = { true }, onAddToEnd = {},
+                    account = device, fitsActiveQueue = { _, _ -> true }, onAddToEnd = {},
                     opened = OpenedPlaylist(Playlist(playlistRef, "Road trip", 6, null, false), favouriteTracks, isLoading = false),
                     currentTrackId = null, isPlaying = false, likedTrackIds = setOf(favouriteTracks[0].id), downloadedTrackIds = emptySet(),
                     contentBottom = 0.dp, onBack = {}, onPlay = {}, onTrackClick = {}, onToggleLike = {}, onRetry = {}, onRename = {}, onDelete = {},

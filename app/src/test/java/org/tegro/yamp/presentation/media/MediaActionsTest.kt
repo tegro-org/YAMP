@@ -207,6 +207,7 @@ class MediaActionsTest {
         assertTrue(request.fits(AccountId.jellyfin("srv", "u1").value))
         assertFalse(request.fits(AccountId.yandex("1").value))
         assertFalse(request.fits(AccountId.jellyfin("other", "u1").value))
+        assertFalse("another user of the same server (D124)", request.fits(AccountId.jellyfin("srv", "u2").value))
     }
 
     private val folder = MediaTarget(MediaRef("jellyfin@srv", "folder", "f1"), "Мельница", "Folder", null, isArtist = false, account = AccountId.jellyfin("srv", "u"))

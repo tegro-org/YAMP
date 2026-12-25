@@ -555,7 +555,7 @@ class PlaybackControllerTest {
         controller.ensureWaveQueue(anna)
         controller.settle()
         val rockQueue = await { manager.create("Rock", account = rockId.value) }
-        controller.addToQueue(rockQueue.id, playlist("7", "8"))
+        controller.addToQueue(rockQueue.id, playlist("7", "8"), rockId)
         controller.settle()
         controller.switchQueue(controller.queues.value.single { it.queue.kind == QueueKind.WAVE && it.queue.account == anna.value }.queue.id)
         controller.settle()
@@ -574,7 +574,7 @@ class PlaybackControllerTest {
         val manager = manager()
         val controller = controller(queueManager = manager)
         val mine = await { manager.create("Mine", account = anna.value) }
-        controller.addToQueue(mine.id, playlist("7", "8"))
+        controller.addToQueue(mine.id, playlist("7", "8"), anna)
         controller.switchQueue(mine.id)
         controller.settle()
 
@@ -686,6 +686,41 @@ class PlaybackControllerTest {
     }
 
     @Test
+    fun anotherJellyfinUsersQueueTakesNothingOfThisOne() {
+        // D124: one server, two users: their queues are apart
+        val (controller, home, jellyfinTracks) = jellyfinSetup("controller_jellyfin_two_users")
+        val manager = manager()
+        controller.playInAccount(home.id, jellyfinTracks, "j1")
+        controller.settle()
+        val own = controller.activeQueue.value!!
+        val other = org.tegro.yamp.domain.account.AccountId(home.id.value.substringBeforeLast('/') + "/somebody-else")
+
+        controller.enqueueNext(jellyfinTracks[1], other)
+        controller.addToQueue(own.queue.id, jellyfinTracks, other)
+
+        assertEquals(0, await { controller.addToEnd(jellyfinTracks, other).await() })
+        assertEquals(0, await { controller.playNextTracks(jellyfinTracks, other).await() })
+        controller.settle()
+        assertEquals(own.tracks.ids, controller.activeQueue.value!!.tracks.ids)
+    }
+
+    @Test
+    fun anOfflineMixTakesNoEditAndIsNotTheFallback() {
+        val manager = manager()
+        val controller = controller(queueManager = manager)
+        val mix = mixQueue(manager, anna.value, playlist("7"))
+        controller.settle()
+
+        controller.enqueueNext(track("9"), anna)
+        controller.addToQueue(mix, playlist("8"), anna)
+
+        assertEquals(0, await { controller.addToEnd(playlist("8"), anna).await() })
+        assertEquals(0, await { controller.playNextTracks(playlist("8"), anna).await() })
+        controller.settle()
+        assertEquals(listOf("7"), await { controller.peekQueue(mix) }!!.tracks.ids)
+    }
+
+    @Test
     fun aQueueNeverTakesAnotherAccountsTracks() {
         // D84 (step 25): "Add to queue…", "Play next" and "Add to end" keep a queue to its own account's tracks
         val (controller, home, jellyfinTracks) = jellyfinSetup("controller_jellyfin_fit")
@@ -693,17 +728,17 @@ class PlaybackControllerTest {
         controller.settle()
         val yandexQueue = controller.activeQueue.value!!.queue.id
 
-        controller.enqueueNext(jellyfinTracks[0])
+        controller.enqueueNext(jellyfinTracks[0], home.id)
         controller.addToEnd(jellyfinTracks, home.id)
-        controller.addToQueue(yandexQueue, jellyfinTracks)
+        controller.addToQueue(yandexQueue, jellyfinTracks, home.id)
         controller.settle()
         assertEquals("a Yandex queue took no Jellyfin track", listOf("1", "2"), controller.activeQueue.value!!.tracks.map { it.ref.id })
 
         controller.playInAccount(home.id, jellyfinTracks, "j1")
         controller.settle()
         val jellyfinQueue = controller.activeQueue.value!!.queue.id
-        controller.addToQueue(jellyfinQueue, listOf(track("3")))
-        controller.enqueueNext(track("3"))
+        controller.addToQueue(jellyfinQueue, listOf(track("3")), anna)
+        controller.enqueueNext(track("3"), anna)
         controller.settle()
         assertEquals("the Jellyfin queue took no Yandex track", listOf("j1", "j2"), controller.activeQueue.value!!.tracks.map { it.ref.id })
     }
@@ -1976,7 +2011,7 @@ class PlaybackControllerTest {
     /** A queue of [account] holding [tracks], not made active. */
     private fun PlaybackController.queueWith(manager: QueueManager, account: String, tracks: List<Track>): Long {
         val queue = await { manager.create("Queue of $account", account = account) }
-        addToQueue(queue.id, tracks)
+        addToQueue(queue.id, tracks, org.tegro.yamp.domain.account.AccountId(account))
         settle()
         return queue.id
     }
@@ -2192,7 +2227,7 @@ class PlaybackControllerTest {
         val controller = controller(queueManager = manager)
         val passenger = org.tegro.yamp.domain.account.AccountId(signInPassenger())
         val wave = await { manager.waveQueue(passenger.value, "My Wave").id }
-        controller.addToQueue(wave, playlist("7", "8"))
+        controller.addToQueue(wave, playlist("7", "8"), passenger)
         controller.settle()
 
         controller.playInAccount(passenger, playlist("1", "2"), "1")
@@ -2644,7 +2679,7 @@ class PlaybackControllerTest {
         controller.settle()
         val jellyfinQueue = controller.activeQueue.value!!.queue.id
         val refused = await { manager.create("Rock", account = rockId.value) }
-        controller.addToQueue(refused.id, playlist("7", "8"))
+        controller.addToQueue(refused.id, playlist("7", "8"), rockId)
         controller.settle()
         engine.sounds()
         engine.calls.clear()
@@ -3382,7 +3417,7 @@ class PlaybackControllerTest {
         controller.playing("1", playlist("1", "2", "3"))
         resolver.urls["9"] = resolver.url("9")
 
-        controller.enqueueNext(track("9"))
+        controller.enqueueNext(track("9"), anna)
         controller.settle()
 
         assertEquals(listOf("1", "9", "2", "3"), controller.currentPlaylist.value.ids)
@@ -3928,7 +3963,7 @@ class PlaybackControllerTest {
         val mainId = controller.activeQueue.value!!.queue.id
         engine.progress.value = 10_000
         val trip = await { manager.create("Поездка") }
-        controller.addToQueue(trip.id, playlist("7", "8"))
+        controller.addToQueue(trip.id, playlist("7", "8"), anna)
         controller.settle()
 
         controller.switchQueue(trip.id)
@@ -3958,7 +3993,7 @@ class PlaybackControllerTest {
         val controller = controller(queueManager = manager)
         controller.playing("2", playlist("1", "2", "3"))
         val trip = await { manager.create("Поездка") }
-        controller.addToQueue(trip.id, playlist("7", "8"))
+        controller.addToQueue(trip.id, playlist("7", "8"), anna)
         controller.settle()
 
         controller.switchQueue(trip.id)
@@ -4116,7 +4151,7 @@ class PlaybackControllerTest {
         auth.allAccounts.value = listOf(auth.allAccounts.value.first(), second)
         val controller = controller()
         controller.createQueue("Rock", account = "yandex:2002")
-        controller.createQueueWith("Rock 2", playlist("1"), account = "yandex:2002")
+        controller.createQueueWith("Rock 2", playlist("1"), anna, account = "yandex:2002")
         controller.settle()
 
         assertEquals("yandex:2002", controller.queues.value.single { it.queue.name == "Rock" }.queue.account)
@@ -4618,7 +4653,7 @@ class PlaybackControllerTest {
         ensureWaveQueue(rockId)
         settle()
         val rock = await { manager.create("Rock", account = rockId.value) }
-        addToQueue(rock.id, playlist("7", "8"))
+        addToQueue(rock.id, playlist("7", "8"), rockId)
         settle()
         switchQueue(rock.id, play = true)
         settle()
@@ -5467,7 +5502,7 @@ class PlaybackControllerTest {
         controller.playing("1", playlist("1", "2"))
         val annas = controller.activeQueue.value!!.queue.id
         val rock = await { manager.create("Rock", account = rockId.value) }
-        controller.addToQueue(rock.id, playlist("7", "8"))
+        controller.addToQueue(rock.id, playlist("7", "8"), rockId)
         controller.settle()
         touched(annas, 1_000_000_000_000)
         touched(rock.id, 5_000_000_000_000)

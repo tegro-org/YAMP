@@ -97,7 +97,7 @@ class LandscapeDockTest {
             opened = OpenedPlaylist(UserPlaylistDto(kind = JsonPrimitive(1003), title = "Избранное", trackCount = 30, revision = 2).toPlaylist()!!, shownTracks, isLoading = false),
             currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(), downloadedTrackIds = emptySet(),
             contentBottom = DockClearance, onBack = {}, onPlay = {}, onTrackClick = {}, onToggleLike = {}, onRetry = {},
-            account = org.tegro.yamp.domain.account.AccountId.yandex("1001"), fitsActiveQueue = { true }, onAddToEnd = {},
+            account = org.tegro.yamp.domain.account.AccountId.yandex("1001"), fitsActiveQueue = { _, _ -> true }, onAddToEnd = {},
             onRename = {}, onDelete = {}
         )
     }

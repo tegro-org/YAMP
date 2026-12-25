@@ -1,5 +1,7 @@
 package org.tegro.yamp.presentation.likes
 
+import org.tegro.yamp.domain.queue.QueueKind
+import org.tegro.yamp.domain.queue.PlayQueue
 import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
@@ -230,11 +232,12 @@ class PageAccountViewModelsTest {
     private val mediaCalls = java.util.concurrent.CopyOnWriteArrayList<String>()
 
     /** [inserted]: what the fake queue answers to "Play next" / "Add to end" (the tracks it really took). */
-    private fun media(queueAccount: AccountId = f.idA, inserted: Int = 1, writeFails: Boolean = false) = MediaActionsViewModel(
+    private fun media(
+        queueAccount: AccountId = f.idA, inserted: Int = 1, writeFails: Boolean = false, origin: String? = null
+    ) = MediaActionsViewModel(
         MediaAccounts { f.registry.provider(it) },
         object : MediaPlayer {
-            override fun activeQueueAccount() = queueAccount
-            override fun hasQueue() = true
+            override fun activeQueue() = PlayQueue(id = 1L, name = "q", kind = QueueKind.STATIC, account = queueAccount.value, origin = origin)
             override fun playInAccount(account: AccountId, tracks: List<Track>) {
                 mediaCalls += "in ${account.value}: ${tracks.joinToString { it.ref.id }}"
             }
@@ -385,8 +388,10 @@ class PageAccountViewModelsTest {
         f.twoJellyfinUsers()
         val from = QueueSwitcherRequest.AddTo(listOf(jellyfinTrack), "x", f.sam.id)
         assertEquals(f.sam.id.value, defaultNewAccount(switcher(from, listOf(f.idA, f.alex.id, f.sam.id)), from))
-        val gone = QueueSwitcherRequest.AddTo(listOf(jellyfinTrack), "x", AccountId.jellyfin("gone", "bob"))
-        assertEquals("a signed-out account: the first that fits", f.alex.id.value, defaultNewAccount(switcher(gone, listOf(f.idA, f.alex.id, f.sam.id)), gone))
+        val offered = switcher(from, listOf(f.idA, f.alex.id, f.sam.id)).addAccounts.map { it.key }
+        assertEquals("no other user of the server (D124)", listOf(f.sam.id.value), offered)
+        val gone = QueueSwitcherRequest.AddTo(listOf(yandexTrack), "x", AccountId.yandex("999"))
+        assertEquals("a signed-out account: the first that fits", f.idA.value, defaultNewAccount(switcher(gone, listOf(f.alex.id, f.idA)), gone))
     }
 
     // endregion
@@ -410,13 +415,29 @@ class PageAccountViewModelsTest {
     }
 
     @Test
+    fun anAlbumsMenuOffersNoPlayNextForAnotherUsersQueueOrAnOfflineMix() {
+        f.twoJellyfinUsers()
+        val ref = MediaRef("jellyfin@${f.alex.serverId}", "album", "a1")
+        val target = MediaTarget.of(Album(ref, "Record", emptyList(), cover = null, year = null, trackCount = 1), "Album", f.sam.id)
+
+        assertTrue(media(queueAccount = f.sam.id).fitsActiveQueue(target))
+        assertFalse(media(queueAccount = f.alex.id).fitsActiveQueue(target))
+        val mix = org.tegro.yamp.data.player.PlaybackController.OFFLINE_MIX_ORIGIN
+        assertFalse(media(queueAccount = f.sam.id, origin = mix).fitsActiveQueue(target))
+    }
+
+    @Test
     fun aListHeadersAddToEndNeedsAQueueThatTakesEveryTrack() {
         f.twoJellyfinUsers()
-        assertTrue("no queue: it is made", queueTakes(null, listOf(yandexTrack)))
-        assertTrue(queueTakes(queueOf(f.idB), listOf(yandexTrack)))
-        assertTrue(queueTakes(queueOf(f.sam.id), listOf(jellyfinTrack)))
-        assertFalse(queueTakes(queueOf(f.sam.id), listOf(yandexTrack)))
-        assertFalse(queueTakes(queueOf(f.idA), listOf(yandexTrack, jellyfinTrack)))
+        assertTrue("no queue: it is made", queueTakes(null, listOf(yandexTrack), f.idA))
+        assertTrue(queueTakes(queueOf(f.idB), listOf(yandexTrack), f.idA))
+        assertTrue(queueTakes(queueOf(f.sam.id), listOf(jellyfinTrack), f.sam.id))
+        assertFalse(queueTakes(queueOf(f.sam.id), listOf(yandexTrack), f.idA))
+        assertFalse(
+            queueTakes(queueOf(f.idA), listOf(yandexTrack, jellyfinTrack), f.idA)
+        )
+        assertFalse(
+            "another user of the same server (D124)", queueTakes(queueOf(f.alex.id), listOf(jellyfinTrack), f.sam.id))
     }
 
     @Test

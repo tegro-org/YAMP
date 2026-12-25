@@ -142,7 +142,7 @@ class PageAccountScreensTest {
     private fun headerMenu(fits: Boolean, content: @Composable (org.tegro.yamp.presentation.catalog.CatalogActions) -> Unit) {
         val asked = mutableListOf<List<Track>>()
         compose.mainClock.autoAdvance = true
-        compose.setContent { content(testCatalogActions(fitsActiveQueue = { asked += it; fits })) }
+        compose.setContent { content(testCatalogActions(fitsActiveQueue = { tracks, _ -> asked += tracks; fits })) }
         compose.onNodeWithContentDescription(context.getString(R.string.cd_playlist_menu)).performClick()
         compose.waitForIdle()
         assertEquals(1, compose.onAllNodesWithText(context.getString(R.string.track_menu_add_to_queue)).fetchSemanticsNodes().size)

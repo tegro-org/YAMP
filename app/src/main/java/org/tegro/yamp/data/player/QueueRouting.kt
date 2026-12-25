@@ -13,6 +13,13 @@ internal fun isOrdinaryQueue(queue: PlayQueue): Boolean =
     queue.kind == QueueKind.STATIC && queue.origin != PlaybackController.OFFLINE_MIX_ORIGIN
 
 /**
+ * Whether the user's "Play next" / "Add to end" / "Add to queue…" may put [track] of [source] into [queue] (D124,
+ * [fitsQueueOf] with both accounts). The offline mix takes none: its content is the app's. Pure; unit-tested.
+ */
+internal fun queueAcceptsEdit(track: TrackRef, source: AccountId, queue: PlayQueue): Boolean =
+    queue.origin != PlaybackController.OFFLINE_MIX_ORIGIN && track.fitsQueueOf(queue.account?.let(::AccountId), source)
+
+/**
  * Whether [queue] itself takes a tapped row of [rowAccount] (History, Search) instead of the row's own account's queue
  * (D35, D57, D84): the track fits the queue's account ([fitsQueueOf]), the queue is an ordinary one ([isOrdinaryQueue]: the
  * wave, a radio and the offline mix are never written into), and — a Jellyfin ref names the server, not the user — a

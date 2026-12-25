@@ -140,7 +140,7 @@ class ItemHeartsScreensTest {
             opened = OpenedPlaylist(Playlist(playlistRef, "Road trip", 1, null, false), listOf(song), isLoading = false),
             currentTrackId = null, isPlaying = false, likedTrackIds = emptySet(), downloadedTrackIds = emptySet(), contentBottom = 0.dp,
             onBack = {}, onPlay = {}, onTrackClick = {}, onToggleLike = {}, onRetry = {}, onRename = {}, onDelete = {}, favourite = favourite,
-            account = jellyfin, fitsActiveQueue = { true }, onAddToEnd = {}
+            account = jellyfin, fitsActiveQueue = { _, _ -> true }, onAddToEnd = {}
         )
         onShown()
     }

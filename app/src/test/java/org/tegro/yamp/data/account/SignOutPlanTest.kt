@@ -40,6 +40,14 @@ class SignOutPlanTest {
     }
 
     @Test
+    fun anOfflineMixIsNeverTheFallback() {
+        val mix = queue(2, home, 99).copy(origin = org.tegro.yamp.data.player.PlaybackController.OFFLINE_MIX_ORIGIN)
+
+        assertEquals(SignOutPlan.Fallback.Queue(1), SignOutPlan.fallback(listOf(queue(1, anna, 1), mix), listOf(anna, home)))
+        assertEquals(SignOutPlan.Fallback.DefaultQueue(home), SignOutPlan.fallback(listOf(mix), listOf(home)))
+    }
+
+    @Test
     fun theLastAccountLeavingLeavesNoQueueActive() {
         assertNull(SignOutPlan.fallback(listOf(queue(1, anna, 5)), emptyList()))
     }

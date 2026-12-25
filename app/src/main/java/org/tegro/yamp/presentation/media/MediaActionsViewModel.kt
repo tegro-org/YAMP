@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import org.tegro.yamp.domain.queue.PlayQueue
 import org.tegro.yamp.data.player.PlayRequests
 import org.tegro.yamp.data.player.PlaybackController
 import org.tegro.yamp.data.player.PlaybackJournal
@@ -41,9 +42,7 @@ internal fun interface MediaAccounts {
 
 /** What the album / artist actions ask the player to do. */
 internal interface MediaPlayer {
-    /** The active queue's account; null with no queue or a queue of none. */
-    fun activeQueueAccount(): AccountId?
-    fun hasQueue(): Boolean
+    fun activeQueue(): PlayQueue?
     fun playInAccount(account: AccountId, tracks: List<Track>)
     /** [account]'s [tracks] right after the current track; the number really inserted (0: the queue took none), once done. */
     suspend fun playNextTracks(tracks: List<Track>, account: AccountId): Int
@@ -79,8 +78,7 @@ class MediaActionsViewModel internal constructor(
     ) : this(
         MediaAccounts { registry.provider(it) },
         object : MediaPlayer {
-            override fun activeQueueAccount() = playbackController.activeQueue.value?.queue?.account?.let(::AccountId)
-            override fun hasQueue() = playbackController.activeQueue.value != null
+            override fun activeQueue() = playbackController.activeQueue.value?.queue
             override fun playInAccount(account: AccountId, tracks: List<Track>) = playbackController.playInAccount(account, tracks, null)
             override suspend fun playNextTracks(tracks: List<Track>, account: AccountId) =
                 playbackController.playNextTracks(tracks, account).await()
@@ -100,13 +98,14 @@ class MediaActionsViewModel internal constructor(
     private val _artistDialog = MutableStateFlow<ArtistDialogState?>(null)
     val artistDialog: StateFlow<ArtistDialogState?> = _artistDialog.asStateFlow()
 
-    /** Whether the active queue can take [target]'s tracks (D84): "Play next" and "Add to end" show only then. */
+    /** Whether the user may add [target]'s tracks to the active queue (D124): "Play next" and "Add to end" show only then. */
     fun fitsActiveQueue(target: MediaTarget): Boolean {
-        if (!player.hasQueue()) return true
-        val activeQueueAccount = player.activeQueueAccount()
+        val queue = player.activeQueue() ?: return true
+        if (queue.origin == PlaybackController.OFFLINE_MIX_ORIGIN) return false
+        val activeQueueAccount = queue.account?.let(::AccountId)
         // A playlist knows its account: another Yandex account's list does not fit the active queue of a different one
         if (otherAccountsPlaylist(target, activeQueueAccount)) return false
-        return target.ref.fitsQueueOf(activeQueueAccount)
+        return target.ref.fitsQueueOf(activeQueueAccount, target.account)
     }
 
     private fun otherAccountsPlaylist(target: MediaTarget, active: AccountId?): Boolean =

@@ -63,4 +63,24 @@ class QueueFitTest {
         assertEquals(Provider.LOCAL, file.service)
         assertTrue(MediaRef("local", "album", "0123456789abcdef").fitsQueueOf(local))
     }
+
+    /** D124: an edit takes both accounts; only the Yandex catalogue is shared. */
+    @Test
+    fun anEditNeedsTheQueuesOwnUserExceptForYandex() {
+        val alex = AccountId.jellyfin("srv", "alex")
+        val sam = AccountId.jellyfin("srv", "sam")
+        val anna = AccountId.yandex("1")
+        val boris = AccountId.yandex("2")
+        val jellyfin = MediaRef.parse("jellyfin@srv:track:5")!!
+        val yandex = MediaRef.parse("yandex:track:5")!!
+
+        assertTrue(jellyfin.fitsQueueOf(alex, alex))
+        assertFalse(jellyfin.fitsQueueOf(sam, alex))
+        assertFalse(jellyfin.fitsQueueOf(null, alex))
+        assertTrue(yandex.fitsQueueOf(boris, anna))
+        assertTrue("a queue from before accounts is Yandex's", yandex.fitsQueueOf(null, anna))
+        assertFalse(yandex.fitsQueueOf(alex, anna))
+        assertFalse("not the item's account", jellyfin.fitsQueueOf(alex, anna))
+        assertTrue(MediaRef.parse("local:track:a")!!.fitsQueueOf(AccountId.local(), AccountId.local()))
+    }
 }

@@ -24,6 +24,17 @@ fun MediaRef.fitsQueueOf(account: AccountId?): Boolean {
     }
 }
 
+/**
+ * Whether the user may put an item of [source] into a queue of [account] ("Play next", "Add to end", "Add to queue…",
+ * D124): the item is [source]'s and fits the queue, and only the Yandex catalogue is shared between accounts — on another
+ * service the queue is [source]'s own, so two users of one Jellyfin server never write into each other's queues.
+ * [fitsQueueOf] with one account stays the rule for what already is in a queue (its hearts, playing it).
+ */
+fun MediaRef.fitsQueueOf(account: AccountId?, source: AccountId): Boolean =
+    fitsQueueOf(source) && fitsQueueOf(account) && (source.provider == Provider.YANDEX || account == source)
+
+fun TrackRef.fitsQueueOf(account: AccountId?, source: AccountId): Boolean = MediaRef.parse(value)?.fitsQueueOf(account, source) ?: false
+
 /** The service a track comes from, for its provider badge (D21); null for the built-in radio. */
 val TrackRef.service: Provider?
     get() = MediaRef.parse(value)?.service

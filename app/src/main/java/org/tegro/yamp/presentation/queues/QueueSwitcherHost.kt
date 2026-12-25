@@ -27,12 +27,12 @@ sealed interface QueueSwitcherRequest {
 
     /**
      * "Add to queue…" for [tracks]; [subtitle] names what is being added (a track, an album). [account]: the surface it
-     * came from, the default of a new queue.
+     * came from, whose tracks they are and the default of a new queue.
      */
     data class AddTo(val tracks: List<Track>, val subtitle: String, val account: org.tegro.yamp.domain.account.AccountId) : QueueSwitcherRequest {
-        /** Whether a queue of [account] may hold every one of [tracks] (D84: a queue holds its own account's tracks). */
-        fun fits(account: String?): Boolean =
-            tracks.all { it.ref.fitsQueueOf(account?.let { org.tegro.yamp.domain.account.AccountId(it) }) }
+        /** Whether the user may add every one of [tracks] to a queue of [queueAccount] (D124). */
+        fun fits(queueAccount: String?): Boolean =
+            tracks.all { it.ref.fitsQueueOf(queueAccount?.let { key -> org.tegro.yamp.domain.account.AccountId(key) }, account) }
     }
 
     /**

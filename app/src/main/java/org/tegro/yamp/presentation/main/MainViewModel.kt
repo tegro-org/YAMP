@@ -495,15 +495,16 @@ class MainViewModel @Inject constructor(
     fun removeEntry(entryId: Long) = playbackController.removeEntry(entryId)
     fun moveInQueue(trackId: String, targetId: String) = playbackController.moveInQueue(trackId, targetId)
 
-    fun enqueueNext(track: Track) = playbackController.enqueueNext(track)
+    fun enqueueNext(track: Track, account: org.tegro.yamp.domain.account.AccountId) = playbackController.enqueueNext(track, account)
 
     /** "Add to end of queue" for a track of [account]'s page or menu: with no queue its own one is made (D84). */
     fun addToEnd(tracks: List<Track>, account: org.tegro.yamp.domain.account.AccountId) {
         playbackController.addToEnd(tracks, account)
     }
 
-    /** Whether the active queue can take all of [tracks] (D84): a list header's "Add to end" shows only then. */
-    fun fitsActiveQueue(tracks: List<Track>): Boolean = queueTakes(activeQueue.value, tracks)
+    /** Whether the active queue can take all of [account]'s [tracks] (D124): a list header's "Add to end" shows only then. */
+    fun fitsActiveQueue(tracks: List<Track>, account: org.tegro.yamp.domain.account.AccountId): Boolean =
+        queueTakes(activeQueue.value, tracks, account)
 
     /**
      * History's row: the track plays now, right after the cursor; the queue goes on after it and none is replaced (D35).
@@ -565,12 +566,12 @@ internal fun ownAccountToPlay(
     return listed.takeUnless { active != null && org.tegro.yamp.data.player.queueTakesRow(track, listed, active.queue) }
 }
 
-/** Whether [active] can take all of [tracks] (D84); any of them while there is no queue. Pure; unit-tested. */
-internal fun queueTakes(active: org.tegro.yamp.data.queue.ActiveQueue?, tracks: List<Track>): Boolean {
-    if (active == null) return true
-    val account = active.queue.account?.let { org.tegro.yamp.domain.account.AccountId(it) }
-    return tracks.all { it.ref.fitsQueueOf(account) }
-}
+/** Whether the user may add all of [source]'s [tracks] to [active] (D124); to anything while there is no queue. Pure; unit-tested. */
+internal fun queueTakes(
+    active: org.tegro.yamp.data.queue.ActiveQueue?,
+    tracks: List<Track>,
+    source: org.tegro.yamp.domain.account.AccountId
+): Boolean = active == null || tracks.all { org.tegro.yamp.data.player.queueAcceptsEdit(it.ref, source, active.queue) }
 
 /** The liked ids of every account of [accounts] that has favourites, by account key. */
 internal fun likedIdsByAccount(

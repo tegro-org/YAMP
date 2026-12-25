@@ -100,7 +100,7 @@ class CatalogActions(
     /** A header's "Add to end": the page's [AccountId] is the owner of the queue made when there is none (D84). */
     val onAddToEnd: (List<Track>, AccountId) -> Unit,
     /** Whether the active queue can take these tracks (D84): a header's "Add to end" is hidden when it cannot. */
-    val fitsActiveQueue: (List<Track>) -> Boolean,
+    val fitsActiveQueue: (List<Track>, AccountId) -> Boolean,
     /** Any page of the stack; the page names its account. */
     val onOpen: (CatalogPage) -> Unit,
     /** The browse list on top wants its next page. */

@@ -1,6 +1,5 @@
 package org.tegro.yamp.presentation.main
 
-import org.tegro.yamp.domain.queue.fitsQueueOf
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -85,7 +84,7 @@ internal fun TrackMenuHost(
         startWithPlaylists = request.pickPlaylist,
         onDismiss = onDismiss,
         onPlayNext = {
-            viewModel.enqueueNext(track)
+            viewModel.enqueueNext(track, account)
             scope.launch { snackbar.showSnackbar(playNextDone) }
         },
         onToggleLike = { viewModel.toggleLike(track, account) },
@@ -102,8 +101,7 @@ internal fun TrackMenuHost(
         onStartRadio = queueSwitcher?.let { switcher -> { switcher.open(QueueSwitcherRequest.StartRadio.of(track, account)) } },
         onAddToEnd = { viewModel.addToEnd(listOf(track), account) },
         onAddToQueue = { queueSwitcher?.open(QueueSwitcherRequest.AddTo(listOf(track), trackLabel, account)) },
-        fitsActiveQueue = viewModel.activeQueue.collectAsStateWithLifecycle().value
-            ?.let { active -> track.ref.fitsQueueOf(active.queue.account?.let { org.tegro.yamp.domain.account.AccountId(it) }) } ?: true,
+        fitsActiveQueue = queueTakes(viewModel.activeQueue.collectAsStateWithLifecycle().value, listOf(track), account),
         onOpenArtist = if (track.artists.any { it.ref != null && it.name.isNotBlank() }) {
             {
                 onLeavePlayer()

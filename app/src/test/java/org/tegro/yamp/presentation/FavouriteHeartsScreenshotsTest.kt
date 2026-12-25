@@ -216,7 +216,7 @@ class FavouriteHeartsScreenshotsTest {
         CompositionLocalProvider(LocalItemHearts provides h) {
             val favourite = rememberItemFavourite(account, FavKind.PLAYLIST, playlistRef)
             PlaylistScreen(
-                account = account, fitsActiveQueue = { true }, onAddToEnd = {},
+                account = account, fitsActiveQueue = { _, _ -> true }, onAddToEnd = {},
                 opened = OpenedPlaylist(playlist, nightDrive.tracks, isLoading = false),
                 currentTrackId = null, isPlaying = false, likedTrackIds = liked, downloadedTrackIds = emptySet(), contentBottom = 0.dp,
                 onBack = {}, onPlay = {}, onTrackClick = {}, onToggleLike = {}, onRetry = {}, onRename = {}, onDelete = {},

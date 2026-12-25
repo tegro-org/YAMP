@@ -1,5 +1,6 @@
 package org.tegro.yamp.data.queue
 
+import org.tegro.yamp.data.player.PlaybackController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -290,10 +291,10 @@ class QueueManager @Inject constructor(
     /**
      * An account's default queue (D83): created empty, named [name], when the account has no queue at all — the
      * first sign-in of a Jellyfin account. When it has some (a re-sign-in of the same server + user, D62), nothing
-     * is created and its first queue is returned.
+     * is created and its first queue is returned. An offline mix is not such a queue.
      */
     suspend fun defaultQueue(account: String, name: String): PlayQueue = mutation {
-        store.queues().filter { it.account == account }.minByOrNull { it.sortOrder }
+        store.queues().filter { it.account == account && it.origin != PlaybackController.OFFLINE_MIX_ORIGIN }.minByOrNull { it.sortOrder }
             ?: store.create(
                 PlayQueue(id = 0L, name = name, kind = QueueKind.STATIC, account = account,
                     sortOrder = (store.queues().maxOfOrNull { it.sortOrder } ?: -1) + 1)
