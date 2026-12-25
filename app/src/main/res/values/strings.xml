@@ -538,6 +538,7 @@
     <string name="queue_added_to">Added to “%1$s”</string>
     <string name="track_menu_add_to_end">Add to end of queue</string>
     <string name="track_menu_add_to_queue">Add to queue…</string>
+    <string name="queue_car_name">Car</string>
     <string name="queue_default_name">Queue %1$d</string>
     <string name="queue_duplicate_name">%1$s (copy)</string>
     <string name="cd_queues">Queues</string>

@@ -33,6 +33,7 @@
     <string name="queue_added_to">Добавлено в «%1$s»</string>
     <string name="track_menu_add_to_end">Добавить в конец очереди</string>
     <string name="track_menu_add_to_queue">Добавить в очередь…</string>
+    <string name="queue_car_name">Машина</string>
     <string name="queue_default_name">Очередь %1$d</string>
     <string name="queue_duplicate_name">%1$s (копия)</string>
     <string name="cd_queues">Очереди</string>

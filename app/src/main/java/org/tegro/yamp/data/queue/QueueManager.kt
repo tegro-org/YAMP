@@ -104,12 +104,14 @@ class QueueManager @Inject constructor(
 
     suspend fun rename(queueId: Long, name: String) = mutation {
         store.queue(queueId)?.let { store.update(it.copy(name = name)) }
+        release(queueId)
         refreshIfActive(queueId)
     }
 
     /** Removes the queue; if it was active, the next one in the list (or none) becomes active, paused. */
     suspend fun delete(queueId: Long): Unit = mutation {
         val before = store.queues()
+        release(queueId)
         store.delete(queueId)
         if (_active.value?.queue?.id == queueId) {
             val remaining = before.filter { it.id != queueId }
@@ -132,6 +134,7 @@ class QueueManager @Inject constructor(
     }
 
     suspend fun clear(queueId: Long) = mutation {
+        release(queueId)
         store.replaceEntries(queueId, emptyList())
         store.saveCursor(queueId, null, 0L)
         refreshIfActive(queueId)
@@ -164,13 +167,18 @@ class QueueManager @Inject constructor(
      * cursor on [startRef] (its first occurrence) or on the first entry. Creates the queue when none is active.
      */
     suspend fun replaceActive(tracks: List<Track>, origin: String?, startRef: TrackRef?, nameIfNew: String, accountIfNew: String? = null): ActiveQueue = mutation {
-        replaceAndActivate(_active.value?.queue?.id, tracks, origin, startRef, nameIfNew, accountIfNew, leftPositionMs = null)
+        replaceAndActivate(
+            _active.value?.queue?.id, tracks, origin, startRef, nameIfNew, accountIfNew, leftPositionMs = null,
+            shuffled = false, keepsCarMark = false
+        )
     }
 
     /**
      * Starts a list (R2-13) as one change: saves where the queue being left is ([leftPositionMs]; null: nothing to save),
      * makes [queueId] active — a new queue [newName] of [account] when it is null or gone —, replaces its content and puts
      * the cursor on [startRef] or on the first entry. All of it or nothing, and [active] changes once, to the result.
+     * [shuffled]: the tracks go in as given but play in a shuffled order, the cursor on its first. [keepsCarMark]: the
+     * car's own start, which leaves a car queue what it is; every other replace makes it an ordinary queue.
      */
     suspend fun startList(
         queueId: Long?,
@@ -179,8 +187,12 @@ class QueueManager @Inject constructor(
         startRef: TrackRef?,
         newName: String,
         account: String?,
-        leftPositionMs: Long?
-    ): ActiveQueue = mutation { replaceAndActivate(queueId, tracks, origin, startRef, newName, account, leftPositionMs) }
+        leftPositionMs: Long?,
+        shuffled: Boolean,
+        keepsCarMark: Boolean
+    ): ActiveQueue = mutation {
+        replaceAndActivate(queueId, tracks, origin, startRef, newName, account, leftPositionMs, shuffled, keepsCarMark)
+    }
 
     private suspend fun replaceAndActivate(
         queueId: Long?,
@@ -189,7 +201,9 @@ class QueueManager @Inject constructor(
         startRef: TrackRef?,
         newName: String,
         account: String?,
-        leftPositionMs: Long?
+        leftPositionMs: Long?,
+        shuffled: Boolean,
+        keepsCarMark: Boolean
     ): ActiveQueue {
         // The tracks' details are a cache beside the queues: kept whether or not the change below lands
         this.tracks.remember(tracks)
@@ -205,7 +219,10 @@ class QueueManager @Inject constructor(
             )
             if (left?.queue?.id != target.id) store.setActiveQueueId(target.id)
             val entries = store.replaceEntries(target.id, tracks.map { entryOf(it) })
-            val cursor = startRef?.let { ref -> entries.firstOrNull { it.ref == ref } } ?: entries.firstOrNull()
+            val order = if (shuffled) entries.shuffled() else entries
+            if (shuffled) store.reorder(target.id, order.map { it.entryId })
+            if (!keepsCarMark) release(target.id)
+            val cursor = startRef?.let { ref -> order.firstOrNull { it.ref == ref } } ?: order.firstOrNull()
             store.update(target.copy(origin = origin, shuffle = false))
             store.saveCursor(target.id, cursor?.entryId, 0L)
             target.id
@@ -222,6 +239,7 @@ class QueueManager @Inject constructor(
         val active = _active.value?.takeIf { it.queue.id == queueId }
         val at = if (queue.shuffle && active != null) QueuePolicy.randomInsertPosition(active.cursorIndex, existing.size, Random.Default) else existing.size
         store.insertEntries(queueId, at, tracks.map { entryOf(it) })
+        release(queueId)
         refreshIfActive(queueId)
     }
 
@@ -230,12 +248,14 @@ class QueueManager @Inject constructor(
         val active = _active.value ?: return@mutation
         this.tracks.remember(tracks)
         store.insertEntries(active.queue.id, active.cursorIndex + 1, tracks.map { entryOf(it) })
+        release(active.queue.id)
         refreshActive()
     }
 
     suspend fun remove(entryId: Long) = mutation {
         val active = _active.value ?: return@mutation
         if (active.cursorEntry?.entryId == entryId) return@mutation // the playing track leaves through playNext
+        release(active.queue.id)
         store.removeEntry(entryId)
         store.reorder(active.queue.id, store.entries(active.queue.id).map { it.entryId })
         refreshActive()
@@ -250,6 +270,7 @@ class QueueManager @Inject constructor(
         val active = _active.value ?: return@mutation
         if (active.indexOfEntry(entryId) < 0) return@mutation
         val wasCursor = active.cursorEntry?.entryId == entryId
+        release(active.queue.id)
         store.removeEntry(entryId)
         store.reorder(active.queue.id, store.entries(active.queue.id).map { it.entryId })
         if (wasCursor) store.saveCursor(active.queue.id, cursorTo, 0L)
@@ -265,6 +286,7 @@ class QueueManager @Inject constructor(
             val size = store.entries(queueId).size
             store.insertEntries(queueId, r.index.coerceIn(0, size), listOf(r.entry))
         }
+        release(queueId)
         refreshIfActive(queueId)
         written
     }
@@ -277,8 +299,66 @@ class QueueManager @Inject constructor(
         val to = ids.indexOf(targetEntryId)
         if (from < 0 || to < 0 || from == to) return@mutation
         ids.add(to, ids.removeAt(from))
+        release(active.queue.id)
         store.reorder(active.queue.id, ids)
         refreshActive()
+    }
+
+    // ---- starting what a screen asked for (docs/ask-before-playing.md)
+
+    /** Every queue with its size, read now, in the switcher's order. */
+    suspend fun storedSummaries(): List<QueueSummary> = mutation { store.summaries(store.activeQueueId()).first() }
+
+    /**
+     * "Play now" / "Play in" as one change: saves where the queue being left is ([leftPositionMs]; null: nothing to save),
+     * makes [queueId] active, inserts [tracks] after its cursor (at the start with none) and puts the cursor on the first
+     * of them. Null: the queue is gone.
+     */
+    suspend fun playInto(queueId: Long, tracks: List<Track>, leftPositionMs: Long?): ActiveQueue? = mutation {
+        this.tracks.remember(tracks)
+        val left = _active.value
+        val written = store.atomic {
+            val target = store.queue(queueId) ?: return@atomic false
+            if (left != null && leftPositionMs != null && left.queue.id != queueId) {
+                store.saveCursor(left.queue.id, left.cursorEntry?.entryId, leftPositionMs)
+            }
+            if (left?.queue?.id != queueId) store.setActiveQueueId(queueId)
+            val cursor = target.cursorEntryId?.let { id -> store.entries(queueId).indexOfFirst { it.entryId == id } } ?: -1
+            val added = store.insertEntries(queueId, cursor + 1, tracks.map { entryOf(it) })
+            store.saveCursor(queueId, added.firstOrNull()?.entryId, 0L)
+            release(queueId)
+            true
+        }
+        if (written) readActive(queueId)?.also { _active.value = it } else null
+    }
+
+    /** A new play order for the active queue's entries; the order they went in stays. Returns the first entry of it. */
+    suspend fun reshuffle(): Long? = mutation {
+        val active = _active.value ?: return@mutation null
+        val order = active.entries.shuffled().map { it.entryId }
+        store.reorder(active.queue.id, order)
+        refreshActive()
+        order.firstOrNull()
+    }
+
+    /**
+     * [account]'s car queue (§4.4): the one marked so and not edited since, else a new one named [name]. Android Auto
+     * and voice start music there when the current queue cannot take it.
+     */
+    suspend fun carQueue(account: String, name: String): Long = mutation {
+        store.atomic {
+            val marked = store.carQueueId(account)?.let { store.queue(it) }?.takeIf { it.account == account }
+            marked?.id ?: store.create(
+                PlayQueue(id = 0L, name = name, kind = QueueKind.STATIC, account = account,
+                    sortOrder = (store.queues().maxOfOrNull { it.sortOrder } ?: -1) + 1)
+            ).id.also { store.setCarQueueId(account, it) }
+        }
+    }
+
+    /** The user edited [queueId]: if it was its account's car queue, it is an ordinary queue from now on. */
+    private suspend fun release(queueId: Long) {
+        val account = store.queue(queueId)?.account ?: return
+        if (store.carQueueId(account) == queueId) store.setCarQueueId(account, null)
     }
 
     // ---- cursor and modes

@@ -97,9 +97,9 @@ class MediaLibraryTree internal constructor(
         ),
         downloads = downloadsOf,
         player = object : BrowsePlayer {
-            // Every pick plays in its own account's queue (D84), whichever account the app was last in
+            // Every pick plays in a queue of its own account (D84): the current one, else its car queue (D125)
             override fun play(account: AccountId, tracks: List<Track>, startId: String?) {
-                playbackController.playInAccount(account, tracks, startId)
+                playbackController.playFromCar(account, tracks, startId, PlaylistSource.SEARCH)
             }
 
             override fun hasWave(account: AccountId): Boolean = account.provider == Provider.YANDEX

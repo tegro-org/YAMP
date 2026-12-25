@@ -80,7 +80,7 @@ class QueueManagerTest {
         store.failReplace = true
 
         val failed = runCatching {
-            m.startList(other, listOf(dto("3")), null, null, newName = "Main", account = null, leftPositionMs = 5_000L)
+            m.startList(other, listOf(dto("3")), null, null, newName = "Main", account = null, leftPositionMs = 5_000L, shuffled = false, keepsCarMark = false)
         }
 
         assertTrue(failed.isFailure)
@@ -90,7 +90,7 @@ class QueueManagerTest {
         assertEquals("the left queue's position is part of the change", 0L, store.queuesById.getValue(old).positionMs)
 
         store.failReplace = true
-        assertTrue(runCatching { m.startList(null, listOf(dto("3")), null, null, "New", null, null) }.isFailure)
+        assertTrue(runCatching { m.startList(null, listOf(dto("3")), null, null, "New", null, null, false, false) }.isFailure)
         assertEquals("no queue is left behind", setOf(old, other), store.queuesById.keys)
     }
 
@@ -104,14 +104,14 @@ class QueueManagerTest {
         backgroundScope.launch(watch) { m.active.collect { q -> shown += q?.queue?.id to q?.entries.orEmpty().map { it.ref.id } } }
         backgroundScope.launch(watch) { store.activeQueueId().collect { active += it } }
 
-        val started = m.startList(other, listOf(dto("3"), dto("4")), "album", TrackRef.yandex("4"), "Main", null, leftPositionMs = 5_000L)
+        val started = m.startList(other, listOf(dto("3"), dto("4")), "album", TrackRef.yandex("4"), "Main", null, leftPositionMs = 5_000L, shuffled = false, keepsCarMark = false)
 
         assertEquals(1, started.cursorIndex)
         assertEquals(listOf(old to listOf("1", "2"), other to listOf("3", "4")), shown)
         assertEquals(listOf<Long?>(old, other), active)
         assertEquals(5_000L, store.queuesById.getValue(old).positionMs)
 
-        val made = m.startList(null, listOf(dto("5")), null, null, "Made", "yandex:7", leftPositionMs = null)
+        val made = m.startList(null, listOf(dto("5")), null, null, "Made", "yandex:7", leftPositionMs = null, shuffled = false, keepsCarMark = false)
         assertEquals("Made", made.queue.name)
         assertEquals("yandex:7", made.queue.account)
         assertEquals(3, store.queuesById.size)

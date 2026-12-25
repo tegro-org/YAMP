@@ -187,6 +187,7 @@ class PlaybackControllerTest {
     }
 
     private val controllers = mutableListOf<PlaybackController>()
+    private val playRequests = PlayRequests()
 
     /** The Plus gate over this test's accounts and settings: nothing is refused until an account's answer says "no Plus" (D101). */
     private val plusGate by lazy { org.tegro.yamp.data.account.AccountPlusGate(auth, settings) }
@@ -292,6 +293,284 @@ class PlaybackControllerTest {
 
     // endregion
 
+    // region Ask before playing (D125)
+
+    private fun songStart(tracks: List<Track>, id: String, account: org.tegro.yamp.domain.account.AccountId = anna) =
+        StartRequest.song(account, tracks, tracks.first { it.idString == id }, PlaylistSource.SEARCH)
+
+    private fun listStart(tracks: List<Track>, shuffle: Boolean = false, account: org.tegro.yamp.domain.account.AccountId = anna) =
+        StartRequest.list(listOf(StartList(account, tracks)), shuffle, PlaylistSource.LIBRARY, "Night Drive")
+
+    private fun PlaybackController.activeIds() = activeQueue.value!!.tracks.map { it.ref.id }
+
+    private fun PlaybackController.asked(request: StartRequest): StartQuestion {
+        requestStart(request)
+        settle()
+        return checkNotNull(startQuestion.value) { "no question" }
+    }
+
+    private fun PlaybackController.chose(choice: StartChoice, account: org.tegro.yamp.domain.account.AccountId = anna) {
+        chooseStart(account, choice)
+        settle()
+    }
+
+    @Test
+    fun aSongTapWithNoQueueStartsThatSongAloneWithoutAQuestion() {
+        val controller = controller()
+
+        controller.requestStart(songStart(playlist("1", "2", "3"), "2"))
+        controller.settle()
+
+        assertNull(controller.startQuestion.value)
+        assertEquals(listOf("2"), controller.activeIds())
+        assertEquals(resolver.url("2"), engine.played.last().url)
+        assertTrue("the player may open", playRequests.starts.value != null)
+    }
+
+    @Test
+    fun cancelWritesNothingAndOpensNoPlayer() {
+        val controller = controller()
+        controller.playing("2", playlist("1", "2", "3"))
+        val before = controller.activeQueue.value
+        val queues = controller.queues.value
+
+        assertTrue(controller.asked(songStart(playlist("7", "8"), "8")).option.answer is StartAnswer.Here)
+        controller.cancelStart()
+        controller.settle()
+
+        assertNull(controller.startQuestion.value)
+        assertEquals(before, controller.activeQueue.value)
+        assertEquals(queues, controller.queues.value)
+        assertTrue(engine.calls.none { it.name == "playTrack" })
+        assertNull(playRequests.starts.value)
+    }
+
+    @Test
+    fun playNowKeepsEveryOldEntryAndAddsOnlyTheTappedSong() {
+        val controller = controller()
+        controller.playing("2", playlist("1", "2", "3"))
+
+        controller.asked(songStart(playlist("7", "8"), "8"))
+        controller.chose(StartChoice.PlayNow)
+
+        assertEquals(listOf("1", "2", "8", "3"), controller.activeIds())
+        assertEquals("8", controller.currentTrack.value?.ref?.id)
+        assertTrue(playRequests.starts.value != null)
+    }
+
+    @Test
+    fun replaceLeavesOnlyTheTappedSong() {
+        val controller = controller()
+        controller.playing("2", playlist("1", "2", "3"))
+        val id = controller.activeQueue.value!!.queue.id
+
+        controller.asked(songStart(playlist("7", "8"), "8"))
+        controller.chose(StartChoice.Replace)
+
+        assertEquals(id, controller.activeQueue.value!!.queue.id)
+        assertEquals(listOf("8"), controller.activeIds())
+    }
+
+    @Test
+    fun theSameListIsPlayedFromTheTappedSongWithNothingAdded() {
+        val controller = controller()
+        controller.playing("2", playlist("1", "2", "3"))
+        val entries = controller.activeQueue.value!!.entries
+
+        controller.requestStart(songStart(playlist("1", "2", "3"), "3"))
+        controller.settle()
+
+        assertNull(controller.startQuestion.value)
+        assertEquals(entries, controller.activeQueue.value!!.entries)
+        assertEquals("3", controller.currentTrack.value?.ref?.id)
+    }
+
+    @Test
+    fun aShuffleOfTheSameListShufflesItInPlace() {
+        val controller = controller()
+        val tracks = playlist("1", "2", "3", "4", "5")
+        controller.playing("2", tracks)
+        val ids = controller.activeQueue.value!!.entries.map { it.entryId }.toSet()
+
+        controller.requestStart(listStart(tracks, shuffle = true))
+        controller.settle()
+
+        assertNull(controller.startQuestion.value)
+        val now = controller.activeQueue.value!!
+        assertEquals(ids, now.entries.map { it.entryId }.toSet())
+        assertEquals(now.entries.first().entryId, now.cursorEntry?.entryId)
+        assertFalse("the queue's mode is not changed", now.queue.shuffle)
+        assertEquals("the order they went in stays", tracks.map { it.ref }, now.entries.sortedBy { it.originalPosition }.map { it.ref })
+    }
+
+    @Test
+    fun aWaveCannotTakeItSoItAsksAndANewQueueTakesTheListsName() {
+        val queues = manager()
+        val controller = controller(queueManager = queues)
+        controller.playMyVibeOf(anna)
+        controller.settle()
+        val wave = controller.activeQueue.value!!.queue
+        assertEquals(QueueKind.WAVE, wave.kind)
+        await { queues.appendFetched(wave.id, playlist("w1", "w2")) }
+
+        val question = controller.asked(listStart(playlist("7", "8")))
+        assertEquals(StartWhy.WAVE, (question.option.answer as StartAnswer.Elsewhere).why)
+        controller.chose(StartChoice.NewQueue)
+
+        assertEquals("Night Drive", controller.activeQueue.value!!.queue.name)
+        assertEquals(listOf("7", "8"), controller.activeIds())
+        assertEquals("the wave keeps its tracks", listOf("w1", "w2"), controller.contentsOf(wave.id))
+    }
+
+    @Test
+    fun theQuestionClosesWhenTheCurrentQueueChanges() {
+        val controller = controller()
+        controller.playing("2", playlist("1", "2", "3"))
+        controller.asked(songStart(playlist("7"), "7"))
+
+        controller.createQueue("Other", anna.value)
+        controller.settle()
+        assertTrue("another queue made: the current one is the same", controller.startQuestion.value != null)
+        controller.switchQueue(controller.queues.value.first { it.queue.name == "Other" }.queue.id)
+        controller.settle()
+
+        assertNull(controller.startQuestion.value)
+    }
+
+    @Test
+    fun theQuestionClosesWhenItsAccountSignsOut() {
+        val controller = controller()
+        controller.playing("2", playlist("1", "2", "3"))
+        controller.asked(songStart(playlist("7"), "7"))
+
+        controller.leaveAccount(anna)
+
+        assertNull(controller.startQuestion.value)
+        controller.accountLeft(anna)
+    }
+
+    @Test
+    fun anAccountLockedWhileTheSheetIsOpenStartsNothingAtTheChoice() {
+        val controller = controller()
+        controller.playing("2", playlist("1", "2", "3"))
+        controller.pause()
+        controller.asked(songStart(playlist("7"), "7"))
+        engine.calls.clear()
+        signInGate.lock(anna)
+
+        controller.chose(StartChoice.Replace)
+
+        assertEquals(listOf("1", "2", "3"), controller.activeIds())
+        assertTrue(engine.calls.none { it.name == "playTrack" })
+    }
+
+    // endregion
+
+    // region The car queue (§4.4)
+
+    @Test
+    fun aCarStartReplacesTheCurrentOwnQueueOfTheSameAccount() {
+        val controller = controller()
+        controller.playing("2", playlist("1", "2", "3"))
+        val id = controller.activeQueue.value!!.queue.id
+
+        controller.playFromCar(anna, playlist("7", "8"), "8", PlaylistSource.SEARCH)
+        controller.settle()
+
+        assertEquals(id, controller.activeQueue.value!!.queue.id)
+        assertEquals(listOf("7", "8"), controller.activeIds())
+        assertEquals(1, controller.queues.value.size)
+    }
+
+    @Test
+    fun aCarStartThatTheCurrentQueueCannotTakeUsesOneCarQueueAndTouchesNoOther() {
+        val controller = controller()
+        controller.playing("2", playlist("1", "2", "3"))
+        val own = controller.activeQueue.value!!.queue.id
+        controller.playMyVibeOf(anna)
+        controller.settle()
+
+        controller.playFromCar(anna, playlist("7", "8"), null, PlaylistSource.SEARCH)
+        controller.settle()
+        val car = controller.activeQueue.value!!.queue
+        assertEquals(context.getString(R.string.queue_car_name), car.name)
+        controller.playMyVibeOf(anna)
+        controller.settle()
+        controller.playFromCar(anna, playlist("9"), null, PlaylistSource.SEARCH)
+        controller.settle()
+
+        assertEquals("the car queue again", car.id, controller.activeQueue.value!!.queue.id)
+        assertEquals(listOf("9"), controller.activeIds())
+        assertEquals(listOf("1", "2", "3"), controller.contentsOf(own))
+    }
+
+    @Test
+    fun eachEditReleasesTheCarQueue() {
+        val edits: List<Pair<String, (PlaybackController, Long) -> Unit>> = listOf(
+            "rename" to { c, id -> c.renameQueue(id, "Mine") },
+            "add to queue" to { c, id -> c.addToQueue(id, playlist("5"), anna) },
+            "add to end" to { c, _ -> c.addToEnd(playlist("5"), anna); Unit },
+            "play next" to { c, _ -> c.enqueueNext(track("5"), anna) },
+            "remove" to { c, _ -> c.removeEntry(c.activeQueue.value!!.entries.last().entryId) },
+            "reorder" to { c, _ -> c.activeQueue.value!!.entries.let { c.moveEntry(it[2].entryId, it[1].entryId) } },
+            "clear" to { c, id -> c.clearQueue(id) },
+            "replace from a screen" to { c, _ -> c.asked(songStart(playlist("5"), "5")); c.chose(StartChoice.Replace) },
+            "play now from a screen" to { c, _ -> c.asked(songStart(playlist("5"), "5")); c.chose(StartChoice.PlayNow) }
+        )
+        for ((name, edit) in edits) {
+            val queues = manager()
+            val controller = controller(queueManager = queues)
+            controller.playMyVibeOf(anna)
+            controller.settle()
+            controller.playFromCar(anna, playlist("1", "2", "3"), null, PlaylistSource.SEARCH)
+            controller.settle()
+            val car = controller.activeQueue.value!!.queue.id
+            assertEquals(name, car, await { queues.carQueue(anna.value, "Car") })
+
+            edit(controller, car)
+            controller.settle()
+
+            assertNull(name, await { RoomQueueStore(db).carQueueId(anna.value) })
+        }
+    }
+
+    @Test
+    fun playingShufflingAndRepeatAreNotEdits() {
+        val queues = manager()
+        val controller = controller(queueManager = queues)
+        controller.playFromCar(anna, playlist("1", "2", "3"), null, PlaylistSource.SEARCH)
+        controller.settle()
+        controller.playMyVibeOf(anna)
+        controller.settle()
+        controller.playFromCar(anna, playlist("4", "5"), null, PlaylistSource.SEARCH)
+        controller.settle()
+        val car = controller.activeQueue.value!!.queue.id
+
+        controller.setShuffle(true)
+        controller.setRepeat(RepeatMode.ONE)
+        controller.playNext()
+        controller.settle()
+
+        assertEquals(car, await { RoomQueueStore(db).carQueueId(anna.value) })
+    }
+
+    @Test
+    fun playNextOfAListWithNoCurrentQueueNeverOverwritesOne() {
+        val queues = manager()
+        val full = await { queues.create("Full", account = anna.value) }
+        await { queues.appendTo(full.id, playlist("1", "2")) }
+        val controller = controller(queueManager = queues)
+        await { queues.leave(null) }
+
+        await { controller.playNextTracks(playlist("7"), anna).await() }
+        controller.settle()
+
+        assertNotEquals(full.id, controller.activeQueue.value!!.queue.id)
+        assertEquals(listOf("1", "2"), controller.contentsOf(full.id))
+    }
+
+    // endregion
+
     /** The signed-in account's answer from the server: no Plus. */
     private fun withoutPlus() {
         val driver = auth.allAccounts.value.first().copy(hasPlus = false, plusCheckedAt = 5_000L)
@@ -356,6 +635,7 @@ class PlaybackControllerTest {
             journal, DiagnosticLog(context, settings), history,
             org.tegro.yamp.data.account.AccountContext(auth, queueManager, jellyfin, local, signedIn, plusGate, signInGate),
             signedIn,
+            playRequests,
             org.tegro.yamp.data.provider.StreamResolvers { account ->
                 account?.let(otherStreams) ?: org.tegro.yamp.data.provider.yandex.YandexStreamResolver(resolver, dispatchers, { null }, account)
             },
@@ -2664,7 +2944,9 @@ class PlaybackControllerTest {
         controller.playTrack("2", playlist("2", "3"), PlaylistSource.SEARCH)
         controller.settle()
 
-        assertEquals(own, controller.activeQueue.value!!.queue.id)
+        // Neither the mix nor the own queue with music is taken (D125)
+        assertTrue(controller.activeQueue.value!!.queue.id !in listOf(own, mix, wave))
+        assertEquals(listOf("1"), controller.contentsOf(own))
         assertEquals(listOf("5", "6"), controller.contentsOf(mix))
     }
 

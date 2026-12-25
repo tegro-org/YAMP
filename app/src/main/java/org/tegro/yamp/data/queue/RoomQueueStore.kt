@@ -56,6 +56,13 @@ class RoomQueueStore(
         else values.putValue(ValueEntity(CacheDatabase.SHARED, ACTIVE_QUEUE, id.toString()))
     }
 
+    override suspend fun carQueueId(account: String): Long? = values.getValue(CacheDatabase.SHARED, CAR_QUEUE + account)?.toLongOrNull()
+
+    override suspend fun setCarQueueId(account: String, id: Long?) {
+        if (id == null) values.deleteValue(CacheDatabase.SHARED, CAR_QUEUE + account)
+        else values.putValue(ValueEntity(CacheDatabase.SHARED, CAR_QUEUE + account, id.toString()))
+    }
+
     override suspend fun queue(id: Long): PlayQueue? = dao.queue(id)?.toDomain()
     override suspend fun queues(): List<PlayQueue> = dao.queues().map { it.toDomain() }
     override suspend fun entries(queueId: Long): List<QueueEntry> = dao.entries(queueId).map { it.toDomain() }
@@ -89,6 +96,8 @@ class RoomQueueStore(
 
     companion object {
         const val ACTIVE_QUEUE = "active_queue"
+        /** Followed by the account's key: the value is its car queue's id. */
+        const val CAR_QUEUE = "car_queue:"
     }
 }
 

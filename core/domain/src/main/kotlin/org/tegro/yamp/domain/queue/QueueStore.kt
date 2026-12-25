@@ -19,6 +19,10 @@ interface QueueStore {
     fun activeQueueId(): Flow<Long?>
     suspend fun setActiveQueueId(id: Long?)
 
+    /** [account]'s car queue (docs/ask-before-playing.md §4.4), or null. */
+    suspend fun carQueueId(account: String): Long?
+    suspend fun setCarQueueId(account: String, id: Long?)
+
     suspend fun queue(id: Long): PlayQueue?
     suspend fun queues(): List<PlayQueue>
     suspend fun entries(queueId: Long): List<QueueEntry>

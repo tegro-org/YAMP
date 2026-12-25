@@ -129,6 +129,8 @@ class PlaybackController @Inject internal constructor(
     private val accountContext: AccountContext,
     /** Every provider's accounts in the user's order (D90): the last fallback of a sign-out. */
     private val signedInAccounts: org.tegro.yamp.data.account.SignedInAccounts,
+    /** Told of a start the user chose, so the player may open (D125: only after the choice). */
+    private val playRequests: PlayRequests,
     /** Streams are resolved here, never in the engine (D74): it plays what it is handed. */
     private val streams: org.tegro.yamp.data.provider.StreamResolvers,
     /** The next track's whole file is fetched to disk ahead of time (D86). */
@@ -201,7 +203,21 @@ class PlaybackController @Inject internal constructor(
      */
     val reactionTarget: StateFlow<ReactionTarget?> = _reactionTarget.asStateFlow()
 
+    private val _startQuestion = MutableStateFlow<StartQuestion?>(null)
+
+    /** The open "ask before playing" question (D125): the sheet's content, null when none. It survives a rotation. */
+    val startQuestion: StateFlow<StartQuestion?> = _startQuestion.asStateFlow()
+
+    /** What the current queue was when [startQuestion] was asked: it closes by itself when this changes. */
+    private var askedOn: CurrentStamp? = null
+
+    private data class CurrentStamp(val queueId: Long?, val entries: List<Long>?)
+
+    /** Counts what the user asked to start: a later one, or a pause, wins over a [requestStart] still being planned. */
+    private var askCounter = 0L
+
     init {
+        queueManager.active.onEach { dismissStaleQuestion() }.launchIn(scope + Dispatchers.Unconfined)
         queueManager.active.onEach { refreshDerivedState() }.launchIn(scope + Dispatchers.Unconfined)
         // The cache is told which tracks it must not give up whenever the cursor or the queue changes (never I/O: a memory swap)
         queueManager.active.onEach { pushUpcoming(it) }.launchIn(scope)
@@ -903,6 +919,232 @@ class PlaybackController @Inject internal constructor(
         }
     }
 
+    // region Ask before playing (docs/ask-before-playing.md, D125)
+
+    /**
+     * The one way a screen starts a song or a list. Nothing is written until the answer is known: with a question,
+     * [startQuestion] holds it and [chooseStart] carries the choice out; without one the music starts at once.
+     */
+    fun requestStart(request: StartRequest) {
+        if (request.lists.all { it.tracks.isEmpty() }) return
+        val tapAt = android.os.SystemClock.elapsedRealtime()
+        val asked = ++askCounter
+        _startQuestion.value = null
+        queueOp {
+            awaitGates()
+            if (asked == askCounter) decide(request, tapAt)
+        }
+    }
+
+    /** A chart tap or a chart's Play / Shuffle: the charts are the first Yandex account's (R2-11). */
+    fun requestChartStart(tracks: List<Track>, song: Track?, shuffle: Boolean, name: String?) {
+        val account = yandexForNew ?: return
+        requestStart(
+            if (song != null) StartRequest.song(account, tracks, song, PlaylistSource.SEARCH)
+            else StartRequest.list(listOf(StartList(account, tracks)), shuffle, PlaylistSource.SEARCH, name)
+        )
+    }
+
+    /** The account chip of the open question. */
+    fun chooseStartAccount(account: AccountId) {
+        _startQuestion.value = _startQuestion.value?.takeIf { q -> q.options.any { it.account == account } }?.copy(chosen = account)
+    }
+
+    /** Cancel, Back or a tap outside: nothing changes. */
+    fun cancelStart() {
+        _startQuestion.value = null
+    }
+
+    /** A row of the open question; the rules are checked again against the queues as they are now. */
+    fun chooseStart(account: AccountId, choice: StartChoice) {
+        val question = _startQuestion.value ?: return
+        val stamp = askedOn
+        _startQuestion.value = null
+        val list = question.request.lists.firstOrNull { it.account == account } ?: return
+        val tapAt = android.os.SystemClock.elapsedRealtime()
+        val asked = ++askCounter
+        queueOp {
+            awaitGates()
+            if (asked != askCounter || stamp != currentStamp(stamp?.entries != null)) return@queueOp
+            val plan = planOf(list, question.request)
+            val answer = (plan as? StartPlan.Plan.Ask)?.answer
+            when {
+                choice == StartChoice.PlayNow && answer is StartAnswer.Here -> insertAndPlay(question.request, list, answer.queue.queueId, tapAt)
+                choice == StartChoice.Replace && answer is StartAnswer.Here -> replaceAndPlay(question.request, list, answer.queue.queueId, tapAt)
+                choice is StartChoice.PlayIn && answer is StartAnswer.Elsewhere && answer.queues.any { it.queueId == choice.queueId } ->
+                    insertAndPlay(question.request, list, choice.queueId, tapAt)
+                choice == StartChoice.NewQueue && answer is StartAnswer.Elsewhere -> replaceAndPlay(question.request, list, null, tapAt)
+                // What was chosen no longer holds (a station came on, an account was refused): the rules answer anew
+                else -> decide(question.request, tapAt)
+            }
+        }
+    }
+
+    private fun currentStamp(withEntries: Boolean) =
+        CurrentStamp(active?.queue?.id, if (withEntries) active?.entries?.map { it.entryId } else null)
+
+    private fun dismissStaleQuestion() {
+        val stamp = askedOn ?: return
+        if (_startQuestion.value != null && currentStamp(stamp.entries != null) != stamp) _startQuestion.value = null
+    }
+
+    private suspend fun planOf(list: StartList, request: StartRequest): StartPlan.Plan {
+        val shown = list.tracks.filter { it.ref.fitsQueueOf(list.account) }.map { it.ref }
+        val state = StartPlan.State(
+            current = active?.let { StartPlan.Current(it.queue, it.entries) },
+            queues = queueManager.storedSummaries(),
+            stationOnAir = liveStation.value != null,
+            usable = { staysSignedIn(it.value) && !signInGate.locks(it) },
+            mayPlay = ::mayPlay
+        )
+        return StartPlan.of(list.account, shown, request.song?.ref, request.shuffle, state)
+    }
+
+    /** Whether music of a queue of [account] may start: signed in, no "Sign in again", Plus. Says nothing. */
+    private fun mayPlay(account: AccountId?): Boolean = when (account) {
+        null -> yandexAccounts().let { all -> all.isEmpty() || !all.all(signInGate::locks) }
+        else -> staysSignedIn(account.value) && !signInGate.locks(account) && !plusGate.blocks(account)
+    }
+
+    /** Plans every account of [request] and either starts at once or publishes the question. */
+    private suspend fun decide(request: StartRequest, tapAt: Long) {
+        val offered = request.lists.map { it to planOf(it, request) }.filter { it.second != StartPlan.Plan.Refused }
+        if (offered.isEmpty()) {
+            // Today's Plus panel or "Sign in again" message
+            val account = request.lists.first().account
+            val title = request.song?.title ?: request.name
+            if (!isGone(account, title)) refuses(account, title)
+            return
+        }
+        val single = offered.singleOrNull()
+        if (single != null) {
+            val (list, plan) = single
+            when (plan) {
+                is StartPlan.Plan.Ask -> ask(request, offered)
+                else -> startWithoutQuestion(request, list, plan, tapAt)
+            }
+            return
+        }
+        ask(request, offered)
+    }
+
+    private fun ask(request: StartRequest, offered: List<Pair<StartList, StartPlan.Plan>>) {
+        val options = offered.map { (list, plan) ->
+            StartOption(list.account, request.addedFrom(list).size, (plan as? StartPlan.Plan.Ask)?.answer ?: StartAnswer.Play)
+        }
+        // The current queue's account first, else the account of the first song shown
+        val chosen = options.firstOrNull { it.account.value == active?.queue?.account }?.account ?: options.first().account
+        askedOn = currentStamp(options.any { it.answer is StartAnswer.Here })
+        _startQuestion.value = StartQuestion(request, options, chosen)
+    }
+
+    private suspend fun startWithoutQuestion(request: StartRequest, list: StartList, plan: StartPlan.Plan, tapAt: Long) {
+        when (plan) {
+            is StartPlan.Plan.Jump -> chosenStart(request, list, tapAt) {
+                startEntry(plan.entryId, crossfade = true, startPositionMs = 0L)
+            }
+            is StartPlan.Plan.Reshuffle -> chosenStart(request, list, tapAt) {
+                queueManager.reshuffle()?.let { startEntry(it, crossfade = true, startPositionMs = 0L) }
+            }
+            is StartPlan.Plan.Start -> replaceAndPlay(request, list, plan.queueId, tapAt)
+            is StartPlan.Plan.Ask, StartPlan.Plan.Refused -> Unit
+        }
+    }
+
+    /** What every start the user chose does around [block]: the player may open, the old track fades as for a pick. */
+    private suspend fun chosenStart(request: StartRequest, list: StartList, tapAt: Long, block: suspend () -> Unit) {
+        val first = request.song ?: list.tracks.firstOrNull() ?: return
+        returnPoint = null
+        dropFailedNextLink(first.idString)
+        journal.record(PlaybackJournal.Kind.TAP, first.title, "pick")
+        playRequests.userStarted()
+        userPickAt = tapAt
+        pickFromEntryId = active?.cursorEntry?.entryId
+        try {
+            block()
+        } finally {
+            userPickAt = 0L
+        }
+    }
+
+    /** [queueId] (null: a new queue) holds only what was asked for, and it plays. */
+    private suspend fun replaceAndPlay(request: StartRequest, list: StartList, queueId: Long?, tapAt: Long) = chosenStart(request, list, tapAt) {
+        val queue = queueManager.startList(
+            queueId, request.addedFrom(list).filter { it.ref.fitsQueueOf(list.account) }, request.source.name, startRef = null,
+            newName = request.name ?: ownQueueName(list.account), account = list.account.value,
+            leftPositionMs = progress.value.takeIf { liveStation.value == null },
+            shuffled = request.shuffle, keepsCarMark = false
+        )
+        followQueueAccount(queue.queue.account)
+        queue.cursorEntry?.let { startEntry(it.entryId, crossfade = true, startPositionMs = 0L) }
+    }
+
+    /** What was asked for goes after [queueId]'s current track and plays; that queue goes on after it. */
+    private suspend fun insertAndPlay(request: StartRequest, list: StartList, queueId: Long, tapAt: Long) = chosenStart(request, list, tapAt) {
+        val added = request.addedFrom(list).filter { it.ref.fitsQueueOf(list.account) }
+        val queue = queueManager.playInto(
+            queueId, if (request.shuffle) added.shuffled() else added, progress.value.takeIf { liveStation.value == null }
+        ) ?: return@chosenStart
+        followQueueAccount(queue.queue.account)
+        queue.cursorEntry?.let { startEntry(it.entryId, crossfade = true, startPositionMs = 0L) }
+    }
+
+    /**
+     * Android Auto, voice, and the liked tracks a wave or radio falls back to (§4.4): no screen to ask. The current
+     * queue is replaced when it is [account]'s own and can take the list; else [account]'s car queue. Plays [startId],
+     * or the first one.
+     */
+    fun playFromCar(account: AccountId, tracks: List<Track>, startId: String?, source: PlaylistSource) {
+        if (tracks.isEmpty()) return
+        returnPoint = null
+        val start = tracks.firstOrNull { it.idString == startId } ?: tracks.first()
+        dropFailedNextLink(start.idString)
+        pickOp(start.title) { startFromCar(account, tracks, start, source.name) }
+    }
+
+    private suspend fun startFromCar(account: AccountId, tracks: List<Track>, start: Track, origin: String) {
+        if (isGone(account, start.title) || refuses(account, start.title)) return
+        val current = active?.takeIf { q ->
+            q.queue.account == account.value && liveStation.value == null && isOrdinary(q.queue) &&
+                tracks.all { queueAcceptsEdit(it.ref, account, q.queue) }
+        }
+        // The list that is already the queue's: the queue stays as it is
+        val same = current?.takeIf { q -> q.tracks.map { it.idString } == tracks.map { it.idString } }
+        val entry = if (same != null) {
+            same.entries.firstOrNull { it.ref.id == start.idString }
+        } else {
+            val target = current?.queue?.id ?: queueManager.carQueue(account.value, context.getString(R.string.queue_car_name))
+            val started = queueManager.startList(
+                target, tracks, origin, start.ref, newName = ownQueueName(account), account = account.value,
+                leftPositionMs = progress.value.takeIf { liveStation.value == null }, shuffled = false, keepsCarMark = true
+            )
+            // Before the start: what it records as heard belongs to this queue's account, and the collector may be later
+            followQueueAccount(started.queue.account)
+            started.cursorEntry
+        }
+        startEntry(entry?.entryId ?: return, crossfade = true, startPositionMs = 0L)
+    }
+
+    /**
+     * A list with no queue to go into and nothing to ask (⋮ "Play next" with no current queue): an empty own queue of
+     * [account], else a new one — never one that holds music.
+     */
+    private suspend fun startInFreeQueue(account: AccountId, tracks: List<Track>): Boolean {
+        if (isGone(account, tracks.first().title) || refuses(account, tracks.first().title)) return false
+        val started = queueManager.startList(
+            emptyOwnQueue(account), tracks, origin = null, startRef = null, newName = ownQueueName(account), account = account.value,
+            leftPositionMs = progress.value.takeIf { liveStation.value == null }, shuffled = false, keepsCarMark = false
+        )
+        followQueueAccount(started.queue.account)
+        startEntry(started.cursorEntry?.entryId ?: return false, crossfade = true, startPositionMs = 0L)
+        return true
+    }
+
+    private suspend fun emptyOwnQueue(account: AccountId): Long? =
+        queueManager.storedSummaries().firstOrNull { it.size == 0 && it.queue.account == account.value && isOrdinary(it.queue) }?.queue?.id
+
+    // endregion
+
     /** Replaces the active queue with [tracks] (E5) and plays [startId], or the first one. */
     fun playFrom(tracks: List<Track>, source: PlaylistSource, startId: String?) {
         if (tracks.isEmpty()) return
@@ -941,7 +1183,7 @@ class PlaybackController @Inject internal constructor(
             // Switch (or create), replace and cursor as one change (R2-13)
             val started = queueManager.startList(
                 target, tracks, origin, start.ref, newName = ownQueueName(account), account = account.value,
-                leftPositionMs = progress.value.takeIf { liveStation.value == null }
+                leftPositionMs = progress.value.takeIf { liveStation.value == null }, shuffled = false, keepsCarMark = false
             )
             // Before the start: what it records as heard belongs to this queue's account, and the collector may be later
             followQueueAccount(started.queue.account)
@@ -1138,7 +1380,8 @@ class PlaybackController @Inject internal constructor(
     fun playAllLikedTracks(account: AccountId, shuffle: Boolean = false) {
         val liked = libraryTracksByAccount[account.value].orEmpty()
         val playlist = if (shuffle) liked.shuffled() else liked
-        if (playlist.isNotEmpty()) playFrom(playlist, PlaylistSource.LIBRARY, playlist.first().idString)
+        // No screen to ask (§4.4): the car's rule
+        playFromCar(account, playlist, startId = null, PlaylistSource.LIBRARY)
     }
 
     fun playHits(hits: List<Track>, shuffle: Boolean = true) {
@@ -1229,7 +1472,7 @@ class PlaybackController @Inject internal constructor(
     fun playNextTracks(tracks: List<Track>, account: AccountId): Deferred<Int> = queueOpResult {
         if (active == null) {
             val own = tracks.filter { fits(it, account.value) }.ifEmpty { return@queueOpResult 0 }
-            if (startListIn(account, own, own.first(), origin = null)) own.size else 0
+            if (startInFreeQueue(account, own)) own.size else 0
         } else {
             val fitting = fittingActive(tracks, account).ifEmpty { return@queueOpResult 0 }
             queueManager.insertAfterCursor(fitting)
@@ -1393,6 +1636,7 @@ class PlaybackController @Inject internal constructor(
         waitingForConnection = false
         waitingForVolume = null
         // A start that hasn't produced sound yet is cancelled, also one still waiting for its queue operation
+        askCounter++
         startRequestId++
         currentPlayJob?.cancel()
         _isStarting.value = false
@@ -1502,7 +1746,7 @@ class PlaybackController @Inject internal constructor(
         if (active?.queue?.let { !queueAcceptsEdit(track.ref, source, it) } == true) return@queueOp
         val queue = active
         if (queue == null) {
-            playFromNow(listOf(track), null, track.idString, crossfade = true, startPositionMs = 0L)
+            startInFreeQueue(source, listOf(track))
             return@queueOp
         }
         val current = currentTrackNow()
@@ -1775,6 +2019,7 @@ class PlaybackController @Inject internal constructor(
      */
     fun leaveAccount(account: AccountId) {
         leavingAccounts += account.value
+        if (_startQuestion.value?.request?.lists?.any { it.account == account } == true) _startQuestion.value = null
         if (active?.queue?.account == account.value) startRequestId++
         queueOp {
             signInGate.awaitReady()
@@ -2328,6 +2573,7 @@ class PlaybackController @Inject internal constructor(
 
     /** A request to start something: a later one, or a pause, supersedes it before it runs. */
     private fun playOp(block: suspend () -> Unit) {
+        askCounter++
         val request = ++startRequestId
         queueOp {
             // Returns at once unless an account's token is still being read
@@ -2395,15 +2641,13 @@ class PlaybackController @Inject internal constructor(
         // Sign-in covers every service; Plus is Yandex's alone
         if (signInRefuses(owner)) return
         if (tracks.firstOrNull()?.ref?.service == org.tegro.yamp.domain.account.Provider.YANDEX && refuses(owner)) return
-        // The wave is not editable: the list goes to the user's latest own queue, or a new one
-        val target = if (!moves) left?.queue?.id else queueManager.queues.value
-            .filter { isOrdinary(it.queue) && it.queue.account == movesTo }
-            .maxByOrNull { it.queue.updatedAt }?.queue?.id
+        // The wave is not editable: the list goes to an empty own queue, or a new one; a queue with music is never taken
+        val target = if (!moves) left?.queue?.id else movesTo?.let { emptyOwnQueue(AccountId(it)) }
         // Switch (or create), replace and cursor as one change (R2-13)
         val queue = queueManager.startList(
             target, tracks, origin, startId?.let { TrackRef.yandex(it) }, newName = mainName,
             account = if (moves) movesTo else accountForNew,
-            leftPositionMs = progress.value.takeIf { liveStation.value == null }
+            leftPositionMs = progress.value.takeIf { liveStation.value == null }, shuffled = false, keepsCarMark = false
         )
         // As in [startListIn]
         followQueueAccount(queue.queue.account)

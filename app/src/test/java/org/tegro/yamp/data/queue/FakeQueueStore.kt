@@ -17,6 +17,7 @@ class FakeQueueStore : QueueStore {
     /** What observers see: moves only when a change is complete. */
     private val active = MutableStateFlow<Long?>(null)
     private var activeNow: Long? = null
+    val carQueues = hashMapOf<String, Long>()
     private var inAtomic = false
     /** Set to make the next [replaceEntries] fail, as a full disk would. */
     var failReplace = false
@@ -38,6 +39,7 @@ class FakeQueueStore : QueueStore {
         val queuesBefore = LinkedHashMap(queuesById)
         val entriesBefore = entriesByQueue.mapValues { it.value.toMutableList() }
         val activeBefore = activeNow
+        val carBefore = HashMap(carQueues)
         inAtomic = true
         try {
             return block().also { publish() }
@@ -45,6 +47,7 @@ class FakeQueueStore : QueueStore {
             queuesById.clear(); queuesById.putAll(queuesBefore)
             entriesByQueue.clear(); entriesByQueue.putAll(entriesBefore)
             activeNow = activeBefore
+            carQueues.clear(); carQueues.putAll(carBefore)
             throw e
         } finally {
             inAtomic = false
@@ -60,6 +63,11 @@ class FakeQueueStore : QueueStore {
 
     override fun activeQueueId(): Flow<Long?> = active
     override suspend fun setActiveQueueId(id: Long?) { activeNow = id; touched() }
+    override suspend fun carQueueId(account: String): Long? = carQueues[account]
+    override suspend fun setCarQueueId(account: String, id: Long?) {
+        if (id == null) carQueues.remove(account) else carQueues[account] = id
+        touched()
+    }
     override suspend fun queue(id: Long): PlayQueue? = queuesById[id]
     override suspend fun queues(): List<PlayQueue> = queuesById.values.sortedWith(compareBy({ it.sortOrder }, { it.id }))
     override suspend fun entries(queueId: Long): List<QueueEntry> = entriesByQueue[queueId].orEmpty().sortedBy { it.position }
