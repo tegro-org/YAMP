@@ -23,6 +23,8 @@ class JellyfinImageAuth @Inject constructor(
         val request = chain.request()
         val url = request.url
         val account = store.accounts.value.firstOrNull { account ->
+            // A locked account's token is not sent (D126): the server's next user, else no header
+            if (account.token.isEmpty() || account.id in store.locks.value) return@firstOrNull false
             val server = runCatching { JellyfinApiFactory.baseUrl(account.serverUrl) }.getOrNull() ?: return@firstOrNull false
             server.host == url.host && server.port == url.port
         } ?: return chain.proceed(request)

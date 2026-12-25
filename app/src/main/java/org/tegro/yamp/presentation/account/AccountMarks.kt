@@ -1,5 +1,9 @@
 package org.tegro.yamp.presentation.account
 
+import androidx.compose.ui.res.stringResource
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -116,7 +120,7 @@ fun AccountMark(tag: AccountTag, size: Dp, modifier: Modifier = Modifier, dim: B
 
 /** The section header of a grouped queue list (D64): marker and the account's name in section caps. */
 @Composable
-fun AccountHeader(tag: AccountTag, big: Boolean, modifier: Modifier = Modifier, plusMissing: Boolean = false) {
+fun AccountHeader(tag: AccountTag, big: Boolean, modifier: Modifier = Modifier, plusMissing: Boolean = false, signInAgain: Boolean = false) {
     Row(
         modifier.fillMaxWidth().height(if (big) 46.dp else 32.dp).padding(horizontal = if (big) 20.dp else 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -133,7 +137,16 @@ fun AccountHeader(tag: AccountTag, big: Boolean, modifier: Modifier = Modifier, 
             overflow = TextOverflow.Ellipsis
         )
         // The Plus gate (D101): its queues stay listed, the header says why they do not play
-        if (plusMissing) org.tegro.yamp.presentation.common.PlusMissingLine(fontSize = if (big) 16.sp else 12.sp)
+        // A locked account (D126) says that first
+        if (signInAgain) {
+            Icon(Icons.Rounded.Lock, contentDescription = null, tint = HiFi.Warning, modifier = Modifier.size(if (big) 20.dp else 14.dp))
+            Text(
+                stringResource(org.tegro.yamp.R.string.sign_in_again), color = HiFi.Warning, fontSize = if (big) 16.sp else 12.sp,
+                fontWeight = FontWeight.Bold, maxLines = 1
+            )
+        } else if (plusMissing) {
+            org.tegro.yamp.presentation.common.PlusMissingLine(fontSize = if (big) 16.sp else 12.sp)
+        }
     }
 }
 

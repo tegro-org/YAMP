@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.sync.withLock
 import org.tegro.yamp.data.account.PlusGate
+import org.tegro.yamp.data.account.SignInGate
 import org.tegro.yamp.data.cache.DownloadHold
 import org.tegro.yamp.data.cache.DownloadOriginEntity
 import org.tegro.yamp.data.cache.DownloadTrack
@@ -130,7 +131,9 @@ class ItemDownloads internal constructor(
     /** Starts the worker (the scheduler's unique `download_items`): after every change that queues a row. */
     private val enqueue: suspend (userAsked: Boolean) -> Unit,
     /** Asks for a cover run (5c-2) after an item or a track is recorded: an enqueue only. */
-    private val coverSync: () -> Unit = {}
+    private val coverSync: () -> Unit = {},
+    /** Which accounts must sign in again (D126): their jobs wait. */
+    private val signInGate: SignInGate = SignInGate.None
 ) {
     @Inject
     constructor(
@@ -148,10 +151,12 @@ class ItemDownloads internal constructor(
         gate: PlaybackGate,
         scheduler: DownloadScheduler,
         covers: CoverSyncScheduler,
-        @ApplicationContext context: Context
+        @ApplicationContext context: Context,
+        signInGate: SignInGate
     ) : this(
         index, downloads, cleanup, activity, accounts, plusGate, preloadResolver(preload), registry, jellyfinClients, expansion,
-        settings, gate, { isOnline(context) }, { userAsked -> scheduler.enqueueItems(userAsked) }, { covers.request(CoverSyncWhy.AFTER_DOWNLOAD) }
+        settings, gate, { isOnline(context) }, { userAsked -> scheduler.enqueueItems(userAsked) }, { covers.request(CoverSyncWhy.AFTER_DOWNLOAD) },
+        signInGate
     )
 
     private class Current(val trackId: String, val origins: Set<Long>, val title: String, val artist: String)
@@ -205,7 +210,7 @@ class ItemDownloads internal constructor(
      * Null when a Plus-blocked account asked (refused, nothing written).
      */
     suspend fun start(spec: ItemSpec, tracks: List<DownloadTrack>, replace: Boolean, requeue: Boolean, userAsked: Boolean): Long? {
-        if (plusGate.blocks(spec.account)) return null
+        if (refused(spec.account)) return null
         val originId = index.ensureOrigin(spec.hold(), spec.subtitle, spec.coverUrl)
         val change = if (replace) index.setMembers(originId, tracks, queue = true, requeue = requeue)
         else index.addMembers(originId, tracks, queue = true, requeue = requeue)
@@ -311,7 +316,7 @@ class ItemDownloads internal constructor(
         for (origin in wanted) {
             currentCoroutineContext().ensureActive()
             val owner = AccountId(origin.account)
-            if (activity.isLeaving(owner) || owner !in accounts.yandex() + accounts.jellyfin() || plusGate.blocks(owner)) continue
+            if (activity.isLeaving(owner) || owner !in accounts.yandex() + accounts.jellyfin() || refused(owner)) continue
             refreshOrigin(origin, owner, requeue)
         }
     }
@@ -342,6 +347,14 @@ class ItemDownloads internal constructor(
             Log.w(TAG, "Refresh of ${origin.type} ${origin.title} failed", e)
         }
     }
+
+    /** Rows that waited (an account that could not be used) get the worker again. */
+    suspend fun resume() {
+        if (index.pendingHeld().isNotEmpty()) enqueue(false)
+    }
+
+    /** Plus is missing (D101) or it must sign in again (D126): nothing is fetched for it. */
+    private fun refused(account: AccountId) = plusGate.blocks(account) || signInGate.locks(account)
 
     // --- the queue ---
 
@@ -401,7 +414,7 @@ class ItemDownloads internal constructor(
         val holders = index.accountsHolding(id).map(::AccountId).filter { !activity.isLeaving(it) && it in accounts.yandex() + accounts.jellyfin() }
         if (holders.isEmpty()) return FileResult.PASSED
         // A Plus-blocked account is passed over; the row is fetched when any account that wants it can
-        val able = holders.filter { !plusGate.blocks(it) && it !in refused }
+        val able = holders.filter { !refused(it) && it !in refused }
         if (able.isEmpty()) return FileResult.PASSED
         // The accounts' own order (D90) decides who is asked first; one not in it goes last
         val order = accounts.inOrder()

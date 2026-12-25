@@ -65,6 +65,7 @@ class MainViewModel @Inject constructor(
     private val reactions: org.tegro.yamp.data.player.TrackReactions,
     private val playRequests: PlayRequests,
     private val plusGate: org.tegro.yamp.data.account.PlusGate,
+    private val signInGate: org.tegro.yamp.data.account.SignInGate,
     registry: org.tegro.yamp.data.provider.ProviderRegistry,
     /** Which rows have hearts: the track's own account's provider says so (5b); MainScreen hands it to every list. */
     val trackHearts: org.tegro.yamp.data.favourites.ProviderTrackHearts,
@@ -76,6 +77,11 @@ class MainViewModel @Inject constructor(
 
     /** The Yandex accounts whose music is refused for want of Plus (D101): keys, `AccountId.value`. */
     val plusBlocked: StateFlow<Set<String>> = plusGate.blocked
+
+    /** The accounts that must sign in again (D126), and each use of one that was asked for. */
+    val signInLocked: StateFlow<Set<String>> = signInGate.locked
+    val signInRefusals: SharedFlow<org.tegro.yamp.domain.account.AccountId> = signInGate.refusals
+    fun accountName(account: org.tegro.yamp.domain.account.AccountId): String = signInGate.nameOf(account)
 
     /** A start was refused for want of Plus: the account's name, for the message bar. */
     val plusRefused: SharedFlow<String> = playbackController.plusRefused
@@ -455,7 +461,10 @@ class MainViewModel @Inject constructor(
                 return@launch
             }
             // "My Wave" is the first signed-in Yandex account's wave (D35, revised); with none the last queue resumes
-            when (val action = StartMusicPlan.action(mode, signedInAccounts.current())) {
+            // A locked account's wave is not picked for the user (D126); with nothing else, its refusal is said
+            val all = signedInAccounts.current()
+            val usable = all.filterNot { signInGate.locks(it.id) }.ifEmpty { all }
+            when (val action = StartMusicPlan.action(mode, usable)) {
                 StartMusicPlan.Action.Resume -> playbackController.play()
                 is StartMusicPlan.Action.PlayWave -> playbackController.playMyVibe(action.account)
                 StartMusicPlan.Action.Nothing -> Unit

@@ -65,7 +65,8 @@ class DownloadsViewModel @Inject constructor(
     private val planner: DownloadPlanner,
     private val likes: LikedDownloads,
     private val plusGate: PlusGate,
-    private val accounts: SignedInAccounts
+    private val accounts: SignedInAccounts,
+    private val signInGate: org.tegro.yamp.data.account.SignInGate
 ) : ViewModel() {
     /** Every item with its counts and phase, for the menus that name their download. */
     val states: StateFlow<List<ItemState>> = items.items
@@ -135,7 +136,7 @@ class DownloadsViewModel @Inject constructor(
 
     /** «Download all collection»: the likes of every account, one popup with the totals. */
     fun downloadAll(title: String) {
-        val every = likes.signedIn().filter { !plusGate.blocks(it) && it.provider != Provider.LOCAL }
+        val every = likes.signedIn().filter { !plusGate.blocks(it) && !signInGate.locks(it) && it.provider != Provider.LOCAL }
         _ask.value = DownloadAsk.Counting(title)
         counting = viewModelScope.launch {
             val lists = every.mapNotNull { account -> likes.likedOf(account)?.let { account to it } }
@@ -163,6 +164,7 @@ class DownloadsViewModel @Inject constructor(
     /** A Plus-blocked account is refused with the existing message, and nothing is written. */
     private fun allowed(account: AccountId): Boolean {
         if (account.provider == Provider.LOCAL) return false
+        if (signInGate.refuse(account)) return false
         if (plusGate.blocks(account)) {
             _messages.tryEmit(DownloadMessage.REFUSED)
             return false

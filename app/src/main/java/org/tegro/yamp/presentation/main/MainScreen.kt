@@ -371,7 +371,9 @@ fun MainScreen(
     )
 
     val absentVolumes by accountVm.absentVolumes.collectAsStateWithLifecycle()
+    val signInAgain = rememberSignInAgain(viewModel, accountVm, onSignInYandex = onNavigateToAuth)
     CompositionLocalProvider(
+        org.tegro.yamp.presentation.account.LocalSignInAgain provides signInAgain,
         org.tegro.yamp.presentation.sources.LocalAbsentVolumes provides absentVolumes,
         LocalStreamQuality provides streamQuality,
         LocalLinkState provides linkState,

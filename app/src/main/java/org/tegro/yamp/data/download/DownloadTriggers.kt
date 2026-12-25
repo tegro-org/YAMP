@@ -91,6 +91,15 @@ class DownloadTriggers internal constructor(
         scope.launch { sweep() }
     }
 
+    /** An account can be used again (D126): its waiting jobs start, and the sweep reads what it missed. */
+    fun unlocked() {
+        scope.launch {
+            index.awaitLoaded()
+            items.resume()
+        }
+        onPull()
+    }
+
     private suspend fun sweep() {
         if (!sweeping.tryLock()) return
         try {

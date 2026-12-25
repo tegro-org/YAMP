@@ -176,6 +176,9 @@ fun LibraryScreen(
 ) {
     // Exactly one account: no headers, the big Play / Shuffle and its recent covers (D58). Two or more: a pair of buttons in each header.
     val onlyAccount = sections.singleOrNull()
+    // A locked account (D126) has no Play buttons, rows or liked list: its section says "Sign in again"
+    val signInAgain = org.tegro.yamp.presentation.account.LocalSignInAgain.current
+    val onlyLocked = onlyAccount != null && signInAgain?.locks(onlyAccount.account) == true
     var showProgressModal by remember { mutableStateOf(false) }
     var sectionName by rememberSaveable { mutableStateOf<String?>(null) }
     val section = librarySectionOf(sectionName)
@@ -212,7 +215,7 @@ fun LibraryScreen(
                     .fadeUnderHeader({ with(density) { (statusBar + LibraryFadeStart).toPx() } }, with(density) { LibraryFadeLength.toPx() }),
                 contentPadding = PaddingValues(start = contentStart, end = 20.dp, top = statusBar + LibraryFadeStart + LibraryFadeLength + 2.dp, bottom = contentBottom)
             ) {
-                val bigButtons = onlyAccount != null && !isLandscape
+                val bigButtons = onlyAccount != null && !isLandscape && !onlyLocked
                 // The download banner is the list's first item, under the title and before Play / Shuffle (5c-1); nothing while idle
                 if (downloadStatus !is DownloadStatus.Idle) {
                     item(key = "download_banner") {
@@ -239,7 +242,8 @@ fun LibraryScreen(
                         }
                     }
                 }
-                val headers = org.tegro.yamp.presentation.catalog.showsAccountHeaders(sections)
+                // A lone locked account is named too: the card alone would not say whose it is
+                val headers = org.tegro.yamp.presentation.catalog.showsAccountHeaders(sections) || onlyLocked
                 val openRow: (org.tegro.yamp.presentation.catalog.AccountLibrary, org.tegro.yamp.presentation.catalog.LibraryRow, String) -> Unit = { section, row, title ->
                     openLibraryRow(section.account, row, title, onOpenPage)
                 }
@@ -283,7 +287,7 @@ fun LibraryScreen(
                     }
                 }
                 // The likes' states are a Yandex account's: with one Jellyfin or local account there are none to load or to miss
-                if (onlyAccount?.account?.provider == org.tegro.yamp.domain.account.Provider.YANDEX) when (LoadState.of(tracks, tracks.isEmpty(), isLoading, loadFailed)) {
+                if (onlyAccount?.account?.provider == org.tegro.yamp.domain.account.Provider.YANDEX && !onlyLocked) when (LoadState.of(tracks, tracks.isEmpty(), isLoading, loadFailed)) {
                     LoadState.Loading -> item(key = "loading") { HiFiSkeletonRows(Modifier.padding(top = 28.dp), count = 4) }
                     LoadState.Failed -> item(key = "failed") { HiFiErrorState(onRetry = onRefresh) }
                     LoadState.Empty -> item(key = "empty") {
@@ -465,6 +469,7 @@ internal fun AccountLibrarySection(
     onRow: (org.tegro.yamp.presentation.catalog.LibraryRow, String) -> Unit
 ) {
     val jellyfin = section.account.provider != org.tegro.yamp.domain.account.Provider.YANDEX
+    val signInAgain = org.tegro.yamp.presentation.account.LocalSignInAgain.current?.takeIf { it.locks(section.account) }
     Column(modifier) {
         if (header) {
             // The column's own width decides the header (a head unit at 150 % holds six columns of about 180 dp): 44 dp targets on the
@@ -484,10 +489,16 @@ internal fun AccountLibrarySection(
                         if (plan.badge) org.tegro.yamp.presentation.common.ProviderBadge(section.account.provider ?: org.tegro.yamp.domain.account.Provider.YANDEX, size = 16.dp)
                         Box(Modifier.background(HiFi.Hairline))
                     }
-                    Spacer(Modifier.width(plan.gap))
-                    SectionPlayButtons(section.name, plan.button, plan.gap, section.hasMusicToPlay, onPlay)
+                    if (signInAgain == null) {
+                        Spacer(Modifier.width(plan.gap))
+                        SectionPlayButtons(section.name, plan.button, plan.gap, section.hasMusicToPlay, onPlay)
+                    }
                 }
             }
+        }
+        if (signInAgain != null) {
+            org.tegro.yamp.presentation.account.SignInAgainCard(section.account, signInAgain, Modifier.padding(top = 6.dp))
+            return@Column
         }
         // "This device": one status line — a scan in progress, a stick not connected (canvas `lo-lib`)
         section.local?.let { org.tegro.yamp.presentation.sources.LocalStatusLine(it) }

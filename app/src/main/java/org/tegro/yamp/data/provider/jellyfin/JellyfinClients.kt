@@ -33,7 +33,9 @@ import javax.inject.Singleton
 class JellyfinClients @Inject constructor(
     @org.tegro.yamp.di.ProviderBaseClient private val shared: OkHttpClient,
     private val store: JellyfinAccountStore,
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context,
+    /** Confirms a 401 to an account's token (D126); null in tests that do not need it. */
+    private val rejection: org.tegro.yamp.data.account.TokenRejection? = null
 ) {
     private val clients = ConcurrentHashMap<String, JellyfinApi>()
 
@@ -47,6 +49,15 @@ class JellyfinClients @Inject constructor(
         val stored = store.account(account)?.takeIf { it.serverUrl.isNotBlank() } ?: return null
         return clients.computeIfAbsent(account.value) {
             val http = shared.newBuilder()
+                // A locked account makes no request, and its 401 is noticed (docs/credential-storage.md §3, §5)
+                .addInterceptor(
+                    org.tegro.yamp.data.network.AccountLockInterceptor(
+                        locked = { account in store.locks.value },
+                        token = { store.token(account) },
+                        observed = { true },
+                        onUnauthorized = { rejection?.onUnauthorized(account, it) }
+                    )
+                )
                 .cache(Cache(cacheDir(account), CACHE_BYTES))
                 .build()
             JellyfinApiFactory.create(http, stored.serverUrl, info) { store.token(account) }

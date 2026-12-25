@@ -40,7 +40,9 @@ class MediaLibraryTree internal constructor(
     private val providerOf: (AccountId) -> org.tegro.yamp.domain.provider.MusicProvider?,
     private val folderPins: FolderPins,
     private val downloadsOf: suspend (AccountId) -> org.tegro.yamp.data.download.AccountDownloads,
-    private val plusGate: org.tegro.yamp.data.account.PlusGate = org.tegro.yamp.data.account.PlusGate.None
+    private val plusGate: org.tegro.yamp.data.account.PlusGate = org.tegro.yamp.data.account.PlusGate.None,
+    /** Which accounts must sign in again (D126). */
+    private val signInGate: org.tegro.yamp.data.account.SignInGate = org.tegro.yamp.data.account.SignInGate.None
 ) {
     // Narrow seams instead of the registry and the downloads' index, so a test can build the tree
     @Inject
@@ -54,10 +56,11 @@ class MediaLibraryTree internal constructor(
         registry: ProviderRegistry,
         folderPins: FolderPins,
         downloadedLibrary: org.tegro.yamp.data.download.DownloadedLibrary,
-        plusGate: org.tegro.yamp.data.account.PlusGate
+        plusGate: org.tegro.yamp.data.account.PlusGate,
+        signInGate: org.tegro.yamp.data.account.SignInGate
     ) : this(
         context, fmRadio, downloadManager, playbackController, settingsRepository, signedInAccounts,
-        registry::provider, folderPins, downloadedLibrary::snapshot, plusGate
+        registry::provider, folderPins, downloadedLibrary::snapshot, plusGate, signInGate
     )
 
     private val accountTree = AccountBrowseTree(
@@ -76,6 +79,7 @@ class MediaLibraryTree internal constructor(
             albums = context.getString(R.string.auto_albums),
             folders = context.getString(R.string.library_row_folders),
             downloaded = context.getString(R.string.auto_downloaded),
+            signInAgain = context.getString(R.string.sign_in_again_on_phone),
             playAll = context.getString(R.string.auto_play_all),
             notConnected = context.getString(R.string.local_not_connected),
             downloadedSongs = context.getString(R.string.car_downloaded_songs),
@@ -101,7 +105,8 @@ class MediaLibraryTree internal constructor(
             override fun hasWave(account: AccountId): Boolean = account.provider == Provider.YANDEX
 
             override fun playWave(account: AccountId) = playbackController.playMyVibeOf(account)
-        }
+        },
+        locked = signInGate::locks
     )
 
     fun root(): MediaItem = folder(ROOT_ID, context.getString(R.string.app_name), MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
@@ -177,6 +182,9 @@ class MediaLibraryTree internal constructor(
     /** [account]'s music is refused for want of Plus. */
     fun blocksPlus(account: AccountId?): Boolean = plusGate.blocks(account)
 
+    /** [account] must sign in again (D126). */
+    fun needsSignIn(account: AccountId?): Boolean = signInGate.locks(account)
+
     /** FM is gated on the active queue's account (D76, D101); with no queue there is none. */
     private fun radioAccount(): AccountId? = playbackController.activeQueue.value?.queue?.account?.let(::AccountId)
 
@@ -195,6 +203,8 @@ class MediaLibraryTree internal constructor(
     suspend fun resolveStart(mediaId: String, searchQuery: String? = null): BrowseStart? = when {
         mediaId.isEmpty() && !searchQuery.isNullOrBlank() -> searchStart(searchQuery.trim())
         mediaId.isEmpty() -> resumeStart()
+        // Nothing of a locked account is read to say so (D126)
+        accountTree.owns(mediaId) && signInGate.locks(accountTree.accountOf(mediaId)) -> BrowseStart(accountTree.accountOf(mediaId)) {}
         accountTree.owns(mediaId) -> accountTree.startAction(mediaId)?.let { BrowseStart(accountTree.accountOf(mediaId), it) }
         mediaId.startsWith(RADIO_PREFIX) -> fmRadio.stations()
             .firstOrNull { it.id == mediaId.removePrefix(RADIO_PREFIX) }

@@ -37,8 +37,18 @@ class CoverCleanup internal constructor(
     private val clock: () -> Long = System::currentTimeMillis
 ) {
     @Inject
-    constructor(index: DownloadIndex, store: CoverStore, covers: StoredCovers, sync: CoverSyncScheduler) :
-        this(index, store, covers::forget, { sync.request(CoverSyncWhy.CLEANUP) })
+    constructor(
+        index: DownloadIndex,
+        store: CoverStore,
+        covers: StoredCovers,
+        sync: CoverSyncScheduler,
+        signInGate: org.tegro.yamp.data.account.SignInGate
+    ) : this(index, store, covers::forget, { sync.request(CoverSyncWhy.CLEANUP) }) {
+        held = { !signInGate.mayRemove }
+    }
+
+    /** True while an account must sign in again or the list cannot be read (D126): the sweep waits for a later start. */
+    internal var held: () -> Boolean = { false }
 
     init {
         index.onCoversDropped = ::release
@@ -65,7 +75,7 @@ class CoverCleanup internal constructor(
      * The startup sweep (off the main thread): see the class comment. A file or a row that a store in flight is about to use is left to
      * the next start.
      */
-    suspend fun sweep(): CoverSweepResult = withContext(Dispatchers.IO) {
+    suspend fun sweep(): CoverSweepResult = if (held()) CoverSweepResult() else withContext(Dispatchers.IO) {
         val result = index.locked {
             val used = coverHashes().toSet()
             val limit = clock() - MIN_AGE_MS

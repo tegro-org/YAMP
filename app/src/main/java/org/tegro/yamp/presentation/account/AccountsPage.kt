@@ -143,7 +143,7 @@ private fun PageHint(text: String, big: Boolean) {
  * does not offer Yandex (D100; canvas `wl-signout-last-source`).
  */
 @Composable
-private fun RemoveAccountDialog(entry: AccountEntry, onlySource: Boolean, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+internal fun RemoveAccountDialog(entry: AccountEntry, onlySource: Boolean, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     HiFiAlertDialog(
         onDismissRequest = onDismiss,
         title = stringResource(R.string.account_management_udalit_profil),

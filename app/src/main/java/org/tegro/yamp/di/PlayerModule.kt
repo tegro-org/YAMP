@@ -232,4 +232,9 @@ object PlayerModule {
     @Provides
     @Singleton
     fun providePlusGate(gate: org.tegro.yamp.data.account.AccountPlusGate): org.tegro.yamp.data.account.PlusGate = gate
+
+    /** "Sign in again" (D126): which accounts nothing plays for. */
+    @Provides
+    @Singleton
+    fun provideSignInGate(gate: org.tegro.yamp.data.account.AccountSignInGate): org.tegro.yamp.data.account.SignInGate = gate
 }

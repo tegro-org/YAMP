@@ -1027,4 +1027,16 @@
     <string name="account_unnamed_yandex">Yandex account</string>
     <string name="account_unnamed_jellyfin">Jellyfin account</string>
     <string name="sign_in_not_saved">Could not save the sign-in</string>
+    <string name="sign_in_again">Sign in again</string>
+    <string name="sign_in_again_named">Sign in again: %1$s</string>
+    <string name="sign_in_again_on_phone">Sign in again on the phone</string>
+    <string name="sign_in_again_text">Nothing from this account plays until then, downloaded music included.</string>
+    <string name="sign_in_again_kept">Queues and downloads are kept</string>
+    <string name="sign_in_action">Sign in</string>
+    <string name="sign_in_remove">Remove</string>
+    <string name="sign_in_cancel">Cancel</string>
+    <plurals name="accounts_need_sign_in">
+        <item quantity="one">%1$d needs sign-in</item>
+        <item quantity="other">%1$d need sign-in</item>
+    </plurals>
 </resources>

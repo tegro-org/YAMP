@@ -33,7 +33,8 @@ internal class AccountStatusRefresher(
      */
     suspend fun refreshAll() {
         for (asked in auth.getAllAccounts()) {
-            if (asked.token.isEmpty() || !gate.shouldRefresh(asked)) continue
+            // A locked account is not asked (D126): an answer about it would be an anonymous one
+            if (asked.token.isEmpty() || asked.rejected || !gate.shouldRefresh(asked)) continue
             refreshOne(asked)
         }
     }
@@ -44,7 +45,7 @@ internal class AccountStatusRefresher(
      */
     suspend fun askPlusOfAll() {
         for (asked in auth.getAllAccounts()) {
-            if (asked.token.isEmpty()) continue
+            if (asked.token.isEmpty() || asked.rejected) continue
             if (!asked.hasRealUid) {
                 refreshOne(asked)
                 continue

@@ -43,7 +43,9 @@ class YandexClientsImpl @Inject constructor(
     @org.tegro.yamp.di.ProviderBaseClient private val shared: OkHttpClient,
     private val json: Json,
     private val authRepository: AuthRepository,
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context,
+    /** Confirms a 401 to an account's token (D126); null in tests that do not need it. */
+    private val rejection: org.tegro.yamp.data.account.TokenRejection? = null
 ) : YandexClients {
 
     private class Client(val http: OkHttpClient, val api: YandexMusicApi)
@@ -70,13 +72,26 @@ class YandexClientsImpl @Inject constructor(
         val auth = AccountTokenInterceptor { account?.let { authRepository.token(it) } }
         val http = shared.newBuilder()
             // First; a base that already carries one (tests hand the shared client) loses it
-            .apply { interceptors().removeAll { it is AccountTokenInterceptor }; interceptors().add(0, auth) }
+            .apply {
+                interceptors().removeAll { it is AccountTokenInterceptor }
+                interceptors().add(0, auth)
+                // A locked account makes no request, and its 401 is noticed (docs/credential-storage.md §3, §5)
+                if (account != null) interceptors().add(0, lockOf(account))
+            }
             .cache(Cache(File(context.cacheDir, "$CACHE_ROOT/${cacheDirName(account)}"), CACHE_BYTES))
             .build()
         return Client(http, NetworkModule.yandexRetrofit(http, json).create(YandexMusicApi::class.java))
     }
 
+    private fun lockOf(account: AccountId) = AccountLockInterceptor(
+        locked = { account in authRepository.lockedAccounts.value },
+        token = { authRepository.token(account) },
+        observed = { it.host == API_HOST },
+        onUnauthorized = { rejection?.onUnauthorized(account, it) }
+    )
+
     companion object {
+        private const val API_HOST = "api.music.yandex.net"
         private const val SIGNED_OUT = "none"
         private const val CACHE_ROOT = "http_cache_accounts"
         private const val CACHE_BYTES = 20L * 1024 * 1024

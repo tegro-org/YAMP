@@ -67,7 +67,9 @@ class TrackReactions internal constructor(
     /** The favourites of the accounts that keep them in the shared queue (5b); null in a test that has none. */
     private val favouriteSyncs: FavouriteSyncs? = null,
     /** Every signed-in account's liked ids by account key, of all providers; none in a test that has none. */
-    accountLiked: Flow<Map<String, Set<String>>> = flowOf(emptyMap())
+    accountLiked: Flow<Map<String, Set<String>>> = flowOf(emptyMap()),
+    /** True when the account must sign in again (D126), which is then told: nothing is written or sent for it. */
+    private val refused: (AccountId) -> Boolean = { false }
 ) {
     // Narrow seams instead of the player and the download manager, so a test can build it
     @Inject
@@ -79,7 +81,8 @@ class TrackReactions internal constructor(
         downloadTriggers: DownloadTriggers,
         registry: ProviderRegistry,
         favouriteSyncs: FavouriteSyncs,
-        signedInAccounts: SignedInAccounts
+        signedInAccounts: SignedInAccounts,
+        signInGate: org.tegro.yamp.data.account.SignInGate
     ) : this(
         libraryRepository, radioRepository, playbackController.linkState,
         object : DislikeQueue {
@@ -99,7 +102,8 @@ class TrackReactions internal constructor(
         { registry.provider(it)?.favorites },
         { registry.provider(it) != null },
         favouriteSyncs,
-        likedIdsOfAccounts(signedInAccounts.accounts) { registry.provider(it)?.favorites }
+        likedIdsOfAccounts(signedInAccounts.accounts) { registry.provider(it)?.favorites },
+        signInGate::refuse
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -214,7 +218,7 @@ class TrackReactions internal constructor(
             return
         }
         // An account only takes its own service's tracks (D84)
-        if (!track.ref.fitsQueueOf(account)) return
+        if (!track.ref.fitsQueueOf(account) || refused(account)) return
         // A Yandex account whose likes are in memory flips its heart at once; any other way is read from the account's own favourites
         val held = if (account.provider == Provider.YANDEX) libraryRepository.heldLikedIds(account) else null
         if (held == null) {
@@ -265,7 +269,7 @@ class TrackReactions internal constructor(
     fun setFavourite(item: MediaRef, kind: FavKind, account: AccountId, on: Boolean) = changeFavourite(item, kind, account, on)
 
     private fun changeFavourite(item: MediaRef, kind: FavKind, account: AccountId, on: Boolean?) {
-        if (kind == FavKind.TRACK) return
+        if (kind == FavKind.TRACK || refused(account)) return
         val favorites = favoritesOf(account) ?: return
         if (!favorites.can(kind)) {
             _refusals.tryEmit(ProviderError.Unsupported(kind))
@@ -304,7 +308,7 @@ class TrackReactions internal constructor(
             return
         }
         // An account only takes its own service's tracks (D84). Its Undo goes to the same one, after any switch of queues
-        if (!track.ref.fitsQueueOf(account)) return
+        if (!track.ref.fitsQueueOf(account) || refused(account)) return
         if (account.provider != Provider.YANDEX) {
             if (dislikeOffered(track, account)) removeFromQueue(track, account)
             return

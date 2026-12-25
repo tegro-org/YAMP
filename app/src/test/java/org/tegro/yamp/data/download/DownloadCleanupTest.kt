@@ -87,6 +87,31 @@ class DownloadCleanupTest {
         index.locked { origin(account.value, type, "")?.let { memberIds(it.id) }.orEmpty() }
     }
 
+    // --- an account that must sign in again (D126) ---
+
+    @Test
+    fun whileAnAccountIsLockedNoAutomaticCleanupDeletesAFileAndTheUsersRemovalsStill() = runBlocking {
+        yandex("1")
+        yandex("2")
+        yandex("3", likedBy = emptyList())
+        var held = true
+        cleanup.held = { held }
+
+        cleanup.unliked(anna, "1")
+        cleanup.reconcileLikes(anna, emptyList())
+        cleanup.settleLeftovers()
+
+        assertTrue(present("1") && present("2") && present("3"))
+
+        // The user's own Remove works, and takes only what it names: the rows the lock held back stay
+        cleanup.removeLikes(anna)
+        assertTrue("3 has no member and may be a locked account's", present("3"))
+
+        held = false
+        cleanup.settleLeftovers()
+        assertFalse(present("1") || present("2") || present("3"))
+    }
+
     // --- a file the player has open (5a-6, step 8) ---
 
     private class FakePlaying(var ids: Set<String>) : PlayingTracks {

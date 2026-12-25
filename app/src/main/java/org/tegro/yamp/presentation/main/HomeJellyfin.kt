@@ -306,6 +306,12 @@ internal fun HomeJellyfinGroupView(
                 Box(Modifier.weight(1f).height(1.dp).background(HiFi.Hairline))
             }
         }
+        // A locked account (D126): its header and "Sign in again", nothing of it to open or play
+        val signInAgain = org.tegro.yamp.presentation.account.LocalSignInAgain.current?.takeIf { it.locks(group.account) }
+        if (signInAgain != null) {
+            org.tegro.yamp.presentation.account.SignInAgainCard(group.account, signInAgain, Modifier.padding(horizontal = 16.dp))
+            return@Column
+        }
         if (group.pins.isNotEmpty()) {
             HiFiSectionHeader(stringResource(R.string.home_pinned_folders), Modifier.padding(start = 20.dp, end = 12.dp)) {
                 HiFiTextAction(stringResource(R.string.home_all_folders), { actions.onOpen(FolderPage(null, foldersTitle, group.account)) })

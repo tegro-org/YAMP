@@ -235,22 +235,38 @@ private fun AccountEntryRow(
     onMenu: (() -> Unit)?
 ) {
     val shape = RoundedCornerShape(if (big) 20.dp else 16.dp)
+    val account = AccountId(entry.key)
+    // "Sign in again" (D126): an amber card with its two buttons under the row
+    val signInAgain = LocalSignInAgain.current?.takeIf { it.locks(account) }
     // The right-hand head unit mirrors the row: ≡ and ⋮ change sides, the text aligns to the wheel (canvas `ac-order-car-r`)
     CompositionLocalProvider(LocalLayoutDirection provides if (handleOnLeft) LayoutDirection.Ltr else LayoutDirection.Rtl) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 4.dp)
                 .clip(shape)
                 .background(
-                    if (lifted) Brush.verticalGradient(listOf(HiFi.AnodizedLight, HiFi.AnodizedDark))
-                    else Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.06f), Color.White.copy(alpha = 0.03f)))
+                    when {
+                        lifted -> Brush.verticalGradient(listOf(HiFi.AnodizedLight, HiFi.AnodizedDark))
+                        signInAgain != null -> Brush.horizontalGradient(listOf(HiFi.Warning.copy(alpha = 0.08f), HiFi.Warning.copy(alpha = 0.08f)))
+                        else -> Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.06f), Color.White.copy(alpha = 0.03f)))
+                    }
                 )
-                .border(BorderStroke(1.dp, if (lifted) Color(0x80C9CED8) else Color.White.copy(alpha = 0.08f)), shape)
+                .border(
+                    BorderStroke(
+                        1.dp,
+                        when {
+                            lifted -> Color(0x80C9CED8)
+                            signInAgain != null -> HiFi.Warning.copy(alpha = 0.40f)
+                            else -> Color.White.copy(alpha = 0.08f)
+                        }
+                    ),
+                    shape
+                )
                 .combinedClickable(onClick = { if (quality != null || entry.local != null) onOpen() }, onLongClick = onMenu)
-                .padding(start = if (handle != null) 2.dp else 14.dp, end = 2.dp, top = if (big) 12.dp else 9.dp, bottom = if (big) 12.dp else 9.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(start = if (handle != null) 2.dp else 14.dp, end = 2.dp, top = if (big) 12.dp else 9.dp, bottom = if (big) 12.dp else 9.dp)
         ) {
+          Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             handle?.invoke()
             AccountAvatar(entry, if (big) 52.dp else 40.dp)
             Spacer(Modifier.width(if (big) 16.dp else 12.dp))
@@ -277,7 +293,9 @@ private fun AccountEntryRow(
                         Text(status, color = Color.White.copy(alpha = 0.55f), fontSize = if (big) 16.sp else 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                if (entry.yandex?.plusMissing == true) {
+                if (signInAgain != null) {
+                    Text(stringResource(R.string.sign_in_again), color = HiFi.Warning, fontSize = if (big) 16.sp else 13.sp, fontWeight = FontWeight.Bold)
+                } else if (entry.yandex?.plusMissing == true) {
                     // The Plus gate (D101): the warning (or, with the developer option on, the tag) in place of the quality line
                     if (allowWithoutPlus) org.tegro.yamp.presentation.common.DeveloperTag(Modifier.padding(top = 2.dp))
                     else org.tegro.yamp.presentation.common.PlusMissingLine(fontSize = if (big) 16.sp else 11.5.sp)
@@ -298,6 +316,8 @@ private fun AccountEntryRow(
             } else {
                 Spacer(Modifier.width(12.dp))
             }
+          }
+          signInAgain?.let { SignInAgainButtons(account, it, Modifier.padding(start = if (big) 68.dp else 52.dp, top = 10.dp)) }
         }
     }
 }

@@ -52,7 +52,9 @@ internal class DownloadIndexBackfill(
     private val accounts: DownloadAccounts,
     /** What the cached lists say a track is (the cache database's `tracks`); a track not there is not in the map. */
     private val snapshots: suspend (List<String>) -> Map<String, TrackSnapshot>,
-    private val deleteTemps: () -> Unit = {}
+    private val deleteTemps: () -> Unit = {},
+    /** True while an account must sign in again or the list cannot be read (D126): nothing is adopted, its owner is not sure. */
+    private val held: () -> Boolean = { false }
 ) {
     suspend fun run(): BackfillResult {
         deleteTemps()
@@ -79,6 +81,7 @@ internal class DownloadIndexBackfill(
             }
         }
         if (found.isEmpty()) return BackfillResult()
+        if (held()) return BackfillResult(seen = found.size, deferred = true)
 
         val yandexLikes = LinkedHashMap<AccountId, Set<String>>()
         for (account in accounts.yandex()) {

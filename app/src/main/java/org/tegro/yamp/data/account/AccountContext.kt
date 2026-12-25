@@ -34,13 +34,15 @@ class AccountContext @Inject constructor(
     /** The user's account order (D90), for "the first Yandex account"; null: the order they signed in. */
     private val signedInAccounts: SignedInAccounts? = null,
     /** Which Yandex accounts may play (D101); the last fallback skips the refused ones. */
-    private val plusGate: PlusGate = PlusGate.None
+    private val plusGate: PlusGate = PlusGate.None,
+    /** Which accounts must sign in again (D126): none of them is picked for the user. */
+    private val signInGate: SignInGate = SignInGate.None
 ) {
     /**
      * The first signed-in Yandex account in the user's order (D90, settled 2026-12-07): the one Search, its charts and the
      * downloads' first try use. Stable — it does not follow the queue. Null: no Yandex account.
      */
-    fun firstYandex(): AccountId? = yandexInOrder().firstOrNull()
+    fun firstYandex(): AccountId? = yandexInOrder().firstOrNull { !signInGate.locks(it) }
 
     /**
      * The Yandex account a start of Yandex music with no queue of its own goes to (§3.3 "My Wave" while the active queue is
@@ -55,8 +57,9 @@ class AccountContext @Inject constructor(
     fun lastUsedYandexIn(stored: List<PlayQueue>, without: AccountId? = null): AccountId? {
         val activeQueueAccount = queues?.active?.value?.queue?.account
         // The usual case, with nothing to order: the playing queue's own account
-        signedIn(activeQueueAccount)?.takeIf { it != without }?.let { return it }
-        return lastUsedYandexOf(activeQueueAccount, yandexInOrder().filter { it != without }, stored, plusGate.blocked.value)
+        signedIn(activeQueueAccount)?.takeIf { it != without && !signInGate.locks(it) }?.let { return it }
+        val usable = yandexInOrder().filter { it != without && !signInGate.locks(it) }
+        return lastUsedYandexOf(activeQueueAccount, usable, stored, plusGate.blocked.value)
     }
 
     /**
@@ -68,9 +71,9 @@ class AccountContext @Inject constructor(
         authRepository.allAccounts,
         queues?.queues ?: flowOf(emptyList()),
         signedInAccounts?.accounts ?: flowOf(emptyList()),
-        plusGate.blocked
-    ) { active, accounts, summaries, ordered, blocked ->
-        val order = inUserOrder(accounts.map { it.accountId() }, ordered.map { it.id })
+        combine(plusGate.blocked, signInGate.locked) { blocked, locked -> blocked to locked }
+    ) { active, accounts, summaries, ordered, (blocked, locked) ->
+        val order = inUserOrder(accounts.map { it.accountId() }, ordered.map { it.id }).filter { it.value !in locked }
         lastUsedYandexOf(active?.queue?.account, order, summaries.map { it.queue }, blocked)
     }.distinctUntilChanged()
 

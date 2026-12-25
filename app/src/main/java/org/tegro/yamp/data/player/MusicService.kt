@@ -518,6 +518,15 @@ class MusicService : MediaLibraryService() {
                 serviceScope.launch {
                     val picked = mediaItems.getOrNull(index)
                     val resolved = libraryTree.resolveStart(picked?.mediaId.orEmpty(), picked?.requestMetadata?.searchQuery)
+                    // An account that must sign in again: the pick starts nothing; the car says why (D126)
+                    if (resolved != null && libraryTree.needsSignIn(resolved.account)) {
+                        mediaSession.sendError(
+                            controller,
+                            SessionError(SessionError.ERROR_SESSION_AUTHENTICATION_EXPIRED, getString(R.string.sign_in_again_on_phone))
+                        )
+                        future.setException(UnsupportedOperationException("Sign in again"))
+                        return@launch
+                    }
                     // An account without Plus: the pick starts nothing; the car shows the session error (D101)
                     if (resolved != null && libraryTree.blocksPlus(resolved.account)) {
                         mediaSession.sendError(

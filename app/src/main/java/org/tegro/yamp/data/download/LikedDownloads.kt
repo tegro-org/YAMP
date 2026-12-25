@@ -5,6 +5,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.withLock
 import org.tegro.yamp.data.account.AccountContext
 import org.tegro.yamp.data.account.PlusGate
+import org.tegro.yamp.data.account.SignInGate
 import org.tegro.yamp.data.cache.DownloadTrack
 import org.tegro.yamp.data.network.DownloadProgressInfo
 import org.tegro.yamp.data.network.TrackDownloadManager
@@ -91,7 +92,9 @@ class LikedDownloads internal constructor(
     private val activity: DownloadActivity,
     private val index: DownloadIndex,
     private val cleanup: DownloadCleanup,
-    private val items: ItemDownloads
+    private val items: ItemDownloads,
+    /** Which accounts must sign in again (D126): nothing of theirs is added, fetched or taken back. */
+    private val signInGate: SignInGate = SignInGate.None
 ) {
     @Inject
     constructor(
@@ -106,8 +109,12 @@ class LikedDownloads internal constructor(
         activity: DownloadActivity,
         index: DownloadIndex,
         cleanup: DownloadCleanup,
-        items: ItemDownloads
-    ) : this(library, accountContext, downloads, preloadResolver(preload), soundMode, registry, settings, plusGate, activity, index, cleanup, items)
+        items: ItemDownloads,
+        signInGate: SignInGate
+    ) : this(
+        library, accountContext, downloads, preloadResolver(preload), soundMode, registry, settings, plusGate, activity, index, cleanup, items,
+        signInGate
+    )
 
     /**
      * Work queued by an older build (a likes run, one account's, one liked track) is a likes reconcile for what it names, then
@@ -132,7 +139,7 @@ class LikedDownloads internal constructor(
      * and are queued; with it off nothing is added. A list that could not be read changes nothing.
      */
     suspend fun syncLikes(account: AccountId, trigger: LikesTrigger, only: String? = null) {
-        if (activity.isLeaving(account) || account !in signedIn() || plusGate.blocks(account)) return
+        if (activity.isLeaving(account) || account !in signedIn() || refused(account)) return
         val user = trigger == LikesTrigger.USER
         if (!user && !settings.autoDownloadFor(account.value)) return
         val liked = likedOf(account)?.let { all -> if (only == null) all else all.filter { it.trackId == only } } ?: return
@@ -143,6 +150,9 @@ class LikedDownloads internal constructor(
             requeue = trigger != LikesTrigger.CHANGED, userAsked = user
         )
     }
+
+    /** Plus is missing (D101) or it must sign in again (D126): nothing is fetched for it. */
+    private fun refused(account: AccountId) = plusGate.blocks(account) || signInGate.locks(account)
 
     /** The saved likes of every signed-in account, at app start and on a pull. */
     suspend fun syncAll(trigger: LikesTrigger) {
@@ -184,7 +194,7 @@ class LikedDownloads internal constructor(
                 currentCoroutineContext().ensureActive()
                 val order = signedIn()
                 val holders = (index.accountsHolding(row.trackId) + listOfNotNull(row.fetchAccount)).distinct().map(::AccountId)
-                    .filter { it in order && !activity.isLeaving(it) && !plusGate.blocks(it) && it !in refused }
+                    .filter { it in order && !activity.isLeaving(it) && !plusGate.blocks(it) && !signInGate.locks(it) && it !in refused }
                     .sortedBy { order.indexOf(it) }
                 if (holders.isEmpty()) continue
                 downloads.setDownloadProgress(DownloadProgressInfo(at, rows.size, row.title, row.artist))
@@ -252,7 +262,7 @@ class LikedDownloads internal constructor(
      * likes download. A failed or saved list never gets here.
      */
     suspend fun reconcileLikes(account: AccountId) {
-        if (activity.isLeaving(account) || account !in signedIn()) return
+        if (activity.isLeaving(account) || account !in signedIn() || signInGate.locks(account)) return
         cleanup.reconcileLikes(account, library.likedTracksOf(account).map { it.toTrack().toDownloadTrack() })
     }
 

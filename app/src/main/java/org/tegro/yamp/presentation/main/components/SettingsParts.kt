@@ -154,6 +154,9 @@ internal fun accountsTitle(entries: List<AccountEntry>): String = entries.single
 /** Its second line: the one account's Plus state, server or sources, or how many accounts there are. */
 @Composable
 internal fun accountsSummary(entries: List<AccountEntry>, developerMode: Boolean): String {
+    // Accounts that must sign in again come first (D126, canvas `sa-accounts`)
+    val needSignIn = lockedAmong(entries)
+    if (needSignIn > 0) return pluralStringResource(R.plurals.accounts_need_sign_in, needSignIn, needSignIn)
     val only = entries.singleOrNull() ?: return pluralStringResource(R.plurals.accounts_count, entries.size, entries.size)
     only.local?.let { return it.sub }
     only.jellyfin?.let { row -> return if ("Jellyfin" in row.sub) row.sub else listOf("Jellyfin", row.sub).filter(String::isNotBlank).joinToString(" · ") }
@@ -165,6 +168,13 @@ internal fun accountsSummary(entries: List<AccountEntry>, developerMode: Boolean
             else -> R.string.settings_account_no_plus
         }
     )
+}
+
+/** How many of [entries] must sign in again (D126). */
+@Composable
+private fun lockedAmong(entries: List<AccountEntry>): Int {
+    val locked = org.tegro.yamp.presentation.account.LocalSignInAgain.current?.locked.orEmpty()
+    return entries.count { it.key in locked }
 }
 
 /**
@@ -209,7 +219,7 @@ internal fun AccountCard(entries: List<AccountEntry>, developerMode: Boolean, on
             if (only?.yandex?.plusMissing == true) {
                 if (developerMode) DeveloperTag(Modifier.padding(top = 2.dp)) else PlusMissingLine()
             } else {
-                Text(accountsSummary(entries, developerMode), color = HiFi.TextSecondary, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(accountsSummary(entries, developerMode), color = if (lockedAmong(entries) > 0) HiFi.Warning else HiFi.TextSecondary, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = Color.White.copy(alpha = 0.45f), modifier = Modifier.size(20.dp))

@@ -46,9 +46,11 @@ class OfflineMixAccounts internal constructor(
         preload: TrackUrlResolver,
         plusGate: PlusGate,
         network: NetworkMonitor,
-        jellyfin: JellyfinAccountStore
+        jellyfin: JellyfinAccountStore,
+        signInGate: org.tegro.yamp.data.account.SignInGate
     ) : this(
-        { signedIn.accounts.value.map { it.id }.filter { it.provider != Provider.LOCAL } },
+        // An account that must sign in again has no offline mix (D126)
+        { signedIn.accounts.value.map { it.id }.filter { it.provider != Provider.LOCAL && !signInGate.locks(it) } },
         cache, downloads, preload::hasPlayableCopy, preload::isCompatibleSound, plusGate::blocks,
         { asked -> AccountReachability(network, jellyfin).answering(asked) }
     )

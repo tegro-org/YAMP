@@ -634,4 +634,18 @@
     <string name="account_unnamed_yandex">Аккаунт Яндекса</string>
     <string name="account_unnamed_jellyfin">Аккаунт Jellyfin</string>
     <string name="sign_in_not_saved">Не удалось сохранить вход</string>
+    <string name="sign_in_again">Войдите снова</string>
+    <string name="sign_in_again_named">Войдите снова: %1$s</string>
+    <string name="sign_in_again_on_phone">Войдите снова на телефоне</string>
+    <string name="sign_in_again_text">До входа музыка этого аккаунта не играет, скачанная тоже.</string>
+    <string name="sign_in_again_kept">Очереди и скачанное сохранены</string>
+    <string name="sign_in_action">Войти</string>
+    <string name="sign_in_remove">Удалить</string>
+    <string name="sign_in_cancel">Отмена</string>
+    <plurals name="accounts_need_sign_in">
+        <item quantity="one">Нужен вход: %1$d</item>
+        <item quantity="few">Нужен вход: %1$d</item>
+        <item quantity="many">Нужен вход: %1$d</item>
+        <item quantity="other">Нужен вход: %1$d</item>
+    </plurals>
 </resources>

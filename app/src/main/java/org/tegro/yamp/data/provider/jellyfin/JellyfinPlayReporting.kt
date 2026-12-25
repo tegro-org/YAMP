@@ -26,7 +26,8 @@ import javax.inject.Singleton
 class JellyfinPlayReporting @Inject constructor(
     private val playback: PlaybackController,
     private val clients: JellyfinClients,
-    private val journal: PlaybackJournal
+    private val journal: PlaybackJournal,
+    private val signInGate: org.tegro.yamp.data.account.SignInGate
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val planner = PlayReportPlanner { UUID.randomUUID().toString().replace("-", "") }
@@ -55,6 +56,8 @@ class JellyfinPlayReporting @Inject constructor(
     }
 
     private fun send(report: PlayReportPlanner.Report) {
+        // Skipped for an account that must sign in again (D126)
+        if (signInGate.locks(report.account)) return
         val api = clients.api(report.account) ?: return
         scope.launch(Dispatchers.IO) {
             val reporter = JellyfinPlayReporter(api)

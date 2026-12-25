@@ -54,7 +54,9 @@ fun ComposedSearch.onlySignedIn(signedIn: Set<AccountId>): ComposedSearch {
 @Singleton
 class ProviderComposition @Inject constructor(
     private val registry: ProviderRegistry,
-    private val accountContext: AccountContext
+    private val accountContext: AccountContext,
+    /** An account that must sign in again is not searched (D126). */
+    private val signInGate: org.tegro.yamp.data.account.SignInGate = org.tegro.yamp.data.account.SignInGate.None
 ) {
     /** The providers a screen composes, in the stable order. Empty while nobody is signed in. */
     fun providers(): List<MusicProvider> {
@@ -71,7 +73,7 @@ class ProviderComposition @Inject constructor(
      * when every one fails the error is the first one (the screen keeps what it showed, as before composition).
      */
     suspend fun search(text: String): Outcome<ComposedSearch> = coroutineScope {
-        val searching = providers().mapNotNull { p -> p.search?.let { search -> p.account to async { search.search(text) } } }
+        val searching = providers().filterNot { signInGate.locks(it.account) }.mapNotNull { p -> p.search?.let { search -> p.account to async { search.search(text) } } }
         if (searching.isEmpty()) return@coroutineScope Outcome.Err(ProviderError.NotFound)
         val results = searching.map { (account, found) -> account to found.await() }
         val ok = results.mapNotNull { (account, outcome) -> (outcome as? Outcome.Ok)?.let { account to it.value } }

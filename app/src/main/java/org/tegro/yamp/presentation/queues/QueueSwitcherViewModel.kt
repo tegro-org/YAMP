@@ -73,10 +73,15 @@ data class QueueSwitcherUiState(
     val removedNames: Map<String, String> = emptyMap(),
     /** The Yandex accounts without Plus (D101): their queues stay, dimmed and tappable, under a header that says why. */
     val plusBlocked: Set<String> = emptySet(),
+    /** Accounts that must sign in again (D126): their header carries a lock. */
+    val signInLocked: Set<String> = emptySet(),
     /** The offline mix rows of the accounts that cannot be reached now (5a-6): checked while the list is open. */
     val offlineMix: List<OfflineMixRowState> = emptyList()
 ) {
-    fun isBlocked(row: QueueRowState): Boolean = row.account != null && row.account in plusBlocked
+    fun isBlocked(row: QueueRowState): Boolean = row.account != null && (row.account in plusBlocked || isLocked(row))
+
+    /** Its account must sign in again (D126): the row is dimmed and carries a lock. */
+    fun isLocked(row: QueueRowState): Boolean = row.account != null && row.account in signInLocked
 
     val multiAccount: Boolean get() = accounts.size > 1
 
@@ -118,6 +123,7 @@ class QueueSwitcherViewModel @Inject constructor(
     settings: SettingsRepository,
     signedInAccounts: org.tegro.yamp.data.account.SignedInAccounts,
     plusGate: org.tegro.yamp.data.account.PlusGate,
+    signInGate: org.tegro.yamp.data.account.SignInGate,
     private val offlineMixAccounts: org.tegro.yamp.data.player.OfflineMixAccounts
 ) : ViewModel() {
 
@@ -139,6 +145,7 @@ class QueueSwitcherViewModel @Inject constructor(
             removedNames = removed
         )
     }.combine(plusGate.blocked) { state, blocked -> state.copy(plusBlocked = blocked) }
+        .combine(signInGate.locked) { state, locked -> state.copy(signInLocked = locked) }
         .combine(offlineMix) { state, rows -> state.copy(offlineMix = rows) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), QueueSwitcherUiState(emptyList(), null, null))
 

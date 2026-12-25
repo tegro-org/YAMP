@@ -406,11 +406,13 @@ class ScreenshotTest {
         name: String,
         page: org.tegro.yamp.presentation.main.components.SettingsPage? = null,
         state: org.tegro.yamp.presentation.main.components.SettingsUiState = settingsState,
-        accounts: org.tegro.yamp.presentation.account.AccountsUi = oneAccount
+        accounts: org.tegro.yamp.presentation.account.AccountsUi = oneAccount,
+        signInAgain: org.tegro.yamp.presentation.account.SignInAgainUi? = null
     ) {
         show {
             // The real version comes from git and changes with every commit; the goldens need a fixed one.
             androidx.compose.runtime.CompositionLocalProvider(
+                org.tegro.yamp.presentation.account.LocalSignInAgain provides signInAgain,
                 org.tegro.yamp.presentation.main.components.LocalAppVersion provides "1.12.2"
             ) { SettingsAt(page, accounts, state) }
         }
@@ -1505,4 +1507,18 @@ class ScreenshotTest {
         const val OLD_HEAD_UNIT = "w1024dp-h600dp-land-mdpi"
         const val PHONE_ON_SIDE = "w800dp-h360dp-land-xhdpi"
     }
+
+    // ── Sign in again (D126): Settings → Accounts with a locked Yandex account ──
+    private fun lockedAccounts(name: String) {
+        val locked = severalAccounts.entries.mapNotNull { entry -> entry.yandex?.let { entry.key } }.toSet()
+        val ui = org.tegro.yamp.presentation.account.SignInAgainUi(locked, onSignIn = {}, onRemove = {})
+        settings(name, org.tegro.yamp.presentation.main.components.SettingsPage.ACCOUNT, accounts = severalAccounts, signInAgain = ui)
+    }
+
+    @Test
+    @Config(qualifiers = "w1173dp-h480dp-land-hdpi")
+    fun settingsHeadUnitAccountsPageWithALockedAccount() = lockedAccounts("head_settings_accounts_sign_in_150")
+
+    @Test
+    fun settingsAccountsPageWithALockedAccount() = lockedAccounts("settings_accounts_sign_in")
 }

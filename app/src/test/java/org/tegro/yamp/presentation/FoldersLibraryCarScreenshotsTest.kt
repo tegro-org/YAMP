@@ -429,4 +429,39 @@ class FoldersLibraryCarScreenshotsTest {
         )
         org.junit.Assert.assertEquals(MediaMenuRow.PLAY_NOW, mediaMenuRows(album, true).first())
     }
+
+    // ── Sign in again (D126, canvas section 28) ──
+    private fun signInAgain(locked: AccountId) =
+        org.tegro.yamp.presentation.account.SignInAgainUi(setOf(locked.value), onSignIn = {}, onRemove = {})
+
+    @Composable
+    private fun LockedLibrary(sections: List<AccountLibrary>) = CompositionLocalProvider(
+        org.tegro.yamp.presentation.account.LocalSignInAgain provides signInAgain(yandexAccount)
+    ) { Library(sections) }
+
+    @Test
+    fun libraryWithALockedAccount() {
+        show { LockedLibrary(listOf(ySection, jfSection)) }
+        snap("library_sign_in_again")
+    }
+
+    @Test
+    @Config(qualifiers = "w1173dp-h480dp-land-hdpi")
+    fun libraryWithALockedAccountOnTheHeadUnitAt150() {
+        show { LockedLibrary(listOf(ySection, y2Section, jfSection)) }
+        snap("head_library_sign_in_again_150")
+    }
+
+    @Test
+    fun theRefusalMessage() {
+        show { org.tegro.yamp.presentation.account.SignInAgainDialog("Anna", onSignIn = {}, onDismiss = {}) }
+        snap("sign_in_again_message")
+    }
+
+    @Test
+    @Config(qualifiers = "w1173dp-h480dp-land-hdpi")
+    fun theRefusalMessageOnTheHeadUnitAt150() {
+        show { org.tegro.yamp.presentation.account.SignInAgainDialog("Anna", onSignIn = {}, onDismiss = {}) }
+        snap("head_sign_in_again_message_150")
+    }
 }

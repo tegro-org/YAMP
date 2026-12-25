@@ -48,7 +48,11 @@ class AuthRepositoryImpl internal constructor(
     private fun addProvisional(token: String): Boolean {
         if (token.isBlank()) return false
         val accounts = allAccounts.value
-        if (accounts.any { it.token == token }) return true
+        accounts.firstOrNull { it.token == token }?.let { same ->
+            // Signing in again with the very token that was rejected: a new sign-in, so the mark goes (D126)
+            if (same.rejected) change(same.uid) { it.copy(rejected = false) }
+            return true
+        }
         // A provisional account until getAccountStatus() resolves the real UID and Name (adoptUid)
         val provisional = UserAccount(
             uid = "temp_${System.currentTimeMillis()}",

@@ -139,7 +139,9 @@ class PlaybackController @Inject internal constructor(
     /** Where the keeper saves the queue ahead of the next track (docs/playback-cache.md, "Prefetch"). */
     private val aheadCache: AheadCache = AheadCache.None,
     /** What each account has downloaded: its offline mix holds its own cache and downloads (docs/downloads.md, "The offline mix"). */
-    private val offlineDownloads: org.tegro.yamp.data.download.OfflineDownloads = org.tegro.yamp.data.download.OfflineDownloads.None
+    private val offlineDownloads: org.tegro.yamp.data.download.OfflineDownloads = org.tegro.yamp.data.download.OfflineDownloads.None,
+    /** Which accounts must sign in again (D126): nothing of theirs plays, downloads and cache included. */
+    private val signInGate: org.tegro.yamp.data.account.SignInGate = org.tegro.yamp.data.account.SignInGate.None
 ) {
     private val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, e ->
@@ -427,7 +429,7 @@ class PlaybackController @Inject internal constructor(
         ) { playing, state, track, _ ->
             playing && state == LinkState.GOOD && track != null && !track.isRadio &&
                 track.ref.service != org.tegro.yamp.domain.account.Provider.LOCAL &&
-                playbackAccount != null && !plusGate.blocks(gateAccount())
+                playbackAccount != null && !plusGate.blocks(gateAccount()) && !signInGate.locks(gateAccount())
         },
         resolve = { track -> streams.forAccount(accountOf(track)).resolve(track.ref).getOrNull() },
         streamNeedsTheLine = {
@@ -586,7 +588,8 @@ class PlaybackController @Inject internal constructor(
      * every account is refused for want of Plus, still the first one in the user's order, so the refusal names it (D101).
      */
     private val yandexForNew: AccountId?
-        get() = accountContext.lastUsedYandex() ?: accountContext.firstYandex()
+        // With every account locked, still the first one, so the refusal names it (D126)
+        get() = accountContext.lastUsedYandex() ?: accountContext.firstYandex() ?: accountContext.yandexInOrder().firstOrNull()
 
     /** The account a queue made now is bound to (D57): the active queue's, else [yandexForNew]. */
     private val accountForNew: String?
@@ -599,11 +602,12 @@ class PlaybackController @Inject internal constructor(
     private fun gateAccount(): AccountId? = active?.queue?.account?.let(::AccountId)
 
     /**
-     * The Plus gate (D101): true when [account]'s music is refused. The refusal is told once (journal `STOP no-plus`,
+     * The sign-in gate (D126), then the Plus gate (D101): true when [account]'s music is refused. The refusal is told once (journal `STOP no-plus`,
      * the message bar with the way out) and the caller starts nothing. It is never a failure: no skip, no retry, no
      * change of the link state (D67).
      */
-    private fun plusRefuses(account: AccountId?, title: String? = null): Boolean {
+    private fun refuses(account: AccountId?, title: String? = null): Boolean {
+        if (signInRefuses(account, title)) return true
         if (!plusGate.blocks(account)) return false
         journal.record(PlaybackJournal.Kind.STOP, title, "no-plus")
         _isStarting.value = false
@@ -614,6 +618,50 @@ class PlaybackController @Inject internal constructor(
             _plusRefused.tryEmit(name)
         }
         return true
+    }
+
+    /** True when [account] must sign in again: told (journal `STOP sign-in`, the message), and nothing starts. */
+    private fun signInRefuses(account: AccountId?, title: String? = null): Boolean {
+        if (!signInGate.refuse(account)) return false
+        journal.record(PlaybackJournal.Kind.STOP, title, "sign-in")
+        _isStarting.value = false
+        return true
+    }
+
+    /**
+     * The locked account a start of [track] in the active queue would be of, or null: the queue's, the one the entry plays
+     * under (an offline mix), and for a queue of no account a Yandex track when every Yandex account is locked.
+     */
+    private fun lockedFor(track: Track?): AccountId? {
+        // The usual case, nothing locked: nothing to look up on the way of a track
+        if (signInGate.locked.value.isEmpty()) return null
+        val queued = gateAccount()
+        if (signInGate.locks(queued)) return queued
+        if (track == null || track.isRadio) return null
+        val own = accountOf(track)
+        if (signInGate.locks(own)) return own
+        if (own != null || track.ref.service != org.tegro.yamp.domain.account.Provider.YANDEX) return null
+        val all = yandexAccounts()
+        return all.firstOrNull().takeIf { all.all(signInGate::locks) }
+    }
+
+    /** A start waits while an account's token is still being read (D126), and for the developer option (D101). */
+    private suspend fun awaitGates() {
+        signInGate.awaitReady()
+        plusGate.awaitReady()
+    }
+
+    /** The account of the music now became locked (a token the service rejects): it stops where it is, the queue stays. */
+    private fun stopWhenLocked() {
+        val account = lockedFor(currentTrackNow()) ?: return
+        dropNext()
+        if (!playerRepository.isPlaying.value && !_isStarting.value) return
+        signInRefuses(account, currentTrackNow()?.title)
+        userIntentEpoch++
+        startRequestId++
+        currentPlayJob?.cancel()
+        playerRepository.pause()
+        persistNow()
     }
 
     private fun plusAccountName(account: AccountId): String =
@@ -660,6 +708,7 @@ class PlaybackController @Inject internal constructor(
             .launchIn(scope)
         playerRepository.prepareNextTrackEvent.onEach { prepareNextTrackInQueue() }.launchIn(scope)
         plusGate.blocked.drop(1).onEach { stopWhenNoPlus() }.launchIn(scope)
+        signInGate.locked.drop(1).onEach { stopWhenLocked() }.launchIn(scope)
         playerRepository.skipNextEvent.onEach { playNext() }.launchIn(scope)
         playerRepository.skipPrevEvent.onEach { playPrev() }.launchIn(scope)
         playerRepository.playbackErrorEvent.onEach { onPlaybackFailure(it) }.launchIn(scope)
@@ -866,7 +915,7 @@ class PlaybackController @Inject internal constructor(
      * the Plus gate refuses the account (nothing is touched) or the list gave no entry to play.
      */
     private suspend fun startListIn(account: AccountId, tracks: List<Track>, start: Track, origin: String?): Boolean {
-        if (isGone(account, start.title) || plusRefuses(account, start.title)) return false
+        if (isGone(account, start.title) || refuses(account, start.title)) return false
         val target = ownQueueOf(account)
         // The list that is already the queue's (a second tap on a page): the queue stays as it is
         val same = active?.takeIf { q -> q.queue.id == target && q.tracks.map { it.idString } == tracks.map { it.idString } }
@@ -923,6 +972,8 @@ class PlaybackController @Inject internal constructor(
     fun playNowKeepQueue(track: Track, rowAccount: AccountId?) {
         returnPoint = null
         pickOp(track.title) {
+            // A row of a locked account says so: no other account plays it in its place (D126)
+            if (signInRefuses(rowAccount, track.title)) return@pickOp
             // The queue of a removed account takes nothing, also while it is still the active one
             val takes = active?.queue?.let { queue ->
                 queue.account?.let(accountContext::signedInAnyProvider) != false && queueTakesRow(track.ref, rowAccount, queue)
@@ -946,8 +997,8 @@ class PlaybackController @Inject internal constructor(
             journal.record(PlaybackJournal.Kind.STOP, track.title, "no-account")
             return false
         }
-        plusGate.awaitReady()
-        if (plusRefuses(account, track.title)) return false
+        awaitGates()
+        if (refuses(account, track.title)) return false
         queueManager.switchTo(ownQueueOf(account), progress.value.takeIf { liveStation.value == null })
         leaveStation()
         return true
@@ -1039,7 +1090,7 @@ class PlaybackController @Inject internal constructor(
     fun playMyVibeOf(account: AccountId) {
         returnPoint = null
         pickOp("My Wave") {
-            if (plusRefuses(account, "My Wave")) return@pickOp
+            if (refuses(account, "My Wave")) return@pickOp
             val waveId = queueManager.waveQueue(account.value, waveName).id
             if (active?.queue?.id != waveId) queueManager.switchTo(waveId, progress.value.takeIf { active != null && liveStation.value == null })
             // What was heard and the saved wave are the account's before it starts
@@ -1067,7 +1118,7 @@ class PlaybackController @Inject internal constructor(
     fun playRadioStation(station: RadioStation) {
         returnPoint = null
         pickOp(station.name) {
-            if (plusRefuses(gateAccount(), station.name)) return@pickOp
+            if (refuses(gateAccount(), station.name)) return@pickOp
             val radioTrack = radioTrackFor(station)
             liveStation.value = radioTrack
             restoredPositionMs.value = 0L
@@ -1101,7 +1152,7 @@ class PlaybackController @Inject internal constructor(
         val target = active
         val entry = target?.let { it.cursorEntry ?: it.entries.firstOrNull() }
         when {
-            sounding && wasPlaying && entry != null -> playerRepository.fadeOutForSkip(overlap = true) // the target crossfades in like a skip's
+            sounding && wasPlaying && entry != null && !signInGate.locks(gateAccount()) -> playerRepository.fadeOutForSkip(overlap = true) // the target crossfades in like a skip's
             sounding -> playerRepository.stopSmoothly()
             else -> playerRepository.stop()
         }
@@ -1234,14 +1285,14 @@ class PlaybackController @Inject internal constructor(
         if (returnPoint != null) {
             queueOp {
                 if (returnFromOfflineMixNow()) return@queueOp
-                plusGate.awaitReady()
+                awaitGates()
                 playNow()
             }
             return
         }
         // The developer option is read from preferences: a Play that comes before it waits for it (D101)
-        if (!plusGate.isReady) {
-            queueOp { plusGate.awaitReady(); playNow() }
+        if (!plusGate.isReady || !signInGate.isReady) {
+            queueOp { awaitGates(); playNow() }
             return
         }
         playNow()
@@ -1264,7 +1315,7 @@ class PlaybackController @Inject internal constructor(
             }
             return
         }
-        if (plusRefuses(gateAccount(), current.title)) return
+        if (refuses(gateAccount(), current.title) || signInRefuses(lockedFor(current), current.title)) return
         // A start is already in flight (e.g. a second Play from a headset): don't restart it
         if (_isStarting.value) return
         // The start-up claim's silent clip is what the player holds (the engine still names the old track): resuming it
@@ -1726,7 +1777,8 @@ class PlaybackController @Inject internal constructor(
      * the first account's default queue; with the account whose Plus it needs. Null: no account stays. Changes nothing.
      */
     private suspend fun fallbackPlan(leaving: AccountId?): Pair<SignOutPlan.Fallback, AccountId?>? {
-        val staying = signedInAccounts.current().map { it.id }.filter { it != leaving }
+        // A locked account is never chosen for the user (D126)
+        val staying = signedInAccounts.current().map { it.id }.filter { it != leaving && !signInGate.locks(it) }
         val stored = queueManager.stored()
         val next = SignOutPlan.fallback(stored, staying) ?: return null
         return next to when (next) {
@@ -1750,7 +1802,8 @@ class PlaybackController @Inject internal constructor(
      */
     suspend fun accountToResume(): AccountId? {
         active?.queue?.account?.let { return AccountId(it) }
-        return if (active != null || liveStation.value != null) null else fallbackPlan(leaving = null)?.second
+        if (active != null || liveStation.value != null) return null
+        return fallbackPlan(leaving = null)?.second ?: firstLocked()
     }
 
     /**
@@ -1764,16 +1817,21 @@ class PlaybackController @Inject internal constructor(
 
     /** [resumeWithoutQueueNow] without the play: the queue is entered, paused at its saved place. False: none was (no account, or no Plus). */
     private suspend fun enterWithoutQueueNow(): Boolean {
-        plusGate.awaitReady()
+        awaitGates()
         if (active != null) return true
-        val (target, account) = fallbackQueue(leaving = null) ?: return false
-        if (plusRefuses(account)) return false
+        val (target, account) = fallbackQueue(leaving = null) ?: run {
+            signInRefuses(firstLocked())
+            return false
+        }
+        if (refuses(account)) return false
         queueManager.switchTo(target, null)
         val now = active ?: return false
         restoredPositionMs.value = now.queue.positionMs
         followWaveStation(now)
         return true
     }
+
+    private fun firstLocked(): AccountId? = signedInAccounts.current().map { it.id }.firstOrNull(signInGate::locks)
 
     /** The wave's and a radio's last resort when nothing new comes: the liked tracks of the queue's own Yandex account. */
     private fun playAllLikedOfQueue() {
@@ -1847,6 +1905,7 @@ class PlaybackController @Inject internal constructor(
         val before = _waveTuning.value
         if (tuning == before) return
         val owner = waveOwner ?: return
+        if (signInRefuses(owner)) return
         _waveTuning.value = tuning
         val station = wave.station
         scope.launch {
@@ -1902,7 +1961,7 @@ class PlaybackController @Inject internal constructor(
         // The wave of the active Yandex queue's account, else the last used Yandex account, as My Wave's start
         val owner = yandexForNew ?: return
         adoptWaveOwner(owner)
-        if (plusRefuses(owner, track.title)) return
+        if (refuses(owner, track.title)) return
         val left = active
         val current = currentTrackNow()
         beforeTrackWave = BeforeTrackWave(left?.queue?.id, left?.cursorEntry?.entryId, progress.value, _waveSeed.value)
@@ -2029,7 +2088,7 @@ class PlaybackController @Inject internal constructor(
         }
         // A radio is Yandex's: it starts on a Yandex account or not at all, never on one put in its place (D84, D101)
         if (owner?.provider != org.tegro.yamp.domain.account.Provider.YANDEX) return
-        if (plusRefuses(owner, seed.title)) return
+        if (refuses(owner, seed.title)) return
         val left = active
         val current = currentTrackNow()
         // The sounding track keeps its place only when its present source may play: a refused one that was paused is
@@ -2126,7 +2185,7 @@ class PlaybackController @Inject internal constructor(
      */
     suspend fun prepareResumption(startPlayback: Boolean): Pair<MediaItem, Long>? {
         sessionRestored.await()
-        plusGate.awaitReady()
+        awaitGates()
         // No queue to resume (no station on air either): the most recent queue of a signed-in account is entered (§3.3)
         if (currentTrackNow() == null && active == null) {
             val entered = CompletableDeferred<Unit>()
@@ -2136,6 +2195,8 @@ class PlaybackController @Inject internal constructor(
         val track = currentTrackNow() ?: return null
         // A headset, wheel, widget or Android Auto Play after power-on starts nothing for an account without Plus (D101)
         if (plusGate.blocks(gateAccount())) return null
+        // ...nor for one that must sign in again, which the press is told (D126)
+        if (signInRefuses(lockedFor(track), track.title)) return null
         if (startPlayback) {
             play()
             withTimeoutOrNull(RESUMPTION_START_TIMEOUT_MS) { playerRepository.isPlaying.first { it } }
@@ -2215,7 +2276,11 @@ class PlaybackController @Inject internal constructor(
     /** A request to start something: a later one, or a pause, supersedes it before it runs. */
     private fun playOp(block: suspend () -> Unit) {
         val request = ++startRequestId
-        queueOp { if (request == startRequestId) block() }
+        queueOp {
+            // Returns at once unless an account's token is still being read
+            signInGate.awaitReady()
+            if (request == startRequestId) block()
+        }
     }
 
     private fun isStillStreamed(track: Track, trackId: String?) =
@@ -2264,7 +2329,9 @@ class PlaybackController @Inject internal constructor(
         // Gate the queue that is about to be replaced, before anything is touched: when the list moves it goes to the
         // Yandex account's own queue (never another account's), otherwise it replaces the active queue
         val owner = (if (moves) movesTo else left?.queue?.account ?: accountForNew)?.let(::AccountId)
-        if (tracks.firstOrNull()?.ref?.service == org.tegro.yamp.domain.account.Provider.YANDEX && plusRefuses(owner)) return
+        // Sign-in covers every service; Plus is Yandex's alone
+        if (signInRefuses(owner)) return
+        if (tracks.firstOrNull()?.ref?.service == org.tegro.yamp.domain.account.Provider.YANDEX && refuses(owner)) return
         if (moves) {
             // The wave is not editable: the list goes to the user's latest own queue, or a new one
             val target = queueManager.queues.value
@@ -2280,10 +2347,10 @@ class PlaybackController @Inject internal constructor(
 
     /** Moves the cursor to [entryId] and starts its track: the one place a queue entry is played from. */
     private suspend fun startEntry(entryId: Long, crossfade: Boolean, startPositionMs: Long) {
-        plusGate.awaitReady()
+        awaitGates()
         val request = ++startRequestId
         val pickAt = takePick()
-        if (plusRefuses(gateAccount(), active?.let { q -> q.tracks.getOrNull(q.indexOfEntry(entryId))?.title })) return
+        if (refuses(gateAccount(), active?.let { q -> q.tracks.getOrNull(q.indexOfEntry(entryId))?.title })) return
         waitingForConnection = false
         waitingForVolume = null
         if (entryId != restoredEntryId) restoredEntryId = null
@@ -2324,8 +2391,9 @@ class PlaybackController @Inject internal constructor(
     }
 
     private suspend fun playNextNow(isAuto: Boolean, tapAt: Long = 0L) {
+        signInGate.awaitReady()
         // A refused skip changes nothing: no fade, no cleared player, no "loading"
-        if (plusRefuses(gateAccount(), currentTrackNow()?.title)) return
+        if (refuses(gateAccount(), currentTrackNow()?.title)) return
         val station = liveStation.value
         if (station != null) {
             if (!isAuto) playerRepository.fadeOutForSkip()
@@ -2417,7 +2485,8 @@ class PlaybackController @Inject internal constructor(
         QueuePolicy.next(queue.cursorIndex, queue.size, queue.queue.kind, queue.queue.repeat, manual) { skippedOnTheWay(queue.tracks[it]) }
 
     private suspend fun playPrevNow(alwaysPrevious: Boolean = false) {
-        if (plusRefuses(gateAccount(), currentTrackNow()?.title)) return
+        signInGate.awaitReady()
+        if (refuses(gateAccount(), currentTrackNow()?.title)) return
         val station = liveStation.value
         if (station != null) {
             playerRepository.fadeOutForSkip()
@@ -2440,7 +2509,7 @@ class PlaybackController @Inject internal constructor(
     /** My Wave = the account's WAVE queue: switched to, continued after its cursor, fetched when empty. */
     private suspend fun playMyVibeNow() {
         val owner = waveOwner ?: return
-        if (plusRefuses(owner, "My Wave")) return
+        if (refuses(owner, "My Wave")) return
         if (isOffline()) {
             playOfflineMixNow(ReturnPoint(null, null, wave = true))
             return
@@ -2488,7 +2557,7 @@ class PlaybackController @Inject internal constructor(
 
     private suspend fun playWaveFromNow(trackId: String) {
         // The wave page shows the owner's wave: a tap on its shelf plays that one
-        if (plusRefuses(waveOwner ?: return, "My Wave")) return
+        if (refuses(waveOwner ?: return, "My Wave")) return
         val waveId = waveQueueId() ?: return
         if (active?.queue?.id != waveId) {
             queueManager.switchTo(waveId, progress.value.takeIf { active != null && liveStation.value == null })
@@ -2532,7 +2601,7 @@ class PlaybackController @Inject internal constructor(
     // endregion
 
     private fun resolveAndPlay(track: Track, crossfade: Boolean, startPositionMs: Long, pickAt: Long = 0L) {
-        if (plusRefuses(gateAccount(), track.title)) return
+        if (refuses(gateAccount(), track.title) || signInRefuses(lockedFor(track), track.title)) return
         // What the previous provider's server answered says nothing about this one (2026-12-04)
         if (track.ref.provider != linkProvider) {
             linkProvider = track.ref.provider
@@ -3316,6 +3385,7 @@ class PlaybackController @Inject internal constructor(
         owner: AccountId? = if (leaving?.wave == true) waveOwner else mixOwner(),
         announce: Boolean = true
     ) {
+        if (signInRefuses(owner)) return
         val mix = if (owner == null) emptyList() else OfflineMix.mixOf(
             OfflineMix.playOrder(cachedMixTracks(owner)) { it in recentPlayedTrackIds }.mapNotNull { entry -> entry.snapshot?.let(OfflineMix::trackOf) },
             offlineDownloads.tracksOf(owner),
@@ -3414,7 +3484,7 @@ class PlaybackController @Inject internal constructor(
 
     private fun prepareStandby(track: Track) {
         // The output got stuck in this run: nothing is readied beside the playing track any more
-        if (earlyStandbyOff || plusGate.blocks(gateAccount())) return
+        if (earlyStandbyOff || plusGate.blocks(gateAccount()) || lockedFor(track) != null) return
         // The sleep timer ends playback with this track: nothing to ready (a gapless next track would sound, F4)
         if (track.isRadio || sleep.endsWithTrack) return
         val nextId = track.idString
@@ -3542,13 +3612,15 @@ class PlaybackController @Inject internal constructor(
 
     private fun Boolean?.orFalse(): Boolean = this == true
 
-    /** Any Yandex account is signed in: with none there is nothing for the wave or a radio to fetch. */
-    private val signedInYandex: kotlinx.coroutines.flow.Flow<Boolean>
-        get() = authRepository.allAccounts.map { accounts -> accounts.any { it.token.isNotEmpty() } }.distinctUntilChanged()
+    /** The Yandex accounts the wave or a radio can fetch for (a token, not locked): with none there is nothing to fetch. */
+    private val signedInYandex: kotlinx.coroutines.flow.Flow<List<String>>
+        get() = combine(authRepository.allAccounts, signInGate.locked) { accounts, locked ->
+            accounts.filter { it.token.isNotEmpty() && it.accountId().value !in locked }.map { it.uid }
+        }.distinctUntilChanged()
 
     /** [account] is a signed-in Yandex account with a token: what its API calls need. */
     private fun hasToken(account: AccountId?): Boolean =
-        account != null && authRepository.getAllAccounts().any { it.accountId() == account && it.token.isNotEmpty() }
+        account != null && !signInGate.locks(account) && authRepository.getAllAccounts().any { it.accountId() == account && it.token.isNotEmpty() }
 
     /** [account]'s Plus answer (null: unknown, or not a Yandex account of the list). */
     private fun hasPlus(account: AccountId?): Boolean? = authRepository.getAllAccounts().firstOrNull { it.accountId() == account }?.hasPlus
@@ -3567,11 +3639,11 @@ class PlaybackController @Inject internal constructor(
                 liveStation,
                 wave.tracks,
                 // Online and signed in: signed out there is nothing to fetch, and signing in checks again
-                networkMonitor.isConnectedFlow.combine(signedInYandex) { online, signedIn -> online && signedIn }
+                networkMonitor.isConnectedFlow.combine(signedInYandex) { online, usable -> online && usable.isNotEmpty() }
             ) { queue, station, wave, canFetch ->
                 // The queue side counts by entry, so a track that is in the wave twice is two places
                 val waveActive = station == null && queue?.queue?.kind == QueueKind.WAVE && queue.cursorTrack != null
-                canFetch && PlaybackQueue.waveShelfIsShort(
+                canFetch && !signInGate.locks(waveOwner) && PlaybackQueue.waveShelfIsShort(
                     waveActive = waveActive,
                     currentId = queue?.cursorEntry?.entryId?.toString(),
                     queue = queue?.entries?.map { it.entryId.toString() }.orEmpty(),
@@ -3596,10 +3668,10 @@ class PlaybackController @Inject internal constructor(
             combine(
                 queueManager.active,
                 liveStation,
-                networkMonitor.isConnectedFlow.combine(signedInYandex) { online, signedIn -> online && signedIn }
+                networkMonitor.isConnectedFlow.combine(signedInYandex) { online, usable -> online && usable.isNotEmpty() }
             ) { queue, station, canFetch ->
                 val radioActive = station == null && queue?.queue?.kind == QueueKind.RADIO && queue.cursorTrack != null
-                canFetch && radioActive && PlaybackQueue.waveShelfIsShort(
+                canFetch && radioActive && !signInGate.locks(queue?.queue?.account?.let(::AccountId)) && PlaybackQueue.waveShelfIsShort(
                     waveActive = true,
                     currentId = queue?.cursorEntry?.entryId?.toString(),
                     queue = queue?.entries?.map { it.entryId.toString() }.orEmpty(),

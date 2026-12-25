@@ -101,7 +101,8 @@ class DownloadCleanup internal constructor(
         likes: LikesReader,
         accounts: DownloadAccounts,
         activity: DownloadActivity,
-        playing: PlayingTracks
+        playing: PlayingTracks,
+        signInGate: org.tegro.yamp.data.account.SignInGate
     ) : this(
         index,
         object : DownloadFiles {
@@ -118,7 +119,14 @@ class DownloadCleanup internal constructor(
         likes, accounts, activity::isLeaving
     ) {
         this.playing = playing
+        this.held = { !signInGate.mayRemove }
     }
+
+    /**
+     * True while any account must sign in again or the account list cannot be read (D126): no automatic cleanup deletes or
+     * moves a file then. The user's own removals still do.
+     */
+    internal var held: () -> Boolean = { false }
 
     /** The player's tracks: a file of the playing or the next track is handled once it leaves. */
     internal var playing: PlayingTracks = PlayingTracks.None
@@ -130,12 +138,12 @@ class DownloadCleanup internal constructor(
      * Rows whose last holder is gone but whose file the player has open or is about to: the row and the file stay (so a crash in
      * between is found at startup as a leftover, [settleLeftovers]) and go when the track leaves.
      */
-    private val deferred = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val deferred = java.util.concurrent.ConcurrentHashMap<String, Loss>()
     private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
     private var watcher: kotlinx.coroutines.Job? = null
 
     /** The tracks waiting for the player to let go of their file. */
-    internal fun deferredNow(): Set<String> = deferred.toSet()
+    internal fun deferredNow(): Set<String> = deferred.keys.toSet()
 
     private fun watchDeferred() {
         if (watcher?.isActive == true) return
@@ -144,14 +152,15 @@ class DownloadCleanup internal constructor(
 
     /** The deferred deletes whose track is no longer in [inUse]: their file and row go (unless something holds them again). */
     internal suspend fun finishDeferred(inUse: Set<String> = playing.now()) = serial.withLock {
-        for (id in deferred.toList().filter { it !in inUse }) {
+        val ready = deferred.entries.filter { it.key !in inUse && (it.value == Loss.EXPLICIT || !held()) }.map { it.key }
+        for (id in ready) {
             index.locked {
                 if (memberCount(id) == 0) {
                     files.delete(id)
                     deleteRow(id)
                 }
             }
-            deferred -= id
+            deferred.remove(id)
         }
         index.changed()
         if (deferred.isEmpty()) watcher?.cancel()
@@ -207,6 +216,10 @@ class DownloadCleanup internal constructor(
      * (a delete cut short, an orphan the backfill found); rows of a download that never started go.
      */
     suspend fun settleLeftovers(): CleanupResult = serial.withLock {
+        if (held()) {
+            Log.i(TAG, "Leftover downloads wait: an account must sign in again")
+            return@withLock CleanupResult()
+        }
         val rows = index.rowsWithoutMembers()
         val (done, abandoned) = rows.partition { it.state == Downloads.DONE }
         var result = settle(done.map { it.trackId }, Loss.IMPLICIT, emptySet())
@@ -222,7 +235,8 @@ class DownloadCleanup internal constructor(
 
     // --- the rule ---
 
-    private suspend fun leftovers(): List<String> = index.rowsWithoutMembers().map { it.trackId }
+    /** Nothing while cleanup is held: a row without a member may then be what a locked account still holds by a like. */
+    private suspend fun leftovers(): List<String> = if (held()) emptyList() else index.rowsWithoutMembers().map { it.trackId }
 
     /**
      * Of [trackIds], the rows no member holds and no counted like holds go: moved into the cache or deleted per [loss]. The
@@ -230,6 +244,10 @@ class DownloadCleanup internal constructor(
      */
     private suspend fun settle(trackIds: Collection<String>, loss: Loss, ignoreLikesOf: Set<AccountId>, likesCount: Boolean = true): CleanupResult {
         if (trackIds.isEmpty()) return CleanupResult()
+        if (loss == Loss.IMPLICIT && held()) {
+            index.changed()
+            return CleanupResult(kept = trackIds.size)
+        }
         val all = index.rowsOf(trackIds)
         // A member of any account holds a row: nothing to decide for it
         val rows = index.locked { all.filter { memberCount(it.trackId) == 0 } }
@@ -260,7 +278,7 @@ class DownloadCleanup internal constructor(
             if (memberCount(row.trackId) == 0) {
                 if (row.trackId in playing.now()) {
                     // The player has it open or opens it next: it goes when the track leaves
-                    deferred += row.trackId
+                    deferred[row.trackId] = loss
                     waits = true
                 } else {
                     files.delete(row.trackId)

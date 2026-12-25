@@ -33,7 +33,8 @@ class DownloadStartup internal constructor(
         likes: LikesReader,
         accounts: DownloadAccounts,
         cache: PlaylistCacheManager,
-        covers: CoverCleanup
+        covers: CoverCleanup,
+        signInGate: org.tegro.yamp.data.account.SignInGate
     ) : this(
         index, downloads, cleanup,
         DownloadIndexBackfill(
@@ -45,7 +46,8 @@ class DownloadStartup internal constructor(
             likes = likes,
             accounts = accounts,
             snapshots = { ids -> cache.cachedTracks(ids).mapValues { OfflineMix.snapshotOf(it.value) } },
-            deleteTemps = downloads::deleteLeftoverTemps
+            deleteTemps = downloads::deleteLeftoverTemps,
+            held = { !signInGate.mayRemove }
         ),
         covers
     )

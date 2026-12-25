@@ -76,15 +76,18 @@ sealed interface SaveAsPlaylistResult {
 class PlaylistsViewModel internal constructor(
     private val resources: Resources,
     private val repository: YandexPlaylists,
-    private val accounts: PlaylistAccounts
+    private val accounts: PlaylistAccounts,
+    /** True when the account must sign in again (D126), which is then told: nothing is sent for it. */
+    private val refused: (AccountId) -> Boolean = { false }
 ) : ViewModel() {
 
     @Inject
     constructor(
         @ApplicationContext context: Context,
         repository: YandexPlaylists,
-        providers: ProviderRegistry
-    ) : this(context.resources, repository, RegistryAccounts(providers))
+        providers: ProviderRegistry,
+        signInGate: org.tegro.yamp.data.account.SignInGate
+    ) : this(context.resources, repository, RegistryAccounts(providers), signInGate::refuse)
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val messages: SharedFlow<String> = _messages
@@ -299,6 +302,7 @@ class PlaylistsViewModel internal constructor(
     private class Target(val account: AccountId, val editor: PlaylistEdit)
 
     private fun target(ref: MediaRef?, account: AccountId): Target? {
+        if (refused(account)) return null
         val editor = accounts.provider(account)?.takeIf { ref == null || ref.fitsQueueOf(account) }?.playlistEdit
         if (editor == null) {
             Log.w(TAG, "No playlist editor for $ref")
@@ -341,6 +345,7 @@ class PlaylistsViewModel internal constructor(
 
     /** Saves a queue's tracks as a new playlist of [account], its owner: only the tracks that fit it go in. */
     suspend fun saveQueueAsPlaylist(account: AccountId, title: String, tracks: List<Track>): SaveAsPlaylistResult {
+        if (refused(account)) return SaveAsPlaylistResult.NotSaved
         val editor = accounts.provider(account)?.playlistEdit
         if (editor == null || PlaylistOp.CREATE !in editor.supports) {
             _messages.tryEmit(resources.getString(playlistErrorMessage(ProviderError.Unsupported(PlaylistOp.CREATE))))

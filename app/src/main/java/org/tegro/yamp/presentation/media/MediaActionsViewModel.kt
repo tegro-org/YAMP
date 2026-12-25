@@ -62,7 +62,9 @@ class MediaActionsViewModel internal constructor(
     private val player: MediaPlayer,
     private val onUserStarted: () -> Unit,
     private val record: (title: String, line: String) -> Unit,
-    private val folderPins: org.tegro.yamp.data.folders.FolderPins
+    private val folderPins: org.tegro.yamp.data.folders.FolderPins,
+    /** True when the account must sign in again (D126), which is then told: nothing is read or sent for it. */
+    private val refused: (AccountId) -> Boolean = { false }
 ) : ViewModel() {
 
     // Narrow seams instead of the registry and the player, so a test can build it
@@ -72,7 +74,8 @@ class MediaActionsViewModel internal constructor(
         playbackController: PlaybackController,
         playRequests: PlayRequests,
         journal: PlaybackJournal,
-        folderPins: org.tegro.yamp.data.folders.FolderPins
+        folderPins: org.tegro.yamp.data.folders.FolderPins,
+        signInGate: org.tegro.yamp.data.account.SignInGate
     ) : this(
         MediaAccounts { registry.provider(it) },
         object : MediaPlayer {
@@ -86,7 +89,8 @@ class MediaActionsViewModel internal constructor(
         },
         playRequests::userStarted,
         { title, line -> journal.record(PlaybackJournal.Kind.TAP, title, line) },
-        folderPins
+        folderPins,
+        signInGate::refuse
     )
 
     /** Pin / Unpin a folder (Phase 4b) in its account's list. */
@@ -123,6 +127,7 @@ class MediaActionsViewModel internal constructor(
         onFailed: (ProviderError?) -> Unit,
         onAddToPlaylist: (List<Track>) -> Unit = {}
     ) {
+        if (refused(target.account)) return
         viewModelScope.launch {
             val loaded = when {
                 target.isFolder -> folderTracks(target)
@@ -136,6 +141,7 @@ class MediaActionsViewModel internal constructor(
     }
 
     fun chooseArtist(target: MediaTarget, action: MediaAction) {
+        if (refused(target.account)) return
         _artistDialog.value = ArtistDialogState(target, action)
         viewModelScope.launch {
             val page = catalogOf(target.account)?.artist(target.ref)

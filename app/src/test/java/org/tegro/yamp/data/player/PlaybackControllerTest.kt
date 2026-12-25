@@ -190,6 +190,76 @@ class PlaybackControllerTest {
     /** The Plus gate over this test's accounts and settings: nothing is refused until an account's answer says "no Plus" (D101). */
     private val plusGate by lazy { org.tegro.yamp.data.account.AccountPlusGate(auth, settings) }
 
+    /** "Sign in again" (D126): nothing is locked until a test locks it. */
+    private val signInGate = org.tegro.yamp.data.player.fakes.FakeSignInGate()
+
+    // region Sign in again (D126): every way to start refuses a locked account
+
+    @Test
+    fun aLockedAccountStartsNothingByPlayNextPrevEntryOrList() {
+        val controller = controller()
+        controller.playing("2", playlist("1", "2", "3"))
+        controller.pause()
+        engine.calls.clear()
+        signInGate.lock(anna)
+
+        controller.play()
+        controller.playNext()
+        controller.playPrev()
+        controller.playEntry(controller.activeQueue.value!!.entries.first().entryId)
+        controller.playInAccount(anna, playlist("4"), "4")
+        controller.playMyVibeOf(anna)
+        controller.settle()
+        passes(100)
+
+        assertTrue("no engine start of any kind: $engine.calls", engine.calls.none { it.name in setOf("playTrack", "resume", "prepareNextTrack") })
+        assertTrue(signInGate.told.isNotEmpty() && signInGate.told.all { it == anna })
+        assertEquals("the queue keeps its track", "2", controller.currentTrack.value?.ref?.id)
+    }
+
+    @Test
+    fun aDownloadedFileOfALockedAccountDoesNotPlay() {
+        val controller = controller()
+        val tracks = playlist("1", "2")
+        resolver.copies += "1"
+        signInGate.lock(anna)
+
+        controller.playInAccount(anna, tracks, "1")
+        controller.settle()
+
+        assertTrue(engine.calls.none { it.name in setOf("playTrack", "resume", "prepareNextTrack") })
+    }
+
+    @Test
+    fun aTrackPlayingWhenItsTokenIsRejectedStops() {
+        val controller = controller()
+        controller.playing("2", playlist("1", "2", "3"))
+        assertTrue(engine.isPlaying.value)
+
+        signInGate.lock(anna)
+        controller.settle()
+
+        assertFalse(engine.isPlaying.value)
+        assertEquals("2", controller.currentTrack.value?.ref?.id)
+        assertEquals(anna, signInGate.told.firstOrNull())
+    }
+
+    @Test
+    fun aHistoryRowOfALockedAccountIsNotPlayedByAnotherOne() {
+        val controller = controller()
+        controller.playing("2", playlist("1", "2", "3"))
+        val rock = org.tegro.yamp.domain.account.AccountId.yandex("2002")
+        signInGate.lock(rock)
+
+        controller.playNowKeepQueue(playlist("9").single(), rock)
+        controller.settle()
+
+        assertTrue(engine.calls.none { it.name in setOf("playTrack", "resume", "prepareNextTrack") })
+        assertEquals(listOf(rock), signInGate.told.toList())
+    }
+
+    // endregion
+
     /** The signed-in account's answer from the server: no Plus. */
     private fun withoutPlus() {
         val driver = auth.allAccounts.value.first().copy(hasPlus = false, plusCheckedAt = 5_000L)
@@ -241,7 +311,8 @@ class PlaybackControllerTest {
         localPlayback: LocalPlayback = LocalPlayback.None,
         plusGate: org.tegro.yamp.data.account.PlusGate = this.plusGate,
         ahead: AheadCache = AheadCache.None,
-        offlineDownloads: org.tegro.yamp.data.download.OfflineDownloads = this.downloaded
+        offlineDownloads: org.tegro.yamp.data.download.OfflineDownloads = this.downloaded,
+        signInGate: org.tegro.yamp.data.account.SignInGate = this.signInGate
     ): PlaybackController {
         val legacyImport = LegacySessionImport(store, cacheManager, RoomQueueStore(db.queueDao(), db.dao()), QueueTrackBridge(db.dao(), json))
         val signedIn = org.tegro.yamp.data.account.SignedInAccounts(auth, jellyfin ?: noJellyfin(), accountOrder, local)
@@ -251,7 +322,7 @@ class PlaybackControllerTest {
             queueManager, legacyImport, db.dao(),
             settings, NetworkMonitor(context), cache,
             journal, DiagnosticLog(context, settings), history,
-            org.tegro.yamp.data.account.AccountContext(auth, queueManager, jellyfin, local, signedIn, plusGate),
+            org.tegro.yamp.data.account.AccountContext(auth, queueManager, jellyfin, local, signedIn, plusGate, signInGate),
             signedIn,
             org.tegro.yamp.data.provider.StreamResolvers { account ->
                 account?.let(otherStreams) ?: org.tegro.yamp.data.provider.yandex.YandexStreamResolver(resolver, dispatchers, { null }, account)
@@ -261,7 +332,8 @@ class PlaybackControllerTest {
             localPlayback,
             plusGate,
             ahead,
-            offlineDownloads
+            offlineDownloads,
+            signInGate
         )
         controllers += controller
         await { controller.awaitRestoredSession() }
@@ -5269,6 +5341,7 @@ class PlaybackControllerTest {
             controller, auth, settings,
             org.tegro.yamp.data.account.SignedInAccounts(auth, noJellyfin(), accountOrder, null),
             plusGate,
+            org.tegro.yamp.data.account.SignInGate.None,
             OfflineMixAccounts({ emptyList() }, cache, downloaded, { false }, { false }, { false }, { emptySet() })
         )
         picker.open(org.tegro.yamp.presentation.queues.QueueSwitcherRequest.StartRadio(radioSeed("2"), account = anna))

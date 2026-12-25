@@ -48,6 +48,8 @@ data class BrowseLabels(
     val notConnected: String = "",
     /** The car's Downloaded node: the group of songs downloaded one by one. */
     val downloadedSongs: String = "Songs",
+    /** The one row of an account that must sign in again (D126). */
+    val signInAgain: String = "Sign in again on the phone",
     /** The car's Downloaded node: the group header of an item, `type` a `Downloads` type, `name` its title ("Album ‘X’"). */
     val itemTitle: (type: String, name: String) -> String = { _, name -> name }
 )
@@ -73,7 +75,9 @@ class AccountBrowseTree(
     private val player: BrowsePlayer,
     private val nowMs: () -> Long = System::currentTimeMillis,
     /** What [account] downloaded, from the index (no network): the Downloaded node's songs and item groups. */
-    private val downloads: suspend (AccountId) -> AccountDownloads = { AccountDownloads.Empty }
+    private val downloads: suspend (AccountId) -> AccountDownloads = { AccountDownloads.Empty },
+    /** Accounts that must sign in again (D126): one row says so, nothing of theirs is listed, searched or played. */
+    private val locked: (AccountId) -> Boolean = { false }
 ) {
     /** Short memory of track lists, so the paging of one list and the pick that follows don't ask again. */
     private val memo = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<Track>>>()
@@ -98,6 +102,7 @@ class AccountBrowseTree(
         val id = parse(parentId) ?: return null
         if (id.trackRef != null) return null
         val account = accounts().firstOrNull { it.id == id.account } ?: return null
+        if (locked(account.id)) return listOf(signInRow(account.id))
         val provider = providers(account.id) ?: return null
         return when (id.kind) {
             ACCOUNT -> rowsOf(account)
@@ -175,7 +180,7 @@ class AccountBrowseTree(
         val text = query.replace(SEP, ' ').trim()
         if (text.isEmpty()) return emptyList()
         val all = accounts()
-        return all.flatMap { account ->
+        return all.filterNot { locked(it.id) }.flatMap { account ->
             val found = providers(account.id)?.search?.search(text)?.getOrNull() ?: return@flatMap emptyList()
             val searchNode = node(SEARCH, account.id, text)
             remember(searchNode, found.tracks)
@@ -200,7 +205,7 @@ class AccountBrowseTree(
         val text = query.replace(SEP, ' ').trim()
         if (text.isEmpty()) return null
         var refused: Pair<AccountId, List<Track>>? = null
-        for (account in accounts()) {
+        for (account in accounts().filterNot { locked(it.id) }) {
             val tracks = providers(account.id)?.search?.search(text)?.getOrNull()?.tracks.orEmpty()
             if (tracks.isEmpty()) continue
             if (playable(account.id)) return account.id to tracks
@@ -216,8 +221,12 @@ class AccountBrowseTree(
     /** Plays [tracks] of [account] from the top: what a [voiceHit] starts. */
     fun playHit(account: AccountId, tracks: List<Track>) = player.play(account, tracks, tracks.first().ref.id)
 
+    private fun signInRow(account: AccountId): MediaItem =
+        folder(node(SIGN_IN, account), labels.signInAgain, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED, browsable = false)
+
     private suspend fun rowsOf(account: ProviderAccount): List<MediaItem> {
         val id = account.id
+        if (locked(id)) return listOf(signInRow(id))
         // "This device" (D92): as Jellyfin, with Playlists only once it has one (the node would be an empty folder in the
         // car) and without Downloaded (everything is on the device)
         if (account.provider == Provider.LOCAL) {
@@ -336,7 +345,8 @@ class AccountBrowseTree(
         subtitle: String? = null,
         cover: Cover? = null,
         playable: Boolean = false,
-        coverUrl: String? = cover?.url(ART_PX)
+        coverUrl: String? = cover?.url(ART_PX),
+        browsable: Boolean = true
     ): MediaItem = MediaItem.Builder()
         .setMediaId(id)
         .setMediaMetadata(
@@ -344,7 +354,7 @@ class AccountBrowseTree(
                 .setTitle(title)
                 .setArtist(subtitle)
                 .setArtworkUri(artwork(coverUrl))
-                .setIsBrowsable(true)
+                .setIsBrowsable(browsable)
                 .setIsPlayable(playable)
                 .setMediaType(mediaType)
                 .build()
@@ -407,6 +417,7 @@ class AccountBrowseTree(
     }
 
     companion object {
+        private const val SIGN_IN = "signin"
         private const val NODE = "n"
         private const val SEP = '|'
         const val ACCOUNT = "acc"

@@ -57,7 +57,10 @@ class AccountSessionManager @Inject constructor(
     private val journal: PlaybackJournal,
     /** A signed-out account's provider and favourites sync are dropped, a new one is read (5b); lazy: neither is needed to start. */
     private val providers: dagger.Lazy<org.tegro.yamp.data.provider.ProviderRegistry>,
-    private val favouriteTriggers: dagger.Lazy<org.tegro.yamp.data.favourites.FavouriteTriggers>
+    private val favouriteTriggers: dagger.Lazy<org.tegro.yamp.data.favourites.FavouriteTriggers>,
+    /** Which accounts must sign in again (D126): none of them is synced; one that unlocks is. */
+    private val signInGate: SignInGate,
+    private val tokenRejection: TokenRejection
 ) {
     /** Syncs outlive any screen. */
     private val scope = CoroutineScope(
@@ -107,6 +110,10 @@ class AccountSessionManager @Inject constructor(
         // account. The server names it here, its My Wave queue is created and, with no queue active yet, the user is taken into
         // it (D63). Every account is treated alike: nothing here depends on which one plays
         newAccounts(authRepository.allAccounts).onEach { refreshAccountStatus() }.launchIn(scope)
+        // A retry that reads a token after all, or a new sign-in, unlocks an account without a new one appearing
+        unlockedAccounts(signInGate.locked).onEach { keys -> keys.forEach(::accountUnlocked) }.launchIn(scope)
+        // The accounts stored as rejected are asked once more at each start
+        tokenRejection.recheck()
         // Every named account has its My Wave queue (D63): also one named elsewhere (the likes' uid lookup) and one
         // signed in by a build that missed it — a start repairs that
         authRepository.allAccounts.onEach { accounts ->
@@ -114,6 +121,24 @@ class AccountSessionManager @Inject constructor(
                 .forEach { playbackController.ensureWaveQueue(it) }
         }.launchIn(scope)
     }
+
+    /** An account that was locked is usable again (D126): it is refreshed and read, and what waited for it goes on. */
+    private fun accountUnlocked(key: String) {
+        if (!signedInKey(key)) return
+        val account = AccountId(key)
+        if (account.provider == org.tegro.yamp.domain.account.Provider.YANDEX) {
+            refreshGate.forget(account.id)
+            scope.launch {
+                refreshAccountStatus()
+                syncNewAccount(account)
+            }
+        } else {
+            favouriteTriggers.get().onAccountsChanged()
+        }
+        downloadTriggers.unlocked()
+    }
+
+    private fun signedInKey(key: String): Boolean = accountContext.signedInAnyProvider(key)
 
     /** Runs [action] in the session scope: an account change is never cut short by a closing screen. */
     fun launch(action: suspend AccountSessionManager.() -> Unit) {
@@ -148,6 +173,7 @@ class AccountSessionManager @Inject constructor(
     private suspend fun syncPlaylists(first: AccountId?) {
         for (account in namedAccounts(first)) {
             playlistsRepository.loadCached(account)
+            if (signInGate.locks(account)) continue
             if (account == first) playlistsRepository.refresh(account) else playlistsRepository.playlistsForRead(account)
         }
     }
@@ -164,7 +190,7 @@ class AccountSessionManager @Inject constructor(
         try {
             libraryRepository.loadCachedAll()
             plusGate.awaitReady()
-            syncLikesOf(accounts = namedAccounts(first), blocks = plusGate::blocks) { account ->
+            syncLikesOf(accounts = namedAccounts(first), blocks = { plusGate.blocks(it) || signInGate.locks(it) }) { account ->
                 libraryRepository.refreshLikes(account, if (account == first) 0L else maxAgeMs)
             }
         } finally {
@@ -238,7 +264,7 @@ class AccountSessionManager @Inject constructor(
     private suspend fun syncNewAccount(account: AccountId) {
         loadCached()
         syncLikes(first = account, maxAgeMs = OTHER_LIKES_TTL_MS)
-        if (!plusGate.blocks(account)) playlistsRepository.refresh(account)
+        if (!plusGate.blocks(account) && !signInGate.locks(account)) playlistsRepository.refresh(account)
         favouriteTriggers.get().onAccountsChanged()
     }
 
@@ -430,6 +456,12 @@ internal suspend fun syncLikesOf(
         }
     }
 }
+
+/** The accounts that leave [locked]: emitted per change, as the keys that are no longer in it. */
+internal fun unlockedAccounts(locked: Flow<Set<String>>): Flow<Set<String>> =
+    locked.runningFold(emptySet<String>() to emptySet<String>()) { (previous, _), now -> now to (previous - now) }
+        .map { it.second }
+        .filter { it.isNotEmpty() }
 
 /**
  * Accounts that appear in the list: on the first emission every stored account (a start), later one that was not in the

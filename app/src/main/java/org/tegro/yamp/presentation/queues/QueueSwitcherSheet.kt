@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material.icons.rounded.Waves
 import androidx.compose.material3.Icon
@@ -189,14 +190,18 @@ internal fun QueueSwitcherSheet(
                 }
             ) { entry ->
                 when (entry) {
-                    is QueueListEntry.Header -> AccountHeader(entry.tag, big = d.big, plusMissing = entry.tag.key in state.plusBlocked)
+                    is QueueListEntry.Header -> AccountHeader(
+                        entry.tag, big = d.big, plusMissing = entry.tag.key in state.plusBlocked,
+                        signInAgain = entry.tag.key in state.signInLocked
+                    )
                     is QueueListEntry.Offline -> OfflineMixRow(entry.row, d, onClick = { onOfflineMix(entry.row) }, mark = entry.mark)
                     is QueueListEntry.Queue -> QueueRow(
                         entry.row, d,
                         onClick = { onSelect(entry.row) },
                         onLongClick = if (d.big || onLongPress == null) null else ({ onLongPress(entry.row) }),
                         mark = entry.mark,
-                        dim = entry.dim
+                        dim = entry.dim,
+                        locked = state.isLocked(entry.row)
                     )
                 }
             }
@@ -431,7 +436,7 @@ private fun QueueSheetHeader(title: String, subtitle: String?, d: RowDims, onClo
 
 /** One queue: cover with the kind badge, name, current track, progress; the active one on anodized metal. */
 @Composable
-internal fun QueueRow(row: QueueRowState, d: RowDims, onClick: () -> Unit, onLongClick: (() -> Unit)?, mark: AccountTag? = null, dim: Boolean = false) {
+internal fun QueueRow(row: QueueRowState, d: RowDims, onClick: () -> Unit, onLongClick: (() -> Unit)?, mark: AccountTag? = null, dim: Boolean = false, locked: Boolean = false) {
     val shape = RoundedCornerShape(d.dp(18f, 24f))
     Row(
         Modifier
@@ -480,7 +485,12 @@ internal fun QueueRow(row: QueueRowState, d: RowDims, onClick: () -> Unit, onLon
             )
         }
         Box(Modifier.widthIn(min = d.dp(58f, 84f)), contentAlignment = Alignment.CenterEnd) {
-            if (row.isActive) {
+            if (locked) {
+                Icon(
+                    Icons.Rounded.Lock, contentDescription = stringResource(R.string.sign_in_again), tint = HiFi.Warning,
+                    modifier = Modifier.size(d.dp(22f, 30f))
+                )
+            } else if (row.isActive) {
                 Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = Color.White, modifier = Modifier.size(d.dp(24f, 34f)))
             } else {
                 if (row.keepHistory) {
