@@ -365,6 +365,7 @@ class AccountSessionManager @Inject constructor(
             leave(leaving, keepCredentials)
         } finally {
             likedDownloadActivity.left(setOf(id))
+            playbackController.accountLeft(id)
         }
     }
 

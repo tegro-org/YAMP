@@ -2362,7 +2362,7 @@ class PlaybackControllerTest {
         assertEquals(users.sam, controller.playingAccountFlow.value)
         val row = await {
             history.awaitIdle()
-            db.historyDao().recent(10).first()
+            db.historyDao().recent(listOf(users.sam.value), 10).first()
         }
         assertEquals("reported under Sam", users.sam.value, row.first().account)
     }
@@ -2721,7 +2721,7 @@ class PlaybackControllerTest {
 
         val rows = await {
             history.awaitIdle()
-            db.historyDao().recent(10).first()
+            db.historyDao().recent(auth.getAllAccounts().map { it.accountId().value }, 10).first()
         }
         assertEquals(listOf("3", "1"), rows.map { it.trackId })
         assertEquals(context.getString(R.string.queue_main_name), rows[0].queueName)
@@ -3407,6 +3407,89 @@ class PlaybackControllerTest {
         assertFalse("a wave does not stop at its end: it fetches more", "stop" in engine.names)
         assertEquals("the entry stays until the batch arrives", listOf("w1"), controller.currentPlaylist.value.ids)
         assertEquals("so Undo has nothing to put back (no duplicate)", emptyList<Int>(), undo.removed.map { it.index })
+    }
+
+    // endregion
+
+    // region R2-12: an account being signed out is gone for every start
+
+    /** Anna plays her queue and Rock has one of his own; answers both ids. */
+    private fun PlaybackController.playingWithRockBeside(manager: QueueManager): Pair<Long, Long> {
+        auth.allAccounts.value = listOf(auth.allAccounts.value.first(), second)
+        playing("1", playlist("1", "2"))
+        val annas = activeQueue.value!!.queue.id
+        val rock = await { manager.create("Rock", account = rockId.value) }
+        addToQueue(rock.id, playlist("7", "8"), rockId)
+        settle()
+        return annas to rock.id
+    }
+
+    @Test
+    fun aPlayOrASwitchDuringASignOutDoesNotBringTheLeavingQueueBack() {
+        val manager = manager()
+        val controller = controller(queueManager = manager)
+        val (annas, rock) = controller.playingWithRockBeside(manager)
+
+        // The record is still there: the sign-out removes it last
+        controller.leaveAccount(anna)
+        controller.playInAccount(anna, playlist("1", "2"), "1")
+        controller.switchQueue(annas)
+        controller.settle()
+
+        assertEquals(rock, controller.activeQueue.value!!.queue.id)
+    }
+
+    @Test
+    fun aPauseDuringASignOutDoesNotCancelTheLeave() {
+        val manager = manager()
+        val controller = controller(queueManager = manager)
+        val (_, rock) = controller.playingWithRockBeside(manager)
+
+        controller.leaveAccount(anna)
+        controller.pause()
+        controller.settle()
+
+        assertEquals(rock, controller.activeQueue.value!!.queue.id)
+    }
+
+    @Test
+    fun aStartAskedForBeforeAnotherAccountLeavesStillRuns() {
+        val manager = manager()
+        val controller = controller(queueManager = manager)
+        val (annas, rock) = controller.playingWithRockBeside(manager)
+
+        controller.switchQueue(annas)
+        controller.playTrack("2", playlist("1", "2"), PlaylistSource.LIBRARY)
+        controller.leaveAccount(rockId)
+        controller.settle()
+
+        assertEquals(annas, controller.activeQueue.value!!.queue.id)
+        assertEquals("2", controller.currentTrack.value?.idString)
+        controller.switchQueue(rock)
+        controller.settle()
+        assertEquals("the leaving queue is not switched to", annas, controller.activeQueue.value!!.queue.id)
+
+        controller.accountLeft(rockId)
+        controller.switchQueue(rock)
+        controller.settle()
+        assertEquals("a sign-out that is over holds nothing back", rock, controller.activeQueue.value!!.queue.id)
+    }
+
+    @Test
+    fun aHistoryRowOfALeavingAccountStartsNothing() {
+        val manager = manager()
+        val controller = controller(queueManager = manager)
+        controller.playingWithRockBeside(manager)
+        // Rock's wave takes no row, so the tap has to look for another queue: that of the row's account
+        val wave = await { manager.waveQueue(rockId.value, "My Wave") }.id
+        controller.switchQueue(wave)
+        controller.leaveAccount(anna)
+        controller.settle()
+
+        controller.playNowKeepQueue(playlist("9").single(), anna)
+        controller.settle()
+
+        assertEquals(wave, controller.activeQueue.value!!.queue.id)
     }
 
     // endregion
@@ -4818,6 +4901,7 @@ class PlaybackControllerTest {
         val controller = controller(queueManager = manager)
         val rock = controller.playingRock(manager)
         controller.leaveAccount(rockId)
+        controller.accountLeft(rockId)
         controller.settle()
 
         controller.ensureWaveQueue(rockId)

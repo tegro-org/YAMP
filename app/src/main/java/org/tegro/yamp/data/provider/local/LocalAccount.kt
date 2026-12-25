@@ -53,6 +53,9 @@ interface LocalAccountHooks {
 
     /** The last source went: its queues stay, hidden, and playback leaves them (D62). */
     fun disappeared(account: AccountId, name: String)
+
+    /** The removal is over: the account is no longer present (R2-12). */
+    fun left(account: AccountId)
 }
 
 /**
@@ -99,6 +102,7 @@ class LocalAccountSession @Inject constructor(
         if (!store.present.value) return
         hooks.disappeared(AccountId.local(), store.providerAccount().displayName)
         store.set(false)
+        hooks.left(AccountId.local())
     }
 }
 
@@ -117,4 +121,6 @@ class AppLocalAccountHooks @Inject constructor(
         playbackController.leaveAccount(account)
         authRepository.rememberRemovedAccount(account.value, name)
     }
+
+    override fun left(account: AccountId) = playbackController.accountLeft(account)
 }

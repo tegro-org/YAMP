@@ -78,6 +78,7 @@ class JellyfinAccountSession @Inject constructor(
         playbackController.leaveAccount(id)
         authRepository.rememberRemovedAccount(id.value, account.label)
         store.remove(id)
+        playbackController.accountLeft(id)
         registry.forget(id)
         clients.forget(id)
         databases.delete(id)

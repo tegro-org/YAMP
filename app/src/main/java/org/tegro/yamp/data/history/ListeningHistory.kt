@@ -79,15 +79,18 @@ class ListeningHistory(
         }
     }
 
-    /** The newest rows, all queues or [queueId] only, each with its track object. */
-    fun items(queueId: Long?, limit: Int = PAGE): Flow<List<HistoryItem>> =
-        (if (queueId == null) dao.recent(limit) else dao.recentOf(queueId, limit)).map { rows ->
+    /**
+     * The newest rows, all queues or [queueId] only, each with its track object. [accounts]: the signed-in ones
+     * (`AccountId.value`); here and below, another account's rows are not read.
+     */
+    fun items(queueId: Long?, accounts: List<String>, limit: Int = PAGE): Flow<List<HistoryItem>> =
+        (if (queueId == null) dao.recent(accounts, limit) else dao.recentOf(queueId, accounts, limit)).map { rows ->
             withContext(dispatchers.io) { rows.zip(tracks.recall(rows.map { it.toEntry() }), ::HistoryItem) }
         }
 
-    fun queues(): Flow<List<HistoryQueue>> = dao.queuesInHistory()
+    fun queues(accounts: List<String>): Flow<List<HistoryQueue>> = dao.queuesInHistory(accounts)
 
-    fun countSince(sinceMs: Long): Flow<Int> = dao.countSince(sinceMs)
+    fun countSince(sinceMs: Long, accounts: List<String>): Flow<Int> = dao.countSince(sinceMs, accounts)
 
     fun clear() = write {
         open = null

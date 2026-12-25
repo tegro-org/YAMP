@@ -11,9 +11,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
@@ -91,10 +89,16 @@ class HistoryViewModel @Inject constructor(
         }
     }.distinctUntilChanged()
 
-    private val filters: Flow<List<HistoryFilter>> = combine(playbackController.queues, history.queues(), signedInAccounts.accounts) { queues, inHistory, accounts ->
+    /** The signed-in accounts: History shows no row, chip or count of any other (R2-8). */
+    private val signedIn: Flow<List<String>> = signedInAccounts.accounts.map { list -> list.map { it.id.value } }.distinctUntilChanged()
+
+    private val filters: Flow<List<HistoryFilter>> = combine(
+        playbackController.queues, signedIn.flatMapLatest(history::queues), signedInAccounts.accounts
+    ) { queues, inHistory, accounts ->
         val activeId = queues.firstOrNull { it.isActive }?.queue?.id
         val tags = org.tegro.yamp.presentation.account.providerAccountTags(accounts).takeIf { it.size > 1 }.orEmpty()
         val known = queues
+            .filter { q -> q.queue.account.let { key -> key == null || accounts.any { it.id.value == key } } }
             .sortedWith(compareBy({ it.queue.id != activeId }, { it.queue.kind.rank }))
             .map { q -> HistoryFilter(q.queue.id, q.queue.name, q.queue.kind, tags.firstOrNull { it.key == q.queue.account }) }
         val gone = inHistory.filter { h -> known.none { it.queueId == h.queueId } }.map { HistoryFilter(it.queueId, it.queueName, null) }
@@ -102,8 +106,10 @@ class HistoryViewModel @Inject constructor(
     }
 
     /** Null until the first read of the chosen filter. */
-    private val items: Flow<List<HistoryItem>?> = selectedId
-        .flatMapLatest { id -> history.items(id).map<List<HistoryItem>, List<HistoryItem>?> { it }.onStart { emit(null) } }
+    private val items: Flow<List<HistoryItem>?> = combine(selectedId, signedIn, ::Pair)
+        .flatMapLatest { (id, accounts) ->
+            history.items(id, accounts).map<List<HistoryItem>, List<HistoryItem>?> { it }.onStart { emit(null) }
+        }
 
     /** The rows by day, each with its account: again when the accounts or the last used one change. */
     private val days: Flow<List<DaySection>?> = combine(
@@ -112,7 +118,7 @@ class HistoryViewModel @Inject constructor(
         accountContext.lastUsedYandexAccount
     ) { items, _, _ -> items?.let(::sections) }
 
-    private val weekCount: Flow<Int> = flow { emitAll(history.countSince(System.currentTimeMillis() - WEEK_MS)) }
+    private val weekCount: Flow<Int> = signedIn.flatMapLatest { history.countSince(System.currentTimeMillis() - WEEK_MS, it) }
 
     val state: StateFlow<HistoryUiState> = combine(filters, selectedId, days, settings.listeningHistory, weekCount) { filters, selected, days, enabled, week ->
         HistoryUiState(

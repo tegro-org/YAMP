@@ -486,6 +486,9 @@ class PlaybackController @Inject internal constructor(
     @Volatile
     private var earlyStandbyOff = false
 
+    /** Accounts a sign-out is taking down: gone for every start from [leaveAccount] until [accountLeft]. */
+    private val leavingAccounts: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
     private var currentPlayJob: Job? = null
     private var bufferingWatchdog: Job? = null
     private var stallWatchdog: Job? = null
@@ -607,6 +610,8 @@ class PlaybackController @Inject internal constructor(
      * change of the link state (D67).
      */
     private fun refuses(account: AccountId?, title: String? = null): Boolean {
+        // Being signed out (R2-12): as if it were gone already
+        if (account != null && isLeaving(account.value)) return isGone(account, title)
         if (signInRefuses(account, title)) return true
         if (!plusGate.blocks(account)) return false
         journal.record(PlaybackJournal.Kind.STOP, title, "no-plus")
@@ -934,11 +939,16 @@ class PlaybackController @Inject internal constructor(
      * starts or is added.
      */
     private fun isGone(account: AccountId, title: String? = null): Boolean {
-        if (accountContext.signedInAnyProvider(account.value)) return false
+        if (staysSignedIn(account.value)) return false
         journal.record(PlaybackJournal.Kind.STOP, title, "no-account")
         _isStarting.value = false
         return true
     }
+
+    private fun isLeaving(account: String?): Boolean = account != null && account in leavingAccounts
+
+    /** [account] is signed in and no sign-out of it is under way. */
+    private fun staysSignedIn(account: String): Boolean = !isLeaving(account) && accountContext.signedInAnyProvider(account)
 
     /**
      * The queue of the user's own that a start in [account] takes: the active one, else its latest, else a new one.
@@ -976,7 +986,7 @@ class PlaybackController @Inject internal constructor(
             if (signInRefuses(rowAccount, track.title)) return@pickOp
             // The queue of a removed account takes nothing, also while it is still the active one
             val takes = active?.queue?.let { queue ->
-                queue.account?.let(accountContext::signedInAnyProvider) != false && queueTakesRow(track.ref, rowAccount, queue)
+                queue.account?.let(::staysSignedIn) != false && queueTakesRow(track.ref, rowAccount, queue)
             } == true
             if (!takes && !enterQueueFor(track, rowAccount)) return@pickOp
             val queue = active ?: return@pickOp
@@ -997,6 +1007,7 @@ class PlaybackController @Inject internal constructor(
             journal.record(PlaybackJournal.Kind.STOP, track.title, "no-account")
             return false
         }
+        if (isGone(account, track.title)) return false
         awaitGates()
         if (refuses(account, track.title)) return false
         queueManager.switchTo(ownQueueOf(account), progress.value.takeIf { liveStation.value == null })
@@ -1138,6 +1149,7 @@ class PlaybackController @Inject internal constructor(
     fun switchQueue(id: Long, play: Boolean = false) = playOp { switchQueueNow(id, play) }
 
     private suspend fun switchQueueNow(id: Long, play: Boolean) {
+        if (isLeaving(queueManager.queues.value.firstOrNull { it.queue.id == id }?.queue?.account)) return
         if (active?.queue?.id == id) {
             if (play && !isPlaying.value) this.play()
             return
@@ -1733,11 +1745,28 @@ class PlaybackController @Inject internal constructor(
      * account signs in again; nothing of them plays. When the active queue is one of them, the engine stops and the
      * queue [SignOutPlan] names becomes active, paused; with no account left, none. A queue of another account
      * playing meanwhile is not touched.
+     *
+     * From this call on the account is gone for every start, so nothing brings its queue back while the sign-out
+     * runs; the caller says [accountLeft] once it is over. The leave itself is a queue operation that a later Play or
+     * pause does not drop; only when the playing queue is the leaving one are the starts under way given up.
      */
-    fun leaveAccount(account: AccountId) = playOp {
-        if (active?.queue?.account != account.value) return@playOp
+    fun leaveAccount(account: AccountId) {
+        leavingAccounts += account.value
+        if (active?.queue?.account == account.value) startRequestId++
+        queueOp {
+            signInGate.awaitReady()
+            leaveQueueOf(account)
+        }
+    }
+
+    /** The sign-out of [account] is over, done or failed: the account list says again whether it is signed in. */
+    fun accountLeft(account: AccountId) {
+        leavingAccounts -= account.value
+    }
+
+    private suspend fun leaveQueueOf(account: AccountId) {
+        if (active?.queue?.account != account.value) return
         val position = progress.value.takeIf { liveStation.value == null }
-        startRequestId++
         currentPlayJob?.cancel()
         _isStarting.value = false
         playerRepository.stop()
@@ -1778,7 +1807,8 @@ class PlaybackController @Inject internal constructor(
      */
     private suspend fun fallbackPlan(leaving: AccountId?): Pair<SignOutPlan.Fallback, AccountId?>? {
         // A locked account is never chosen for the user (D126)
-        val staying = signedInAccounts.current().map { it.id }.filter { it != leaving && !signInGate.locks(it) }
+        val staying = signedInAccounts.current().map { it.id }
+            .filter { it != leaving && !isLeaving(it.value) && !signInGate.locks(it) }
         val stored = queueManager.stored()
         val next = SignOutPlan.fallback(stored, staying) ?: return null
         return next to when (next) {
@@ -3385,7 +3415,7 @@ class PlaybackController @Inject internal constructor(
         owner: AccountId? = if (leaving?.wave == true) waveOwner else mixOwner(),
         announce: Boolean = true
     ) {
-        if (signInRefuses(owner)) return
+        if (signInRefuses(owner) || isLeaving(owner?.value)) return
         val mix = if (owner == null) emptyList() else OfflineMix.mixOf(
             OfflineMix.playOrder(cachedMixTracks(owner)) { it in recentPlayedTrackIds }.mapNotNull { entry -> entry.snapshot?.let(OfflineMix::trackOf) },
             offlineDownloads.tracksOf(owner),

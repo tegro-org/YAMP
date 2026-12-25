@@ -58,6 +58,10 @@ class ListeningHistoryTest {
     private val family = PlayQueue(id = 7L, name = "With family", kind = QueueKind.STATIC)
     private val solo = PlayQueue(id = 8L, name = "Solo drive", kind = QueueKind.STATIC)
 
+    private val anna = "yandex:1001"
+    private val rock = "yandex:2002"
+    private val everyAccount = listOf(anna, rock, "jellyfin:srv1/u1")
+
     @After
     fun tearDown() {
         scope.cancel()
@@ -71,7 +75,7 @@ class ListeningHistoryTest {
 
     private fun rows() = runBlocking {
         history.awaitIdle()
-        dao.recent(100).first()
+        dao.recent(everyAccount, 100).first()
     }
 
     @Test
@@ -176,7 +180,7 @@ class ListeningHistoryTest {
     @Test
     fun theTableKeepsOnlyTheNewestRows() = runBlocking {
         (1..3).forEach { i -> dao.insertAndPrune(HistoryEntity(ref = "yandex:track:$i", trackId = "$i", title = "", artist = "", startedAt = clock + i), keep = 2) }
-        assertEquals(listOf("3", "2"), dao.recent(10).first().map { it.trackId })
+        assertEquals(listOf("3", "2"), dao.recent(everyAccount, 10).first().map { it.trackId })
     }
 
     @Test
@@ -195,10 +199,10 @@ class ListeningHistoryTest {
 
         runBlocking {
             history.awaitIdle()
-            assertEquals(listOf("4", "3", "2", "1"), history.items(null).first().map { it.row.trackId })
-            assertEquals(listOf("3", "2"), history.items(8L).first().map { it.row.trackId })
-            assertEquals("newest first, each under its latest name", listOf(HistoryQueue(8L, "Renamed"), HistoryQueue(7L, "With family")), history.queues().first())
-            assertEquals(3, history.countSince(1_700_000_000_000L + 1_000L).first())
+            assertEquals(listOf("4", "3", "2", "1"), history.items(null, everyAccount).first().map { it.row.trackId })
+            assertEquals(listOf("3", "2"), history.items(8L, everyAccount).first().map { it.row.trackId })
+            assertEquals("newest first, each under its latest name", listOf(HistoryQueue(8L, "Renamed"), HistoryQueue(7L, "With family")), history.queues(everyAccount).first())
+            assertEquals(3, history.countSince(1_700_000_000_000L + 1_000L, everyAccount).first())
         }
     }
 
@@ -212,7 +216,7 @@ class ListeningHistoryTest {
         history.stopped(1_000L)
         history.awaitIdle()
 
-        val items = history.items(null).first()
+        val items = history.items(null, everyAccount).first()
         assertEquals(listOf("2", "1"), items.map { it.track.ref.id })
         assertEquals("the stub shows what the row kept", "Echoes", items[0].track.title)
         assertEquals("the cached DTO has what the row does not", "Wish You Were Here", items[1].track.album?.title)
@@ -230,8 +234,31 @@ class ListeningHistoryTest {
 
         history.clear()
         history.awaitIdle()
-        assertTrue(dao.recent(10).first().isEmpty())
+        assertTrue(dao.recent(everyAccount, 10).first().isEmpty())
         db.dao().deleteOrphanTracks()
         assertTrue(db.dao().tracksById(listOf("1")).isEmpty())
+    }
+
+    @Test
+    fun aSignedOutAccountsRowsAreHiddenNotDeletedAndComeBack() = runBlocking {
+        history.started(track("1"), family.copy(account = anna))
+        history.stopped(1_000L)
+        clock += 1_000L
+        history.started(track("2"), solo.copy(account = rock))
+        history.stopped(1_000L)
+        clock += 1_000L
+        history.started(track("3"), family)
+        history.stopped(1_000L)
+        history.awaitIdle()
+        val signedOut = listOf(anna)
+
+        assertEquals("a row of no account stays", listOf("3", "1"), history.items(null, signedOut).first().map { it.row.trackId })
+        assertEquals(emptyList<String>(), history.items(8L, signedOut).first().map { it.row.trackId })
+        assertEquals("a queue with nothing to show has no chip", listOf(HistoryQueue(7L, "With family")), history.queues(signedOut).first())
+        assertEquals(2, history.countSince(0L, signedOut).first())
+
+        val back = listOf(anna, rock)
+        assertEquals(listOf("3", "2", "1"), history.items(null, back).first().map { it.row.trackId })
+        assertEquals(3, history.countSince(0L, back).first())
     }
 }
