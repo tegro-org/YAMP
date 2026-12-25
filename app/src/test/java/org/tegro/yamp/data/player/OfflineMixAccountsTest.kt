@@ -30,7 +30,7 @@ class OfflineMixAccountsTest {
     private fun track(id: String): Track = OfflineMix.trackOf(snapshot(id))
 
     private val accounts get() = OfflineMixAccounts(
-        { signedIn.filter { it != local } }, cache, downloads, { it.startsWith("d") }, { false }, { it in blocked }, { asked -> asked.filter { it in answering }.toSet() }
+        { signedIn.filter { it != local } }, cache, downloads, { id, _ -> id.startsWith("d") }, { false }, { it in blocked }, { asked -> asked.filter { it in answering }.toSet() }
     )
 
     private fun rows(playing: AccountId? = null, linkDown: Boolean = false) = runBlocking { accounts.rows(playing, linkDown) }.map { it.account to it.tracks }

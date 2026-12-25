@@ -2668,7 +2668,7 @@ class PlaybackController @Inject internal constructor(
             return
         }
         // A download plays first, whatever the link: the resolver hands the file (a track is never cached and downloaded)
-        if (preloadManager.hasPlayableCopy(trackId)) {
+        if (preloadManager.hasPlayableCopy(trackId, playbackAccount)) {
             publishQuality(trackId)
             streamingTrackId = null
             streamingHost = null
@@ -2844,7 +2844,7 @@ class PlaybackController @Inject internal constructor(
         val track = currentTrackNow()?.takeIf { !it.isRadio }
         val id = track?.idString
         val playingFlac = id != null && playingCopyId != id && if (streamingTrackId == id) {
-            preloadManager.qualityOf(id)?.isLossless == true
+            preloadManager.qualityOf(id, track?.let(::accountOf))?.isLossless == true
         } else {
             downloadManager.downloadedQuality(id)?.isLossless == true
         }
@@ -3183,7 +3183,7 @@ class PlaybackController @Inject internal constructor(
 
     /** What [account]'s offline mix plays: a complete cached track of its own that is named, or a download of its own. Memory only. */
     private fun deviceHasMusic(account: AccountId? = mixOwner()): Boolean = account != null &&
-        (cachedMixTracks(account).isNotEmpty() || offlineDownloads.idsOf(account).any { preloadManager.hasPlayableCopy(it) })
+        (cachedMixTracks(account).isNotEmpty() || offlineDownloads.idsOf(account).any { preloadManager.hasPlayableCopy(it, account) })
 
     /** The complete tracks of [account]'s own cache that can be shown (a snapshot names them). Memory only. */
     private fun cachedMixTracks(account: AccountId): List<CachedTrack> =
@@ -3255,7 +3255,7 @@ class PlaybackController @Inject internal constructor(
         val action = PlaybackQueue.recoveryFor(
             offline = isOffline(),
             isRadio = current.isRadio,
-            isDownloaded = preloadManager.hasPlayableCopy(current.idString),
+            isDownloaded = preloadManager.hasPlayableCopy(current.idString, accountOf(current)),
             // A track the service marks unavailable gets no link a second time either
             alreadyRetried = retriedTrackId == failure.trackId || failure.reason == TRACK_UNAVAILABLE,
             failedTracksInARow = consecutiveFailedTracks + 1,
@@ -3340,13 +3340,15 @@ class PlaybackController @Inject internal constructor(
         val account = accountOf(track)
         return QualityDetails(
             _streamQuality.value,
-            preloadManager.offeredOf(id),
+            preloadManager.offeredOf(id, account),
             hasPlus(account)
         )
     }
 
     private fun publishQuality(trackId: String) {
-        _streamQuality.value = if (preloadManager.hasPlayableCopy(trackId)) {
+        // Of the playing entry, under the account it plays under (R2-15, R2-17)
+        val account = playbackAccount
+        _streamQuality.value = if (preloadManager.hasPlayableCopy(trackId, account)) {
             val q = downloadManager.downloadedQuality(trackId)
             if (q != null) {
                 if (q.codec.startsWith("flac", ignoreCase = true)) "FLAC · ОФЛАЙН"
@@ -3355,7 +3357,7 @@ class PlaybackController @Inject internal constructor(
                 context.getString(R.string.quality_offline)
             }
         } else {
-            preloadManager.qualityOf(trackId)?.let {
+            preloadManager.qualityOf(trackId, account)?.let {
                 if (it.isLossless) "FLAC · LOSSLESS"
                 else context.getString(R.string.quality_stream, it.codec.uppercase(), it.bitrateKbps)
             }
@@ -3373,7 +3375,8 @@ class PlaybackController @Inject internal constructor(
 
     private fun currentLink(): LinkState = if (isOffline()) LinkState.NONE else link.state
 
-    private fun isOnDevice(track: Track): Boolean = preloadManager.hasPlayableCopy(track.idString) || fullyCached(track)
+    private fun isOnDevice(track: Track): Boolean =
+        preloadManager.hasPlayableCopy(track.idString, accountOf(track)) || fullyCached(track)
 
     /**
      * A complete copy of the track plays from the Playback cache (any provider, any quality, in sound the device can
@@ -3419,7 +3422,7 @@ class PlaybackController @Inject internal constructor(
         val mix = if (owner == null) emptyList() else OfflineMix.mixOf(
             OfflineMix.playOrder(cachedMixTracks(owner)) { it in recentPlayedTrackIds }.mapNotNull { entry -> entry.snapshot?.let(OfflineMix::trackOf) },
             offlineDownloads.tracksOf(owner),
-            preloadManager::hasPlayableCopy
+            { preloadManager.hasPlayableCopy(it, owner) }
         )
         if (owner == null || mix.isEmpty()) {
             _isStarting.value = false
@@ -3529,7 +3532,7 @@ class PlaybackController @Inject internal constructor(
                 // A local file: on the device whatever the link (§9)
                 ref.service == org.tegro.yamp.domain.account.Provider.LOCAL -> streams.forAccount(account).resolve(ref).getOrNull()
                 // The resolver hands the downloaded copy first
-                preloadManager.hasPlayableCopy(nextId) -> streams.forAccount(account).resolve(ref).getOrNull()
+                preloadManager.hasPlayableCopy(nextId, account) -> streams.forAccount(account).resolve(ref).getOrNull()
                 // Offline, or on a weak link: the complete copy in the cache, from the index
                 RoadPlan.originFor(currentLink(), link.mayTryStream(), fullyCached(track)) == TrackOrigin.COPY -> copyStream(track)
                 currentLink() == LinkState.NONE -> null

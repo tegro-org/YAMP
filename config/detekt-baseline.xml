@@ -13,8 +13,8 @@
     <ID>LargeClass:PlayerRepositoryImpl.kt$PlayerRepositoryImpl : PlayerRepositorySessionPlayers</ID>
     <ID>NestedBlockDepth:AuthScreen.kt$internal fun extractTokenFromUrl(url: String): String?</ID>
     <ID>NestedBlockDepth:DownloadInfoParser.kt$DownloadInfoParser$fun parseXml(xml: String): DownloadInfoXml?</ID>
-    <ID>NestedBlockDepth:TrackPreloadManager.kt$TrackPreloadManager$private suspend fun tryResolveHq(api: YandexMusicApi, trackId: String): ResolvedStream?</ID>
-    <ID>NestedBlockDepth:TrackPreloadManager.kt$TrackPreloadManager$private suspend fun tryResolveLossless(api: YandexMusicApi, trackId: String): ResolvedStream?</ID>
+    <ID>NestedBlockDepth:TrackPreloadManager.kt$TrackPreloadManager$private suspend fun tryResolveHq(api: YandexMusicApi, account: AccountId?, trackId: String): ResolvedStream?</ID>
+    <ID>NestedBlockDepth:TrackPreloadManager.kt$TrackPreloadManager$private suspend fun tryResolveLossless(api: YandexMusicApi, account: AccountId?, trackId: String): ResolvedStream?</ID>
     <ID>SwallowedException:AuthScreen.kt$e: java.net.URISyntaxException</ID>
     <ID>SwallowedException:GitHubUpdateManager.kt$GitHubUpdateManager.Companion$e: java.net.URISyntaxException</ID>
     <ID>SwallowedException:KeystoreStringPreferences.kt$KeystoreStringPreferences$e: java.security.InvalidKeyException</ID>

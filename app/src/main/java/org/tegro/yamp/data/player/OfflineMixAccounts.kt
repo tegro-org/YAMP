@@ -32,7 +32,7 @@ class OfflineMixAccounts internal constructor(
     private val cache: PlaybackCacheView,
     private val downloads: OfflineDownloads,
     /** Whether a downloaded copy plays in the account's sound. */
-    private val playable: (String) -> Boolean,
+    private val playable: (String, AccountId) -> Boolean,
     private val soundCompatible: (AccountId) -> Boolean,
     private val plusBlocked: (AccountId) -> Boolean,
     /** Of the given accounts, those whose server answers now. */
@@ -58,7 +58,7 @@ class OfflineMixAccounts internal constructor(
     /** The accounts with something offline, each with the size of its mix. Reads the saved likes (IO); never the network. */
     suspend fun offers(): List<OfflineMixOffer> = accounts().filterNot(plusBlocked).mapNotNull { account ->
         downloads.refresh(account)
-        val count = OfflineMix.countOf(cache.completeTracks(account.value, soundCompatible(account)), downloads.idsOf(account), playable)
+        val count = OfflineMix.countOf(cache.completeTracks(account.value, soundCompatible(account)), downloads.idsOf(account)) { playable(it, account) }
         if (count > 0) OfflineMixOffer(account, count) else null
     }
 

@@ -14,11 +14,11 @@ import java.io.File
  * sent (nobody signed in); it never stands for another account.
  */
 internal interface TrackUrlResolver {
-    /** The quality of the link last resolved for the track, if any. */
-    fun qualityOf(trackId: String): TrackPreloadManager.StreamQuality?
+    /** The quality of the link last resolved for the track under [account], if any. */
+    fun qualityOf(trackId: String, account: AccountId?): TrackPreloadManager.StreamQuality?
 
     /** What the service offered for the track ("FLAC · 16/44"), for the quality details. */
-    fun offeredOf(trackId: String): String?
+    fun offeredOf(trackId: String, account: AccountId?): String?
 
     /** A link resolved earlier and still fresh, without a network round trip. */
     fun getResolvedUrl(trackId: String, account: AccountId?): String?
@@ -29,11 +29,14 @@ internal interface TrackUrlResolver {
     /** The ordinary (MP3/AAC) stream, for copies that must play on every decoder. */
     suspend fun resolveOrdinaryStream(trackId: String, account: AccountId?): TrackPreloadManager.ResolvedStream?
 
-    /** The downloaded file that can play, if one exists (a cached copy is the Playback cache index's, not this). */
-    fun playableCopy(trackId: String): File?
+    /**
+     * The downloaded file that can play in [account]'s sound, if one exists (a cached copy is the Playback cache index's,
+     * not this).
+     */
+    fun playableCopy(trackId: String, account: AccountId?): File?
 
     /** Main-thread friendly: a playable copy is known to exist. */
-    fun hasPlayableCopy(trackId: String): Boolean
+    fun hasPlayableCopy(trackId: String, account: AccountId?): Boolean
 
     /**
      * Compatible sound for [account] on the network in use: a lossless copy would play silent, so the Playback cache

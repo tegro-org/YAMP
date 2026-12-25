@@ -188,13 +188,13 @@ class TwoAccountsFixture(prefix: String) {
     }
 
     object NoLinks : TrackUrlResolver {
-        override fun qualityOf(trackId: String) = null
-        override fun offeredOf(trackId: String): String? = null
+        override fun qualityOf(trackId: String, account: org.tegro.yamp.domain.account.AccountId?) = null
+        override fun offeredOf(trackId: String, account: org.tegro.yamp.domain.account.AccountId?): String? = null
         override fun getResolvedUrl(trackId: String, account: AccountId?): String? = null
         override suspend fun getOrFetchUrl(trackId: String, account: AccountId?): String? = null
         override suspend fun resolveOrdinaryStream(trackId: String, account: AccountId?) = null
-        override fun playableCopy(trackId: String): java.io.File? = null
-        override fun hasPlayableCopy(trackId: String) = false
+        override fun playableCopy(trackId: String, account: org.tegro.yamp.domain.account.AccountId?): java.io.File? = null
+        override fun hasPlayableCopy(trackId: String, account: org.tegro.yamp.domain.account.AccountId?) = false
         override fun evictUrl(trackId: String, account: AccountId?) = Unit
         override fun preloadTracks(trackIds: List<String>, account: AccountId?) = Unit
         override fun clearCache() = Unit

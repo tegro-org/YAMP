@@ -55,7 +55,7 @@ class YandexStreamResolver internal constructor(
 
     override suspend fun resolve(track: TrackRef, prefs: StreamPrefs): Outcome<ResolvedStream> {
         val id = track.id
-        withContext(dispatchers.io) { links.playableCopy(id) }?.let {
+        withContext(dispatchers.io) { links.playableCopy(id, account) }?.let {
             return Outcome.Ok(ResolvedStream(Uri.fromFile(it).toString(), localFile = true))
         }
         cached(track)?.let { return Outcome.Ok(it) }
@@ -77,7 +77,7 @@ class YandexStreamResolver internal constructor(
     }
 
     private fun stream(id: String, url: String): ResolvedStream {
-        val quality = links.qualityOf(id)?.let { StreamQuality(it.codec, it.bitrateKbps) }
+        val quality = links.qualityOf(id, account)?.let { StreamQuality(it.codec, it.bitrateKbps) }
         return ResolvedStream(
             uri = url,
             quality = quality,

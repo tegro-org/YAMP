@@ -141,7 +141,7 @@ class SoundModeTest {
 
         assertNotNull(manager.getOrFetchUrl("2", null))
 
-        assertEquals(192, manager.qualityOf("2")?.bitrateKbps)
+        assertEquals(192, manager.qualityOf("2", null)?.bitrateKbps)
         assertEquals(listOf("/tracks/2/download-info", "/info"), requested)
     }
 
@@ -150,8 +150,8 @@ class SoundModeTest {
         val downloads = saved("10", "flac:1411")
         val manager = manager(mode(true).loaded(true), downloads)
 
-        assertFalse(manager.hasPlayableCopy("10"))
-        assertNull(manager.playableCopy("10"))
+        assertFalse(manager.hasPlayableCopy("10", null))
+        assertNull(manager.playableCopy("10", null))
         assertNotNull("so the stream is fetched instead", manager.getOrFetchUrl("10", null))
     }
 
@@ -160,8 +160,8 @@ class SoundModeTest {
         val downloads = saved("11", "mp3:192")
         val manager = manager(mode(true).loaded(true), downloads)
 
-        assertTrue(manager.hasPlayableCopy("11"))
-        assertNotNull(manager.playableCopy("11"))
+        assertTrue(manager.hasPlayableCopy("11", null))
+        assertNotNull(manager.playableCopy("11", null))
     }
 
     @Test
@@ -169,7 +169,7 @@ class SoundModeTest {
         val downloads = saved("12", null)
         val manager = manager(mode(true).loaded(true), downloads)
 
-        assertTrue(manager.hasPlayableCopy("12"))
+        assertTrue(manager.hasPlayableCopy("12", null))
     }
 
     @Test
@@ -177,8 +177,55 @@ class SoundModeTest {
         val downloads = saved("13", "flac:1411")
         val manager = manager(mode(false).loaded(false), downloads)
 
-        assertTrue(manager.hasPlayableCopy("13"))
-        assertNotNull(manager.playableCopy("13"))
+        assertTrue(manager.hasPlayableCopy("13", null))
+        assertNotNull(manager.playableCopy("13", null))
+    }
+
+    private val driver = org.tegro.yamp.domain.account.AccountId.yandex("1")
+    private val passenger = org.tegro.yamp.domain.account.AccountId.yandex("2")
+
+    /** The device's choice is [global]; [compatibleOne] has its own, the other way round. */
+    private fun perAccount(global: Boolean, compatibleOne: org.tegro.yamp.domain.account.AccountId) = SoundMode(
+        flowOf(global), {}, { true },
+        object : AccountQualitySource {
+            override fun chosen(account: String, metered: Boolean): Boolean? = if (account == compatibleOne.value) !global else null
+            override fun economy(account: String, metered: Boolean) = false
+            override fun isMetered() = false
+        }
+    )
+
+    @Test
+    fun anAccountOfCompatibleSoundGetsTheStreamInsteadOfASavedFlac() = runBlocking {
+        val manager = manager(perAccount(global = false, compatibleOne = driver).loaded(false), saved("20", "flac:1411"))
+
+        assertFalse(manager.hasPlayableCopy("20", driver))
+        assertNull(manager.playableCopy("20", driver))
+        assertNotNull(manager.getOrFetchUrl("20", driver))
+        assertTrue(manager.hasPlayableCopy("20", passenger))
+        assertNotNull(manager.playableCopy("20", passenger))
+        assertNull("the file is that account's stream", manager.getOrFetchUrl("20", passenger))
+    }
+
+    @Test
+    fun anAccountOfBestSoundPlaysASavedFlacOnACompatibleDevice() = runBlocking {
+        val manager = manager(perAccount(global = true, compatibleOne = driver).loaded(true), saved("21", "flac:1411"))
+
+        assertTrue(manager.hasPlayableCopy("21", driver))
+        assertNotNull(manager.playableCopy("21", driver))
+        assertFalse(manager.hasPlayableCopy("21", passenger))
+        assertNull(manager.playableCopy("21", passenger))
+    }
+
+    @Test
+    fun whatIsKnownOfAStreamIsOneAccountsOwn() = runBlocking {
+        val manager = manager(mode(true).loaded(true))
+
+        assertNotNull(manager.getOrFetchUrl("22", driver))
+
+        assertEquals(192, manager.qualityOf("22", driver)?.bitrateKbps)
+        assertNotNull(manager.offeredOf("22", driver))
+        assertNull(manager.qualityOf("22", passenger))
+        assertNull(manager.offeredOf("22", passenger))
     }
 
     private object NoAuth : AuthRepository {

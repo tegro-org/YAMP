@@ -217,6 +217,37 @@ class PlaybackControllerTest {
         assertEquals("the queue keeps its track", "2", controller.currentTrack.value?.ref?.id)
     }
 
+    /** The badge of a lossless download, and how the engine was asked to start it. */
+    private fun startOfALosslessDownload(compatible: Boolean): Pair<String?, Boolean> {
+        val controller = controller()
+        val tracks = playlist("1")
+        resolver.copies += "1"
+        resolver.losslessCopies += "1"
+        resolver.qualities["1"] = org.tegro.yamp.data.network.TrackPreloadManager.StreamQuality("mp3", 192)
+        if (compatible) resolver.compatibleAccounts += anna
+
+        controller.playInAccount(anna, tracks, "1")
+        controller.settle()
+
+        return controller.streamQuality.value to (engine.played.single().crossfade == true)
+    }
+
+    @Test
+    fun aLosslessDownloadIsStreamedForAnAccountOfCompatibleSoundTheSameWay() {
+        val (badge, crossfade) = startOfALosslessDownload(compatible = true)
+
+        assertEquals("the stream's badge: the file would be silent", context.getString(org.tegro.yamp.R.string.quality_stream, "MP3", 192), badge)
+        assertTrue("started as any pick", crossfade)
+    }
+
+    @Test
+    fun aLosslessDownloadPlaysFromTheFileForAnAccountOfBestSound() {
+        val (badge, crossfade) = startOfALosslessDownload(compatible = false)
+
+        assertEquals(context.getString(org.tegro.yamp.R.string.quality_offline), badge)
+        assertTrue(crossfade)
+    }
+
     @Test
     fun aDownloadedFileOfALockedAccountDoesNotPlay() {
         val controller = controller()
@@ -5461,7 +5492,7 @@ class PlaybackControllerTest {
             org.tegro.yamp.data.account.SignedInAccounts(auth, noJellyfin(), accountOrder, null),
             plusGate,
             org.tegro.yamp.data.account.SignInGate.None,
-            OfflineMixAccounts({ emptyList() }, cache, downloaded, { false }, { false }, { false }, { emptySet() })
+            OfflineMixAccounts({ emptyList() }, cache, downloaded, { _, _ -> false }, { false }, { false }, { emptySet() })
         )
         picker.open(org.tegro.yamp.presentation.queues.QueueSwitcherRequest.StartRadio(radioSeed("2"), account = anna))
         picker.reseedRadio(radioId, keepHistory = false)

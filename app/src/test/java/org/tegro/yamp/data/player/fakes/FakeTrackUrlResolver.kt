@@ -15,6 +15,8 @@ class FakeTrackUrlResolver : TrackUrlResolver {
     val urls = mutableMapOf<String, String>()
     /** Track ids with a downloaded copy: they play from "" without a link. */
     val copies = mutableSetOf<String>()
+    /** Of [copies], the lossless ones: not playable in compatible sound (silent). */
+    val losslessCopies = mutableSetOf<String>()
     /** When set, [getOrFetchUrl] waits for it before answering. */
     var pending: CompletableDeferred<Unit>? = null
 
@@ -29,8 +31,8 @@ class FakeTrackUrlResolver : TrackUrlResolver {
     /** What the stream of a track is (the quality part of its cache key); none: unknown, key "default". */
     val qualities = mutableMapOf<String, TrackPreloadManager.StreamQuality>()
 
-    override fun qualityOf(trackId: String): TrackPreloadManager.StreamQuality? = qualities[trackId]
-    override fun offeredOf(trackId: String): String? = null
+    override fun qualityOf(trackId: String, account: AccountId?): TrackPreloadManager.StreamQuality? = qualities[trackId]
+    override fun offeredOf(trackId: String, account: AccountId?): String? = null
     override fun getResolvedUrl(trackId: String, account: AccountId?): String? = null
 
     override suspend fun getOrFetchUrl(trackId: String, account: AccountId?): String? {
@@ -41,8 +43,9 @@ class FakeTrackUrlResolver : TrackUrlResolver {
     }
 
     override suspend fun resolveOrdinaryStream(trackId: String, account: AccountId?): TrackPreloadManager.ResolvedStream? = null
-    override fun playableCopy(trackId: String): File? = null
-    override fun hasPlayableCopy(trackId: String): Boolean = trackId in copies
+    override fun playableCopy(trackId: String, account: AccountId?): File? = null
+    override fun hasPlayableCopy(trackId: String, account: AccountId?): Boolean =
+        trackId in copies && !(trackId in losslessCopies && isCompatibleSound(account))
 
     /** The account's sound is compatible: a lossless copy in the cache is not offered. */
     var compatibleSound = false

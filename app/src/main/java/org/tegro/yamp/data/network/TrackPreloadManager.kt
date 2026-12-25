@@ -78,11 +78,17 @@ class TrackPreloadManager @Inject constructor(
     }
     private val qualities = ConcurrentHashMap<String, StreamQuality>()
 
-    override fun qualityOf(trackId: String): StreamQuality? = qualities[trackId]
+    /**
+     * What is known about a track's stream is one account's: its subscription decides it (R2-17). The sound mode is not part
+     * of the key, so the badge of what plays stays when the network changes.
+     */
+    private fun infoKey(account: AccountId?, trackId: String) = "${account?.value ?: "none"}|$trackId"
+
+    override fun qualityOf(trackId: String, account: AccountId?): StreamQuality? = qualities[infoKey(account, trackId)]
 
     /** Every variant the server offered for a track ("AAC 192 · MP3 192 · …"), for the player's quality details. */
     private val offered = ConcurrentHashMap<String, String>()
-    override fun offeredOf(trackId: String): String? = offered[trackId]
+    override fun offeredOf(trackId: String, account: AccountId?): String? = offered[infoKey(account, trackId)]
 
     /** Diagnostic failure reason for Lossless if fallback occurred. */
     private val lastLosslessError = ConcurrentHashMap<String, String>()
@@ -151,11 +157,11 @@ class TrackPreloadManager @Inject constructor(
         economy: Boolean = false
     ): ResolvedStream? {
         val offeredList = clients.api(account).getTrackDownloadInfo(trackId).result.orEmpty()
-        offered[trackId] = StreamVariants.describe(offeredList)
+        offered[infoKey(account, trackId)] = StreamVariants.describe(offeredList)
         val bestMp3 = offeredList.filter { !it.preview && it.codec.equals("mp3", ignoreCase = true) }
             .maxByOrNull { it.bitrateInKbps }?.let { StreamQuality(it.codec, it.bitrateInKbps) }
         val order = if (economy) StreamVariants.economy(offeredList) else StreamVariants.ranked(offeredList)
-        if (economy) Log.i("TrackPreloadManager", "Track $trackId economy: ${order.firstOrNull()?.let { "${it.codec} ${it.bitrateInKbps}" }} of ${offered[trackId]}")
+        if (economy) Log.i("TrackPreloadManager", "Track $trackId economy: ${order.firstOrNull()?.let { "${it.codec} ${it.bitrateInKbps}" }} of ${offered[infoKey(account, trackId)]}")
         return order.firstNotNullOfOrNull { variant ->
             resolveXmlToStreamUrl(clients.http(account), variant.downloadInfoUrl, variant.codec)?.let { url ->
                 ResolvedStream(url, StreamQuality(variant.codec, variant.bitrateInKbps), bestMp3)
@@ -164,31 +170,33 @@ class TrackPreloadManager @Inject constructor(
     }
 
     /** The downloaded file to play. In compatible sound a FLAC file does not count: on this device it would be silent. */
-    override fun playableCopy(trackId: String): java.io.File? =
-        downloadManager.getLocalTrackFile(trackId)?.takeUnless { isSilentCopy(trackId) }
+    override fun playableCopy(trackId: String, account: AccountId?): java.io.File? =
+        downloadManager.getLocalTrackFile(trackId)?.takeUnless { isSilentCopy(trackId, account) }
 
     /** Main-thread friendly [playableCopy]: answers from memory. */
-    override fun hasPlayableCopy(trackId: String): Boolean = downloadManager.isKnownDownloaded(trackId) && !isSilentCopy(trackId)
+    override fun hasPlayableCopy(trackId: String, account: AccountId?): Boolean =
+        downloadManager.isKnownDownloaded(trackId) && !isSilentCopy(trackId, account)
 
     override fun isCompatibleSound(account: AccountId?): Boolean = soundMode.compatibleFor(account)
 
-    private fun isSilentCopy(trackId: String): Boolean =
-        soundMode.compatible.value && downloadManager.downloadedQuality(trackId)?.isLossless == true
+    /** A lossless file in [account]'s compatible sound (R2-15; its own choice, else the global one). From memory. */
+    private fun isSilentCopy(trackId: String, account: AccountId?): Boolean =
+        downloadManager.downloadedQuality(trackId)?.isLossless == true && soundMode.compatibleFor(account)
 
     /** Tries the offered variants from the best down until one gives a link. */
     private suspend fun resolveBest(account: AccountId?, trackId: String): ResolvedStream? {
         val api = clients.api(account)
         // STEP 1: Attempt to get true Lossless (FLAC)
-        val losslessStream = tryResolveLossless(api, trackId)
+        val losslessStream = tryResolveLossless(api, account, trackId)
         if (losslessStream != null) return losslessStream
 
         // STEP 2: If FLAC is unavailable for this track, attempt to get HQ 320 kbps MP3 via get-file-info
-        val hqStream = tryResolveHq(api, trackId)
+        val hqStream = tryResolveHq(api, account, trackId)
         if (hqStream != null) return hqStream
 
         val offeredList = api.getTrackDownloadInfo(trackId).result.orEmpty()
         val baseDesc = StreamVariants.describe(offeredList)
-        val losslessErr = lastLosslessError[trackId]
+        val losslessErr = lastLosslessError[infoKey(account, trackId)]
         val desc = if (!losslessErr.isNullOrBlank()) {
             val userFriendly = when {
                 losslessErr.contains("превью", ignoreCase = true) -> "нужен Яндекс Плюс (превью)"
@@ -213,7 +221,7 @@ class TrackPreloadManager @Inject constructor(
         } else {
             baseDesc
         }
-        offered[trackId] = desc
+        offered[infoKey(account, trackId)] = desc
         Log.i("TrackPreloadManager", "Track $trackId offered: $desc")
         val bestMp3 = offeredList.filter { !it.preview && it.codec.equals("mp3", ignoreCase = true) }
             .maxByOrNull { it.bitrateInKbps }?.let { StreamQuality(it.codec, it.bitrateInKbps) }
@@ -244,9 +252,9 @@ class TrackPreloadManager @Inject constructor(
         return null
     }
 
-    private suspend fun tryResolveLossless(api: YandexMusicApi, trackId: String): ResolvedStream? {
+    private suspend fun tryResolveLossless(api: YandexMusicApi, account: AccountId?, trackId: String): ResolvedStream? {
         val numericId = LosslessSigner.parseNumericTrackId(trackId) ?: run {
-            lastLosslessError[trackId] = "некорректный ID"
+            lastLosslessError[infoKey(account, trackId)] = "некорректный ID"
             return null
         }
         val idString = numericId.toString()
@@ -305,8 +313,8 @@ class TrackPreloadManager @Inject constructor(
                         .maxByOrNull { it.bitrateInKbps }?.let { StreamQuality(it.codec, it.bitrateInKbps) }
                     val label = "FLAC Lossless"
                     val desc = label + if (offeredList.isNotEmpty()) " · " + StreamVariants.describe(offeredList) else ""
-                    offered[trackId] = desc
-                    lastLosslessError.remove(trackId)
+                    offered[infoKey(account, trackId)] = desc
+                    lastLosslessError.remove(infoKey(account, trackId))
                     Log.i("TrackPreloadManager", "Track $trackId resolved via get-file-info (${strategy.name}): $desc")
                     return ResolvedStream(playableUrl, quality, bestMp3, encrawKey)
                 } else {
@@ -322,11 +330,11 @@ class TrackPreloadManager @Inject constructor(
             }
         }
 
-        lastLosslessError[trackId] = finalError ?: "нет FLAC для этого трека"
+        lastLosslessError[infoKey(account, trackId)] = finalError ?: "нет FLAC для этого трека"
         return null
     }
 
-    private suspend fun tryResolveHq(api: YandexMusicApi, trackId: String): ResolvedStream? {
+    private suspend fun tryResolveHq(api: YandexMusicApi, account: AccountId?, trackId: String): ResolvedStream? {
         val numericId = LosslessSigner.parseNumericTrackId(trackId) ?: return null
         val idString = numericId.toString()
 
@@ -371,7 +379,7 @@ class TrackPreloadManager @Inject constructor(
                         .maxByOrNull { it.bitrateInKbps }?.let { StreamQuality(it.codec, it.bitrateInKbps) }
                     val label = "${quality.codec.uppercase()} ${quality.bitrateKbps}"
                     val desc = label + if (offeredList.isNotEmpty()) " · " + StreamVariants.describe(offeredList) else ""
-                    offered[trackId] = desc
+                    offered[infoKey(account, trackId)] = desc
                     Log.i("TrackPreloadManager", "Track $trackId resolved via get-file-info HQ (${strategy.name}): $desc")
                     return ResolvedStream(directUrl, quality, bestMp3, null)
                 }
@@ -386,7 +394,7 @@ class TrackPreloadManager @Inject constructor(
     @androidx.annotation.VisibleForTesting
     internal fun seedForTest(trackId: String, url: String, quality: StreamQuality) {
         resolvedUrls[key(null, trackId)] = CachedTrackUrl(url, System.currentTimeMillis())
-        qualities[trackId] = quality
+        qualities[infoKey(null, trackId)] = quality
     }
 
     override fun evictUrl(trackId: String, account: AccountId?) {
@@ -414,12 +422,13 @@ class TrackPreloadManager @Inject constructor(
 
     private suspend fun fetchOrAwait(trackId: String, account: AccountId?): String? {
         if (trackId.startsWith("radio_")) return null
-        if (playableCopy(trackId) != null) return null
+        if (playableCopy(trackId, account) != null) return null
         val key = key(account, trackId)
         // Reuse a cached link unless its quality was neither lossless nor 320k — then re-resolve to try for better.
         // Economy asks for less on purpose: its link is kept.
         resolvedUrls[key]?.takeIf {
-            qualities[trackId]?.isLossless == true || (qualities[trackId]?.bitrateKbps ?: 0) >= 320 || soundMode.economyFor(account)
+            val known = qualityOf(trackId, account)
+            known?.isLossless == true || (known?.bitrateKbps ?: 0) >= 320 || soundMode.economyFor(account)
         }?.let { getResolvedUrl(trackId, account)?.let { url -> return url } }
 
         val deferred = inFlightRequests.computeIfAbsent(key) {
@@ -427,7 +436,7 @@ class TrackPreloadManager @Inject constructor(
                 try {
                     val stream = resolveFor(account, trackId) ?: return@async null
                     resolvedUrls[key] = CachedTrackUrl(stream.url, System.currentTimeMillis())
-                    qualities[trackId] = stream.quality
+                    qualities[infoKey(account, trackId)] = stream.quality
                     stream.url
                 } catch (e: Exception) {
                     Log.e("TrackPreloadManager", "Error resolving URL for track $trackId", e)
