@@ -3,9 +3,9 @@
     <string name="app_name">YAMP</string>
     <string name="cd_zakryt">Закрыть</string>
     <string name="cd_avatar">Аватар</string>
-    <string name="account_management_udalit_profil">Удалить профиль?</string>
-    <string name="account_management_otmena">Отмена</string>
-    <string name="account_management_udalit">Удалить</string>
+    <string name="account_management_udalit_profil">Remove account?</string>
+    <string name="account_management_otmena">Cancel</string>
+    <string name="account_management_udalit">Remove</string>
     <string name="auth_ozhidanie_interneta">Ожидание интернета…</string>
     <string name="cd_nazad">Назад</string>
     <string name="cd_nravitsya">Нравится</string>
@@ -50,7 +50,7 @@
     <string name="update_zagruzka">Загрузка…</string>
     <string name="update_razreshit_v_nastroykah">Разрешить в настройках</string>
     <string name="update_obnovit_seychas">Обновить сейчас</string>
-    <string name="account_remove_confirm">Удалить сохранённый профиль «%1$s» и его локальные данные?</string>
+    <string name="account_remove_confirm">Sign out of %1$s?</string>
     <string name="auth_waiting_for_network">Вход в Яндекс начнётся автоматически\nпри появлении сети</string>
     <string name="download_progress_count">Скачано %1$d из %2$d</string>
     <string name="download_progress_waiting_title">Ожидание сети</string>
@@ -659,6 +659,7 @@
     <string name="jellyfin_duplicate_text">%1$s is already in your accounts. One server and user is one account — its queues and library are already here.</string>
     <string name="jellyfin_duplicate_ok">OK</string>
     <string name="jellyfin_remove_confirm">Sign out of %1$s? Its queues stay hidden until you sign in to the same server and user again.</string>
+    <string name="account_remove_downloads_note">Its downloads are removed.</string>
     <string name="jellyfin_lib_albums">Albums</string>
     <string name="jellyfin_lib_genres">Genres</string>
     <string name="jellyfin_lib_artists">Artists</string>

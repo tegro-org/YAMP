@@ -319,6 +319,9 @@ class LibraryRepository @Inject constructor(
     private fun accountOf(account: AccountId): UserAccount? =
         authRepository.getAllAccounts().firstOrNull { it.accountId() == account }
 
+    /** Whether [account] is still on the list of signed-in accounts. */
+    internal fun isSignedIn(account: AccountId): Boolean = accountOf(account) != null
+
     private fun tokenOf(account: AccountId): String? = accountOf(account)?.let { authRepository.token(account) }
 
     internal suspend fun fetchMetadata(ids: List<String>, api: YandexMusicApi): List<TrackDetailsDto> {

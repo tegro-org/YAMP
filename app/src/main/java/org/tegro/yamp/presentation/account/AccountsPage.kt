@@ -138,8 +138,8 @@ private fun PageHint(text: String, big: Boolean) {
 }
 
 /**
- * The one confirmation of a Remove, the same for every provider: what happens to the account's queues (and a Yandex
- * account's downloads), and — when it is the [onlySource] left — that the app will then show the first start, which
+ * The one confirmation of a Remove, the same for every provider: what happens to the account's queues and downloads,
+ * and — when it is the [onlySource] left — that the app will then show the first start, which
  * does not offer Yandex (D100; canvas `wl-signout-last-source`).
  */
 @Composable
@@ -152,6 +152,8 @@ internal fun RemoveAccountDialog(entry: AccountEntry, onlySource: Boolean, onCon
                 val question = if (entry.jellyfin != null) R.string.jellyfin_remove_confirm else R.string.account_remove_confirm
                 Text(stringResource(question, entry.name), color = HiFi.TextSecondary, fontSize = 15.sp)
                 if (entry.yandex != null) ConfirmNote(stringResource(R.string.settings_logout_note))
+                // The Jellyfin question already says what happens to the queues
+                if (entry.jellyfin != null) ConfirmNote(stringResource(R.string.account_remove_downloads_note))
                 if (onlySource) ConfirmNote(stringResource(R.string.account_leaves_no_source))
             }
         },

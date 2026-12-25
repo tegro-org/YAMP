@@ -182,6 +182,11 @@
     <string name="jellyfin_duplicate_text">%1$s уже есть в аккаунтах. Один сервер и пользователь — один аккаунт: его очереди и музыка уже здесь.</string>
     <string name="jellyfin_duplicate_ok">Понятно</string>
     <string name="jellyfin_remove_confirm">Выйти из %1$s? Его очереди будут скрыты, пока вы снова не войдёте на тот же сервер под тем же пользователем.</string>
+    <string name="account_remove_downloads_note">Его загрузки удаляются.</string>
+    <string name="account_management_udalit_profil">Удалить профиль?</string>
+    <string name="account_management_otmena">Отмена</string>
+    <string name="account_management_udalit">Удалить</string>
+    <string name="account_remove_confirm">Удалить сохранённый профиль «%1$s» и его локальные данные?</string>
     <string name="jellyfin_lib_albums">Альбомы</string>
     <string name="jellyfin_lib_genres">Жанры</string>
     <string name="jellyfin_lib_artists">Исполнители</string>

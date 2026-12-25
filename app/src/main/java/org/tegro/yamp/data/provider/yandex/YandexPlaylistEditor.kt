@@ -94,10 +94,9 @@ class YandexPlaylistEditor(
     private fun ownTracks(tracks: List<Track>): List<Track> = tracks.filter { it.ref.provider == MediaRef.PROVIDER_YANDEX }
 
     /** The account's playlist for [ref]: as held, else once more from the server (a list never loaded). */
-    private suspend fun dtoOf(ref: MediaRef): UserPlaylistDto? {
-        fun List<UserPlaylistDto>.match() = firstOrNull { it.toPlaylist()?.ref == ref }
-        return repository.playlistsFor(account).match() ?: repository.playlistsForRead(account).match()
-    }
+    private suspend fun dtoOf(ref: MediaRef): UserPlaylistDto? =
+        repository.playlistsFor(account).firstOrNull { it.toPlaylist()?.ref == ref }
+            ?: repository.findForRead(account) { it.toPlaylist()?.ref == ref }
 }
 
 /** A repository edit as an [Outcome]: [PlaylistChangedException] is a [ProviderError.Conflict], a 403 Forbidden. */

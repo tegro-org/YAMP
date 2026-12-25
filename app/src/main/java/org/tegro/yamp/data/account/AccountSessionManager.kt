@@ -373,6 +373,7 @@ class AccountSessionManager @Inject constructor(
         playbackController.leaveAccount(id)
         // A sync still running for a leaving account would write its likes back after the cache is cleared
         libraryRepository.stopSync(id)
+        playlistsRepository.stopRefresh(id)
         withContext(Dispatchers.IO) {
             authRepository.rememberRemovedAccount(id.value, account.displayName.ifBlank { account.login })
             if (!keepCredentials) {
@@ -401,9 +402,10 @@ class AccountSessionManager @Inject constructor(
     /**
      * Drops every signed-in account's cached lists (Settings → Developer, «Clear cached library lists») and reloads. Downloads
      * are not touched: «Remove all» in Settings → Storage → Downloads is their own removal (docs/downloads.md, 5a-6).
+     * Likes and favourites not yet sent to the service stay, with the liked lists (R2-6).
      */
     suspend fun clearMusicCache() {
-        withContext(Dispatchers.IO) { authRepository.getAllAccounts().forEach { cacheManager.clearUserCache(it.accountId().value) } }
+        withContext(Dispatchers.IO) { authRepository.getAllAccounts().forEach { cacheManager.invalidateLibraryLists(it.accountId().value) } }
         reloadAfterCacheClear()
     }
 

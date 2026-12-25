@@ -90,6 +90,26 @@ interface CacheDao {
     @Query("SELECT value FROM cache_values WHERE owner = :owner AND `key` = :key")
     fun valueFlow(owner: String, key: String): kotlinx.coroutines.flow.Flow<String?>
 
+    @Query("DELETE FROM list_items WHERE owner = :owner AND list GLOB 'playlist:*'")
+    suspend fun deletePlaylistLists(owner: String)
+
+    @Query(
+        "DELETE FROM cache_values WHERE owner = :owner AND " +
+            "(`key` GLOB 'playlist_revision:*' OR `key` IN ('user_playlists', 'likes_meta'))"
+    )
+    suspend fun deleteListRevisions(owner: String)
+
+    /**
+     * «Clear cached library lists»: the playlists go, and the likes' details are fetched again at the next sync (`likes_meta`).
+     * The liked list, its revision, the favourites mirror and the changes not yet sent stay.
+     */
+    @Transaction
+    suspend fun invalidateLibraryLists(owner: String) {
+        deletePlaylistLists(owner)
+        deleteListRevisions(owner)
+        deleteOrphanTracks()
+    }
+
     @Query("DELETE FROM list_items WHERE owner = :owner")
     suspend fun deleteOwnerItems(owner: String)
 

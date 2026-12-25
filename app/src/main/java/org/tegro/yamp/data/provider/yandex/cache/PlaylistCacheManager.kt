@@ -184,6 +184,11 @@ class PlaylistCacheManager @Inject constructor(
         } ?: false
     }
 
+    /** [CacheDao.invalidateLibraryLists] for one account. */
+    suspend fun invalidateLibraryLists(userFolder: String) {
+        io { dao().invalidateLibraryLists(sanitizeUserFolder(userFolder)) }
+    }
+
     suspend fun clearAllUserCaches(): Boolean = io {
         dao().deleteAll()
         legacyRoot.deleteRecursively()

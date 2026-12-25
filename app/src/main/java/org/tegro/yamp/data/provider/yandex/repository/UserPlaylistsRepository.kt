@@ -8,6 +8,12 @@ import org.tegro.yamp.data.provider.yandex.toYandexTrack
 import org.tegro.yamp.data.dto.UserPlaylistDto
 import org.tegro.yamp.data.network.YandexClients
 import org.tegro.yamp.data.provider.yandex.network.YandexMusicApi
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -72,18 +78,54 @@ class UserPlaylistsRepository @Inject constructor(
     internal var now: () -> Long = System::currentTimeMillis
     private val readRefreshedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
+    /** Reads outlive the caller that started them: a page that stops waiting still gets the new list. */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** How long a read with a saved list waits for the server; a test moves it. */
+    internal var readWaitMs = READ_WAIT_MS
+
+    /** The last read refresh started for each account. */
+    private val readRefreshes = java.util.concurrent.ConcurrentHashMap<String, Deferred<Boolean>>()
+
     /**
      * [account]'s list for a read through its provider: refreshed from the server first, at most once per [READ_FRESH_MS] per
      * account (a page and the playlists opened from it share one request; a session's own refresh counts as one) — the same rule for
-     * every account. Offline or on an error the held copy is returned.
+     * every account. With a saved list the server is waited for [readWaitMs] at most, the wait for another refresh or edit
+     * included; the refresh goes on and [changesOf] ticks when it brought another list. Offline or on an error the held copy is
+     * returned. A caller that looks for one playlist uses [findForRead], which does not settle for the saved list.
      */
     suspend fun playlistsForRead(account: AccountId): List<UserPlaylistDto> {
-        val last = readRefreshedAt[account.value]
-        if (last == null || now() - last >= READ_FRESH_MS) {
-            readRefreshedAt[account.value] = now()
-            refresh(account)
+        val held = playlistsOf(account.value)
+        readRefresh(account)?.let { refresh ->
+            if (held.isEmpty()) refresh.join() else withTimeoutOrNull(readWaitMs) { refresh.join() }
         }
         return playlistsOf(account.value)
+    }
+
+    /** The playlist [match] picks; one missing from the saved list (new, renamed) is waited for. */
+    suspend fun findForRead(account: AccountId, match: (UserPlaylistDto) -> Boolean): UserPlaylistDto? =
+        playlistsForRead(account).firstOrNull(match) ?: readRefreshes[account.value]?.let {
+            it.join()
+            playlistsOf(account.value).firstOrNull(match)
+        }
+
+    /** The read refresh in flight for [account], else a new one when the last is too old; null when the held list is fresh. */
+    private fun readRefresh(account: AccountId): Deferred<Boolean>? = synchronized(readRefreshes) {
+        val folder = account.value
+        readRefreshes[folder]?.takeIf { it.isActive }?.let { return it }
+        val last = readRefreshedAt[folder]
+        if (last != null && now() - last < READ_FRESH_MS) return null
+        readRefreshedAt[folder] = now()
+        scope.async { refresh(account) }.also { readRefreshes[folder] = it }
+    }
+
+    /** Accounts being signed out: a refresh still under way for one keeps nothing (its cache rows are about to go). */
+    private val leaving: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** [account] is signing out. */
+    fun stopRefresh(account: AccountId) {
+        leaving += account.value
+        readRefreshes.remove(account.value)?.cancel()
     }
 
     /** Reads [account]'s list from memory or its cache (no network). Safe to call repeatedly. */
@@ -105,6 +147,8 @@ class UserPlaylistsRepository @Inject constructor(
         readRefreshedAt[folder] = now()
         try {
             val list = fetchLists(folder)
+            // An answer that comes after the sign-out would write the account's rows back
+            if (folder in leaving || !libraryRepository.isSignedIn(account)) return@withLock false
             // Open pages follow a change made elsewhere (5a-5); an unchanged list is silent, so a page that refreshes on reload
             // comes to rest
             publish(folder, list, changed = list != playlistsOf(folder))
@@ -435,6 +479,7 @@ class UserPlaylistsRepository @Inject constructor(
         playlistsByAccount.value = emptyMap()
         readRefreshedAt.clear()
         listedFromServer.clear()
+        leaving.clear()
     }
 
     enum class AddTrackResult { ADDED, ALREADY_THERE }
@@ -455,5 +500,7 @@ class UserPlaylistsRepository @Inject constructor(
         const val PRIVATE = "private"
         /** How long another account's list read through its provider counts as fresh. */
         const val READ_FRESH_MS = 20_000L
+        /** A page with a saved list shows it when the server takes longer than this. */
+        const val READ_WAIT_MS = 250L
     }
 }

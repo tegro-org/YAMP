@@ -65,7 +65,7 @@ class YandexProvider(
             if (account.isForeignPlaylist(playlist)) {
                 return@outcome playlistsRepository.foreignTracks(account, playlist.playlistOwner().orEmpty(), playlist.playlistKind()).map { it.toTrack() }
             }
-            val dto = playlistsRepository.playlistsForRead(account).firstOrNull { it.toPlaylist()?.ref == playlist }
+            val dto = playlistsRepository.findForRead(account) { it.toPlaylist()?.ref == playlist }
                 ?: return Outcome.Err(ProviderError.NotFound)
             playlistsRepository.tracks(dto, account).map { it.toTrack() }
         }
@@ -160,7 +160,7 @@ class YandexProvider(
 
         /** One of the account's own playlists with its tracks (the Library of an account out of context). */
         override suspend fun playlist(playlist: MediaRef): Outcome<Playlist> = outcome {
-            val dto = playlistsRepository.playlistsForRead(account).firstOrNull { it.toPlaylist()?.ref == playlist }
+            val dto = playlistsRepository.findForRead(account) { it.toPlaylist()?.ref == playlist }
                 ?: return Outcome.Err(ProviderError.NotFound)
             val shown = dto.toPlaylist() ?: return Outcome.Err(ProviderError.NotFound)
             shown.copy(tracks = playlistsRepository.tracks(dto, account).map { it.toTrack() })
