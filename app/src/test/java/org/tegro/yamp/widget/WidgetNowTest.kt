@@ -35,7 +35,7 @@ class WidgetNowTest {
         canWave: Boolean = true,
         // The pre-Phase 11-a rule: only a Yandex track, unless a test says what the playing entry's account offers
         canDislike: Boolean = track?.ref?.service == org.tegro.yamp.domain.account.Provider.YANDEX
-    ) = widgetNowOf(track, true, source, liked, stations, position, "Live", canWave, canDislike = canDislike)
+    ) = widgetNowOf(track, true, source, liked, stations, position, "Live", canWave, canDislike = canDislike, reactionKey = "1:1:${track?.ref?.value}")
 
     @Test
     fun `a Yandex track gets both thumbs, a progress and a wave label only on the wave`() {
@@ -80,18 +80,18 @@ class WidgetNowTest {
     fun `a Jellyfin or This device track gets the heart and the thumb when its account offers them`() {
         for (other in listOf(jellyfin, local)) {
             // The state is the track's own account's answer; the Yandex ids (here holding the same id) are not consulted
-            val liked = widgetNowOf(other, true, PlaylistSource.LIBRARY, setOf(other.ref.id), emptySet(), 50_000L, "Live", true, canHeart = true, canDislike = true, liked = true)
+            val liked = widgetNowOf(other, true, PlaylistSource.LIBRARY, setOf(other.ref.id), emptySet(), 50_000L, "Live", true, canHeart = true, canDislike = true, reactionKey = "k", liked = true)
             assertTrue(liked.canLike)
             assertTrue("the thumb is the removal from the queue (Phase 11-a)", liked.canDislike)
             assertTrue(liked.isLiked)
-            val notLiked = widgetNowOf(other, true, PlaylistSource.LIBRARY, setOf(other.ref.id), emptySet(), 50_000L, "Live", true, canHeart = true, canDislike = true, liked = false)
+            val notLiked = widgetNowOf(other, true, PlaylistSource.LIBRARY, setOf(other.ref.id), emptySet(), 50_000L, "Live", true, canHeart = true, canDislike = true, reactionKey = "k", liked = false)
             assertTrue(notLiked.canLike)
             assertFalse(notLiked.isLiked)
             // An old server / no account: no heart, whatever else is said
-            val none = widgetNowOf(other, true, PlaylistSource.LIBRARY, emptySet(), emptySet(), 50_000L, "Live", true, canHeart = false, canDislike = false, liked = true)
+            val none = widgetNowOf(other, true, PlaylistSource.LIBRARY, emptySet(), emptySet(), 50_000L, "Live", true, canHeart = false, canDislike = false, reactionKey = "k", liked = true)
             assertFalse(none.canLike || none.canDislike || none.isLiked)
             // An old server without track favourites: the thumb alone, still offered by the account
-            val thumbOnly = widgetNowOf(other, true, PlaylistSource.LIBRARY, emptySet(), emptySet(), 50_000L, "Live", true, canHeart = false, canDislike = true, liked = false)
+            val thumbOnly = widgetNowOf(other, true, PlaylistSource.LIBRARY, emptySet(), emptySet(), 50_000L, "Live", true, canHeart = false, canDislike = true, reactionKey = "k", liked = false)
             assertTrue(thumbOnly.canDislike)
             assertFalse(thumbOnly.canLike)
         }

@@ -417,13 +417,9 @@ class MusicService : MediaLibraryService() {
                 session: MediaSession,
                 controller: MediaSession.ControllerInfo
             ): MediaSession.ConnectionResult {
-                if (controller.isTrusted || controller.packageName == packageName || controller.packageName in CAR_HOSTS) {
-                    // Everything, plus the heart and "Не нравится" of the notification and the car
-                    val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
-                        .add(SessionButtons.LIKE)
-                        .add(SessionButtons.LIKED)
-                        .add(SessionButtons.DISLIKE)
-                        .build()
+                if (mayReact(controller)) {
+                    // Everything, plus the heart and "Не нравится" of the notification and the car, of the entry shown now
+                    val commands = SessionButtons.commandsFor(playbackController.reactionTarget.value?.key)
                     return MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
                         .setAvailableSessionCommands(commands)
                         .build()
@@ -592,10 +588,25 @@ class MusicService : MediaLibraryService() {
         }
     }
 
-    /** The heart and "Не нравится" follow the playing track and its like (from here or from the app), for the track's own account. */
+    /** Trusted controllers, this app and the car hosts: everything; other apps get transport controls only. */
+    private fun mayReact(controller: MediaSession.ControllerInfo): Boolean =
+        controller.isTrusted || controller.packageName == packageName || controller.packageName in CAR_HOSTS
+
+    /**
+     * The heart and "Не нравится" follow the playing entry and its like (from here or from the app), for the entry's own
+     * account. Their commands are bound to the entry, so the connected controllers are offered the new ones first.
+     */
     private fun showReactionButtons(session: MediaSession) {
         serviceScope.launch {
-            sessionButtons(this@MusicService, playbackController, reactions).collect { session.setMediaButtonPreferences(it) }
+            sessionButtons(this@MusicService, playbackController, reactions).collect { shown ->
+                val commands = SessionButtons.commandsFor(shown.target)
+                session.connectedControllers.filter(::mayReact).forEach { controller ->
+                    // The player commands stay what a connection gives
+                    val player = MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller).build().availablePlayerCommands
+                    session.setAvailableCommands(controller, commands, player)
+                }
+                session.setMediaButtonPreferences(shown.buttons)
+            }
         }
     }
 
@@ -968,13 +979,19 @@ internal open class SeekAwarePlayer(
 
 /**
  * A press of the notification's, the lock screen's or the car's heart or «Не нравится»: it acts on the playing entry, in its
- * account. The playing track decides what a press does (5b). Returns the session's result code.
+ * account, when the button was drawn for that entry; an old one does nothing (R2-7). The playing track decides what a press
+ * does (5b). Returns the session's result code.
  */
-internal fun pressSessionButton(controller: PlaybackController, reactions: TrackReactions, action: String): Int {
-    val track = controller.currentTrack.value ?: return SessionError.ERROR_INVALID_STATE
-    return if (reactions.onSessionAction(track, controller.playingAccount, action)) SessionResult.RESULT_SUCCESS
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+internal fun pressSessionButton(controller: PlaybackController, reactions: TrackReactions, customAction: String): Int {
+    val target = controller.reactionTarget.value ?: return SessionError.ERROR_INVALID_STATE
+    val action = SessionButtons.actionFor(customAction, target.key) ?: return SessionError.ERROR_INVALID_STATE
+    return if (reactions.onSessionAction(target.track, target.account, action)) SessionResult.RESULT_SUCCESS
     else SessionError.ERROR_NOT_SUPPORTED
 }
+
+/** The reaction buttons as they are now, and the key of the entry they are bound to (null: nothing shown). */
+internal data class SessionReactions(val target: String?, val buttons: List<androidx.media3.session.CommandButton>)
 
 /**
  * The buttons of the notification, the lock screen and the car: the heart is the playing entry's account's (its state and
@@ -982,11 +999,14 @@ internal fun pressSessionButton(controller: PlaybackController, reactions: Track
  */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal fun sessionButtons(context: android.content.Context, controller: PlaybackController, reactions: TrackReactions) =
-    combine(
-        controller.currentTrack, controller.playingAccountFlow, reactions.favoriteStationIds, reactions.likedByAccount
-    ) { track, account, _, _ ->
-        SessionButtons.buttonsFor(
-            context, track, track != null && reactions.heartFilled(track, account), track != null && reactions.heartOffered(track, account),
-            canDislike = track != null && reactions.dislikeOffered(track, account)
+    combine(controller.reactionTarget, reactions.favoriteStationIds, reactions.likedByAccount) { target, _, _ ->
+        val track = target?.track
+        val account = target?.account
+        SessionReactions(
+            target?.key,
+            SessionButtons.buttonsFor(
+                context, track, track != null && reactions.heartFilled(track, account), track != null && reactions.heartOffered(track, account),
+                canDislike = track != null && reactions.dislikeOffered(track, account), target = target?.key
+            )
         )
     }.distinctUntilChanged()

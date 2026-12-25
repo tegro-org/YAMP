@@ -5,7 +5,9 @@ import android.content.Context
 import android.os.Bundle
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.CommandButton
+import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionCommands
 import org.tegro.yamp.R
 
 /**
@@ -20,11 +22,6 @@ import org.tegro.yamp.R
  */
 @UnstableApi
 internal object SessionButtons {
-    // Built on first use: the choice of buttons below stays plain Kotlin (and unit-testable)
-    val LIKE: SessionCommand by lazy { SessionCommand(LIKE_ACTION, Bundle.EMPTY) }
-    val LIKED: SessionCommand by lazy { SessionCommand(LIKED_ACTION, Bundle.EMPTY) }
-    val DISLIKE: SessionCommand by lazy { SessionCommand(DISLIKE_ACTION, Bundle.EMPTY) }
-
     enum class Kind { DISLIKE, LIKE, UNLIKE }
 
     /** The command of the heart in each state: never the same for "liked" and "not liked". Pure; unit-tested. */
@@ -36,6 +33,28 @@ internal object SessionButtons {
     const val LIKE_ACTION = "org.tegro.yamp.LIKE"
     const val LIKED_ACTION = "org.tegro.yamp.LIKED"
     const val DISLIKE_ACTION = "org.tegro.yamp.DISLIKE"
+
+    /**
+     * The action as it is sent out, bound to the entry [target] it was drawn for (R2-7). Media3 compares commands by their
+     * action alone and a legacy controller sends back nothing but the name, so the target is part of the name. Pure.
+     */
+    fun boundTo(action: String, target: String): String =
+        "$action.${java.util.UUID.nameUUIDFromBytes(target.toByteArray())}"
+
+    /** The plain action of a pressed [customAction], or null when it was drawn for another entry than [target]. Pure. */
+    fun actionFor(customAction: String, target: String): String? =
+        listOf(LIKE_ACTION, LIKED_ACTION, DISLIKE_ACTION).firstOrNull { boundTo(it, target) == customAction }
+
+    /** What a controller that may react is offered while [target] is shown: without one, no reaction at all. */
+    fun commandsFor(target: String?): SessionCommands {
+        val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
+        if (target != null) {
+            listOf(LIKE_ACTION, LIKED_ACTION, DISLIKE_ACTION).forEach { commands.add(command(it, target)) }
+        }
+        return commands.build()
+    }
+
+    private fun command(action: String, target: String) = SessionCommand(boundTo(action, target), Bundle.EMPTY)
 
     /**
      * Which buttons to show, left to right. Pure; unit-tested.
@@ -81,15 +100,17 @@ internal object SessionButtons {
         track: org.tegro.yamp.domain.media.Track?,
         liked: Boolean,
         canHeart: Boolean = track?.ref?.service == org.tegro.yamp.domain.account.Provider.YANDEX,
-        canDislike: Boolean
+        canDislike: Boolean,
+        /** The key of the entry the buttons are drawn for; null (nothing shown) draws none. No default: a button is always bound. */
+        target: String?
     ): List<CommandButton> =
-        kindsFor(track, liked, canHeart, canDislike).map { kind ->
+        kindsFor(track.takeIf { target != null }, liked, canHeart, canDislike).map { kind ->
             val station = track?.isRadio == true
             when (kind) {
                 Kind.DISLIKE -> CommandButton.Builder(CommandButton.ICON_THUMB_DOWN_UNFILLED)
                     .setCustomIconResId(R.drawable.ic_notification_dislike)
                     .setDisplayName(context.getString(R.string.cd_ne_nravitsya))
-                    .setSessionCommand(DISLIKE)
+                    .setSessionCommand(command(DISLIKE_ACTION, checkNotNull(target)))
                     .setSlots(CommandButton.SLOT_BACK_SECONDARY, CommandButton.SLOT_OVERFLOW)
                     .build()
                 Kind.LIKE, Kind.UNLIKE -> CommandButton.Builder(
@@ -107,7 +128,7 @@ internal object SessionButtons {
                         )
                     )
                     // Liked and not liked are two commands, so every shade and widget draws the change
-                    .setSessionCommand(if (kind == Kind.UNLIKE) LIKED else LIKE)
+                    .setSessionCommand(command(heartActionOf(kind), checkNotNull(target)))
                     .setSlots(CommandButton.SLOT_FORWARD_SECONDARY, CommandButton.SLOT_OVERFLOW)
                     .build()
             }

@@ -97,6 +97,9 @@ import javax.inject.Singleton
 import org.tegro.yamp.data.provider.yandex.wave.WaveQueue
 import org.tegro.yamp.data.provider.yandex.wave.RecentlyPlayed
 
+/** The entry reactions are bound to: its [key] (queue, entry and ref; a station's ref), its track and whose it is. */
+data class ReactionTarget(val key: String, val track: Track, val account: AccountId?)
+
 /**
  * Makes every playback decision (next/previous, My Wave refill, error recovery) over the queues that
  * [QueueManager] owns: the controller reads the active queue and asks the manager for changes, it never holds
@@ -189,6 +192,14 @@ class PlaybackController @Inject internal constructor(
      * on its own too — two users on one server queue the same track. Read only; set before [currentTrack].
      */
     val playingAccountFlow: StateFlow<AccountId?> = _playingAccount.asStateFlow()
+
+    private val _reactionTarget = MutableStateFlow<ReactionTarget?>(null)
+
+    /**
+     * The entry a widget's, the notification's, the lock screen's and the car's heart and «Не нравится» are bound to (R2-7):
+     * the one [currentTrack] shows, with its account. One value, so a press can never pair one entry's button with another.
+     */
+    val reactionTarget: StateFlow<ReactionTarget?> = _reactionTarget.asStateFlow()
 
     init {
         queueManager.active.onEach { refreshDerivedState() }.launchIn(scope + Dispatchers.Unconfined)
@@ -2333,6 +2344,16 @@ class PlaybackController @Inject internal constructor(
 
     private fun refreshPlayingAccount() {
         _playingAccount.value = playbackAccount
+        _reactionTarget.value = reactionTargetNow()
+    }
+
+    private fun reactionTargetNow(): ReactionTarget? {
+        liveStation.value?.let { return ReactionTarget(it.ref.value, it, playbackAccount) }
+        val queue = active ?: return null
+        val entry = queue.cursorEntry ?: return null
+        val track = queue.cursorTrack ?: return null
+        // Another entry, or the same track in another queue, is another target
+        return ReactionTarget("${queue.queue.id}:${entry.entryId}:${track.ref.value}", track, playbackAccount)
     }
 
     private fun sourceOf(queue: ActiveQueue?, station: Track?): PlaylistSource {

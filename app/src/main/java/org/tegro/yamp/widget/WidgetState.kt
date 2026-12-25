@@ -46,6 +46,7 @@ import org.tegro.yamp.R
 import org.tegro.yamp.data.account.SignedInAccounts
 import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.data.player.PlaybackController
+import org.tegro.yamp.data.player.ReactionTarget
 import org.tegro.yamp.data.player.PlaylistSource
 import org.tegro.yamp.data.player.TrackReactions
 import org.tegro.yamp.domain.media.Track
@@ -147,11 +148,11 @@ internal class RetryBudget(private val max: Int) {
 }
 
 /**
- * Whether a press on a widget's heart or thumb is meant for the track that is playing: the widget names the track it
- * showed, and a widget that was a moment behind a change of track must not react to the new one. A press from before
- * the widgets named a track ([displayed] null) is taken as meant for the current one. Pure; unit-tested.
+ * Whether a press on a widget's heart or thumb is meant for the entry that is playing: the widget names the entry it
+ * showed, and a widget that was behind a change of track or queue must not react to the new one. A press that names
+ * nothing does nothing (R2-7). Pure; unit-tested.
  */
-internal fun widgetReactionTargets(displayed: String?, current: String?): Boolean = displayed == null || displayed == current
+internal fun widgetReactionTargets(displayed: String?, current: String?): Boolean = displayed != null && displayed == current
 
 /**
  * Runs [update] for every target at once, each bounded by [timeoutMs]; one that throws or times out gets [onError] and
@@ -232,8 +233,11 @@ class WidgetStateHub @Inject constructor(
         visibilityPulse.value++
     }
 
-    /** The track the widgets draw, with its cover and the account it played under when it was taken. */
-    private class Shown(val track: Track?, val art: WidgetArt, val account: AccountId?)
+    /** The entry the widgets draw: its track with the cover, the account it played under and its key, taken together. */
+    private class Shown(val target: ReactionTarget?, val art: WidgetArt) {
+        val track: Track? get() = target?.track
+        val account: AccountId? get() = target?.account
+    }
     private class Playing(val shown: Shown, val playing: Boolean, val source: PlaylistSource, val positionMs: Long)
     private class Library(val stations: Set<String>, val yandex: Boolean, val anyAccount: Boolean)
 
@@ -242,23 +246,25 @@ class WidgetStateHub @Inject constructor(
     // With no widget in sight no cover is loaded; a failed load is tried once more at the next tick of the clock
     private val shown: Flow<Shown> = flow {
         var last: Track? = null
-        // The account belongs to what is shown: it changes with the track, or alone (two users on one server queue the same one)
-        combine(controller.currentTrack, controller.playingAccountFlow, visible, ::Triple).transformLatest { (track, account, visible) ->
+        // One value: the account and the key change with the track, or alone (two queues or two users with the same track)
+        combine(controller.reactionTarget, visible, ::Pair).transformLatest { (target, visible) ->
+            val track = target?.track
+            val account = target?.account
             if (track == null && last != null) delay(EMPTY_SETTLE_MS)
             val url = track?.coverUri.toCoverUrl(CoverSize.Medium)
             if (url == null || !visible) {
-                emit(Shown(track, WidgetArt.None, account))
+                emit(Shown(target, WidgetArt.None))
                 return@transformLatest
             }
             coroutineScope {
                 val pending = async { covers.get(url to account) }
                 val quick = withTimeoutOrNull(ART_WAIT_MS) { pending.await() }
-                emit(Shown(track, quick ?: WidgetArt.None, account))
-                val art = quick ?: pending.await().also { emit(Shown(track, it, account)) }
+                emit(Shown(target, quick ?: WidgetArt.None))
+                val art = quick ?: pending.await().also { emit(Shown(target, it)) }
                 if (art.cover == null) {
                     WidgetClock.tick.drop(1).first()
                     val again = covers.get(url to account)
-                    if (again.cover != null) emit(Shown(track, again, account))
+                    if (again.cover != null) emit(Shown(target, again))
                 }
             }
         }.collect {
@@ -289,7 +295,7 @@ class WidgetStateHub @Inject constructor(
         scope,
         SharingStarted.Eagerly,
         build(
-            Playing(Shown(controller.currentTrack.value, WidgetArt.None, controller.playingAccount), controller.isPlaying.value, controller.currentSource.value, controller.progress.value),
+            Playing(Shown(controller.reactionTarget.value, WidgetArt.None), controller.isPlaying.value, controller.currentSource.value, controller.progress.value),
             Library(reactions.favoriteStationIds.value, yandex.value, signedInAccounts.accounts.value.isNotEmpty())
         )
     )
@@ -310,6 +316,7 @@ class WidgetStateHub @Inject constructor(
         // The notification's rule (5b): the playing entry's account decides the heart and its state
         canHeart = player.shown.track?.let { reactions.heartOffered(it, player.shown.account) } ?: false,
         canDislike = player.shown.track?.let { reactions.dislikeOffered(it, player.shown.account) } ?: false,
+        reactionKey = player.shown.target?.key,
         liked = player.shown.track?.let { reactions.heartFilled(it, player.shown.account) } ?: false
     )
 
@@ -322,7 +329,7 @@ class WidgetStateHub @Inject constructor(
         refreshVisibility()
         controller.awaitRestoredSession()
         reactions.loadCachedLikes()
-        now.first { it.hasTrack == (controller.currentTrack.value != null) }
+        now.first { it.trackId == controller.reactionTarget.value?.key }
     }
 
     /** A widget's composition has this state; its draw to the launcher follows at once. */

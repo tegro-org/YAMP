@@ -52,7 +52,7 @@ class WidgetStateTest {
         assertTrue(widgetReactionTargets("yandex:1", "yandex:1"))
         assertFalse(widgetReactionTargets("yandex:1", "yandex:2"))
         assertFalse(widgetReactionTargets("yandex:1", null))
-        assertTrue(widgetReactionTargets(null, "yandex:2"))
+        assertFalse("a press that names nothing", widgetReactionTargets(null, "yandex:2"))
     }
 
     @Test

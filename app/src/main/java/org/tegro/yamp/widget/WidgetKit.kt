@@ -90,7 +90,10 @@ data class WidgetNow(
     val canWave: Boolean = true,
     /** Some account is signed in: without one every tab of the app leads to the sign-in, so no chips are offered. */
     val hasAccount: Boolean = true,
-    /** The track this state shows (its ref), so a press on a heart or thumb can be checked against the playing one. */
+    /**
+     * The entry this state shows ([org.tegro.yamp.data.player.ReactionTarget.key]), so a press on a heart or thumb can be
+     * checked against the playing one (R2-7).
+     */
     val trackId: String? = null
 ) {
     val hasTrack: Boolean get() = title != null
@@ -148,6 +151,8 @@ internal fun widgetNowOf(
     canHeart: Boolean = track?.ref?.service == org.tegro.yamp.domain.account.Provider.YANDEX,
     /** «Не нравится» is offered (the notification's rule, [TrackReactions.dislikeOffered]); no default, so a caller cannot forget it. */
     canDislike: Boolean,
+    /** The key of the entry [track] is shown from; no default, so a caller cannot forget it (R2-7). */
+    reactionKey: String?,
     /** The heart is filled; the default reads the Yandex ids / stations, a track of another provider passes its own account's answer. */
     liked: Boolean = track != null && widgetLiked(track, likedIds, stationIds)
 ): WidgetNow {
@@ -176,7 +181,7 @@ internal fun widgetNowOf(
         glow = glow,
         canWave = canWave,
         hasAccount = hasAccount,
-        trackId = track.ref.value
+        trackId = reactionKey
     )
 }
 
@@ -306,12 +311,13 @@ internal fun widgetReactionOf(action: String?, allowed: List<SessionButtons.Kind
     else -> null
 }
 
-/** A widget's heart or «Не нравится»: it acts on the playing entry, in its account, if that is still the track it showed. */
+/** A widget's heart or «Не нравится»: it acts on the playing entry, in its account, if that is still the entry it showed. */
 @OptIn(UnstableApi::class)
 internal fun pressWidgetButton(controller: PlaybackController, reactions: TrackReactions, action: String?, displayed: String?) {
-    val track = controller.currentTrack.value ?: return
-    if (!widgetReactionTargets(displayed, track.ref.value)) return
-    val account = controller.playingAccount
+    val target = controller.reactionTarget.value ?: return
+    if (!widgetReactionTargets(displayed, target.key)) return
+    val track = target.track
+    val account = target.account
     val allowed = SessionButtons.kindsFor(
         track, reactions.heartFilled(track, account), reactions.heartOffered(track, account), reactions.dislikeOffered(track, account)
     )
@@ -351,7 +357,7 @@ class WidgetActionReceiver : BroadcastReceiver() {
         const val ACTION_LIKE = "org.tegro.yamp.widget.LIKE"
         const val ACTION_DISLIKE = "org.tegro.yamp.widget.DISLIKE"
 
-        /** The ref of the track the widget showed when it was pressed. */
+        /** The key of the entry the widget showed when it was pressed. */
         const val EXTRA_TRACK = "org.tegro.yamp.widget.TRACK"
     }
 }

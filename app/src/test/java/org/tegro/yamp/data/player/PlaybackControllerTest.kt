@@ -72,6 +72,7 @@ import org.tegro.yamp.presentation.main.playingLiked
 import org.tegro.yamp.widget.WidgetActionReceiver
 import org.tegro.yamp.widget.WidgetStateHub
 import org.tegro.yamp.widget.pressWidgetButton
+import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import org.tegro.yamp.di.DispatcherProvider
 import org.tegro.yamp.domain.queue.MediaRef
@@ -5194,8 +5195,15 @@ class PlaybackControllerTest {
 
     /** The custom actions of the notification's, lock screen's and car's buttons, as the service would set them now. */
     private fun sessionActions(controller: PlaybackController, reactions: TrackReactions): List<String> = await {
-        sessionButtons(context, controller, reactions).first().mapNotNull { it.sessionCommand?.customAction }
+        val shown = sessionButtons(context, controller, reactions).first()
+        shown.buttons.mapNotNull { it.sessionCommand?.customAction }.map { checkNotNull(SessionButtons.actionFor(it, checkNotNull(shown.target))) }
     }
+
+    /** A press of the button the session shows now for [action]. */
+    private fun pressShown(controller: PlaybackController, reactions: TrackReactions, action: String): Int =
+        pressSessionButton(controller, reactions, SessionButtons.boundTo(action, checkNotNull(controller.reactionTarget.value).key))
+
+    private fun widgetKey(controller: PlaybackController): String? = controller.reactionTarget.value?.key
 
     @Test
     fun theSessionsAndWidgetsHeartGoToTheQueuesUserOfTwoOnOneServer() {
@@ -5210,12 +5218,12 @@ class PlaybackControllerTest {
         assertEquals(users.sam, controller.playingAccountFlow.value)
 
         // The notification, the lock screen and the car
-        assertEquals(SessionResult.RESULT_SUCCESS, pressSessionButton(controller, reactions, SessionButtons.LIKE_ACTION))
+        assertEquals(SessionResult.RESULT_SUCCESS, pressShown(controller, reactions, SessionButtons.LIKE_ACTION))
         eventually("sam liked") { sam.calls.size == 1 }
         eventually("the button is filled") { SessionButtons.LIKED_ACTION in sessionActions(controller, reactions) }
 
         // A widget
-        pressWidgetButton(controller, reactions, WidgetActionReceiver.ACTION_LIKE, users.songs[0].ref.value)
+        pressWidgetButton(controller, reactions, WidgetActionReceiver.ACTION_LIKE, widgetKey(controller))
         eventually("sam unliked") { sam.calls.size == 2 }
 
         // The full player, its ⋮ and Home: the account the screen follows
@@ -5250,6 +5258,38 @@ class PlaybackControllerTest {
         assertTrue(SessionButtons.LIKE_ACTION in sessionActions(controller, reactions))
     }
 
+    @Test
+    fun anOldButtonDoesNothingAfterTheQueueChangesToTheSameTrack() {
+        val users = twoJellyfinUsers("controller_b6_stale")
+        val controller = users.controller
+        val alex = AccountFavorites()
+        val sam = AccountFavorites()
+        val reactions = reactionsOver(controller, linkedMapOf(users.alex to alex, users.sam to sam))
+        val hub = WidgetStateHub(
+            context, controller, reactions,
+            org.tegro.yamp.data.account.SignedInAccounts(auth, noJellyfin(), accountOrder, null)
+        )
+        controller.playInAccount(users.alex, users.songs, "j1")
+        controller.settle()
+        val drawn = checkNotNull(widgetKey(controller))
+        eventually("drawn for alex's entry") { hub.now.value.trackId == drawn }
+        val button = SessionButtons.boundTo(SessionButtons.LIKE_ACTION, drawn)
+
+        controller.playInAccount(users.sam, users.songs, "j1")
+        controller.settle()
+
+        eventually("the widget is drawn anew for the same track") { hub.now.value.trackId == widgetKey(controller) }
+        assertTrue(hub.now.value.trackId != drawn)
+        assertEquals(SessionError.ERROR_INVALID_STATE, pressSessionButton(controller, reactions, button))
+        assertEquals("a plain action names no entry", SessionError.ERROR_INVALID_STATE,
+            pressSessionButton(controller, reactions, SessionButtons.LIKE_ACTION))
+        pressWidgetButton(controller, reactions, WidgetActionReceiver.ACTION_LIKE, drawn)
+        pressWidgetButton(controller, reactions, WidgetActionReceiver.ACTION_LIKE, null)
+        controller.settle()
+        assertTrue(alex.calls.isEmpty())
+        assertTrue(sam.calls.isEmpty())
+    }
+
     /** An older mix queue of the driver whose track only the passenger has cached: it plays under the passenger. */
     private fun mixEntryOfThePassenger(): Pair<PlaybackController, org.tegro.yamp.domain.account.AccountId> {
         val passenger = org.tegro.yamp.domain.account.AccountId(signInPassenger())
@@ -5280,15 +5320,15 @@ class PlaybackControllerTest {
         assertEquals("the queue is the driver's", account, controller.activeQueue.value?.queue?.account)
         assertEquals(passenger, controller.playingAccountFlow.value)
 
-        pressSessionButton(controller, reactions, SessionButtons.LIKE_ACTION)
+        pressShown(controller, reactions, SessionButtons.LIKE_ACTION)
         eventually("passenger liked") { passengers.calls.size == 1 }
-        pressWidgetButton(controller, reactions, WidgetActionReceiver.ACTION_LIKE, controller.currentTrack.value?.ref?.value)
+        pressWidgetButton(controller, reactions, WidgetActionReceiver.ACTION_LIKE, widgetKey(controller))
         eventually("passenger unliked") { passengers.calls.size == 2 }
         assertEquals(listOf("6 true", "6 false"), passengers.calls.toList())
         assertTrue(drivers.calls.isEmpty())
 
         requests.clear()
-        pressSessionButton(controller, reactions, SessionButtons.DISLIKE_ACTION)
+        pressShown(controller, reactions, SessionButtons.DISLIKE_ACTION)
         eventually("disliked") { requests.any { it == "POST users/1002/dislikes/tracks/add-multiple" } }
         controller.settle()
         reactions.undoDislike(dislikes.single())
@@ -5302,7 +5342,7 @@ class PlaybackControllerTest {
         val reactions = reactionsOver(controller, linkedMapOf(passenger to AccountFavorites()))
         requests.clear()
 
-        pressWidgetButton(controller, reactions, WidgetActionReceiver.ACTION_DISLIKE, controller.currentTrack.value?.ref?.value)
+        pressWidgetButton(controller, reactions, WidgetActionReceiver.ACTION_DISLIKE, widgetKey(controller))
 
         eventually("disliked") { requests.any { it == "POST users/1002/dislikes/tracks/add-multiple" } }
         assertTrue(requests.none { it.startsWith("POST users/1001/") })
