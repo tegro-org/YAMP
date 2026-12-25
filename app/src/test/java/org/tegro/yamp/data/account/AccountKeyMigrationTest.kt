@@ -173,6 +173,20 @@ class AccountKeyMigrationTest {
         assertEquals(setOf("yandex:1"), owners())
     }
 
+    /** docs/credential-storage.md §4: a list that cannot be read is only guessed, and nothing is deleted on a guess. */
+    @Test
+    fun whileTheListCannotBeReadNothingIsTouched() = runBlocking {
+        rows("ghost")
+        auth.listReadable = false
+
+        migration().ensure()
+        assertEquals(setOf("ghost"), owners())
+
+        auth.listReadable = true
+        migration().ensure()
+        assertTrue("ghost" !in owners())
+    }
+
     @Test
     fun theLegacySnapshotFolderMapsToItsKey() {
         auth.allAccounts.value = listOf(anna, boris)

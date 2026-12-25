@@ -16,6 +16,9 @@ sealed interface JellyfinAdded {
 
     /** The same server + user is already signed in: nothing stored, nothing created twice (D78). */
     data class Duplicate(val existing: JellyfinAccount) : JellyfinAdded
+
+    /** The token could not be stored: nothing changed. */
+    data object NotSaved : JellyfinAdded
 }
 
 /**
@@ -49,8 +52,16 @@ class JellyfinAccountSession @Inject constructor(
             userName = signedIn.userName,
             token = signedIn.token
         )
-        store.account(account.id)?.let { return JellyfinAdded.Duplicate(it) }
-        if (!store.add(account)) return JellyfinAdded.Duplicate(store.account(account.id) ?: account)
+        when (store.add(account)) {
+            JellyfinStored.DUPLICATE -> return JellyfinAdded.Duplicate(store.account(account.id) ?: account)
+            JellyfinStored.NOT_SAVED -> return JellyfinAdded.NotSaved
+            // Its client and provider were built on the old record (the address may have changed)
+            JellyfinStored.SIGNED_IN_AGAIN -> {
+                registry.forget(account.id)
+                clients.forget(account.id)
+            }
+            JellyfinStored.ADDED -> Unit
+        }
         // Its queues come back if it was signed out before (D62); else its empty default queue is made (D83)
         authRepository.forgetRemovedAccount(account.id.value)
         playbackController.ensureDefaultQueue(account.id, account.serverName.ifBlank { "Jellyfin" })

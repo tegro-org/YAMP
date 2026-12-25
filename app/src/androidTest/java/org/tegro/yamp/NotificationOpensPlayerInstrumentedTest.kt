@@ -32,7 +32,7 @@ class NotificationOpensPlayerInstrumentedTest {
     /** Exactly one (fake) account: with several, the startup account picker would cover the player. */
     @org.junit.Before
     fun clearAccounts() {
-        for (name in listOf("auth_secure", "auth_prefs", "auth_prefs_fallback")) context.deleteSharedPreferences(name)
+        for (name in listOf("auth_secure", "auth_prefs", "auth_prefs_fallback", "accounts", "account_tokens", "account_tokens_plain")) context.deleteSharedPreferences(name)
     }
 
     /** Polls the hierarchy without UiAutomator's wait-for-idle, which never ends while player animations run. */

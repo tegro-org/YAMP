@@ -6,8 +6,8 @@ import org.tegro.yamp.domain.account.Provider
 import org.tegro.yamp.domain.account.ProviderAccount
 
 /**
- * A signed-in Jellyfin account: one server + one user (docs/phase-3-providers.md D78). Stored encrypted with its
- * access token ([JellyfinAccountStore]); the password is never kept.
+ * A signed-in Jellyfin account: one server + one user (docs/phase-3-providers.md D78). Its access token is stored sealed,
+ * the rest in plain ([JellyfinAccountStore]); [token] is empty while it cannot be read. The password is never kept.
  */
 @Serializable
 data class JellyfinAccount(
@@ -21,7 +21,9 @@ data class JellyfinAccount(
     val userId: String,
     val userName: String,
     val token: String,
-    val addedAt: Long = System.currentTimeMillis()
+    val addedAt: Long = System.currentTimeMillis(),
+    /** The server answered that the token is not valid ("Sign in again"); a new sign-in clears it. */
+    val rejected: Boolean = false
 ) {
     val id: AccountId get() = AccountId.jellyfin(serverId, userId)
 

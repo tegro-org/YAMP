@@ -36,7 +36,7 @@ data class JellyfinSignInUiState(
     val done: Boolean = false
 ) {
     enum class Way { QUICK_CONNECT, PASSWORD }
-    enum class Failure { WRONG_CREDENTIALS, CODE_EXPIRED, UNREACHABLE }
+    enum class Failure { WRONG_CREDENTIALS, CODE_EXPIRED, UNREACHABLE, NOT_SAVED }
 
     sealed interface AddressCheck {
         data object Idle : AddressCheck
@@ -153,6 +153,9 @@ class JellyfinSignInViewModel @Inject constructor(
         when (val added = session.add(signed)) {
             is JellyfinAdded.Added -> _state.update { it.copy(busy = false, password = "", done = true) }
             is JellyfinAdded.Duplicate -> _state.update { it.copy(busy = false, password = "", code = null, approved = false, duplicate = added.existing.label) }
+            JellyfinAdded.NotSaved -> _state.update {
+                it.copy(busy = false, code = null, approved = false, error = JellyfinSignInUiState.Failure.NOT_SAVED)
+            }
         }
     }
 

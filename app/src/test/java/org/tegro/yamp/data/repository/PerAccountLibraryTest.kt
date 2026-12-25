@@ -199,7 +199,7 @@ class PerAccountLibraryTest {
     private class TwoAccounts(vararg accounts: UserAccount) : AuthRepository {
         override val allAccounts = MutableStateFlow(accounts.toList())
         override fun getAllAccounts() = allAccounts.value
-        override fun saveToken(token: String) = Unit
+        override fun saveToken(token: String) = true
         override fun saveOrUpdateAccount(account: UserAccount) = Unit
         override fun removeAccount(uid: String): UserAccount? = null
         override fun clearAllAccounts() = Unit

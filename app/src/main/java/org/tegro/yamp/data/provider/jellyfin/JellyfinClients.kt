@@ -42,9 +42,9 @@ class JellyfinClients @Inject constructor(
         JellyfinClientInfo(client = "YAMP", device = Build.MODEL.ifBlank { "Android" }, deviceId = deviceId(), version = BuildConfig.VERSION_NAME)
     }
 
-    /** [account]'s client; null when it is not signed in. The token is read per request. */
+    /** [account]'s client; null when it is not signed in or its server's address is not known. The token is read per request. */
     fun api(account: AccountId): JellyfinApi? {
-        val stored = store.account(account) ?: return null
+        val stored = store.account(account)?.takeIf { it.serverUrl.isNotBlank() } ?: return null
         return clients.computeIfAbsent(account.value) {
             val http = shared.newBuilder()
                 .cache(Cache(cacheDir(account), CACHE_BYTES))

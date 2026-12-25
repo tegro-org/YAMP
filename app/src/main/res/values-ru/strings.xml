@@ -631,4 +631,7 @@
     </plurals>
     <string name="library_section_play">Слушать, %1$s</string>
     <string name="library_section_shuffle">Перемешать, %1$s</string>
+    <string name="account_unnamed_yandex">Аккаунт Яндекса</string>
+    <string name="account_unnamed_jellyfin">Аккаунт Jellyfin</string>
+    <string name="sign_in_not_saved">Не удалось сохранить вход</string>
 </resources>

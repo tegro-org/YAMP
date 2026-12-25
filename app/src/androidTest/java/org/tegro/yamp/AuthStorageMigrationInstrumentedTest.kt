@@ -7,6 +7,8 @@ import org.tegro.yamp.data.security.KeystoreStringPreferences
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -26,7 +28,7 @@ class AuthStorageMigrationInstrumentedTest {
     @Before
     @After
     fun wipe() {
-        for (name in listOf("auth_secure", "auth_prefs", "auth_prefs_fallback")) {
+        for (name in listOf("auth_secure", "auth_prefs", "auth_prefs_fallback", "accounts", "account_tokens", "account_tokens_plain")) {
             context.deleteSharedPreferences(name)
         }
         java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry("yandex_music_lite_auth")
@@ -48,11 +50,21 @@ class AuthStorageMigrationInstrumentedTest {
         val repo = AuthRepositoryImpl(context)
 
         assertEquals("the legacy token seeds the account list", "y0_legacy_token", repo.getAllAccounts().single().token)
-        assertFalse("and its stored copy is deleted", KeystoreStringPreferences(context, "auth_secure", "yandex_music_lite_auth").contains("yandex_token"))
-        assertFalse("legacy file is removed after migration",
-            File(context.applicationInfo.dataDir, "shared_prefs/auth_prefs.xml").exists())
-        // A second start reads from the new storage only
+        val oldFile = File(context.applicationInfo.dataDir, "shared_prefs/auth_prefs.xml")
+        assertTrue("the old file stays until a later start has read the new token", oldFile.exists())
+        // A second start reads from the new storage only, and deletes the old file
         assertEquals("y0_legacy_token", AuthRepositoryImpl(context).getAllAccounts().single().token)
+        assertFalse("legacy file is removed after migration", oldFile.exists())
+    }
+
+    @Test
+    fun readingNeverCreatesTheKey() {
+        val keyStore = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val prefs = KeystoreStringPreferences(context, "auth_secure", "yandex_music_lite_auth")
+        context.getSharedPreferences("auth_secure", android.content.Context.MODE_PRIVATE).edit().putString("yandex_token", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA").commit()
+
+        assertNull(prefs.getString("yandex_token", null))
+        assertFalse(keyStore.containsAlias("yandex_music_lite_auth"))
     }
 
     @Test

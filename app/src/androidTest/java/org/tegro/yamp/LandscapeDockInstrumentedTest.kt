@@ -32,7 +32,7 @@ class LandscapeDockInstrumentedTest {
     @After
     fun wipe() {
         device.setOrientationNatural()
-        for (name in listOf("auth_secure", "auth_prefs", "auth_prefs_fallback")) context.deleteSharedPreferences(name)
+        for (name in listOf("auth_secure", "auth_prefs", "auth_prefs_fallback", "accounts", "account_tokens", "account_tokens_plain")) context.deleteSharedPreferences(name)
     }
 
     private fun waitFor(timeoutMs: Long, condition: () -> Boolean): Boolean {

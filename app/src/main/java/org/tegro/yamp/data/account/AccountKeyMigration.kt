@@ -98,6 +98,8 @@ class AccountKeyMigration internal constructor(
         val dao = database.dao()
         val queueDao = database.queueDao()
         val accounts = authRepository.getAllAccounts()
+        // The list cannot be read, so it is only guessed: rows of an account not in it must not be deleted. Not marked done
+        if (!authRepository.listReadable) return
         if (accounts.isEmpty()) {
             // A fresh install has nothing to re-key. Rows without any account to map them to are left alone: the
             // account list may simply not have been readable this time.

@@ -216,7 +216,7 @@ class PlayerEngineInstrumentedTest {
 /** No account: this engine test drives live radio streams, so stream resolution never asks about auth. */
 private class NoAuth : AuthRepository {
     override val allAccounts = MutableStateFlow<List<UserAccount>>(emptyList())
-    override fun saveToken(token: String) {}
+    override fun saveToken(token: String) = true
     override fun getAllAccounts(): List<UserAccount> = emptyList()
     override fun saveOrUpdateAccount(account: UserAccount) {}
     override fun removeAccount(uid: String): UserAccount? = null

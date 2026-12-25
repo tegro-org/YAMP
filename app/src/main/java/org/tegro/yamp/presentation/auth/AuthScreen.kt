@@ -11,7 +11,9 @@ import org.tegro.yamp.presentation.hifi.LocalHiFiLite
 import org.tegro.yamp.presentation.hifi.HiFiActivityIndicator
 import org.tegro.yamp.presentation.hifi.HiFiType
 import org.tegro.yamp.presentation.hifi.IconPlaque
+import org.tegro.yamp.presentation.hifi.HiFiAlertDialog
 import org.tegro.yamp.presentation.hifi.HiFiBackdrop
+import org.tegro.yamp.presentation.hifi.HiFiDialogAction
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 import org.tegro.yamp.R
@@ -51,6 +53,15 @@ fun AuthScreen(
     val phoneState by viewModel.phone.collectAsStateWithLifecycle()
     val signedIn by viewModel.signedIn.collectAsStateWithLifecycle()
     LaunchedEffect(signedIn) { if (signedIn) onAuthSuccess() }
+    val saveFailed by viewModel.saveFailed.collectAsStateWithLifecycle()
+    if (saveFailed) {
+        // Closing it leaves the sign-in: nothing was stored
+        HiFiAlertDialog(
+            onDismissRequest = onAuthSuccess,
+            title = stringResource(R.string.sign_in_not_saved),
+            confirm = { HiFiDialogAction(stringResource(R.string.jellyfin_duplicate_ok), onAuthSuccess) }
+        )
+    }
 
     // A crash before signing in never reaches the journal in the settings: offer it here, once
     val crashReports by crashVm.reports.collectAsStateWithLifecycle()
@@ -115,8 +126,8 @@ fun AuthScreen(
                     if (tokenHandled || !isTrustedYandexUrl(url)) return false
                     val token = extractTokenFromUrl(url) ?: return false
                     tokenHandled = true
-                    viewModel.saveToken(token)
-                    onAuthSuccess()
+                    // A token that cannot be stored stays on this screen, under the message
+                    if (viewModel.saveToken(token)) onAuthSuccess()
                     return true
                 }
 

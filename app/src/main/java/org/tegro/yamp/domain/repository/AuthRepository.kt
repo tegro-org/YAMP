@@ -1,6 +1,7 @@
 package org.tegro.yamp.domain.repository
 
 import org.tegro.yamp.domain.account.AccountId
+import org.tegro.yamp.domain.account.AccountLock
 import org.tegro.yamp.domain.account.accountId
 import org.tegro.yamp.domain.model.UserAccount
 import kotlinx.coroutines.flow.StateFlow
@@ -12,9 +13,9 @@ import kotlinx.coroutines.flow.StateFlow
 interface AuthRepository {
     /**
      * A sign-in produced [token]: it is stored as a new account with a provisional uid (until the server names it, see
-     * [adoptUid]). A token that is already stored changes nothing.
+     * [adoptUid]). A token that is already stored changes nothing. False when it could not be stored: nothing changed.
      */
-    fun saveToken(token: String)
+    fun saveToken(token: String): Boolean
 
     fun getAllAccounts(): List<UserAccount>
 
@@ -41,6 +42,14 @@ interface AuthRepository {
 
     val allAccounts: StateFlow<List<UserAccount>>
 
+    /** The accounts that are signed in but have no usable token (docs/credential-storage.md §3). */
+    val lockedAccounts: StateFlow<Map<AccountId, AccountLock>> get() = NoLockedAccounts
+
+    /** False while the stored list cannot be read: nothing may be removed as belonging to "no account" then. */
+    val listReadable: Boolean get() = true
+
+    /** The service does (not) accept [uid]'s token; stored with the record. */
+    fun markRejected(uid: String, rejected: Boolean) = Unit
 
     /**
      * Signed-out accounts whose queues are kept hidden (D62): account key (`AccountId.value`) → the name it had, so
@@ -60,8 +69,9 @@ interface AuthRepository {
     fun takeHiddenAccount(uid: String): UserAccount? = null
 
     /** The token of [account], read at request time (Phase 2a, D60) from its stored record; null when it is not signed in. */
-    fun token(account: AccountId): String? = getAllAccounts().firstOrNull { it.accountId() == account }?.token
+    fun token(account: AccountId): String? = getAllAccounts().firstOrNull { it.accountId() == account }?.token?.takeIf { it.isNotEmpty() }
 }
 
+private val NoLockedAccounts: StateFlow<Map<AccountId, AccountLock>> = kotlinx.coroutines.flow.MutableStateFlow(emptyMap())
 private val NoRemovedAccounts: StateFlow<Map<String, String>> = kotlinx.coroutines.flow.MutableStateFlow(emptyMap())
 private val NoHiddenAccounts: StateFlow<List<UserAccount>> = kotlinx.coroutines.flow.MutableStateFlow(emptyList())

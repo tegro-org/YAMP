@@ -12,7 +12,9 @@ data class UserAccount(
     val lastActiveTimestamp: Long = System.currentTimeMillis(),
     val hasPlus: Boolean = false,
     /** When the server last said whether the account has Plus; 0 — never (an old account, no answer yet). */
-    val plusCheckedAt: Long = 0L
+    val plusCheckedAt: Long = 0L,
+    /** The service answered that the token is not valid ("Sign in again"); a new token clears it. */
+    val rejected: Boolean = false
 ) {
     /**
      * The server has said there is no Plus. Never true without a clear answer — no network or an answer without the

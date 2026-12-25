@@ -314,8 +314,11 @@ class AccountSessionManager @Inject constructor(
     /** "Unhide", debug builds only: exactly a re-sign-in with the same uid — its hidden queues come back (D62). */
     suspend fun unhideAccount(uid: String) {
         if (!BuildConfig.DEBUG) return
-        val account = authRepository.takeHiddenAccount(uid) ?: return
-        authRepository.saveOrUpdateAccount(account)
+        val hidden = authRepository.hiddenAccounts.value.firstOrNull { it.uid == uid } ?: return
+        authRepository.saveOrUpdateAccount(hidden)
+        // Not stored: the stash keeps the token for another try
+        if (authRepository.getAllAccounts().none { it.uid == uid }) return
+        authRepository.takeHiddenAccount(uid)
         refreshAccountStatus()
         launch { loadCached() }
     }
@@ -360,7 +363,10 @@ class AccountSessionManager @Inject constructor(
         }
         // Debug: test sign-out without losing credentials — the record and its token wait for "Unhide"
         if (keepCredentials) authRepository.stashHiddenAccount(account)
-        authRepository.removeAccount(account.uid)
+        // A stash that could not be written keeps the account signed in rather than losing its token
+        if (!keepCredentials || authRepository.hiddenAccounts.value.any { it.uid == account.uid }) {
+            authRepository.removeAccount(account.uid)
+        }
         // The signed-out account's lists leave memory with it; the others' are read again from the cache
         resetUserData()
         launch { loadCached() }

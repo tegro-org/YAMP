@@ -154,7 +154,7 @@ class PlaylistOpeningTest {
     private class FakeAuth(account: UserAccount) : AuthRepository {
         override val allAccounts = MutableStateFlow(listOf(account))
         override fun getAllAccounts() = allAccounts.value
-        override fun saveToken(token: String) = Unit
+        override fun saveToken(token: String) = true
         override fun saveOrUpdateAccount(account: UserAccount) {
             allAccounts.value = listOf(account)
         }

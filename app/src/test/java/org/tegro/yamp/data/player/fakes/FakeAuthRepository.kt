@@ -13,7 +13,8 @@ class FakeAuthRepository(
 ) : AuthRepository {
     override val allAccounts = MutableStateFlow(listOfNotNull(account))
 
-    override fun saveToken(token: String) = Unit
+    override var listReadable = true
+    override fun saveToken(token: String) = true
     override fun getAllAccounts(): List<UserAccount> = allAccounts.value
 
     /** Replaces the record of the same uid, or adds the account at the end. */

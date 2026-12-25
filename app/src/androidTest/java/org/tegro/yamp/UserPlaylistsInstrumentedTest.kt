@@ -47,7 +47,7 @@ class UserPlaylistsInstrumentedTest {
     @Before
     @After
     fun wipe() {
-        for (name in listOf("auth_secure", "auth_prefs", "auth_prefs_fallback")) context.deleteSharedPreferences(name)
+        for (name in listOf("auth_secure", "auth_prefs", "auth_prefs_fallback", "accounts", "account_tokens", "account_tokens_plain")) context.deleteSharedPreferences(name)
         runBlocking { cache.clearUserCache(accountFolder) }
     }
 

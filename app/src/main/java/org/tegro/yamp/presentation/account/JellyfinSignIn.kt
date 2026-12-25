@@ -198,6 +198,7 @@ fun JellyfinSignInSheet(state: JellyfinSignInUiState, actions: JellyfinSignInAct
                 val text = when (error) {
                     JellyfinSignInUiState.Failure.WRONG_CREDENTIALS -> R.string.jellyfin_error_credentials
                     JellyfinSignInUiState.Failure.CODE_EXPIRED -> R.string.jellyfin_error_code
+                    JellyfinSignInUiState.Failure.NOT_SAVED -> R.string.sign_in_not_saved
                     JellyfinSignInUiState.Failure.UNREACHABLE -> R.string.jellyfin_unreachable
                 }
                 StatusLine(Icons.Default.Error, stringResource(text), HiFi.Danger)

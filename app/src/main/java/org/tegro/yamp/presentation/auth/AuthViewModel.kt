@@ -59,9 +59,12 @@ class AuthViewModel @Inject constructor(
         }
     }
 
-    fun saveToken(token: String) {
-        authRepository.saveToken(token)
-    }
+    private val _saveFailed = MutableStateFlow(false)
+    /** The sign-in worked but could not be stored: nothing is signed in. */
+    val saveFailed: StateFlow<Boolean> = _saveFailed.asStateFlow()
+
+    /** False when the token could not be stored; [saveFailed] then says so on screen. */
+    fun saveToken(token: String): Boolean = authRepository.saveToken(token).also { _saveFailed.value = !it }
 
     /** Starts the sign-in by code once; the screen calls it whenever it is shown. */
     fun startPhoneSignIn() {
@@ -103,8 +106,7 @@ class AuthViewModel @Inject constructor(
                     _phone.value = PhoneSignInState.Waiting(code, expiresAt)
                 }
                 is DeviceSignIn.Poll.Token -> {
-                    saveToken(answer.token)
-                    _signedIn.value = true
+                    if (saveToken(answer.token)) _signedIn.value = true
                     return
                 }
                 DeviceSignIn.Poll.Expired -> {

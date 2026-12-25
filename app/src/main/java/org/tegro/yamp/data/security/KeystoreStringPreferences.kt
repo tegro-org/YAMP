@@ -24,12 +24,18 @@ class KeystoreStringPreferences(
 ) : SharedPreferences {
 
     private val backing: SharedPreferences = context.getSharedPreferences(fileName, Context.MODE_PRIVATE)
+    /** Loaded on the first use. Only [encrypt] creates one: reading never creates or replaces the key. */
     @Volatile
-    private var secretKey: SecretKey = loadOrCreateKey()
+    private var secretKey: SecretKey? = null
 
-    private fun loadOrCreateKey(): SecretKey {
+    private fun existingKey(): SecretKey? = secretKey ?: run {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        (keyStore.getEntry(keyAlias, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
+        (keyStore.getEntry(keyAlias, null) as? KeyStore.SecretKeyEntry)?.secretKey.also { secretKey = it }
+    }
+
+    private fun loadOrCreateKey(): SecretKey = existingKey() ?: createKey()
+
+    private fun createKey(): SecretKey {
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
         generator.init(
             KeyGenParameterSpec.Builder(keyAlias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
@@ -38,19 +44,19 @@ class KeystoreStringPreferences(
                 .setKeySize(256)
                 .build()
         )
-        return generator.generateKey()
+        return generator.generateKey().also { secretKey = it }
     }
 
     internal fun encrypt(plain: String): String {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         try {
-            cipher.init(Cipher.ENCRYPT_MODE, secretKey)
+            cipher.init(Cipher.ENCRYPT_MODE, loadOrCreateKey())
         } catch (e: java.security.InvalidKeyException) {
             // The Keystore entry was removed or invalidated (restore, keystore reset): start over with a new
             // key. Values sealed with the old one were unreadable already.
             KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }.deleteEntry(keyAlias)
-            secretKey = loadOrCreateKey()
-            cipher.init(Cipher.ENCRYPT_MODE, secretKey)
+            secretKey = null
+            cipher.init(Cipher.ENCRYPT_MODE, createKey())
         }
         val sealed = cipher.iv + cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
         return Base64.encodeToString(sealed, Base64.NO_WRAP)
@@ -59,11 +65,11 @@ class KeystoreStringPreferences(
     internal fun decrypt(encoded: String): String? = try {
         val sealed = Base64.decode(encoded, Base64.NO_WRAP)
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(TAG_BITS, sealed, 0, IV_BYTES))
+        cipher.init(Cipher.DECRYPT_MODE, checkNotNull(existingKey()), GCMParameterSpec(TAG_BITS, sealed, 0, IV_BYTES))
         String(cipher.doFinal(sealed, IV_BYTES, sealed.size - IV_BYTES), Charsets.UTF_8)
     } catch (e: Exception) {
         // Tampered value or a key lost after restore: behave as if the value is absent
-        android.util.Log.w("KeystoreStringPreferences", "Stored value cannot be decrypted", e)
+        android.util.Log.w("KeystoreStringPreferences", "Stored value cannot be decrypted: ${e.javaClass.simpleName}")
         null
     }
 

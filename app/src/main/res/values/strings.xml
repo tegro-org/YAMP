@@ -1024,4 +1024,7 @@
     </plurals>
     <string name="library_section_play">Play, %1$s</string>
     <string name="library_section_shuffle">Shuffle, %1$s</string>
+    <string name="account_unnamed_yandex">Yandex account</string>
+    <string name="account_unnamed_jellyfin">Jellyfin account</string>
+    <string name="sign_in_not_saved">Could not save the sign-in</string>
 </resources>

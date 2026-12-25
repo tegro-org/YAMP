@@ -2,6 +2,8 @@ package org.tegro.yamp.data.repository
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
@@ -43,24 +45,19 @@ class AccountOrderTest {
     /** D114: what older versions stored as the "default" and the "active" account is neither sorted first nor read. */
     @Test
     fun aStoredDefaultAndActiveAccountAreIgnoredAndTheListAndOrderStay() {
-        val auth = AuthRepositoryImpl(context)
-        listOf(anna, boris, clara).forEach { auth.saveOrUpdateAccount(it) }
-        val before = auth.getAllAccounts()
-        securePrefs().edit().putString("default_account_uid", boris.uid).putString("active_account_uid", clara.uid).commit()
+        oldPrefs().edit().putString("accounts_list_json", Json.encodeToString(listOf(anna, boris, clara)))
+            .putString("default_account_uid", boris.uid).putString("active_account_uid", clara.uid).commit()
 
         val restarted = AuthRepositoryImpl(context)
 
         assertEquals(listOf("anna", "boris", "clara"), restarted.order())
-        assertEquals("the records are as they were", before.stable(), restarted.getAllAccounts().stable())
+        assertEquals("the records are as they were", listOf(anna, boris, clara).stable(), restarted.getAllAccounts().stable())
 
         restarted.removeAccount(anna.uid)
         assertEquals(listOf("boris", "clara"), restarted.order())
         restarted.saveToken("token-new")
         restarted.adoptUid(UserAccount(uid = "9", login = "new", token = "token-new"))
         assertEquals(listOf("boris", "clara", "new"), restarted.order())
-        val prefs = securePrefs()
-        assertEquals("the old pointers are never written again", boris.uid, prefs.getString("default_account_uid", null))
-        assertEquals("the old pointers are never written again", clara.uid, prefs.getString("active_account_uid", null))
     }
 
     @Test
@@ -72,55 +69,46 @@ class AccountOrderTest {
         auth.removeAccount(anna.uid)
         auth.clearAllAccounts()
 
-        val prefs = securePrefs()
-        assertFalse(prefs.contains("active_account_uid"))
-        assertFalse(prefs.contains("default_account_uid"))
-        assertFalse("the single-token copy is not written either", prefs.contains("yandex_token"))
+        val written = context.getSharedPreferences("accounts", android.content.Context.MODE_PRIVATE).all.keys
+        assertEquals(emptySet<String>(), written.filter { "active" in it || "default" in it || "yandex_token" in it }.toSet())
     }
 
-    /** Before Phase 2a one token was all there was: it seeds the list once and is deleted, so no stale copy of a credential stays. */
+    /** Before Phase 2a one token was all there was: it seeds the list once, and no stale copy of it stays. */
     @Test
-    fun theLegacyTokenSeedsTheListAndIsDeletedRightAfter() {
-        securePrefs().edit().putString("yandex_token", "token-legacy").commit()
+    fun theLegacyTokenSeedsTheListAndIsDeletedWithTheOldFile() {
+        oldPrefs().edit().putString("yandex_token", "token-legacy").commit()
 
         val auth = AuthRepositoryImpl(context)
 
         val seeded = auth.getAllAccounts().single()
         assertEquals("me", seeded.uid)
         assertEquals("token-legacy", seeded.token)
-        assertFalse("the legacy copy is gone", securePrefs().contains("yandex_token"))
         assertEquals("the account stays on the next start", listOf(seeded).stable(), AuthRepositoryImpl(context).getAllAccounts().stable())
+        assertFalse("the old copy is gone", oldPrefs().contains("yandex_token"))
     }
 
-    /** What 0.11.0 left behind: a copy of the last used account's token beside the list. It is a stale credential now. */
+    /** What 0.11.0 left behind: a copy of the last used account's token beside the list. The list is what counts. */
     @Test
-    fun aLegacyTokenBesideAnExistingListIsDeletedAndTheListIsKept() {
+    fun aLegacyTokenBesideAnExistingListIsNotAnAccountOfItsOwn() {
+        oldPrefs().edit().putString("accounts_list_json", Json.encodeToString(listOf(anna, boris)))
+            .putString("yandex_token", boris.token).commit()
+
         val auth = AuthRepositoryImpl(context)
-        listOf(anna, boris).forEach { auth.saveOrUpdateAccount(it) }
-        securePrefs().edit().putString("yandex_token", boris.token).putString("active_account_uid", boris.uid).commit()
-        val before = auth.getAllAccounts()
 
-        val restarted = AuthRepositoryImpl(context)
-
-        assertEquals(before.stable(), restarted.getAllAccounts().stable())
-        assertEquals(listOf("anna", "boris"), restarted.order())
-        assertFalse(securePrefs().contains("yandex_token"))
+        assertEquals(listOf("anna", "boris"), auth.order())
     }
 
     @Test
-    fun signingOutOfEverythingLeavesNoLegacyTokenEither() {
-        securePrefs().edit().putString("yandex_token", "token-legacy").commit()
+    fun signingOutOfEverythingStaysSignedOut() {
+        oldPrefs().edit().putString("yandex_token", "token-legacy").commit()
         val auth = AuthRepositoryImpl(context)
 
         auth.clearAllAccounts()
 
         assertEquals(emptyList<UserAccount>(), AuthRepositoryImpl(context).getAllAccounts())
-        assertFalse(securePrefs().contains("yandex_token"))
     }
 
-    /** The store the repository reads: the Keystore one, else its plain fallback. */
-    private fun securePrefs(): android.content.SharedPreferences =
-        runCatching<android.content.SharedPreferences> {
-            org.tegro.yamp.data.security.KeystoreStringPreferences(context, "auth_secure", "yandex_music_lite_auth")
-        }.getOrElse { context.getSharedPreferences("auth_prefs_fallback", android.content.Context.MODE_PRIVATE) }
+    /** Where 0.12.0 kept the list on a device without a working Keystore, as here. */
+    private fun oldPrefs(): android.content.SharedPreferences =
+        context.getSharedPreferences("auth_prefs_fallback", android.content.Context.MODE_PRIVATE)
 }
