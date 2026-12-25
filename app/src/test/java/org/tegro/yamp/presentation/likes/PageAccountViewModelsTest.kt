@@ -22,9 +22,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.tegro.yamp.data.player.StartRequest
 import org.tegro.yamp.data.folders.FolderPins
 import org.tegro.yamp.data.likes.TwoAccountsFixture
-import org.tegro.yamp.data.player.PlayRequests
 import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.account.Provider
 import org.tegro.yamp.domain.account.ProviderAccount
@@ -43,7 +43,6 @@ import org.tegro.yamp.presentation.catalog.CatalogViewModel
 import org.tegro.yamp.presentation.history.historyRowOf
 import org.tegro.yamp.presentation.main.likedIdsByAccount
 import org.tegro.yamp.presentation.main.likedIdsIn
-import org.tegro.yamp.presentation.main.ownAccountToPlay
 import org.tegro.yamp.presentation.main.queueTakes
 import org.tegro.yamp.presentation.media.MediaAccounts
 import org.tegro.yamp.presentation.media.MediaAction
@@ -84,7 +83,7 @@ class PageAccountViewModelsTest {
     private fun catalog() = CatalogViewModel(
         f.catalog,
         RecordingCatalogPlayer(played),
-        PlayRequests(), f.registry, f.jellyfin,
+        f.registry, f.jellyfin,
         FolderPins { context.getSharedPreferences("pages_pins", Context.MODE_PRIVATE) },
         downloads, online, MutableStateFlow(emptySet()), androidx.lifecycle.SavedStateHandle()
     )
@@ -139,14 +138,14 @@ class PageAccountViewModelsTest {
         assertTrue(f.requests.toString(), f.requests.contains("GET /albums/5/with-tracks · token-b"))
 
         vm.play(vm.top().album!!.tracks)
-        assertEquals("in ${f.idB.value}: 50 from 50", played.single())
+        assertEquals("in ${f.idB.value}: 50 from 50 · list", played.single())
 
         played.clear()
         vm.closeAll()
         vm.open(CatalogPage.Album("5", "Record", f.idA))
         f.await("album of A") { vm.top().album != null }
         vm.play(vm.top().album!!.tracks)
-        assertEquals("the context's page starts in its own queue too", "in ${f.idA.value}: 50 from 50", played.single())
+        assertEquals("the context's page starts in its own queue too", "in ${f.idA.value}: 50 from 50 · list", played.single())
     }
 
     @Test
@@ -238,8 +237,9 @@ class PageAccountViewModelsTest {
         MediaAccounts { f.registry.provider(it) },
         object : MediaPlayer {
             override fun activeQueue() = PlayQueue(id = 1L, name = "q", kind = QueueKind.STATIC, account = queueAccount.value, origin = origin)
-            override fun playInAccount(account: AccountId, tracks: List<Track>) {
-                mediaCalls += "in ${account.value}: ${tracks.joinToString { it.ref.id }}"
+            override fun start(request: StartRequest) {
+                val list = request.lists.single()
+                mediaCalls += "in ${list.account.value}: ${list.tracks.joinToString { it.ref.id }}"
             }
             override suspend fun playNextTracks(tracks: List<Track>, account: AccountId): Int {
                 mediaCalls += "next ${account.value}: ${tracks.joinToString { it.ref.id }}"
@@ -252,7 +252,7 @@ class PageAccountViewModelsTest {
                 return inserted
             }
         },
-        {}, { _, _ -> },
+        { _, _ -> },
         FolderPins { context.getSharedPreferences("pages_pins", Context.MODE_PRIVATE) }
     )
 
@@ -396,23 +396,12 @@ class PageAccountViewModelsTest {
 
     // endregion
 
-    // region A tap on a result or a History row; the hearts of each account
+    // region A History row; the hearts of each account
 
     private fun queueOf(account: AccountId) = org.tegro.yamp.data.queue.ActiveQueue(
         org.tegro.yamp.domain.queue.PlayQueue(1L, "Q", org.tegro.yamp.domain.queue.QueueKind.STATIC, account = account.value),
         emptyList(), emptyList(), -1
     )
-
-    @Test
-    fun aResultNoQueueCanTakeStartsInTheAccountThatFoundIt() {
-        f.twoJellyfinUsers()
-        val ref = jellyfinTrack.ref
-        assertEquals(f.sam.id, ownAccountToPlay(ref, f.sam.id, null))
-        assertEquals("a Yandex account's queue on a Jellyfin queue", f.idB, ownAccountToPlay(yandexTrack.ref, f.idB, queueOf(f.sam.id)))
-        assertEquals("any Yandex account's queue takes a Yandex track (D57)", null, ownAccountToPlay(yandexTrack.ref, f.idB, queueOf(f.idA)))
-        assertEquals("another user of the same server: refs alone never pick one", f.sam.id, ownAccountToPlay(ref, f.sam.id, queueOf(f.alex.id)))
-        assertEquals(null, ownAccountToPlay(ref, f.sam.id, queueOf(f.sam.id)))
-    }
 
     @Test
     fun anAlbumsMenuOffersNoPlayNextForAnotherUsersQueueOrAnOfflineMix() {

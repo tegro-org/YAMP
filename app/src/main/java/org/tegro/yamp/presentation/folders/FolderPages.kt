@@ -132,7 +132,7 @@ internal fun folderSubtitle(folder: Folder): String = listOfNotNull(
 
 /** What the folder page needs beyond the catalog's actions. */
 class FolderActions(
-    val onPlay: (account: AccountId, folderId: String, shuffle: Boolean) -> Unit,
+    val onPlay: (account: AccountId, folderId: String, name: String, shuffle: Boolean) -> Unit,
     val onOpen: (FolderPage) -> Unit,
     val onJump: (FolderPage) -> Unit,
     val onPlayTracks: (account: AccountId, tracks: List<Track>, trackId: String?) -> Unit
@@ -215,7 +215,7 @@ fun FolderPageScreen(
             subtitleContent = { FolderSubtitle(f, pinned, absent) },
             // A folder downloaded whole shows the badge before its play button (5c-1)
             trailing = itemRowTrailing(itemDownloaded(page.account, Downloads.FOLDER, f.ref), null),
-            onPlay = { if (!absent) folderActions.onPlay(page.account, f.ref.id, false) }, playLabel = playFolderCd,
+            onPlay = { if (!absent) folderActions.onPlay(page.account, f.ref.id, f.title, false) }, playLabel = playFolderCd,
             onClick = { folderActions.onOpen(page.child(f.ref.id, f.title, f.cover?.key)) },
             onLongClick = hold(f)
         )
@@ -243,7 +243,7 @@ fun FolderPageScreen(
                 )
                 if (!root) {
                     Spacer(Modifier.height(14.dp))
-                    LevelHead(page.title, page.cover, level, absentVolume(page), onPlay = { folderActions.onPlay(page.account, page.folderId.orEmpty(), it) })
+                    LevelHead(page.title, page.cover, level, absentVolume(page), onPlay = { folderActions.onPlay(page.account, page.folderId.orEmpty(), page.title, it) })
                     Spacer(Modifier.height(12.dp))
                     FilterField(filter, { filter = it }, stringResource(R.string.folders_filter_here))
                 }
@@ -673,7 +673,7 @@ private fun FolderPageLandscape(
                 }
             } else {
                 Column(Modifier.width(320.dp)) {
-                    LevelHead(page.title, page.cover, state.folder, absentVolume(page), onPlay = { folderActions.onPlay(page.account, page.folderId.orEmpty(), it) })
+                    LevelHead(page.title, page.cover, state.folder, absentVolume(page), onPlay = { folderActions.onPlay(page.account, page.folderId.orEmpty(), page.title, it) })
                 }
                 // The hairline between the head column and the list (canvas `p5-col-folder-land`)
                 Box(Modifier.width(1.dp).fillMaxHeight().background(HiFi.Hairline))

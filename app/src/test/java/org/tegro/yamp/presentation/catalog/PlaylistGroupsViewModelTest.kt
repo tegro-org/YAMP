@@ -24,7 +24,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.tegro.yamp.data.folders.FolderPins
 import org.tegro.yamp.data.likes.TwoAccountsFixture
-import org.tegro.yamp.data.player.PlayRequests
 import org.tegro.yamp.data.provider.ProviderRegistry
 import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.media.Album
@@ -159,7 +158,7 @@ class PlaylistGroupsViewModelTest {
     }
 
     private fun catalog() = CatalogViewModel(
-        f.catalog, RecordingCatalogPlayer(mutableListOf()), PlayRequests(), f.registry, f.jellyfin,
+        f.catalog, RecordingCatalogPlayer(mutableListOf()), f.registry, f.jellyfin,
         FolderPins { context.getSharedPreferences("plgroups_pins", Context.MODE_PRIVATE) },
         FakeCatalogDownloads(), MutableStateFlow(true), MutableStateFlow(emptySet()), SavedStateHandle()
     )

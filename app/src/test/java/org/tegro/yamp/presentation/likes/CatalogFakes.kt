@@ -3,6 +3,7 @@ package org.tegro.yamp.presentation.likes
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.tegro.yamp.data.player.PlaylistSource
+import org.tegro.yamp.data.player.StartRequest
 import org.tegro.yamp.domain.account.AccountId
 import org.tegro.yamp.domain.media.Track
 import org.tegro.yamp.presentation.catalog.CatalogDownloads
@@ -15,8 +16,12 @@ import org.tegro.yamp.data.download.AccountDownloads
 internal class RecordingCatalogPlayer(private val played: MutableList<String>) : CatalogPlayer {
     private fun label(source: PlaylistSource) = if (source == PlaylistSource.SEARCH) "" else " · $source"
 
-    override fun playInAccount(account: AccountId, tracks: List<Track>, startId: String?, source: PlaylistSource) {
-        played += "in ${account.value}: ${tracks.joinToString { it.ref.id }} from $startId${label(source)}"
+    override fun start(request: StartRequest) {
+        val list = request.lists.single()
+        val from = (request.song ?: list.tracks.first()).ref.id
+        val shuffled = if (request.shuffle) " · shuffled" else ""
+        val whole = if (request.song == null) " · list" else ""
+        played += "in ${list.account.value}: ${list.tracks.joinToString { it.ref.id }} from $from${label(request.source)}$whole$shuffled"
     }
 }
 

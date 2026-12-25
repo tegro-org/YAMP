@@ -23,7 +23,6 @@ import org.tegro.yamp.R
 import org.tegro.yamp.data.account.AccountOrderStore
 import org.tegro.yamp.data.account.SignedInAccounts
 import org.tegro.yamp.data.folders.FolderPins
-import org.tegro.yamp.data.player.PlayRequests
 import org.tegro.yamp.data.player.fakes.FakeAuthRepository
 import org.tegro.yamp.data.provider.jellyfin.JellyfinAccountStore
 import org.tegro.yamp.domain.account.AccountId
@@ -46,11 +45,10 @@ class HomeJellyfinViewModelTest {
     private val signedIn = SignedInAccounts(
         FakeAuthRepository(null), jellyfinStore, AccountOrderStore { context.getSharedPreferences("hjvm_order", Context.MODE_PRIVATE) }
     )
-    private val playRequests = PlayRequests()
     private val jfA = AccountId.jellyfin("srv1", "a")
     private val jfB = AccountId.jellyfin("srv1", "b")
 
-    private class Played(val account: AccountId, val ids: List<String>, val from: String?)
+    private class Played(val account: AccountId, val ids: List<String>, val from: String?, val shuffle: Boolean)
 
     private val played = mutableListOf<Played>()
     private val messages = mutableListOf<Int>()
@@ -64,8 +62,11 @@ class HomeJellyfinViewModelTest {
     private fun home(vararg providers: MusicProvider): HomeJellyfinViewModel {
         val byAccount = providers.associateBy { it.account }
         val vm = HomeJellyfinViewModel(
-            jellyfinStore, FolderPins { context.getSharedPreferences("hjvm_pins", Context.MODE_PRIVATE) }, { byAccount[it] }, playRequests,
-            { account, tracks, from -> played += Played(account, tracks.map { it.ref.id }, from) },
+            jellyfinStore, FolderPins { context.getSharedPreferences("hjvm_pins", Context.MODE_PRIVATE) }, { byAccount[it] },
+            { request ->
+                val list = request.lists.single()
+                played += Played(list.account, list.tracks.map { it.ref.id }, request.song?.ref?.id, request.shuffle)
+            },
             signedIn
         )
         collecting = CoroutineScope(Dispatchers.Unconfined).launch { vm.messages.collect { messages += it } }
@@ -117,7 +118,6 @@ class HomeJellyfinViewModelTest {
 
         assertTrue(played.isEmpty())
         assertEquals("one message per tap", listOf(R.string.library_play_failed, R.string.library_play_failed), messages)
-        assertNull("a failed read is not a start", playRequests.starts.value)
     }
 
     @Test
@@ -129,7 +129,6 @@ class HomeJellyfinViewModelTest {
 
         assertTrue(played.isEmpty())
         assertTrue(messages.isEmpty())
-        assertNull(playRequests.starts.value)
     }
 
     @Test
@@ -143,8 +142,8 @@ class HomeJellyfinViewModelTest {
 
         assertEquals(listOf("a1", "a2", "a3"), played[0].ids)
         assertEquals("a2", played[0].from)
-        assertEquals(listOf("a1", "a2", "a3"), played[1].ids.sorted())
+        assertEquals(listOf("a1", "a2", "a3"), played[1].ids)
+        assertTrue("shuffling is the controller's", played[1].shuffle && !played[0].shuffle)
         assertNull(played[1].from)
-        assertTrue(playRequests.starts.value != null)
     }
 }

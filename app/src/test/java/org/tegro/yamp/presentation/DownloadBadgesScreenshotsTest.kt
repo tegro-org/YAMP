@@ -207,7 +207,7 @@ class DownloadBadgesScreenshotsTest {
     // ── Folders ──────────────────────────────────────────────────────────────────
     private val account = jellyfin
     private val jfTag = AccountTag(account.value, "Home Media", "H", Color(0xFF8E6BD8))
-    private val folderActions = FolderActions(onPlay = { _, _, _ -> }, onOpen = {}, onJump = {}, onPlayTracks = { _, _, _ -> })
+    private val folderActions = FolderActions(onPlay = { _, _, _, _ -> }, onOpen = {}, onJump = {}, onPlayTracks = { _, _, _ -> })
     private fun folder(id: String, name: String, tracks: Int) = Folder(MediaRef(server, "folder", id), name, null, childCount = 3, trackCount = tracks)
 
     private val albumsLevel = listOf(

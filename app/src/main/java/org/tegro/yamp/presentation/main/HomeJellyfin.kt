@@ -60,7 +60,9 @@ import kotlinx.coroutines.launch
 import org.tegro.yamp.R
 import org.tegro.yamp.data.folders.FolderPins
 import org.tegro.yamp.data.folders.PinnedFolder
-import org.tegro.yamp.data.player.PlayRequests
+import org.tegro.yamp.data.player.PlaylistSource
+import org.tegro.yamp.data.player.StartList
+import org.tegro.yamp.data.player.StartRequest
 import org.tegro.yamp.data.player.PlaybackController
 import org.tegro.yamp.data.provider.ProviderRegistry
 import org.tegro.yamp.data.provider.jellyfin.JellyfinAccountStore
@@ -112,9 +114,8 @@ class HomeJellyfinViewModel internal constructor(
     pins: FolderPins,
     /** [account]'s provider (the registry's); null when it is not signed in. */
     private val providerOf: (AccountId) -> org.tegro.yamp.domain.provider.MusicProvider?,
-    private val catalog: PlayRequests,
-    /** Starts a queue of [tracks] in [account], at the track with id `from` when given (the player's `playInAccount`). */
-    private val playInAccount: (AccountId, List<Track>, String?) -> Unit,
+    /** The controller's `requestStart`: it asks before anything is replaced (D125). */
+    private val start: (StartRequest) -> Unit,
     signedIn: org.tegro.yamp.data.account.SignedInAccounts
 ) : ViewModel() {
 
@@ -124,12 +125,10 @@ class HomeJellyfinViewModel internal constructor(
         accounts: JellyfinAccountStore,
         pins: FolderPins,
         registry: ProviderRegistry,
-        catalog: PlayRequests,
         playbackController: PlaybackController,
         signedIn: org.tegro.yamp.data.account.SignedInAccounts
     ) : this(
-        accounts, pins, registry::provider, catalog,
-        { account, tracks, from -> playbackController.playInAccount(account, tracks, from) },
+        accounts, pins, registry::provider, playbackController::requestStart,
         signedIn
     )
 
@@ -178,7 +177,7 @@ class HomeJellyfinViewModel internal constructor(
     val messages: SharedFlow<Int> = _messages.asSharedFlow()
 
     /**
-     * The favourites card's Play / Shuffle: all of the account's favourites, in its own queue. The last tap wins: a tap cancels the
+     * The favourites card: a song row ([from]: that song only, D125) or Play / Shuffle of all the account's favourites. The last tap wins: a tap cancels the
      * read of an earlier one (Phase 11 B7). A read that failed plays nothing and says so ([messages]); a successful empty list does
      * nothing.
      */
@@ -196,8 +195,10 @@ class HomeJellyfinViewModel internal constructor(
                 is Outcome.Ok -> read.value
             }
             if (liked.isEmpty()) return@launch
-            catalog.userStarted()
-            playInAccount(account, if (shuffle) liked.shuffled() else liked, from?.ref?.id)
+            start(
+                if (from != null) StartRequest.song(account, liked, from, PlaylistSource.SEARCH)
+                else StartRequest.list(listOf(StartList(account, liked)), shuffle, PlaylistSource.SEARCH, name = null)
+            )
         }
     }
 
@@ -210,7 +211,7 @@ class HomeJellyfinViewModel internal constructor(
 /** What Home's groups do; MainScreen wires them to the catalog stack and the player. */
 class HomeJellyfinActions(
     val onOpen: (CatalogPage) -> Unit,
-    val onPlayFolder: (AccountId, String, Boolean) -> Unit,
+    val onPlayFolder: (AccountId, String, String, Boolean) -> Unit,
     val onPlayFavourites: (AccountId, Boolean, Track?) -> Unit,
     /** The heart of a favourites row, on the group's account (5b). */
     val onToggleLike: (Track, AccountId) -> Unit
@@ -326,7 +327,7 @@ internal fun HomeJellyfinGroupView(
                         Box {
                             FolderArt(pin.title, pin.cover, Tile, radius = 18.dp)
                             GlassCircleButton(
-                                onClick = { actions.onPlayFolder(group.account, pin.id, false) },
+                                onClick = { actions.onPlayFolder(group.account, pin.id, pin.title, false) },
                                 contentDescription = stringResource(R.string.folders_play_cd),
                                 modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp)
                             ) { Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp)) }

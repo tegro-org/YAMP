@@ -26,7 +26,6 @@ import org.tegro.yamp.data.account.AccountOrderStore
 import org.tegro.yamp.data.account.SignedInAccounts
 import org.tegro.yamp.data.network.TrackDownloadManager
 import org.tegro.yamp.data.network.YandexClientsImpl
-import org.tegro.yamp.data.player.PlayRequests
 import org.tegro.yamp.data.player.fakes.FakeAuthRepository
 import org.tegro.yamp.data.provider.ProviderRegistry
 import org.tegro.yamp.data.provider.jellyfin.JellyfinAccount
@@ -103,11 +102,10 @@ class JellyfinLibraryViewModelTest {
     private fun viewModel(): JellyfinLibraryViewModel = JellyfinLibraryViewModel(
         jellyfinStore, registry::provider, auth,
         TrackDownloadManager(context, HttpOnlyClients(OkHttpClient())),
-        PlayRequests(),
         SignedInAccounts(auth, jellyfinStore, AccountOrderStore { context.getSharedPreferences("jlvm_order", Context.MODE_PRIVATE) }),
         MutableStateFlow(LocalOverview()),
         { kotlinx.coroutines.flow.flowOf(true) },
-        { _, _, _ -> }
+        { _ -> }
     )
 
     /** Lets what the view model posted to the main looper run, for a moment at most. */
@@ -163,7 +161,6 @@ class JellyfinLibraryViewModelTest {
     private class Played(val account: org.tegro.yamp.domain.account.AccountId, val ids: List<String>)
 
     private val played = mutableListOf<Played>()
-    private val playRequests = PlayRequests()
     private val messages = mutableListOf<Int>()
     private var collecting: kotlinx.coroutines.Job? = null
     private val localId = org.tegro.yamp.domain.account.AccountId.local()
@@ -176,11 +173,10 @@ class JellyfinLibraryViewModelTest {
         val vm = JellyfinLibraryViewModel(
             jellyfinStore, { byAccount[it] }, auth,
             TrackDownloadManager(context, HttpOnlyClients(OkHttpClient())),
-            playRequests,
             SignedInAccounts(auth, jellyfinStore, AccountOrderStore { context.getSharedPreferences("jlvm_order", Context.MODE_PRIVATE) }),
             MutableStateFlow(LocalOverview()),
             { kotlinx.coroutines.flow.flowOf(true) },
-            { account, tracks, _ -> played += Played(account, tracks.map { it.ref.id }) }
+            { request -> request.lists.single().let { played += Played(it.account, it.tracks.map { t -> t.ref.id }) } }
         )
         collecting = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined).launch { vm.messages.collect { messages += it } }
         return vm
@@ -232,7 +228,6 @@ class JellyfinLibraryViewModelTest {
         idle()
         assertTrue(played.isEmpty())
         assertEquals(listOf(org.tegro.yamp.R.string.library_play_failed), messages)
-        assertEquals("a failed read is not a start", null, playRequests.starts.value)
 
         vm.playFavourites(jfA, shuffle = true)
         idle()
@@ -249,7 +244,6 @@ class JellyfinLibraryViewModelTest {
 
         assertTrue(played.isEmpty())
         assertTrue(messages.isEmpty())
-        assertEquals(null, playRequests.starts.value)
     }
 
     @Test
@@ -260,7 +254,6 @@ class JellyfinLibraryViewModelTest {
         idle()
 
         assertEquals(ids("a1", "a2"), played.single().ids)
-        assertTrue(playRequests.starts.value != null)
     }
 
     @Test
@@ -308,7 +301,6 @@ class JellyfinLibraryViewModelTest {
 
         assertTrue(played.isEmpty())
         assertEquals(listOf(org.tegro.yamp.R.string.library_play_failed), messages)
-        assertEquals(null, playRequests.starts.value)
     }
 
     @Test

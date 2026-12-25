@@ -25,7 +25,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.tegro.yamp.data.folders.FolderPins
 import org.tegro.yamp.data.likes.TwoAccountsFixture
-import org.tegro.yamp.data.player.PlayRequests
 import org.tegro.yamp.data.provider.ProviderRegistry
 import org.tegro.yamp.data.provider.local.FileSourceFs
 import org.tegro.yamp.data.provider.local.LocalAccountStore
@@ -120,7 +119,7 @@ class LocalPlaylistGroupsTest {
     }
 
     private fun catalog() = CatalogViewModel(
-        f.catalog, RecordingCatalogPlayer(mutableListOf()), PlayRequests(), registry, f.jellyfin,
+        f.catalog, RecordingCatalogPlayer(mutableListOf()), registry, f.jellyfin,
         FolderPins { context.getSharedPreferences("localplgroups_pins", Context.MODE_PRIVATE) },
         FakeCatalogDownloads(), MutableStateFlow(true), MutableStateFlow(emptySet()), SavedStateHandle()
     )

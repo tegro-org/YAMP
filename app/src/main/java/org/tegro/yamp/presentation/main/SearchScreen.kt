@@ -1,5 +1,6 @@
 package org.tegro.yamp.presentation.main
 
+import org.tegro.yamp.data.player.StartList
 import org.tegro.yamp.presentation.main.components.landscapeColumns
 import org.tegro.yamp.presentation.main.components.DockClearance
 import androidx.compose.foundation.layout.navigationBars
@@ -111,8 +112,12 @@ fun SearchScreen(
     isPlaying: Boolean,
     /** A tap on a result: the track, its account's results and that account. */
     onResultClick: (String, List<Track>, AccountId) -> Unit,
-    /** A tap on a starter chart's card: no account of its own, the queue in force decides. */
+    /** A tap on a starter chart's card: that song; the charts are the first Yandex account's (D125). */
     onChartClick: (String, List<Track>) -> Unit,
+    /** A chart's Play / Shuffle: the chart as loaded, shuffle, its title. */
+    onChartPlay: (List<Track>, Boolean, String) -> Unit,
+    /** The songs' Play / Shuffle: every loaded result, one list per account, in the order shown. */
+    onPlayResults: (List<StartList>, Boolean) -> Unit,
     onToggleLike: (Track, AccountId) -> Unit,
     onLoadMoreHits: () -> Unit = {},
     onLoadMoreTrends: () -> Unit = {},
@@ -180,6 +185,7 @@ fun SearchScreen(
                     contentBottom = contentBottom,
                     columns = if (isLandscape) landscapeColumns(org.tegro.yamp.utils.currentWindowSizeDp().widthDp) else 2,
                     onTrackClick = onChartClick,
+                    onPlay = onChartPlay,
                     onLoadMoreHits = onLoadMoreHits,
                     onLoadMoreTrends = onLoadMoreTrends,
                     yandex = yandex
@@ -197,6 +203,9 @@ fun SearchScreen(
                     currentTrackId = currentTrackId,
                     isPlaying = isPlaying,
                     onTrackClick = onResultClick,
+                    onPlayAll = { shuffle ->
+                        onPlayResults(results.groupBy { it.account }.map { (account, found) -> StartList(account, found.map { it.item }) }, shuffle)
+                    },
                     onToggleLike = onToggleLike,
                     onArtistClick = onArtistClick,
                     onAlbumClick = onAlbumClick,

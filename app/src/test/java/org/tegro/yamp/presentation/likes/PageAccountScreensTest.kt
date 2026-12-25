@@ -197,7 +197,7 @@ class PageAccountScreensTest {
             SearchScreen(
                 query = "shared", onQueryChange = {}, results = listOf(Sourced(shared, alex), Sourced(shared, sam)),
                 weeklyHits = emptyList(), trendTracks = emptyList(), isSearching = false, currentTrackId = null, isPlaying = false,
-                onResultClick = { _, list, account -> tapped += list.size to account }, onChartClick = { _, _ -> },
+                onResultClick = { _, list, account -> tapped += list.size to account }, onChartClick = { _, _ -> }, onChartPlay = { _, _, _ -> }, onPlayResults = { _, _ -> },
                 onToggleLike = { _, account -> hearts += "t1" to account },
                 // The same refs twice: a list keyed by the ref alone would crash here
                 artists = listOf(Sourced(sharedArtist, alex), Sourced(sharedArtist, sam)),
@@ -226,7 +226,7 @@ class PageAccountScreensTest {
             SearchScreen(
                 query = "found", onQueryChange = {}, results = listOf(track).foundBy(a), weeklyHits = emptyList(), trendTracks = emptyList(),
                 isSearching = false, currentTrackId = null, isPlaying = false,
-                onResultClick = { _, _, _ -> }, onChartClick = { _, _ -> }, onToggleLike = { _, account -> hearts += "5" to account },
+                onResultClick = { _, _, _ -> }, onChartClick = { _, _ -> }, onChartPlay = { _, _, _ -> }, onPlayResults = { _, _ -> }, onToggleLike = { _, account -> hearts += "5" to account },
                 artists = listOf(artist).foundBy(a),
                 onArtistClick = { _, account -> opened += account }, onAlbumClick = { _, _ -> },
                 likedIdsByAccount = emptyMap()

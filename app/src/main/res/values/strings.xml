@@ -669,8 +669,8 @@
     <string name="jellyfin_list_empty">Nothing here yet</string>
     <!-- Album / artist actions (canvas am-*) -->
     <string name="tab_home">Home</string>
-    <string name="media_play_now">Play now</string>
-    <string name="media_play_now_sub">Replaces the current queue</string>
+    <string name="media_play_now">Play</string>
+    <string name="media_play_now_sub">The whole list</string>
     <string name="media_album_word">Album</string>
     <string name="media_playlist_word">Playlist</string>
     <string name="media_artist_word">Artist</string>
@@ -1041,4 +1041,37 @@
         <item quantity="one">%1$d needs sign-in</item>
         <item quantity="other">%1$d need sign-in</item>
     </plurals>
+    <!-- Ask before playing (D125) -->
+    <string name="start_songs">Songs</string>
+    <string name="start_play">Play</string>
+    <string name="start_play_now">Play now</string>
+    <string name="start_play_now_song">This song after the current one; the queue stays</string>
+    <plurals name="start_play_now_list">
+        <item quantity="one">%1$d track after the current song; the queue stays</item>
+        <item quantity="other">All %1$d after the current song; the queue stays</item>
+    </plurals>
+    <string name="start_replace">Replace “%1$s”</string>
+    <plurals name="start_replace_song">
+        <item quantity="one">%1$d track is removed; only this song stays</item>
+        <item quantity="other">%1$d tracks are removed; only this song stays</item>
+    </plurals>
+    <plurals name="start_replace_list">
+        <item quantity="one">%1$d track is removed</item>
+        <item quantity="other">%1$d tracks are removed</item>
+    </plurals>
+    <string name="start_play_in">Play in “%1$s”</string>
+    <string name="start_play_in_note">Tracks: %1$d · stays, plays after its place</string>
+    <string name="start_new_queue">New queue</string>
+    <string name="start_new_queue_song">Holds only this song</string>
+    <string name="start_new_queue_named">Named “%1$s”</string>
+    <plurals name="start_results_of">
+        <item quantity="one">Results of %1$d account · which one?</item>
+        <item quantity="other">Results of %1$d accounts · which one?</item>
+    </plurals>
+    <string name="start_why_wave">My Wave is playing: it does not take other music</string>
+    <string name="start_why_radio">A radio is playing: it does not take other music</string>
+    <string name="start_why_station">A station is on air: it does not take other music</string>
+    <string name="start_why_mix">The offline mix is playing: it does not take other music</string>
+    <string name="start_why_other">The current queue holds other music: it cannot take this</string>
+    <string name="start_why_blocked">The current queue’s account cannot play now</string>
 </resources>

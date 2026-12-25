@@ -883,9 +883,8 @@ class PlaybackController @Inject internal constructor(
     }
 
     /**
-     * Plays [trackId] out of [playlist]. The same list as the active queue (the queue sheet's rows) moves the
-     * cursor to its first entry with that track; any other list replaces the queue (E5). Kept for the screens
-     * that still hand in lists; the queue sheet will pass entry ids to [playEntry].
+     * Plays [trackId] out of [playlist]: the same list as the active queue moves the cursor, any other replaces it (E5).
+     * No screen calls it since D125 (a screen's start is [requestStart], a queue row [playQueued]); the tests set queues up with it.
      */
     fun playTrack(
         trackId: String,
@@ -897,7 +896,7 @@ class PlaybackController @Inject internal constructor(
         val tapped = playlist.firstOrNull { it.idString == trackId } ?: return
         // A merged list (Search, step 24) mixes services: a Jellyfin track plays in its own account's queue (D84)
         accountContext.accountOf(tapped.ref)?.takeIf { active == null || !fits(tapped, active?.queue?.account) }?.let { account ->
-            playInAccount(account, playlist.filter { it.ref.provider == tapped.ref.provider }, trackId)
+            playFromCar(account, playlist.filter { it.ref.provider == tapped.ref.provider }, trackId, PlaylistSource.SEARCH)
             return
         }
         val own = playlist.filter { it.ref.provider == tapped.ref.provider }
@@ -938,7 +937,8 @@ class PlaybackController @Inject internal constructor(
 
     /** A chart tap or a chart's Play / Shuffle: the charts are the first Yandex account's (R2-11). */
     fun requestChartStart(tracks: List<Track>, song: Track?, shuffle: Boolean, name: String?) {
-        val account = yandexForNew ?: return
+        // The account that loads them ([AccountContext.firstYandex]); with every one locked, the first still says why
+        val account = accountContext.firstYandex() ?: accountContext.yandexInOrder().firstOrNull() ?: return
         requestStart(
             if (song != null) StartRequest.song(account, tracks, song, PlaylistSource.SEARCH)
             else StartRequest.list(listOf(StartList(account, tracks)), shuffle, PlaylistSource.SEARCH, name)
@@ -1145,6 +1145,20 @@ class PlaybackController @Inject internal constructor(
 
     // endregion
 
+    /**
+     * A row of the queue now playing (the player's list, its shelf of next tracks): moves to the first entry with
+     * [trackId]. Never replaces anything: a row of a queue that is gone does nothing.
+     */
+    fun playQueued(trackId: String, source: PlaylistSource?) {
+        val title = active?.tracks?.firstOrNull { it.idString == trackId }?.title ?: return
+        dropFailedNextLink(trackId)
+        if (source != null) returnPoint = null
+        pickOp(title) {
+            val entry = active?.entries?.firstOrNull { it.ref.id == trackId } ?: return@pickOp
+            startEntry(entry.entryId, crossfade = true, startPositionMs = 0L)
+        }
+    }
+
     /** Replaces the active queue with [tracks] (E5) and plays [startId], or the first one. */
     fun playFrom(tracks: List<Track>, source: PlaylistSource, startId: String?) {
         if (tracks.isEmpty()) return
@@ -1152,45 +1166,6 @@ class PlaybackController @Inject internal constructor(
         pickOp((tracks.firstOrNull { it.idString == startId } ?: tracks.first()).title) {
             playFromNow(tracks, source.name, startId, crossfade = true, startPositionMs = 0L)
         }
-    }
-
-    /**
-     * Plays [tracks] of [account] (a library page of any account, a search result) from [startId] in that account's
-     * own queue (D84, [ownQueueOf]). Never another account's queue, so the tracks resolve through their own provider,
-     * and never its My Wave, a radio or its offline mix. A queue that already holds this very list only moves its
-     * cursor. [source] labels the queue's music (5a-5: a library list of an account is "My music").
-     */
-    fun playInAccount(account: AccountId, tracks: List<Track>, startId: String?, source: PlaylistSource = PlaylistSource.SEARCH) {
-        if (tracks.isEmpty()) return
-        returnPoint = null
-        val start = tracks.firstOrNull { it.idString == startId } ?: tracks.first()
-        dropFailedNextLink(start.idString)
-        pickOp(start.title) { startListIn(account, tracks, start, source.name) }
-    }
-
-    /**
-     * Starts [tracks] at [start] in [account]'s own queue ([ownQueueOf]), which becomes active and takes the list. False:
-     * the Plus gate refuses the account (nothing is touched) or the list gave no entry to play.
-     */
-    private suspend fun startListIn(account: AccountId, tracks: List<Track>, start: Track, origin: String?): Boolean {
-        if (isGone(account, start.title) || refuses(account, start.title)) return false
-        val target = existingOwnQueueOf(account)
-        // The list that is already the queue's (a second tap on a page): the queue stays as it is
-        val same = active?.takeIf { q -> q.queue.id == target && q.tracks.map { it.idString } == tracks.map { it.idString } }
-        val entry = if (same != null) {
-            same.entries.firstOrNull { it.ref.id == start.idString }
-        } else {
-            // Switch (or create), replace and cursor as one change (R2-13)
-            val started = queueManager.startList(
-                target, tracks, origin, start.ref, newName = ownQueueName(account), account = account.value,
-                leftPositionMs = progress.value.takeIf { liveStation.value == null }, shuffled = false, keepsCarMark = false
-            )
-            // Before the start: what it records as heard belongs to this queue's account, and the collector may be later
-            followQueueAccount(started.queue.account)
-            started.cursorEntry
-        }
-        startEntry(entry?.entryId ?: return false, crossfade = true, startPositionMs = 0L)
-        return true
     }
 
     /**
@@ -1376,7 +1351,7 @@ class PlaybackController @Inject internal constructor(
         }
     }
 
-    /** Plays [account]'s liked tracks: the wave's and a radio's last fallback ([playAllLikedOfQueue]). The Library's Play / Shuffle go through [playInAccount]. */
+    /** Plays [account]'s liked tracks: the wave's and a radio's last fallback ([playAllLikedOfQueue]). The Library's Play / Shuffle go through [requestStart]. */
     fun playAllLikedTracks(account: AccountId, shuffle: Boolean = false) {
         val liked = libraryTracksByAccount[account.value].orEmpty()
         val playlist = if (shuffle) liked.shuffled() else liked
@@ -1467,7 +1442,7 @@ class PlaybackController @Inject internal constructor(
 
     /**
      * "Play next" for a list of [account]: right after the current track; with no queue the list starts [account]'s own
-     * ([startListIn]). Answers how many tracks really went in or started, once the operation has run (0: none).
+     * ([startInFreeQueue]). Answers how many tracks really went in or started, once the operation has run (0: none).
      */
     fun playNextTracks(tracks: List<Track>, account: AccountId): Deferred<Int> = queueOpResult {
         if (active == null) {
@@ -2649,7 +2624,7 @@ class PlaybackController @Inject internal constructor(
             account = if (moves) movesTo else accountForNew,
             leftPositionMs = progress.value.takeIf { liveStation.value == null }, shuffled = false, keepsCarMark = false
         )
-        // As in [startListIn]
+        // As in [startFromCar]
         followQueueAccount(queue.queue.account)
         val entry = queue.cursorEntry ?: return
         startEntry(entry.entryId, crossfade, startPositionMs)

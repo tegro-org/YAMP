@@ -23,7 +23,6 @@ import org.tegro.yamp.data.account.AccountOrderStore
 import org.tegro.yamp.data.account.SignedInAccounts
 import org.tegro.yamp.data.likes.TwoAccountsFixture
 import org.tegro.yamp.data.network.TrackDownloadManager
-import org.tegro.yamp.data.player.PlayRequests
 import org.tegro.yamp.data.player.PlaylistSource
 import org.tegro.yamp.data.player.fakes.HttpOnlyClients
 import org.tegro.yamp.data.provider.local.LocalOverview
@@ -61,11 +60,10 @@ class LibrarySectionsTest {
     private fun viewModel(): JellyfinLibraryViewModel = JellyfinLibraryViewModel(
         f.jellyfin, f.registry::provider, f.auth,
         TrackDownloadManager(context, HttpOnlyClients(OkHttpClient())),
-        PlayRequests(),
         SignedInAccounts(f.auth, f.jellyfin, AccountOrderStore { context.getSharedPreferences("libsec_order", Context.MODE_PRIVATE) }),
         MutableStateFlow(LocalOverview()),
         { account -> yandexLikesRead(account, f.library) },
-        { account, tracks, source -> played += Played(account, tracks.map { it.ref.id }, source) }
+        { request -> request.lists.single().let { played += Played(it.account, it.tracks.map { t -> t.ref.id }, request.source) } }
     )
 
     private fun settle(what: String, done: () -> Boolean) {

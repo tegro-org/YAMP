@@ -318,6 +318,7 @@ fun MainScreen(
     }
     val folderPins by catalogVm.pins.collectAsStateWithLifecycle()
     val allAccountTags by viewModel.accountTags.collectAsStateWithLifecycle()
+    val startQuestion by viewModel.startQuestion.collectAsStateWithLifecycle()
     // Another tab: the catalog pages belong to where they were opened; the Music tab keeps its list page (5a-5)
     LaunchedEffect(currentTab, tabKnown) { if (tabKnown) catalogVm.showTab(currentTab.route) }
     // Settings belongs to the Music tab: a widget or the notification leading elsewhere closes it
@@ -691,6 +692,13 @@ fun MainScreen(
                     )
                 }
                 QueueSwitcherHost(queuesVm, snackbar)
+                // "Ask before playing" (D125): whatever was tapped, the question is the controller's and drawn here
+                startQuestion?.let { question ->
+                    StartQuestionSheet(
+                        question, allAccountTags,
+                        onAccount = viewModel::chooseStartAccount, onChoose = viewModel::chooseStart, onCancel = viewModel::cancelStart
+                    )
+                }
                 org.tegro.yamp.presentation.download.DownloadHost(downloadsVm, snackbar)
                 PlusHost(viewModel, plusBlock, snackbar)
                 UpdateHost(updateVm)
@@ -839,7 +847,7 @@ private fun PlayerHost(
         coverNeighbours = swipeNeighbours,
         onSwipePrevious = { viewModel.playPreviousTrack() },
         onSeekTo = { viewModel.seekTo(it) },
-        onTrackSelect = { id -> viewModel.playTrack(id, queue) },
+        onTrackSelect = { id -> viewModel.playTrack(id) },
         account = now.account,
         onRemoveFromQueue = { viewModel.removeFromQueue(it) },
         onRemoveEntry = viewModel::removeEntry,
@@ -881,7 +889,7 @@ private fun PlayerHost(
         likeGestures = likeGestures,
         upcoming = upcoming,
         upcomingLoading = now.source == org.tegro.yamp.data.player.PlaylistSource.VIBE && !track.isRadio && upcoming.isEmpty(),
-        onUpcomingClick = { viewModel.playTrack(it.id, queue, now.source, byUser = false) },
+        onUpcomingClick = { viewModel.playTrack(it.id, now.source, byUser = false) },
         caption = caption,
         queueName = activeQueue?.queue?.name ?: stringResource(org.tegro.yamp.R.string.queue_switcher_title),
         onQueues = {

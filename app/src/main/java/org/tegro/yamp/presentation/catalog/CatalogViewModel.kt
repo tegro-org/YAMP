@@ -36,6 +36,8 @@ import org.tegro.yamp.domain.media.Track
 import org.tegro.yamp.presentation.common.id
 import org.tegro.yamp.data.player.PlaybackController
 import org.tegro.yamp.data.player.PlaylistSource
+import org.tegro.yamp.data.player.StartList
+import org.tegro.yamp.data.player.StartRequest
 import org.tegro.yamp.data.provider.ProviderRegistry
 import org.tegro.yamp.data.provider.jellyfin.JellyfinAccountStore
 import org.tegro.yamp.data.provider.yandex.repository.CatalogRepository
@@ -172,7 +174,7 @@ data class CatalogPageState(
     val folder: org.tegro.yamp.domain.media.FolderLevel? = null,
     /** The tracks of a Favourites / Downloaded list (gap (e)). */
     val tracks: List<Track>? = null,
-    /** Every liked track of a Favourites / Downloaded page's account (5a-5): a tap on Downloaded queues them all. */
+    /** Every liked track of a Favourites / Downloaded page's account (5a-5): what the page's list is made from. */
     val liked: List<Track>? = null,
     /** The Downloaded page's other sections (5a-6): the account's single songs and its items; null until the index answers. */
     val downloaded: org.tegro.yamp.data.download.AccountDownloads? = null,
@@ -239,7 +241,6 @@ internal fun catalogPagesFor(
 class CatalogViewModel internal constructor(
     private val repository: CatalogRepository,
     private val player: CatalogPlayer,
-    private val playRequests: org.tegro.yamp.data.player.PlayRequests,
     private val registry: ProviderRegistry,
     private val jellyfinAccounts: JellyfinAccountStore,
     private val folderPins: org.tegro.yamp.data.folders.FolderPins,
@@ -257,7 +258,6 @@ class CatalogViewModel internal constructor(
     constructor(
         repository: CatalogRepository,
         playbackController: PlaybackController,
-        playRequests: org.tegro.yamp.data.player.PlayRequests,
         registry: ProviderRegistry,
         jellyfinAccounts: JellyfinAccountStore,
         folderPins: org.tegro.yamp.data.folders.FolderPins,
@@ -269,8 +269,8 @@ class CatalogViewModel internal constructor(
         savedState: SavedStateHandle
     ) : this(
         repository,
-        CatalogPlayer { account, tracks, startId, source -> playbackController.playInAccount(account, tracks, startId, source) },
-        playRequests, registry, jellyfinAccounts, folderPins, AppCatalogDownloads(downloadManager, itemDownloads, downloadedLibrary),
+        CatalogPlayer(playbackController::requestStart),
+        registry, jellyfinAccounts, folderPins, AppCatalogDownloads(downloadManager, itemDownloads, downloadedLibrary),
         networkMonitor.isConnectedFlow,
         authRepository.allAccounts.map { list -> list.filter { it.plusMissing }.map { it.accountId().value }.toSet() },
         savedState
@@ -336,14 +336,12 @@ class CatalogViewModel internal constructor(
     }
 
     /** Play / Shuffle on a folder: all its tracks (subfolders too) as one queue of its account (Phase 4b). */
-    fun playFolder(account: AccountId, folderId: String, shuffle: Boolean) {
+    fun playFolder(account: AccountId, folderId: String, name: String, shuffle: Boolean) {
         val provider = registry.provider(account)?.folders ?: return
         viewModelScope.launch {
             val tracks = (provider.tracks(org.tegro.yamp.data.folders.folderRefOf(account, folderId)) as? Outcome.Ok)?.value
             if (tracks.isNullOrEmpty()) return@launch
-            val queue = if (shuffle) tracks.shuffled() else tracks
-            playRequests.userStarted()
-            player.playInAccount(account, queue, null, PlaylistSource.SEARCH)
+            player.start(StartRequest.list(listOf(StartList(account, tracks)), shuffle, PlaylistSource.SEARCH, name))
         }
     }
 
@@ -522,32 +520,28 @@ class CatalogViewModel internal constructor(
     private fun isLibraryList(page: CatalogPage): Boolean = page is CatalogPage.Playlist || isLikes(page)
 
     /**
-     * Plays [tracks] from [trackId] (or the first one, shuffled if asked) in the page account's own queue (D84). A
-     * Liked, Downloaded or playlist page of a Yandex account is "My music" (5a-5, row 4), where a tap on Downloaded
-     * queues all the likes from that track; Play / Shuffle there play what the page shows.
+     * A tap on the song [trackId] of the page's list [tracks] (that song only, D125), or with null its Play / Shuffle,
+     * in the page's account. A Liked, Downloaded or playlist page of a Yandex account is "My music" (5a-5, row 4).
      */
     fun play(tracks: List<Track>, trackId: String? = null, shuffle: Boolean = false) {
         val top = _stack.value.lastOrNull() ?: return
         val myMusic = top.page.account.provider == Provider.YANDEX && isLibraryList(top.page)
-        val allLikes = myMusic && trackId != null && (top.page as? CatalogPage.Browse)?.kind?.isDownloaded == true
-        val list = if (allLikes) top.liked ?: tracks else tracks
-        start(top.page.account, list, trackId, shuffle, if (myMusic) PlaylistSource.LIBRARY else PlaylistSource.SEARCH)
+        start(top.page, tracks, trackId, shuffle, if (myMusic) PlaylistSource.LIBRARY else PlaylistSource.SEARCH)
     }
 
-    /**
-     * Plays exactly [tracks] (5a-6, the Downloaded page): its Songs section from a tapped song, and Play / Shuffle over every download of
-     * the account, in the account of the page. Never swaps the list for the account's likes, as a tap on the Likes section does.
-     */
+    /** The Downloaded page's Songs section and its Play / Shuffle (5a-6): exactly these tracks, in the page's account. */
     fun playSection(tracks: List<Track>, trackId: String? = null, shuffle: Boolean = false) {
-        val account = _stack.value.lastOrNull()?.page?.account ?: return
-        start(account, tracks, trackId, shuffle, PlaylistSource.LIBRARY)
+        val page = _stack.value.lastOrNull()?.page ?: return
+        start(page, tracks, trackId, shuffle, PlaylistSource.LIBRARY)
     }
 
-    private fun start(account: AccountId, tracks: List<Track>, trackId: String?, shuffle: Boolean, source: PlaylistSource) {
-        val queue = if (shuffle) tracks.shuffled() else tracks
-        val startId = trackId ?: queue.firstOrNull()?.id ?: return
-        playRequests.userStarted()
-        player.playInAccount(account, queue, startId, source)
+    private fun start(page: CatalogPage, tracks: List<Track>, trackId: String?, shuffle: Boolean, source: PlaylistSource) {
+        val request = if (trackId != null) {
+            StartRequest.song(page.account, tracks, tracks.firstOrNull { it.id == trackId } ?: return, source)
+        } else {
+            StartRequest.list(listOf(StartList(page.account, tracks)), shuffle, source, page.title)
+        }
+        player.start(request)
     }
 
     /**
@@ -928,8 +922,8 @@ class CatalogViewModel internal constructor(
 
 /** What the catalog pages ask the player to do. */
 internal fun interface CatalogPlayer {
-    /** [tracks] from [startId] in [account]'s own queue. */
-    fun playInAccount(account: AccountId, tracks: List<Track>, startId: String?, source: PlaylistSource)
+    /** The controller's [PlaybackController.requestStart]: it asks before anything is replaced (D125). */
+    fun start(request: StartRequest)
 }
 
 /** The provider of [page] is an account of another service than Yandex — Jellyfin or "This device": no likes, no radio. */

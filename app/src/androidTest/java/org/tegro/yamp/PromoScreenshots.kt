@@ -139,7 +139,7 @@ class PromoScreenshots {
         SearchScreen(
             query = "", onQueryChange = {}, results = emptyList(), weeklyHits = tracks.drop(2).take(6).map { it.toTrack() }, trendTracks = tracks.drop(4).map { it.toTrack() },
             isSearching = false, currentTrackId = nowPlaying.idString, isPlaying = true,
-            onResultClick = { _, _, _ -> }, onChartClick = { _, _ -> }, onToggleLike = { _, _ -> },
+            onResultClick = { _, _, _ -> }, onChartClick = { _, _ -> }, onChartPlay = { _, _, _ -> }, onPlayResults = { _, _ -> }, onToggleLike = { _, _ -> },
             onArtistClick = { _, _ -> }, onAlbumClick = { _, _ -> }, likedIdsByAccount = emptyMap(), hasActiveTrack = true
         )
         BottomChrome(MainTab.SEARCH, mini = true)

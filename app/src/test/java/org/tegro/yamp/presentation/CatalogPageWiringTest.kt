@@ -163,7 +163,7 @@ class CatalogPageWiringTest {
             YandexMusicTheme {
                 CatalogPageScreen(
                     level, null, false, emptySet(), 0.dp, actions { _, _, _, _ -> }, downloadedItems = complete, foldedGroups = emptySet(),
-                    folderActions = FolderActions(onPlay = { _, _, _ -> }, onOpen = {}, onJump = {}, onPlayTracks = { _, _, _ -> })
+                    folderActions = FolderActions(onPlay = { _, _, _, _ -> }, onOpen = {}, onJump = {}, onPlayTracks = { _, _, _ -> })
                 )
             }
         }

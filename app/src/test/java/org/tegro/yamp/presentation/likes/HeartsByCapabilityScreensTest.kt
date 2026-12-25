@@ -92,7 +92,7 @@ class HeartsByCapabilityScreensTest {
         SearchScreen(
             query = "song", onQueryChange = {}, results = results.foundBy(account), weeklyHits = emptyList(), trendTracks = emptyList(),
             isSearching = false, currentTrackId = null, isPlaying = false,
-            onResultClick = { _, _, _ -> }, onChartClick = { _, _ -> }, onToggleLike = onLike,
+            onResultClick = { _, _, _ -> }, onChartClick = { _, _ -> }, onChartPlay = { _, _, _ -> }, onPlayResults = { _, _ -> }, onToggleLike = onLike,
             onArtistClick = { _, _ -> }, onAlbumClick = { _, _ -> }, likedIdsByAccount = emptyMap()
         )
     }
@@ -165,7 +165,7 @@ class HeartsByCapabilityScreensTest {
         show(says(setOf(jellyfin))) {
             HomeJellyfinGroupView(
                 group, null, header = false,
-                HomeJellyfinActions({}, { _, _, _ -> }, { _, _, _ -> }, onToggleLike = { t, a -> liked += t.ref.id to a })
+                HomeJellyfinActions({}, { _, _, _, _ -> }, { _, _, _ -> }, onToggleLike = { t, a -> liked += t.ref.id to a })
             )
         }
         assertEquals(1, heartCount())

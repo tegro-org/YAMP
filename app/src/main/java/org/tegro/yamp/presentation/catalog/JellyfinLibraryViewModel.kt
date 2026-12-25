@@ -18,7 +18,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.tegro.yamp.data.network.TrackDownloadManager
-import org.tegro.yamp.data.player.PlayRequests
 import org.tegro.yamp.data.player.PlaybackController
 import org.tegro.yamp.R
 import org.tegro.yamp.data.provider.ProviderRegistry
@@ -138,7 +137,6 @@ class JellyfinLibraryViewModel internal constructor(
     private val providerOf: (AccountId) -> org.tegro.yamp.domain.provider.MusicProvider?,
     private val authRepository: AuthRepository,
     private val downloads: TrackDownloadManager,
-    private val playRequests: PlayRequests,
     private val signedIn: org.tegro.yamp.data.account.SignedInAccounts,
     /** "This device" at a glance ([org.tegro.yamp.data.provider.local.LocalOverviewModel.overview]). */
     private val localOverview: StateFlow<org.tegro.yamp.data.provider.local.LocalOverview>,
@@ -147,8 +145,8 @@ class JellyfinLibraryViewModel internal constructor(
      * saved copy); every other provider answers from its own source. A list not read shows no count.
      */
     private val likesRead: (AccountId) -> kotlinx.coroutines.flow.Flow<Boolean>,
-    /** Starts a queue of [tracks] in [account], labelled [source] (the player's `playInAccount`). */
-    private val playInAccount: (AccountId, List<org.tegro.yamp.domain.media.Track>, org.tegro.yamp.data.player.PlaylistSource) -> Unit
+    /** The controller's `requestStart`: it asks before anything is replaced (D125). */
+    private val start: (org.tegro.yamp.data.player.StartRequest) -> Unit
 ) : ViewModel() {
 
     // Narrow seams instead of the player and the local model themselves, so a test can build this view model (the
@@ -160,15 +158,14 @@ class JellyfinLibraryViewModel internal constructor(
         authRepository: AuthRepository,
         downloads: TrackDownloadManager,
         playbackController: PlaybackController,
-        playRequests: PlayRequests,
         signedIn: org.tegro.yamp.data.account.SignedInAccounts,
         localOverview: org.tegro.yamp.data.provider.local.LocalOverviewModel,
         libraryRepository: org.tegro.yamp.data.provider.yandex.repository.LibraryRepository
     ) : this(
-        accounts, registry::provider, authRepository, downloads, playRequests, signedIn,
+        accounts, registry::provider, authRepository, downloads, signedIn,
         localOverview.overview,
         { account -> yandexLikesRead(account, libraryRepository) },
-        { account, tracks, source -> playbackController.playInAccount(account, tracks, null, source) }
+        playbackController::requestStart
     )
 
     /**
@@ -319,8 +316,7 @@ class JellyfinLibraryViewModel internal constructor(
 
     /**
      * A section's "Play" / "Shuffle" (Phase 11 §3.6), for exactly that [account]: its liked tracks (Yandex), its favourites
-     * (Jellyfin) — for "This device" with no favourites, its whole library in folder order — in the account's own queue, labelled
-     * as the Library's. The account's own provider answers, never another account's list.
+     * (Jellyfin) — for "This device" with no favourites, its whole library in folder order — labelled as the Library's (where it goes is asked, D125). The account's own provider answers, never another account's list.
      *
      * The last tap wins: a tap cancels the read of an earlier one, so a slow read cannot replace a newer tap (Phase 11 B7). A read
      * that failed plays nothing and says so ([messages]); only a successful empty list is "nothing to play".
@@ -339,8 +335,12 @@ class JellyfinLibraryViewModel internal constructor(
                 is Outcome.Ok -> read.value.filter { it.available }
             }
             if (tracks.isEmpty()) return@launch
-            playRequests.userStarted()
-            playInAccount(account, if (shuffle) tracks.shuffled() else tracks, org.tegro.yamp.data.player.PlaylistSource.LIBRARY)
+            start(
+                org.tegro.yamp.data.player.StartRequest.list(
+                    listOf(org.tegro.yamp.data.player.StartList(account, tracks)), shuffle,
+                    org.tegro.yamp.data.player.PlaylistSource.LIBRARY, name = null
+                )
+            )
         }
     }
 

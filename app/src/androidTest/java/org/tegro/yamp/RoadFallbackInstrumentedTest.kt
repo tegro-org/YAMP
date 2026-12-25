@@ -107,7 +107,7 @@ class RoadFallbackInstrumentedTest {
     }
 
     private fun play(track: TrackDetailsDto, queue: List<TrackDetailsDto>, source: PlaylistSource = PlaylistSource.SEARCH) {
-        instrumentation.runOnMainSync { vm.playTrack(track.idString, queue.map { it.toTrack() }, source) }
+        instrumentation.runOnMainSync { (controller as org.tegro.yamp.data.player.PlaybackController).playTrack(track.idString, queue.map { it.toTrack() }, source) }
     }
 
     private fun assertPlaysAudibly(trackId: String) {

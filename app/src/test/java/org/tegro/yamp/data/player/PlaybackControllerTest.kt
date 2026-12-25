@@ -209,7 +209,7 @@ class PlaybackControllerTest {
         controller.playNext()
         controller.playPrev()
         controller.playEntry(controller.activeQueue.value!!.entries.first().entryId)
-        controller.playInAccount(anna, playlist("4"), "4")
+        controller.playFromCar(anna, playlist("4"), "4", PlaylistSource.SEARCH)
         controller.playMyVibeOf(anna)
         controller.settle()
         passes(100)
@@ -228,7 +228,7 @@ class PlaybackControllerTest {
         resolver.qualities["1"] = org.tegro.yamp.data.network.TrackPreloadManager.StreamQuality("mp3", 192)
         if (compatible) resolver.compatibleAccounts += anna
 
-        controller.playInAccount(anna, tracks, "1")
+        controller.playFromCar(anna, tracks, "1", PlaylistSource.SEARCH)
         controller.settle()
 
         return controller.streamQuality.value to (engine.played.single().crossfade == true)
@@ -257,7 +257,7 @@ class PlaybackControllerTest {
         resolver.copies += "1"
         signInGate.lock(anna)
 
-        controller.playInAccount(anna, tracks, "1")
+        controller.playFromCar(anna, tracks, "1", PlaylistSource.SEARCH)
         controller.settle()
 
         assertTrue(engine.calls.none { it.name in setOf("playTrack", "resume", "prepareNextTrack") })
@@ -465,6 +465,36 @@ class PlaybackControllerTest {
     }
 
     // endregion
+
+    @Test
+    fun aChartStartIsTheFirstYandexAccountsAndAListIsNotAskedAboutWithNoQueue() {
+        val controller = controller()
+
+        controller.requestChartStart(playlist("1", "2"), song = null, shuffle = false, name = "Hits")
+        controller.settle()
+
+        assertEquals(anna.value, controller.activeQueue.value!!.queue.account)
+        assertEquals(listOf("1", "2"), controller.activeIds())
+    }
+
+    @Test
+    fun playInPutsTheSongAfterThatQueuesPlaceAndMakesItCurrent() {
+        val queues = manager()
+        val controller = controller(queueManager = queues)
+        val own = await { queues.create("Solo", account = anna.value) }
+        await { queues.appendTo(own.id, playlist("1", "2")) }
+        controller.playMyVibeOf(anna)
+        controller.settle()
+        await { queues.appendFetched(controller.activeQueue.value!!.queue.id, playlist("w1")) }
+
+        val question = controller.asked(songStart(playlist("7"), "7"))
+        assertEquals(listOf(own.id), (question.option.answer as StartAnswer.Elsewhere).queues.map { it.queueId })
+        controller.chose(StartChoice.PlayIn(own.id))
+
+        assertEquals(own.id, controller.activeQueue.value!!.queue.id)
+        assertEquals(listOf("7", "1", "2"), controller.activeIds())
+        assertEquals("7", controller.currentTrack.value?.ref?.id)
+    }
 
     // region The car queue (§4.4)
 
@@ -712,7 +742,7 @@ class PlaybackControllerTest {
             Track(ref = refs.track(id), title = "Song $id", artists = emptyList(), album = null, durationMs = 180_000L, cover = null, explicit = false)
         }
 
-        controller.playInAccount(home.id, album, "j1")
+        controller.playFromCar(home.id, album, "j1", PlaylistSource.SEARCH)
         controller.settle()
 
         assertEquals(listOf(refs.track("j1").value), asked.take(1))
@@ -802,7 +832,7 @@ class PlaybackControllerTest {
         val (controller, home, jellyfinTracks) = jellyfinSetup("controller_jellyfin_plus")
         val station = org.tegro.yamp.data.provider.radio.FmRadio(context, RadioRepository(context)).stations().first()
 
-        controller.playInAccount(home.id, jellyfinTracks, "j1")
+        controller.playFromCar(home.id, jellyfinTracks, "j1", PlaylistSource.SEARCH)
         controller.settle()
         assertEquals("Jellyfin plays", "http://10.0.2.2:8096/Audio/j1/universal", engine.played.last().url)
 
@@ -1002,7 +1032,7 @@ class PlaybackControllerTest {
         // D124: one server, two users: their queues are apart
         val (controller, home, jellyfinTracks) = jellyfinSetup("controller_jellyfin_two_users")
         val manager = manager()
-        controller.playInAccount(home.id, jellyfinTracks, "j1")
+        controller.playFromCar(home.id, jellyfinTracks, "j1", PlaylistSource.SEARCH)
         controller.settle()
         val own = controller.activeQueue.value!!
         val other = org.tegro.yamp.domain.account.AccountId(home.id.value.substringBeforeLast('/') + "/somebody-else")
@@ -1046,7 +1076,7 @@ class PlaybackControllerTest {
         controller.settle()
         assertEquals("a Yandex queue took no Jellyfin track", listOf("1", "2"), controller.activeQueue.value!!.tracks.map { it.ref.id })
 
-        controller.playInAccount(home.id, jellyfinTracks, "j1")
+        controller.playFromCar(home.id, jellyfinTracks, "j1", PlaylistSource.SEARCH)
         controller.settle()
         val jellyfinQueue = controller.activeQueue.value!!.queue.id
         controller.addToQueue(jellyfinQueue, listOf(track("3")), anna)
@@ -1068,7 +1098,7 @@ class PlaybackControllerTest {
         cache.put(home.id.value, "j2", "direct", url = "http://10.0.2.2:8096/Audio/j2/universal")
         goOffline()
 
-        controller.playInAccount(home.id, jellyfinTracks, "j1")
+        controller.playFromCar(home.id, jellyfinTracks, "j1", PlaylistSource.SEARCH)
         controller.settle()
 
         assertEquals("http://10.0.2.2:8096/Audio/j2/universal", engine.played.lastOrNull()?.url)
@@ -1086,7 +1116,7 @@ class PlaybackControllerTest {
         key = cache.put(home.id.value, "j2", "direct", keepStream = false).key
         goOffline()
 
-        controller.playInAccount(home.id, jellyfinTracks, "j2")
+        controller.playFromCar(home.id, jellyfinTracks, "j2", PlaylistSource.SEARCH)
         controller.settle()
 
         assertEquals("it starts, by its own key", key, engine.played.lastOrNull()?.key)
@@ -1113,7 +1143,7 @@ class PlaybackControllerTest {
         val second = cache.put(home.id.value, "j2", "direct")
         goOffline()
 
-        controller.playInAccount(home.id, jellyfinTracks, "j1")
+        controller.playFromCar(home.id, jellyfinTracks, "j1", PlaylistSource.SEARCH)
         controller.settle()
         // The queue operation is over before the playback job has resolved, dropped the copy and moved on
         until("the next track starts") { engine.played.lastOrNull()?.key == second.key }
@@ -1213,7 +1243,7 @@ class PlaybackControllerTest {
         val tracks = listOf("j1", "j2", "j3").map { id ->
             Track(ref = refs.track(id), title = "Song $id", artists = emptyList(), album = null, durationMs = 180_000L, cover = null, explicit = false)
         }
-        controller.playInAccount(home.id, tracks, "j1")
+        controller.playFromCar(home.id, tracks, "j1", PlaylistSource.SEARCH)
         controller.settle()
         return controller to tracks
     }
@@ -1608,7 +1638,7 @@ class PlaybackControllerTest {
         resolver.copies += setOf("dj1", "dj2")
         goOffline()
 
-        controller.playInAccount(first.id, listOf(song("j1"), song("j2")), "j1")
+        controller.playFromCar(first.id, listOf(song("j1"), song("j2")), "j1", PlaylistSource.SEARCH)
         controller.settle()
 
         val firstMix = controller.activeQueue.value!!
@@ -1617,7 +1647,7 @@ class PlaybackControllerTest {
         assertEquals(listOf("j9", "dj1"), firstMix.tracks.map { it.ref.id })
         assertEquals("plays under its own user's key, not the other user of the server's", cache.key(first.id.value, "j9"), engine.played.last().key)
 
-        controller.playInAccount(second.id, listOf(song("j1"), song("j2")), "j1")
+        controller.playFromCar(second.id, listOf(song("j1"), song("j2")), "j1", PlaylistSource.SEARCH)
         controller.settle()
 
         val secondMix = controller.activeQueue.value!!
@@ -1958,7 +1988,7 @@ class PlaybackControllerTest {
         val local = LocalFiles("controller_local_skip")
         val controller = local.controller()
         val tracks = listOf(local.track("SD/Music/01.mp3"), local.track("USB/Music/02.mp3"), local.track("SD/Music/03.mp3"))
-        controller.playInAccount(org.tegro.yamp.domain.account.AccountId.local(), tracks, "SD/Music/01.mp3")
+        controller.playFromCar(org.tegro.yamp.domain.account.AccountId.local(), tracks, "SD/Music/01.mp3", PlaylistSource.SEARCH)
         controller.settle()
         engine.sounds()
         assertEquals("the queue is This device's (D84)", org.tegro.yamp.domain.account.AccountId.local().value, controller.activeQueue.value?.queue?.account)
@@ -1981,7 +2011,7 @@ class PlaybackControllerTest {
         val local = LocalFiles("controller_local_all")
         val controller = local.controller()
         val tracks = listOf(local.track("SD/Music/01.mp3"), local.track("USB/Music/02.mp3"), local.track("USB/Music/03.mp3"))
-        controller.playInAccount(org.tegro.yamp.domain.account.AccountId.local(), tracks, "SD/Music/01.mp3")
+        controller.playFromCar(org.tegro.yamp.domain.account.AccountId.local(), tracks, "SD/Music/01.mp3", PlaylistSource.SEARCH)
         controller.settle()
         engine.sounds()
         val starts = engine.played.size
@@ -2002,7 +2032,7 @@ class PlaybackControllerTest {
         val local = LocalFiles("controller_local_restore")
         val first = local.controller()
         val tracks = listOf(local.track("USB/Music/01.mp3"), local.track("SD/Music/02.mp3"))
-        first.playInAccount(org.tegro.yamp.domain.account.AccountId.local(), tracks, "USB/Music/01.mp3")
+        first.playFromCar(org.tegro.yamp.domain.account.AccountId.local(), tracks, "USB/Music/01.mp3", PlaylistSource.SEARCH)
         first.settle()
         engine.sounds()
         engine.progress.value = 61_000
@@ -2341,7 +2371,7 @@ class PlaybackControllerTest {
     @Test
     fun aHistoryJellyfinRowOnAYandexQueueIsInsertedIntoTheJellyfinQueue() {
         val (controller, home, jellyfinTracks) = jellyfinSetup("controller_history_jellyfin")
-        controller.playInAccount(home.id, jellyfinTracks, "j1")
+        controller.playFromCar(home.id, jellyfinTracks, "j1", PlaylistSource.SEARCH)
         controller.settle()
         val jellyfinQueue = controller.activeQueue.value!!.queue.id
         controller.playTrack("1", playlist("1", "2"), PlaylistSource.LIBRARY)
@@ -2364,7 +2394,7 @@ class PlaybackControllerTest {
         controller.playTrack("1", playlist("1", "2"), PlaylistSource.LIBRARY)
         controller.settle()
         val yandexQueue = controller.activeQueue.value!!.queue.id
-        controller.playInAccount(home.id, jellyfinTracks, "j1")
+        controller.playFromCar(home.id, jellyfinTracks, "j1", PlaylistSource.SEARCH)
         controller.settle()
         val jellyfinQueue = controller.activeQueue.value!!.queue.id
 
@@ -2382,7 +2412,7 @@ class PlaybackControllerTest {
         val local = LocalFiles("controller_history_local")
         val controller = local.controller()
         val device = org.tegro.yamp.domain.account.AccountId.local()
-        controller.playInAccount(device, listOf(local.track("SD/01.mp3"), local.track("SD/02.mp3")), "SD/01.mp3")
+        controller.playFromCar(device, listOf(local.track("SD/01.mp3"), local.track("SD/02.mp3")), "SD/01.mp3", PlaylistSource.SEARCH)
         controller.settle()
         val deviceQueue = controller.activeQueue.value!!.queue.id
         controller.playTrack("1", playlist("1", "2"), PlaylistSource.LIBRARY)
@@ -2438,12 +2468,12 @@ class PlaybackControllerTest {
     fun aHistoryRowOfTheOtherYandexAccountOnAJellyfinQueueGoesToThatAccountsQueue() {
         val passenger = org.tegro.yamp.domain.account.AccountId(signInPassenger())
         val (controller, home, jellyfinTracks) = jellyfinSetup("controller_history_two_yandex")
-        val drivers = controller.playInAccount(anna, playlist("1", "2"), "1").let { controller.settle(); controller.activeQueue.value!!.queue.id }
-        controller.playInAccount(passenger, playlist("7", "8"), "7")
+        val drivers = controller.playFromCar(anna, playlist("1", "2"), "1", PlaylistSource.SEARCH).let { controller.settle(); controller.activeQueue.value!!.queue.id }
+        controller.playFromCar(passenger, playlist("7", "8"), "7", PlaylistSource.SEARCH)
         controller.settle()
         val passengers = controller.activeQueue.value!!.queue.id
         controller.switchedTo(drivers) // the driver is the last used Yandex account
-        controller.playInAccount(home.id, jellyfinTracks, "j1")
+        controller.playFromCar(home.id, jellyfinTracks, "j1", PlaylistSource.SEARCH)
         controller.settle()
         val jellyfinQueue = controller.activeQueue.value!!.queue.id
 
@@ -2461,13 +2491,13 @@ class PlaybackControllerTest {
     fun aHistoryYandexRowOfNoSignedInAccountGoesToTheLastUsedYandexAccount() {
         val passenger = org.tegro.yamp.domain.account.AccountId(signInPassenger())
         val (controller, home, jellyfinTracks) = jellyfinSetup("controller_history_last_used")
-        controller.playInAccount(anna, playlist("1", "2"), "1")
+        controller.playFromCar(anna, playlist("1", "2"), "1", PlaylistSource.SEARCH)
         controller.settle()
         val drivers = controller.activeQueue.value!!.queue.id
-        controller.playInAccount(passenger, playlist("7", "8"), "7")
+        controller.playFromCar(passenger, playlist("7", "8"), "7", PlaylistSource.SEARCH)
         controller.settle()
         val passengers = controller.activeQueue.value!!.queue.id
-        controller.playInAccount(home.id, jellyfinTracks, "j1")
+        controller.playFromCar(home.id, jellyfinTracks, "j1", PlaylistSource.SEARCH)
         controller.settle()
         val jellyfinQueue = controller.activeQueue.value!!.queue.id
 
@@ -2488,7 +2518,7 @@ class PlaybackControllerTest {
     @Test
     fun aHistoryRowWhoseAccountHasOnlyAnEmptyQueuePlaysInIt() {
         val (controller, home, jellyfinTracks) = jellyfinSetup("controller_history_empty")
-        controller.playInAccount(home.id, jellyfinTracks, "j1")
+        controller.playFromCar(home.id, jellyfinTracks, "j1", PlaylistSource.SEARCH)
         controller.settle()
         val empty = controller.createQueue("Empty", anna.value).let { controller.settle(); controller.queues.value.single { it.queue.name == "Empty" }.queue.id }
 
@@ -2505,7 +2535,7 @@ class PlaybackControllerTest {
     fun aHistoryRowWhoseAccountHasOnlyMyWaveGetsAQueueOfItsOwn() {
         val (controller, home, jellyfinTracks) = jellyfinSetup("controller_history_wave_only")
         controller.ensureWaveQueue(anna)
-        controller.playInAccount(home.id, jellyfinTracks, "j1")
+        controller.playFromCar(home.id, jellyfinTracks, "j1", PlaylistSource.SEARCH)
         controller.settle()
         val wave = controller.queues.value.single { it.queue.kind == QueueKind.WAVE }.queue.id
 
@@ -2542,7 +2572,7 @@ class PlaybackControllerTest {
         controller.addToQueue(wave, playlist("7", "8"), passenger)
         controller.settle()
 
-        controller.playInAccount(passenger, playlist("1", "2"), "1")
+        controller.playFromCar(passenger, playlist("1", "2"), "1", PlaylistSource.SEARCH)
         controller.settle()
 
         val own = controller.activeQueue.value!!.queue
@@ -2564,7 +2594,7 @@ class PlaybackControllerTest {
                 .also { manager.switchTo(it.id, null) }.id
         }
 
-        controller.playInAccount(passenger, playlist("1", "2"), "1")
+        controller.playFromCar(passenger, playlist("1", "2"), "1", PlaylistSource.SEARCH)
         controller.settle()
 
         assertNotEquals(radio, controller.activeQueue.value!!.queue.id)
@@ -2573,7 +2603,7 @@ class PlaybackControllerTest {
     }
 
     @Test
-    fun aPageNeverReplacesAnOfflineMixWhetherItPlaysOrIsTheLatestQueue() {
+    fun aCarStartNeverReplacesAnOfflineMixWhetherItPlaysOrNot() {
         val manager = manager()
         val controller = controller(queueManager = manager)
         val passenger = org.tegro.yamp.domain.account.AccountId(signInPassenger())
@@ -2581,20 +2611,21 @@ class PlaybackControllerTest {
         tick()
         val mix = mixQueue(manager, anna.value, playlist("5", "6"))
 
-        // The mix is what plays
-        controller.playInAccount(anna, playlist("3", "4"), "3")
+        // The mix is what plays: the car queue takes the list
+        controller.playFromCar(anna, playlist("3", "4"), "3", PlaylistSource.SEARCH)
         controller.settle()
-        assertEquals(own, controller.activeQueue.value!!.queue.id)
-        assertEquals(listOf("3", "4"), controller.contentsOf(own))
-        assertEquals(listOf("5", "6"), controller.contentsOf(mix))
+        val car = controller.activeQueue.value!!.queue.id
+        assertTrue(car !in listOf(own, mix))
+        assertEquals(listOf("3", "4"), controller.contentsOf(car))
 
-        // Another account's queue plays and the mix is the latest of this one
+        // Another account's queue plays: the car queue again, never the mix or a queue with music
         controller.queueWith(manager, passenger.value, playlist("8")).also { controller.switchedTo(it) }
-        tick()
-        await { manager.rename(mix, "Offline mix") }
-        controller.playInAccount(anna, playlist("9"), "9")
+        controller.playFromCar(anna, playlist("9"), "9", PlaylistSource.SEARCH)
         controller.settle()
-        assertEquals(own, controller.activeQueue.value!!.queue.id)
+
+        assertEquals(car, controller.activeQueue.value!!.queue.id)
+        assertEquals(listOf("9"), controller.contentsOf(car))
+        assertEquals(listOf("1", "2"), controller.contentsOf(own))
         assertEquals(listOf("5", "6"), controller.contentsOf(mix))
     }
 
@@ -2604,7 +2635,7 @@ class PlaybackControllerTest {
         val controller = controller(queueManager = manager)
         val mix = mixQueue(manager, anna.value, playlist("5", "6"))
 
-        controller.playInAccount(anna, playlist("1", "2"), "1")
+        controller.playFromCar(anna, playlist("1", "2"), "1", PlaylistSource.SEARCH)
         controller.settle()
 
         assertNotEquals(mix, controller.activeQueue.value!!.queue.id)
@@ -2621,7 +2652,7 @@ class PlaybackControllerTest {
         tick()
         val mix = mixQueue(manager(), anna.value, playlist("5", "6"))
         val passengersMix = mixQueue(manager(), passenger.value, playlist("7"))
-        controller.playInAccount(home.id, jellyfinTracks, "j1")
+        controller.playFromCar(home.id, jellyfinTracks, "j1", PlaylistSource.SEARCH)
         controller.settle()
 
         controller.playNowKeepQueue(playlist("9").single(), anna)
@@ -2632,7 +2663,7 @@ class PlaybackControllerTest {
         assertEquals(listOf("5", "6"), controller.contentsOf(mix))
 
         // An account whose only queue is its mix: a new queue gets the track
-        controller.playInAccount(home.id, jellyfinTracks, "j1")
+        controller.playFromCar(home.id, jellyfinTracks, "j1", PlaylistSource.SEARCH)
         controller.settle()
         controller.playNowKeepQueue(playlist("3").single(), passenger)
         controller.settle()
@@ -2869,7 +2900,7 @@ class PlaybackControllerTest {
         val (controller, home, jellyfinTracks) = jellyfinSetup("controller_b2_switched")
         controller.playTrack("1", playlist("1", "2"), PlaylistSource.LIBRARY)
         controller.settle()
-        controller.playInAccount(home.id, jellyfinTracks, "j1")
+        controller.playFromCar(home.id, jellyfinTracks, "j1", PlaylistSource.SEARCH)
         controller.settle()
         val jellyfinQueue = controller.activeQueue.value!!.queue.id
 
@@ -2883,7 +2914,7 @@ class PlaybackControllerTest {
     @Test
     fun addToEndAnswersTheRealCountOfAPartialFit() {
         val (controller, home, jellyfinTracks) = jellyfinSetup("controller_b2_partial")
-        controller.playInAccount(home.id, jellyfinTracks, "j1")
+        controller.playFromCar(home.id, jellyfinTracks, "j1", PlaylistSource.SEARCH)
         controller.settle()
         val mixed = listOf(jellyfinTrack("j3"), track("7"), jellyfinTrack("j4"))
 
@@ -2953,11 +2984,11 @@ class PlaybackControllerTest {
     @Test
     fun aSecondTapInTheSameListMovesTheCursorAndKeepsTheQueue() {
         val controller = controller()
-        controller.playInAccount(anna, playlist("1", "2", "3"), "1", PlaylistSource.LIBRARY)
+        controller.playFromCar(anna, playlist("1", "2", "3"), "1", PlaylistSource.LIBRARY)
         controller.settle()
         val before = controller.activeQueue.value!!
 
-        controller.playInAccount(anna, playlist("1", "2", "3"), "3", PlaylistSource.SEARCH)
+        controller.playFromCar(anna, playlist("1", "2", "3"), "3", PlaylistSource.SEARCH)
         controller.settle()
 
         val after = controller.activeQueue.value!!
@@ -2989,7 +3020,7 @@ class PlaybackControllerTest {
         auth.allAccounts.value = auth.allAccounts.value + second.copy(hasPlus = false, plusCheckedAt = 5_000L)
         val (controller, home, jellyfinTracks) = jellyfinSetup("controller_history_no_plus")
         val manager = manager()
-        controller.playInAccount(home.id, jellyfinTracks, "j1")
+        controller.playFromCar(home.id, jellyfinTracks, "j1", PlaylistSource.SEARCH)
         controller.settle()
         val jellyfinQueue = controller.activeQueue.value!!.queue.id
         val refused = await { manager.create("Rock", account = rockId.value) }
@@ -3187,7 +3218,7 @@ class PlaybackControllerTest {
         val local = LocalFiles("controller_local_swipe_prev")
         val controller = local.controller()
         val tracks = listOf(local.track("SD/Music/01.mp3"), local.track("USB/Music/02.mp3"), local.track("SD/Music/03.mp3"))
-        controller.playInAccount(org.tegro.yamp.domain.account.AccountId.local(), tracks, "SD/Music/03.mp3")
+        controller.playFromCar(org.tegro.yamp.domain.account.AccountId.local(), tracks, "SD/Music/03.mp3", PlaylistSource.SEARCH)
         controller.settle()
         engine.sounds()
         local.mount("USB", mounted = false)
@@ -3434,7 +3465,7 @@ class PlaybackControllerTest {
         val (controller, home, jellyfinTracks) = jellyfinSetup("controller_jellyfin_fatal") {
             if (it == 401) org.tegro.yamp.domain.provider.MidTrackAction.FATAL else org.tegro.yamp.domain.provider.MidTrackAction.RESTART
         }
-        controller.playInAccount(home.id, jellyfinTracks, "j1")
+        controller.playFromCar(home.id, jellyfinTracks, "j1", PlaylistSource.SEARCH)
         controller.settle()
         engine.calls.clear()
 
@@ -3746,7 +3777,7 @@ class PlaybackControllerTest {
 
         // The record is still there: the sign-out removes it last
         controller.leaveAccount(anna)
-        controller.playInAccount(anna, playlist("1", "2"), "1")
+        controller.playFromCar(anna, playlist("1", "2"), "1", PlaylistSource.SEARCH)
         controller.switchQueue(annas)
         controller.settle()
 
@@ -3919,7 +3950,7 @@ class PlaybackControllerTest {
 
     @Test
     fun aLibraryReadThatEndsAfterItsAccountWasRemovedPlaysNothing() =
-        assertNothingFor { playInAccount(removedAccount(), listOf(removedTrack("j1")), "j1") }
+        assertNothingFor { playFromCar(removedAccount(), listOf(removedTrack("j1")), "j1", PlaylistSource.SEARCH) }
 
     @Test
     fun aRemovedAccountsQueueTakesNoHistoryRowWhileItIsStillActive() {
@@ -4945,11 +4976,11 @@ class PlaybackControllerTest {
         forgetSavedLists()
         val (controller, home, jellyfinTracks) = jellyfinSetup("recent_by_account")
 
-        controller.playInAccount(anna, playlist("1", "2"), "1")
+        controller.playFromCar(anna, playlist("1", "2"), "1", PlaylistSource.SEARCH)
         controller.settle()
         eventuallyAsync("Anna's list holds the track") { cacheManager.loadRecentTrackIds(anna.value) == listOf("1") }
 
-        controller.playInAccount(home.id, jellyfinTracks, "j1")
+        controller.playFromCar(home.id, jellyfinTracks, "j1", PlaylistSource.SEARCH)
         controller.settle()
         controller.playNext()
         controller.settle()
@@ -4957,7 +4988,7 @@ class PlaybackControllerTest {
         assertEquals("no Jellyfin track in the Yandex list", listOf("1"), await { cacheManager.loadRecentTrackIds(anna.value) })
         assertEquals(emptyList<String>(), await { cacheManager.loadRecentTrackIds(rockId.value) })
 
-        controller.playInAccount(rockId, playlist("7", "8"), "7")
+        controller.playFromCar(rockId, playlist("7", "8"), "7", PlaylistSource.SEARCH)
         controller.settle()
         eventuallyAsync("Rock's list holds its track") { cacheManager.loadRecentTrackIds(rockId.value) == listOf("7") }
         assertEquals("Anna's list is left as it was", listOf("1"), await { cacheManager.loadRecentTrackIds(anna.value) })
@@ -5151,7 +5182,7 @@ class PlaybackControllerTest {
         accountOrder.set(listOf(first.value) + listOf(anna.value, home.id.value, rockId.value).filter { it != first.value })
         val controller = controller(jellyfin = store)
         // Anna's own queue: with none active, a start goes to the first account in the user's order, not to a stored "active" one
-        controller.playInAccount(anna, playlist("1", "2"), "1")
+        controller.playFromCar(anna, playlist("1", "2"), "1", PlaylistSource.SEARCH)
         controller.settle()
 
         controller.leaveAccount(anna)
@@ -5317,7 +5348,7 @@ class PlaybackControllerTest {
     @Test
     fun theKeeperSavesAJellyfinQueueAheadButNotThePlayingOrTheNextTrack() {
         val (controller, home, tracks) = jellyfinQueue()
-        controller.playInAccount(home.id, tracks, "j1")
+        controller.playFromCar(home.id, tracks, "j1", PlaylistSource.SEARCH)
         controller.settle()
         engine.sounds()
         engine.progress.value = 40_000L
@@ -5337,7 +5368,7 @@ class PlaybackControllerTest {
     @Test
     fun theKeeperKeepsOffWhileThePlayingTrackHasNoSoundInHand() {
         val (controller, home, tracks) = jellyfinQueue()
-        controller.playInAccount(home.id, tracks, "j1")
+        controller.playFromCar(home.id, tracks, "j1", PlaylistSource.SEARCH)
         controller.settle()
         engine.sounds()
 
@@ -5494,7 +5525,7 @@ class PlaybackControllerTest {
         val alex = AccountFavorites()
         val sam = AccountFavorites()
         val reactions = reactionsOver(controller, linkedMapOf(users.alex to alex, users.sam to sam))
-        controller.playInAccount(users.sam, users.songs, "j1")
+        controller.playFromCar(users.sam, users.songs, "j1", PlaylistSource.SEARCH)
         controller.settle()
         assertEquals(users.sam, controller.playingAccount)
         assertEquals(users.sam, controller.playingAccountFlow.value)
@@ -5527,12 +5558,12 @@ class PlaybackControllerTest {
             context, controller, reactions,
             org.tegro.yamp.data.account.SignedInAccounts(auth, noJellyfin(), accountOrder, null)
         )
-        controller.playInAccount(users.alex, users.songs, "j1")
+        controller.playFromCar(users.alex, users.songs, "j1", PlaylistSource.SEARCH)
         controller.settle()
         eventually("alex's heart is filled") { hub.now.value.isLiked }
         assertTrue(playingLiked(controller.currentTrack.value, controller.playingAccountFlow.value, reactions.likedByAccount.value))
 
-        controller.playInAccount(users.sam, users.songs, "j1")
+        controller.playFromCar(users.sam, users.songs, "j1", PlaylistSource.SEARCH)
         controller.settle()
 
         eventually("sam's heart is empty") { !hub.now.value.isLiked && hub.now.value.canLike }
@@ -5551,13 +5582,13 @@ class PlaybackControllerTest {
             context, controller, reactions,
             org.tegro.yamp.data.account.SignedInAccounts(auth, noJellyfin(), accountOrder, null)
         )
-        controller.playInAccount(users.alex, users.songs, "j1")
+        controller.playFromCar(users.alex, users.songs, "j1", PlaylistSource.SEARCH)
         controller.settle()
         val drawn = checkNotNull(widgetKey(controller))
         eventually("drawn for alex's entry") { hub.now.value.trackId == drawn }
         val button = SessionButtons.boundTo(SessionButtons.LIKE_ACTION, drawn)
 
-        controller.playInAccount(users.sam, users.songs, "j1")
+        controller.playFromCar(users.sam, users.songs, "j1", PlaylistSource.SEARCH)
         controller.settle()
 
         eventually("the widget is drawn anew for the same track") { hub.now.value.trackId == widgetKey(controller) }
@@ -5576,10 +5607,10 @@ class PlaybackControllerTest {
     fun aListStartedFromAnotherQueueShowsNoOldContentOfItsQueueFirst() {
         val users = twoJellyfinUsers("controller_b7_start")
         val controller = users.controller
-        controller.playInAccount(users.sam, users.songs, "j2")
+        controller.playFromCar(users.sam, users.songs, "j2", PlaylistSource.SEARCH)
         controller.settle()
         val sams = controller.activeQueue.value!!.queue.id
-        controller.playInAccount(users.alex, users.songs, "j1")
+        controller.playFromCar(users.alex, users.songs, "j1", PlaylistSource.SEARCH)
         controller.settle()
         val alexs = controller.activeQueue.value!!.queue.id
         val shown = java.util.concurrent.CopyOnWriteArrayList<Pair<Long?, List<String>>>()
@@ -5588,7 +5619,7 @@ class PlaybackControllerTest {
             controller.activeQueue.collect { q -> shown += q?.queue?.id to q?.entries.orEmpty().map { it.ref.id } }
         }
 
-        controller.playInAccount(users.sam, users.songs.take(1), "j1")
+        controller.playFromCar(users.sam, users.songs.take(1), "j1", PlaylistSource.SEARCH)
         controller.settle()
 
         assertEquals(sams, controller.activeQueue.value!!.queue.id)
@@ -5604,13 +5635,13 @@ class PlaybackControllerTest {
         fun loud(id: String) = users.songs[0].copy(
             ref = org.tegro.yamp.provider.jellyfin.JellyfinRefs("srv1").track(id), loudness = org.tegro.yamp.domain.media.Loudness(-8.0, null)
         )
-        controller.playInAccount(users.sam, listOf(loud("old")), "old")
+        controller.playFromCar(users.sam, listOf(loud("old")), "old", PlaylistSource.SEARCH)
         controller.settle()
-        controller.playInAccount(users.alex, listOf(loud("out")), "out")
+        controller.playFromCar(users.alex, listOf(loud("out")), "out", PlaylistSource.SEARCH)
         controller.settle()
         eventually("alex's track has its gain") { "out" in engine.gained.lastOrNull().orEmpty() }
 
-        controller.playInAccount(users.sam, listOf(loud("in")), "in")
+        controller.playFromCar(users.sam, listOf(loud("in")), "in", PlaylistSource.SEARCH)
         controller.settle()
 
         eventually("the new list has its gain") { "in" in engine.gained.last() }
@@ -5695,7 +5726,7 @@ class PlaybackControllerTest {
     fun aJellyfinDislikeRemovesThePlayingEntryPlaysTheNextAndUndoBringsItBackWithoutYandex() {
         val (controller, home, _) = jellyfinSetup("controller_b2_basic")
         val tracks = jellyfinTracksOf("j1", "j2", "j3", "j4")
-        controller.playInAccount(home.id, tracks, "j2")
+        controller.playFromCar(home.id, tracks, "j2", PlaylistSource.SEARCH)
         controller.settle()
         val reactions = reactionsOver(controller, mapOf(home.id to AccountFavorites()))
         val dislikes = collectDislikes(reactions)
@@ -5729,7 +5760,7 @@ class PlaybackControllerTest {
     fun aJellyfinTrackQueuedTwiceKeepsItsOtherCopy() {
         val (controller, home, _) = jellyfinSetup("controller_b2_copies")
         val tracks = jellyfinTracksOf("j1", "j2", "j3")
-        controller.playInAccount(home.id, tracks + tracks[0], "j1")
+        controller.playFromCar(home.id, tracks + tracks[0], "j1", PlaylistSource.SEARCH)
         controller.settle()
         val reactions = reactionsOver(controller, mapOf(home.id to AccountFavorites()))
         val dislikes = collectDislikes(reactions)
@@ -5749,7 +5780,7 @@ class PlaybackControllerTest {
     fun aJellyfinDislikeOfTheOnlyEntryEmptiesTheQueueAndAPressWithNothingLeftEmitsNothing() {
         val (controller, home, _) = jellyfinSetup("controller_b2_only")
         val tracks = jellyfinTracksOf("j1")
-        controller.playInAccount(home.id, tracks, "j1")
+        controller.playFromCar(home.id, tracks, "j1", PlaylistSource.SEARCH)
         controller.settle()
         val reactions = reactionsOver(controller, mapOf(home.id to AccountFavorites()))
         val dislikes = collectDislikes(reactions)
@@ -5771,7 +5802,7 @@ class PlaybackControllerTest {
     fun aDoublePressOnAJellyfinTrackRemovesOneEntryAndEmitsOnce() {
         val (controller, home, _) = jellyfinSetup("controller_b2_double")
         val tracks = jellyfinTracksOf("j1", "j2", "j3")
-        controller.playInAccount(home.id, tracks, "j1")
+        controller.playFromCar(home.id, tracks, "j1", PlaylistSource.SEARCH)
         controller.settle()
         val reactions = reactionsOver(controller, mapOf(home.id to AccountFavorites()))
         val dislikes = collectDislikes(reactions)
@@ -5819,7 +5850,7 @@ class PlaybackControllerTest {
         auth.allAccounts.value = listOf(auth.allAccounts.value.first().copy(hasPlus = true, plusCheckedAt = 1L))
         val (controller, home, jellyfinTracks) = jellyfinSetup("controller_b4")
 
-        controller.playInAccount(home.id, jellyfinTracks, "j1")
+        controller.playFromCar(home.id, jellyfinTracks, "j1", PlaylistSource.SEARCH)
         controller.settle()
 
         assertNull("a Jellyfin track has no Plus to report, whatever the Yandex account's", controller.qualityDetails()!!.hasPlus)
@@ -5896,7 +5927,7 @@ class PlaybackControllerTest {
     private fun playingLosslessJellyfin(prefs: String): Pair<PlaybackController, org.tegro.yamp.domain.account.AccountId> {
         val (controller, home, jellyfinTracks) = jellyfinSetup(prefs)
         resolver.qualities["j1"] = org.tegro.yamp.data.network.TrackPreloadManager.StreamQuality("flac", 900)
-        controller.playInAccount(home.id, jellyfinTracks, "j1")
+        controller.playFromCar(home.id, jellyfinTracks, "j1", PlaylistSource.SEARCH)
         controller.settle()
         engine.sounds()
         return controller to home.id
@@ -6047,7 +6078,7 @@ class PlaybackControllerTest {
     @Test
     fun aVoicePlayWithNoWordsResumesTheActiveJellyfinQueue() {
         val (controller, home, jellyfinTracks) = jellyfinSetup("car_voice_no_words")
-        controller.playInAccount(home.id, jellyfinTracks, "j1")
+        controller.playFromCar(home.id, jellyfinTracks, "j1", PlaylistSource.SEARCH)
         controller.settle()
         controller.pause()
         controller.settle()
@@ -6069,7 +6100,7 @@ class PlaybackControllerTest {
     @Test
     fun aVoicePlayThatFindsNothingResumesTheActiveQueueToo() {
         val (controller, home, jellyfinTracks) = jellyfinSetup("car_voice_no_hit")
-        controller.playInAccount(home.id, jellyfinTracks, "j1")
+        controller.playFromCar(home.id, jellyfinTracks, "j1", PlaylistSource.SEARCH)
         controller.settle()
         controller.pause()
         controller.settle()

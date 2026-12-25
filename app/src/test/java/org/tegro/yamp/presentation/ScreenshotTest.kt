@@ -813,7 +813,7 @@ class ScreenshotTest {
             SearchScreen(
                 query = "", onQueryChange = {}, results = emptyList(), weeklyHits = shown, trendTracks = shown,
                 isSearching = false, currentTrackId = null, isPlaying = false,
-                onResultClick = { _, _, _ -> }, onChartClick = { _, _ -> }, onToggleLike = { _, _ -> },
+                onResultClick = { _, _, _ -> }, onChartClick = { _, _ -> }, onChartPlay = { _, _, _ -> }, onPlayResults = { _, _ -> }, onToggleLike = { _, _ -> },
                 onArtistClick = { _, _ -> }, onAlbumClick = { _, _ -> }, likedIdsByAccount = emptyMap(), history = listOf("кино")
             )
         }
@@ -1004,7 +1004,7 @@ class ScreenshotTest {
                 SearchScreen(
                     query = "", onQueryChange = {}, results = emptyList(), weeklyHits = longList.map { it.toTrack() }, trendTracks = longList.map { it.toTrack() },
                     isSearching = false, currentTrackId = null, isPlaying = false,
-                    onResultClick = { _, _, _ -> }, onChartClick = { _, _ -> }, onToggleLike = { _, _ -> },
+                    onResultClick = { _, _, _ -> }, onChartClick = { _, _ -> }, onChartPlay = { _, _, _ -> }, onPlayResults = { _, _ -> }, onToggleLike = { _, _ -> },
                     onArtistClick = { _, _ -> }, onAlbumClick = { _, _ -> }, likedIdsByAccount = emptyMap(), history = listOf("кино")
                 )
             }
@@ -1068,7 +1068,7 @@ class ScreenshotTest {
             SearchScreen(
                 query = "кино", onQueryChange = {}, results = shown.foundBy(pageAccount), weeklyHits = emptyList(), trendTracks = emptyList(),
                 isSearching = false, currentTrackId = null, isPlaying = false,
-                onResultClick = { _, _, _ -> }, onChartClick = { _, _ -> }, onToggleLike = { _, _ -> },
+                onResultClick = { _, _, _ -> }, onChartClick = { _, _ -> }, onChartPlay = { _, _, _ -> }, onPlayResults = { _, _ -> }, onToggleLike = { _, _ -> },
                 onArtistClick = { _, _ -> }, onAlbumClick = { _, _ -> }, likedIdsByAccount = emptyMap(),
                 artists = listOf(ArtistDto(id = JsonPrimitive(7), name = "Кино"), ArtistDto(id = JsonPrimitive(8), name = "Кино и немцы")).mapNotNull { it.toArtist() }.foundBy(pageAccount),
                 albums = listOf(album).mapNotNull { it.toAlbum() }.foundBy(pageAccount)
@@ -1083,7 +1083,7 @@ class ScreenshotTest {
             SearchScreen(
                 query = "", onQueryChange = {}, results = emptyList(), weeklyHits = shown, trendTracks = shown,
                 isSearching = false, currentTrackId = null, isPlaying = false,
-                onResultClick = { _, _, _ -> }, onChartClick = { _, _ -> }, onToggleLike = { _, _ -> },
+                onResultClick = { _, _, _ -> }, onChartClick = { _, _ -> }, onChartPlay = { _, _, _ -> }, onPlayResults = { _, _ -> }, onToggleLike = { _, _ -> },
                 onArtistClick = { _, _ -> }, onAlbumClick = { _, _ -> }, likedIdsByAccount = emptyMap(), history = listOf("кино", "ария", "radio record")
             )
         }
@@ -1096,7 +1096,7 @@ class ScreenshotTest {
             SearchScreen(
                 query = "", onQueryChange = {}, results = emptyList(), weeklyHits = shown, trendTracks = shown,
                 isSearching = false, currentTrackId = null, isPlaying = false,
-                onResultClick = { _, _, _ -> }, onChartClick = { _, _ -> }, onToggleLike = { _, _ -> },
+                onResultClick = { _, _, _ -> }, onChartClick = { _, _ -> }, onChartPlay = { _, _, _ -> }, onPlayResults = { _, _ -> }, onToggleLike = { _, _ -> },
                 onArtistClick = { _, _ -> }, onAlbumClick = { _, _ -> }, likedIdsByAccount = emptyMap(), history = listOf("кино", "ария", "radio record"),
                 initiallyShowHistory = true
             )

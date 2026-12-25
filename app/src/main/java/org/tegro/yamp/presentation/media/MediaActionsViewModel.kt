@@ -10,7 +10,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import org.tegro.yamp.domain.queue.PlayQueue
-import org.tegro.yamp.data.player.PlayRequests
+import org.tegro.yamp.data.player.PlaylistSource
+import org.tegro.yamp.data.player.StartList
+import org.tegro.yamp.data.player.StartRequest
 import org.tegro.yamp.data.player.PlaybackController
 import org.tegro.yamp.data.player.PlaybackJournal
 import org.tegro.yamp.data.provider.ProviderRegistry
@@ -43,7 +45,8 @@ internal fun interface MediaAccounts {
 /** What the album / artist actions ask the player to do. */
 internal interface MediaPlayer {
     fun activeQueue(): PlayQueue?
-    fun playInAccount(account: AccountId, tracks: List<Track>)
+    /** The controller's `requestStart`: it asks before anything is replaced (D125). */
+    fun start(request: StartRequest)
     /** [account]'s [tracks] right after the current track; the number really inserted (0: the queue took none), once done. */
     suspend fun playNextTracks(tracks: List<Track>, account: AccountId): Int
     /** [account]'s [tracks] at the end of the active queue (its own, with none); the number really inserted, once done. */
@@ -52,14 +55,13 @@ internal interface MediaPlayer {
 
 /**
  * Album / artist actions (tasks/todo.md "Album / artist actions"): loads the tracks through the item's account
- * ([MediaTarget.account]) and hands them to the queue in one operation: play now (in that account's own queue, D84),
+ * ([MediaTarget.account]) and hands them to the queue in one operation: Play / Shuffle (asked where it goes, D125),
  * play next, add to end, or the "Add to queue…" picker.
  */
 @HiltViewModel
 class MediaActionsViewModel internal constructor(
     private val accounts: MediaAccounts,
     private val player: MediaPlayer,
-    private val onUserStarted: () -> Unit,
     private val record: (title: String, line: String) -> Unit,
     private val folderPins: org.tegro.yamp.data.folders.FolderPins,
     /** True when the account must sign in again (D126), which is then told: nothing is read or sent for it. */
@@ -71,7 +73,6 @@ class MediaActionsViewModel internal constructor(
     constructor(
         registry: ProviderRegistry,
         playbackController: PlaybackController,
-        playRequests: PlayRequests,
         journal: PlaybackJournal,
         folderPins: org.tegro.yamp.data.folders.FolderPins,
         signInGate: org.tegro.yamp.data.account.SignInGate
@@ -79,13 +80,12 @@ class MediaActionsViewModel internal constructor(
         MediaAccounts { registry.provider(it) },
         object : MediaPlayer {
             override fun activeQueue() = playbackController.activeQueue.value?.queue
-            override fun playInAccount(account: AccountId, tracks: List<Track>) = playbackController.playInAccount(account, tracks, null)
+            override fun start(request: StartRequest) = playbackController.requestStart(request)
             override suspend fun playNextTracks(tracks: List<Track>, account: AccountId) =
                 playbackController.playNextTracks(tracks, account).await()
             override suspend fun addToEnd(tracks: List<Track>, account: AccountId) =
                 playbackController.addToEnd(tracks, account).await()
         },
-        playRequests::userStarted,
         { title, line -> journal.record(PlaybackJournal.Kind.TAP, title, line) },
         folderPins,
         signInGate::refuse
@@ -197,10 +197,12 @@ class MediaActionsViewModel internal constructor(
         }
         record(target.title, "${action.name.lowercase()} $what: ${tracks.size} tracks")
         when (action) {
-            MediaAction.PLAY_NOW, MediaAction.SHUFFLE -> {
-                onUserStarted()
-                player.playInAccount(target.account, if (action == MediaAction.SHUFFLE) tracks.shuffled() else tracks)
-            }
+            // A list, not a song: the controller asks where it goes (D125)
+            MediaAction.PLAY_NOW, MediaAction.SHUFFLE -> player.start(
+                StartRequest.list(
+                    listOf(StartList(target.account, tracks)), action == MediaAction.SHUFFLE, PlaylistSource.SEARCH, target.title
+                )
+            )
             // The queue answers after its operation ran: it may take only some of the tracks, or none (D84)
             MediaAction.PLAY_NEXT -> reportAdded({ player.playNextTracks(tracks, target.account) }, onDone, onNotAdded)
             MediaAction.ADD_TO_END -> reportAdded({ player.addToEnd(tracks, target.account) }, onDone, onNotAdded)

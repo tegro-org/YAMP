@@ -274,7 +274,7 @@ class LocalScreenshotsTest {
     }
 
     // ── 4 · Folders: the volumes at the root, an absent stick ────────────────────
-    private val folderActions = FolderActions(onPlay = { _, _, _ -> }, onOpen = {}, onJump = {}, onPlayTracks = { _, _, _ -> })
+    private val folderActions = FolderActions(onPlay = { _, _, _, _ -> }, onOpen = {}, onJump = {}, onPlayTracks = { _, _, _ -> })
     private val catalogActions = testCatalogActions(onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> })
     private val volumeFolders = listOf(
         Folder(LocalRefs.folder(LocalVolume.PRIMARY, ""), "Phone", null, trackCount = 1240),

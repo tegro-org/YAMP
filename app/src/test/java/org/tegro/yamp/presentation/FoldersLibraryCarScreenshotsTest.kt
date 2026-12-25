@@ -128,7 +128,7 @@ class FoldersLibraryCarScreenshotsTest {
     private fun track(id: String, title: String, artist: String) =
         Track(TrackRef.of(server, id), title, listOf(ArtistBrief(null, artist)), null, 250_000L, null, explicit = false)
 
-    private val folderActions = FolderActions(onPlay = { _, _, _ -> }, onOpen = {}, onJump = {}, onPlayTracks = { _, _, _ -> })
+    private val folderActions = FolderActions(onPlay = { _, _, _, _ -> }, onOpen = {}, onJump = {}, onPlayTracks = { _, _, _ -> })
     private val actions = testCatalogActions(onSetGroupFolded = { _, _, _, _ -> }, onBack = {}, onRetry = {}, onPlay = { _, _, _ -> }, onToggleLike = { _, _ -> })
 
     private fun rootState() = CatalogPageState(page = FolderPage(null, "Folders", account), folder = FolderLevel(rootFolders, emptyList()), isLoading = false)
@@ -415,7 +415,7 @@ class FoldersLibraryCarScreenshotsTest {
         )
         show {
             Column(Modifier.statusBarsPadding().padding(top = 70.dp).verticalScroll(rememberScrollState())) {
-                HomeJellyfinGroupView(group, jfTag, header = true, HomeJellyfinActions({}, { _, _, _ -> }, { _, _, _ -> }, { _, _ -> }))
+                HomeJellyfinGroupView(group, jfTag, header = true, HomeJellyfinActions({}, { _, _, _, _ -> }, { _, _, _ -> }, { _, _ -> }))
             }
         }
         snap("home_jellyfin_group")

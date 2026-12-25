@@ -28,7 +28,6 @@ import org.tegro.yamp.data.dto.TrackDetailsDto
 import org.tegro.yamp.data.dto.UserPlaylistDto
 import org.tegro.yamp.data.folders.FolderPins
 import org.tegro.yamp.data.likes.TwoAccountsFixture
-import org.tegro.yamp.data.player.PlayRequests
 import org.tegro.yamp.data.provider.yandex.YandexPlaylists
 import org.tegro.yamp.data.provider.yandex.toPlaylist
 import org.tegro.yamp.domain.account.AccountId
@@ -76,7 +75,7 @@ class OnePageViewModelsTest {
     }
 
     private fun catalog(saved: SavedStateHandle = SavedStateHandle()) = CatalogViewModel(
-        f.catalog, RecordingCatalogPlayer(played), PlayRequests(), f.registry, f.jellyfin,
+        f.catalog, RecordingCatalogPlayer(played), f.registry, f.jellyfin,
         FolderPins { context.getSharedPreferences("onepage_pins", Context.MODE_PRIVATE) },
         downloads, MutableStateFlow(true), plusMissing, saved
     )
@@ -181,11 +180,11 @@ class OnePageViewModelsTest {
         vm.play(tracks, shuffle = true)
 
         assertEquals(
-            listOf("in ${f.idA.value}: 1, 4 from 1 · LIBRARY", "in ${f.idA.value}: 1, 4 from 4 · LIBRARY"),
+            listOf("in ${f.idA.value}: 1, 4 from 1 · LIBRARY · list", "in ${f.idA.value}: 1, 4 from 4 · LIBRARY"),
             played.take(2)
         )
-        // Shuffle plays what the page shows, from the first of the new order
-        assertTrue(played[2], played[2] in listOf("in ${f.idA.value}: 1, 4 from 1 · LIBRARY", "in ${f.idA.value}: 4, 1 from 4 · LIBRARY"))
+        // Shuffle hands over what the page shows; the controller shuffles it
+        assertEquals("in ${f.idA.value}: 1, 4 from 1 · LIBRARY · list · shuffled", played[2])
     }
 
     @Test
@@ -200,13 +199,13 @@ class OnePageViewModelsTest {
         vm.play(tracks, "6")
 
         assertEquals(
-            listOf("in ${f.idB.value}: 2, 6 from 2 · LIBRARY", "in ${f.idB.value}: 2, 6 from 6 · LIBRARY"),
+            listOf("in ${f.idB.value}: 2, 6 from 2 · LIBRARY · list", "in ${f.idB.value}: 2, 6 from 6 · LIBRARY"),
             played.toList()
         )
     }
 
     @Test
-    fun aTapOnDownloadedQueuesAllLikesAndItsButtonsPlayTheShownList() = runBlocking {
+    fun aTapOnDownloadedIsThatSongAndItsButtonsPlayTheShownList() = runBlocking {
         f.liked[f.a.uid] = listOf("1", "4", "5")
         f.liked[f.b.uid] = listOf("2", "6")
         f.synced()
@@ -222,10 +221,10 @@ class OnePageViewModelsTest {
 
         assertEquals(
             listOf(
-                "in ${f.idA.value}: 1, 4, 5 from 4 · LIBRARY",
                 "in ${f.idA.value}: 4 from 4 · LIBRARY",
-                "in ${f.idB.value}: 2, 6 from 6 · LIBRARY",
-                "in ${f.idB.value}: 6 from 6 · LIBRARY"
+                "in ${f.idA.value}: 4 from 4 · LIBRARY · list",
+                "in ${f.idB.value}: 6 from 6 · LIBRARY",
+                "in ${f.idB.value}: 6 from 6 · LIBRARY · list"
             ),
             played.toList()
         )
@@ -246,7 +245,7 @@ class OnePageViewModelsTest {
 
         assertEquals(
             listOf(
-                "in ${f.idA.value}: 7 from 7 · LIBRARY",
+                "in ${f.idA.value}: 7 from 7 · LIBRARY · list",
                 "in ${f.idB.value}: 8 from 8 · LIBRARY",
                 // Not the library's label: as Jellyfin lists always did
                 "in ${f.sam.id.value}: 9 from 9"
@@ -538,7 +537,7 @@ class OnePageViewModelsTest {
 
             val where = "in ${account.value}"
             assertEquals(
-                listOf("$where: 6, 7 from 7 · LIBRARY", "$where: 6, 7 from 6 · LIBRARY"),
+                listOf("$where: 6, 7 from 7 · LIBRARY", "$where: 6, 7 from 6 · LIBRARY · list"),
                 played.toList()
             )
         }

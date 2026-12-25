@@ -287,7 +287,7 @@ class JellyfinScreenshotsTest {
             org.tegro.yamp.presentation.main.SearchScreen(
                 query = "кино", onQueryChange = {}, results = results.foundBy(found), weeklyHits = emptyList(), trendTracks = emptyList(),
                 isSearching = false, currentTrackId = null, isPlaying = false,
-                onResultClick = { _, _, _ -> }, onChartClick = { _, _ -> }, onToggleLike = { _, _ -> }, artists = artists.foundBy(found), badges = true,
+                onResultClick = { _, _, _ -> }, onChartClick = { _, _ -> }, onChartPlay = { _, _, _ -> }, onPlayResults = { _, _ -> }, onToggleLike = { _, _ -> }, artists = artists.foundBy(found), badges = true,
                 onArtistClick = { _, _ -> }, onAlbumClick = { _, _ -> }, likedIdsByAccount = emptyMap()
             )
         }

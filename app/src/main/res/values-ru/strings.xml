@@ -196,8 +196,8 @@
     <string name="jellyfin_list_empty">Здесь пока пусто</string>
     <!-- Действия с альбомом / исполнителем (канвас am-*) -->
     <string name="tab_home">Главная</string>
-    <string name="media_play_now">Слушать сейчас</string>
-    <string name="media_play_now_sub">Заменит текущую очередь</string>
+    <string name="media_play_now">Слушать</string>
+    <string name="media_play_now_sub">Весь список</string>
     <string name="media_album_word">Альбом</string>
     <string name="media_playlist_word">Плейлист</string>
     <string name="media_artist_word">Исполнитель</string>
@@ -654,4 +654,45 @@
         <item quantity="many">Нужен вход: %1$d</item>
         <item quantity="other">Нужен вход: %1$d</item>
     </plurals>
+    <!-- Ask before playing (D125) -->
+    <string name="start_songs">Треки</string>
+    <string name="start_play">Слушать</string>
+    <string name="start_play_now">Слушать сейчас</string>
+    <string name="start_play_now_song">Эта песня после текущей; очередь остаётся</string>
+    <plurals name="start_play_now_list">
+        <item quantity="one">Все %1$d после текущей песни; очередь остаётся</item>
+        <item quantity="few">Все %1$d после текущей песни; очередь остаётся</item>
+        <item quantity="many">Все %1$d после текущей песни; очередь остаётся</item>
+        <item quantity="other">Все %1$d после текущей песни; очередь остаётся</item>
+    </plurals>
+    <string name="start_replace">Заменить «%1$s»</string>
+    <plurals name="start_replace_song">
+        <item quantity="one">%1$d трек будет убран; останется только эта песня</item>
+        <item quantity="few">%1$d трека будут убраны; останется только эта песня</item>
+        <item quantity="many">%1$d треков будут убраны; останется только эта песня</item>
+        <item quantity="other">%1$d трека будут убраны; останется только эта песня</item>
+    </plurals>
+    <plurals name="start_replace_list">
+        <item quantity="one">%1$d трек будет убран</item>
+        <item quantity="few">%1$d трека будут убраны</item>
+        <item quantity="many">%1$d треков будут убраны</item>
+        <item quantity="other">%1$d трека будут убраны</item>
+    </plurals>
+    <string name="start_play_in">Играть в «%1$s»</string>
+    <string name="start_play_in_note">Треков: %1$d · остаётся, играет после своего места</string>
+    <string name="start_new_queue">Новая очередь</string>
+    <string name="start_new_queue_song">Только эта песня</string>
+    <string name="start_new_queue_named">Название: «%1$s»</string>
+    <plurals name="start_results_of">
+        <item quantity="one">Результаты %1$d аккаунта · чьи играть?</item>
+        <item quantity="few">Результаты %1$d аккаунтов · чьи играть?</item>
+        <item quantity="many">Результаты %1$d аккаунтов · чьи играть?</item>
+        <item quantity="other">Результаты %1$d аккаунта · чьи играть?</item>
+    </plurals>
+    <string name="start_why_wave">Играет «Моя волна»: в неё нельзя добавить</string>
+    <string name="start_why_radio">Играет радио: в него нельзя добавить</string>
+    <string name="start_why_station">В эфире станция: в неё нельзя добавить</string>
+    <string name="start_why_mix">Играет офлайн-микс: в него нельзя добавить</string>
+    <string name="start_why_other">В текущей очереди другая музыка: добавить нельзя</string>
+    <string name="start_why_blocked">Аккаунт текущей очереди сейчас не может играть</string>
 </resources>

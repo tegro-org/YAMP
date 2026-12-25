@@ -95,7 +95,7 @@ class ScreenInsetsInstrumentedTest {
             SearchScreen(
                 query = "", onQueryChange = {}, results = emptyList(), weeklyHits = tracks.map { it.toTrack() }, trendTracks = tracks.map { it.toTrack() },
                 isSearching = false, currentTrackId = null, isPlaying = false,
-                onResultClick = { _, _, _ -> }, onChartClick = { _, _ -> }, onToggleLike = { _, _ -> },
+                onResultClick = { _, _, _ -> }, onChartClick = { _, _ -> }, onChartPlay = { _, _, _ -> }, onPlayResults = { _, _ -> }, onToggleLike = { _, _ -> },
                 onArtistClick = { _, _ -> }, onAlbumClick = { _, _ -> }, likedIdsByAccount = emptyMap()
             )
         }

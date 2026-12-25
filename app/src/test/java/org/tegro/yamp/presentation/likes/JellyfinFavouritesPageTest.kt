@@ -33,7 +33,6 @@ import org.tegro.yamp.data.favourites.FavouriteStore
 import org.tegro.yamp.data.favourites.FavouriteSyncs
 import org.tegro.yamp.data.folders.FolderPins
 import org.tegro.yamp.data.likes.TwoAccountsFixture
-import org.tegro.yamp.data.player.PlayRequests
 import org.tegro.yamp.data.provider.ProviderRegistry
 import org.tegro.yamp.data.provider.jellyfin.JellyfinFavorites
 import org.tegro.yamp.data.provider.jellyfin.JellyfinProvider
@@ -127,7 +126,7 @@ class JellyfinFavouritesPageTest {
     private fun info() = JellyfinClientInfo(client = "YAMP", device = "Phone", deviceId = "dev-1", version = "0.5.0")
 
     private fun catalog() = CatalogViewModel(
-        f.catalog, RecordingCatalogPlayer(mutableListOf()), PlayRequests(), f.registry, f.jellyfin,
+        f.catalog, RecordingCatalogPlayer(mutableListOf()), f.registry, f.jellyfin,
         FolderPins { context.getSharedPreferences("jfpage_pins", Context.MODE_PRIVATE) },
         FakeCatalogDownloads(), MutableStateFlow(true), MutableStateFlow(emptySet()), SavedStateHandle()
     )

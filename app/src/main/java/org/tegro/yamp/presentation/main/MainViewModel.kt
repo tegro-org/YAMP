@@ -18,6 +18,10 @@ import org.tegro.yamp.domain.model.StartPage
 import org.tegro.yamp.domain.model.StartMusic
 import org.tegro.yamp.domain.model.AnimationMode
 import org.tegro.yamp.data.player.PlayRequests
+import org.tegro.yamp.data.player.StartChoice
+import org.tegro.yamp.data.player.StartList
+import org.tegro.yamp.data.player.StartQuestion
+import org.tegro.yamp.data.player.StartRequest
 import org.tegro.yamp.data.player.HomeKnob
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -337,12 +341,12 @@ class MainViewModel @Inject constructor(
     fun loadMoreQueue() = playbackController.loadMoreQueue()
 
     /**
-     * A cover of the Library's Recent grid (the only section's, so its account's): [playlist] is that account's liked list, played from
-     * [trackId] in the account's own queue, labelled as the Library's (D84).
+     * A cover of the Library's Recent grid (the only section's, so its account's): a tap on that song of its liked list
+     * [playlist] (D125).
      */
     fun playLikedFrom(account: org.tegro.yamp.domain.account.AccountId, trackId: String, playlist: List<Track>) {
-        playRequests.userStarted()
-        playbackController.playInAccount(account, playlist, trackId, PlaylistSource.LIBRARY)
+        val tapped = playlist.firstOrNull { it.id == trackId } ?: return
+        playbackController.requestStart(StartRequest.song(account, playlist, tapped, PlaylistSource.LIBRARY))
     }
 
     fun playHits(shuffle: Boolean = true) {
@@ -351,30 +355,47 @@ class MainViewModel @Inject constructor(
     }
 
     /**
-     * A track of a list that names no account of its own (the queue's rows, the shelf, the starter charts, the Library's
-     * recent): the queue in force decides.
+     * A row of the queue now playing (the player's list and shelf): the cursor moves to it.
      *
-     * @param byUser the user chose this track (a list, a card); false when the app moves on by itself.
+     * @param byUser the user chose this track; false when the app moves on by itself.
      */
-    fun playTrack(trackId: String, playlist: List<Track>, source: PlaylistSource? = null, byUser: Boolean = true) {
+    fun playTrack(trackId: String, source: PlaylistSource? = null, byUser: Boolean = true) {
         if (byUser) playRequests.userStarted()
-        playbackController.playTrack(trackId, playlist, source)
+        playbackController.playQueued(trackId, source)
     }
 
-    /**
-     * A search result, found by [account]: where the queue in force cannot take it, it starts in that account's own
-     * queue ([ownAccountToPlay]).
-     */
+    // region Ask before playing (docs/ask-before-playing.md)
+
+    /** The open question, drawn by [MainScreen] as a sheet. */
+    val startQuestion: StateFlow<StartQuestion?> = playbackController.startQuestion
+
+    fun chooseStartAccount(account: org.tegro.yamp.domain.account.AccountId) = playbackController.chooseStartAccount(account)
+
+    fun chooseStart(account: org.tegro.yamp.domain.account.AccountId, choice: StartChoice) = playbackController.chooseStart(account, choice)
+
+    fun cancelStart() = playbackController.cancelStart()
+
+    /** A tap on a search result: that song, of the account that found it, among that account's results. */
     fun playResult(trackId: String, playlist: List<Track>, account: org.tegro.yamp.domain.account.AccountId) {
-        playRequests.userStarted()
-        val tapped = playlist.firstOrNull { it.id == trackId }
-        val own = tapped?.let { ownAccountToPlay(it.ref, account, activeQueue.value) }
-        if (tapped != null && own != null) {
-            playbackController.playInAccount(own, playlist.filter { it.ref.provider == tapped.ref.provider }, trackId)
-            return
-        }
-        playbackController.playTrack(trackId, playlist, PlaylistSource.SEARCH)
+        val tapped = playlist.firstOrNull { it.id == trackId } ?: return
+        playbackController.requestStart(StartRequest.song(account, playlist, tapped, PlaylistSource.SEARCH))
     }
+
+    /** Play / Shuffle of the search's songs: one list per account that found some. */
+    fun playResults(lists: List<StartList>, shuffle: Boolean) =
+        playbackController.requestStart(StartRequest.list(lists, shuffle, PlaylistSource.SEARCH, name = null))
+
+    /** A tap on a chart's card: that song. */
+    fun playChartSong(trackId: String, chart: List<Track>) {
+        val tapped = chart.firstOrNull { it.id == trackId } ?: return
+        playbackController.requestChartStart(chart, tapped, shuffle = false, name = null)
+    }
+
+    /** A chart's Play / Shuffle; [name] is the chart's title, a new queue takes it. */
+    fun playChart(chart: List<Track>, shuffle: Boolean, name: String) =
+        playbackController.requestChartStart(chart, song = null, shuffle = shuffle, name = name)
+
+    // endregion
 
     // region My Wave: tuning and a wave by a track
 
@@ -550,21 +571,6 @@ internal fun accountLikes(library: LibraryRepository, account: org.tegro.yamp.do
     library.isSyncingLikes(account),
     library.likesSyncFailed(account)
 ) { tracks, syncing, failed -> AccountLikes(tracks, syncing, failed) }
-
-/**
- * Where a tapped search result must start itself: [listed] (the account that found it) when [active] cannot take the
- * track as that account's row ([queueTakesRow]: another service's queue, another Jellyfin user's — two users on one server
- * share refs, so the ref alone would pick one — a wave, a radio, the offline mix, or none). Null: the player's own rule
- * applies — any Yandex account's ordinary queue takes a Yandex track (D57). Pure; unit-tested.
- */
-internal fun ownAccountToPlay(
-    track: org.tegro.yamp.domain.queue.TrackRef,
-    listed: org.tegro.yamp.domain.account.AccountId,
-    active: org.tegro.yamp.data.queue.ActiveQueue?
-): org.tegro.yamp.domain.account.AccountId? {
-    if (!track.fitsQueueOf(listed)) return null
-    return listed.takeUnless { active != null && org.tegro.yamp.data.player.queueTakesRow(track, listed, active.queue) }
-}
 
 /** Whether the user may add all of [source]'s [tracks] to [active] (D124); to anything while there is no queue. Pure; unit-tested. */
 internal fun queueTakes(

@@ -1,5 +1,7 @@
 package org.tegro.yamp.presentation.main
 
+import org.tegro.yamp.presentation.hifi.GlassCircleButton
+import androidx.compose.material.icons.rounded.Shuffle
 import org.tegro.yamp.presentation.common.CoversOf
 import org.tegro.yamp.domain.queue.service
 import org.tegro.yamp.presentation.common.ProviderBadge
@@ -126,6 +128,7 @@ internal fun DiscoverList(
     contentBottom: Dp,
     columns: Int,
     onTrackClick: (String, List<Track>) -> Unit,
+    onPlay: (List<Track>, Boolean, String) -> Unit,
     onLoadMoreHits: () -> Unit,
     onLoadMoreTrends: () -> Unit,
     yandex: Boolean = true
@@ -146,6 +149,8 @@ internal fun DiscoverList(
         HiFiSkeletonRows(Modifier.padding(top = top), count = 6)
         return
     }
+    val hitsTitle = stringResource(R.string.search_hity_nedeli)
+    val trendsTitle = stringResource(R.string.search_v_trende)
     val columnState = list
     val rowState = rememberLazyListState()
     LaunchedEffect(rowState) {
@@ -159,7 +164,9 @@ internal fun DiscoverList(
     LazyColumn(state = columnState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(top = top, bottom = contentBottom)) {
         if (hits.isNotEmpty()) {
             item(key = "hits_title") {
-                HiFiSectionHeader(stringResource(R.string.search_hity_nedeli), Modifier.padding(start = contentStart, end = 20.dp, bottom = 12.dp))
+                HiFiSectionHeader(hitsTitle, Modifier.padding(start = contentStart, end = 20.dp, bottom = 12.dp)) {
+                    PlayPair { shuffle -> onPlay(hits, shuffle, hitsTitle) }
+                }
             }
             item(key = "hits") {
                 LazyRow(state = rowState, contentPadding = PaddingValues(start = contentStart, end = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -171,7 +178,9 @@ internal fun DiscoverList(
         }
         if (trends.isNotEmpty()) {
             item(key = "trends_title") {
-                HiFiSectionHeader(stringResource(R.string.search_v_trende), Modifier.padding(start = contentStart, end = 20.dp, top = 24.dp, bottom = 12.dp))
+                HiFiSectionHeader(trendsTitle, Modifier.padding(start = contentStart, end = 20.dp, top = 24.dp, bottom = 12.dp)) {
+                    PlayPair { shuffle -> onPlay(trends, shuffle, trendsTitle) }
+                }
             }
             items(trends.chunked(columns), key = { row -> "trend_" + row.joinToString("|") { it.id } }, contentType = { "cover_row" }) { row ->
                 Row(Modifier.fillMaxWidth().padding(start = contentStart, end = 20.dp, bottom = 18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -239,6 +248,8 @@ internal fun ResultsList(
     currentTrackId: String?,
     isPlaying: Boolean,
     onTrackClick: (String, List<Track>, AccountId) -> Unit,
+    /** The songs' Play / Shuffle (§3a). */
+    onPlayAll: (shuffle: Boolean) -> Unit,
     onToggleLike: (Track, AccountId) -> Unit,
     onArtistClick: (Artist, AccountId) -> Unit,
     onAlbumClick: (Album, AccountId) -> Unit,
@@ -343,7 +354,10 @@ internal fun ResultsList(
         }
         if ((filter == SearchFilter.ALL || filter == SearchFilter.TRACKS) && results.isNotEmpty()) {
             item(key = "tracks_title") {
-                HiFiSectionHeader(stringResource(R.string.search_tracks), Modifier.padding(start = contentStart, end = 20.dp, top = 24.dp, bottom = 6.dp))
+                HiFiSectionHeader(stringResource(R.string.search_tracks), Modifier.padding(start = contentStart, end = 20.dp, top = 24.dp, bottom = 6.dp)) {
+                    // All loaded results, not only the six under «All»
+                    PlayPair(onPlayAll)
+                }
             }
             val shown = if (filter == SearchFilter.ALL) results.take(6) else results
             if (isLandscape) {
@@ -429,5 +443,17 @@ internal fun BestResultCard(title: String, subtitle: String, coverUri: String?, 
         } else {
             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(24.dp))
         }
+    }
+}
+
+/** Play and Shuffle of a list that had none (docs/ask-before-playing.md §3a), in its section's header. */
+@Composable
+private fun PlayPair(onPlay: (shuffle: Boolean) -> Unit) {
+    GlassCircleButton(onClick = { onPlay(false) }, contentDescription = stringResource(R.string.cd_slushat)) {
+        Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+    }
+    Spacer(Modifier.width(10.dp))
+    GlassCircleButton(onClick = { onPlay(true) }, contentDescription = stringResource(R.string.cd_peremeshat)) {
+        Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
     }
 }

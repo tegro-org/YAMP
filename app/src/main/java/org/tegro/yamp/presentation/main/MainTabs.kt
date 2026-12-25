@@ -102,7 +102,7 @@ internal fun HomeTab(
     onOpenTab: (MainTab) -> Unit = {},
     /** Home's Jellyfin groups (gap (e)): their pages open on the catalog stack, their folders play at once. */
     onOpenPage: (org.tegro.yamp.presentation.catalog.CatalogPage) -> Unit,
-    onPlayFolder: (org.tegro.yamp.domain.account.AccountId, String, Boolean) -> Unit,
+    onPlayFolder: (org.tegro.yamp.domain.account.AccountId, String, String, Boolean) -> Unit,
     /** The hero scrolled off (the mini player comes back). */
     onHeroHidden: (Boolean) -> Unit = {},
     /** A message for the snackbar (a Play of a group's favourites that could not read them). */
@@ -155,7 +155,7 @@ internal fun HomeTab(
             val queuePage = active?.takeIf { !wavePage }
             when {
                 queuePage != null -> shelfEntryOf(queuePage, track.id)?.let { viewModel.playEntry(it.entryId) }
-                pagePlays -> viewModel.playTrack(track.id, queue, PlaylistSource.VIBE)
+                pagePlays -> viewModel.playTrack(track.id, PlaylistSource.VIBE)
                 else -> viewModel.playWaveFrom(track.id)
             }
         },
@@ -235,7 +235,15 @@ internal fun SearchTab(
         },
         onChartClick = { id, playlist ->
             searchVm.rememberQuery()
-            viewModel.playTrack(id, playlist, PlaylistSource.SEARCH)
+            viewModel.playChartSong(id, playlist)
+        },
+        onChartPlay = { chart, shuffle, name ->
+            searchVm.rememberQuery()
+            viewModel.playChart(chart, shuffle, name)
+        },
+        onPlayResults = { lists, shuffle ->
+            searchVm.rememberQuery()
+            viewModel.playResults(lists, shuffle)
         },
         onToggleLike = viewModel::toggleLike,
         onLoadMoreHits = { searchVm.loadMoreHits() },
