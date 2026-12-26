@@ -124,7 +124,7 @@ import org.tegro.yamp.presentation.hifi.RingMode
 import org.tegro.yamp.presentation.hifi.SpectrumRing
 import org.tegro.yamp.presentation.hifi.hifiAnodized
 import org.tegro.yamp.presentation.hifi.hifiGlass
-import org.tegro.yamp.presentation.hifi.hifiSoftShadow
+import androidx.compose.ui.graphics.drawscope.scale
 import org.tegro.yamp.presentation.main.components.WavePill
 import org.tegro.yamp.presentation.main.components.WaveTuneSheet
 import org.tegro.yamp.presentation.main.components.waveTuningSummary
@@ -323,8 +323,8 @@ internal fun WidePlayer(
     onSeek: (Long) -> Unit,
     onUpcomingClick: (Track) -> Unit,
     onOpenQueue: () -> Unit,
-    /** The simple swipe of a [plainSwipe] cover, shared with the area around it. */
-    swipe: PlainSwipe,
+    /** A swipe right on a [plainSwipe] cover: always the previous track (not [onPrev], the button's restart rule). */
+    onSwipePrevious: () -> Unit,
     /** The swipe with neighbour covers (Phase 11-a, C); lite mode, a station and the Plus panel keep the plain swipe ([plainSwipe]). */
     carousel: CoverCarouselState,
     plainSwipe: Boolean,
@@ -567,7 +567,7 @@ internal fun WidePlayer(
                 }
             }
             if (plainSwipe) {
-                SwipeableCover(swipe, Modifier.size(u(g.cover)).then(coverGestures), coverBody)
+                SwipeableCover(carousel, onSwipePrevious, onNext, Modifier.size(u(g.cover)).then(coverGestures), coverBody)
             } else {
                 CarouselCover(
                     carousel,
@@ -724,11 +724,15 @@ private fun CarClock(s: Float) {
     val shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.55f), Offset(0f, (2 * s)), blurRadius = 14 * s)
     Column(
         Modifier.drawWithCache {
+            val radius = size.width * 0.8f
+            val verticalScale = size.height * 1.1f / radius.coerceAtLeast(1f)
             val scrim = Brush.radialGradient(
                 0f to Color.Black.copy(alpha = 0.32f), 1f to Color.Transparent,
-                center = Offset(size.width * 0.5f, size.height * 0.5f), radius = maxOf(size.width, size.height) * 0.5f
+                center = Offset(size.width / 2, size.height / 2), radius = radius
             )
-            onDrawBehind { drawRect(scrim) }
+            onDrawBehind {
+                scale(1f, verticalScale) { drawCircle(scrim, radius) }
+            }
         },
         horizontalAlignment = Alignment.End
     ) {
@@ -739,7 +743,7 @@ private fun CarClock(s: Float) {
     }
 }
 
-/** The cover with a gloss and a coloured shadow; a station's logo sits on white. */
+/** The cover with a gloss; a station's logo sits on white. */
 @Composable
 private fun WideCover(track: Track, s: Float, modifier: Modifier, decorative: Boolean, carousel: CoverCarouselState) {
     val context = LocalContext.current
@@ -747,7 +751,6 @@ private fun WideCover(track: Track, s: Float, modifier: Modifier, decorative: Bo
     val shape = RoundedCornerShape((36 * s).dp)
     Box(
         modifier
-            .hifiSoftShadow(shape, (44 * s).dp, tint.primary.copy(alpha = 0.45f))
             .clip(shape)
             .background(Brush.linearGradient(listOf(tint.primary, tint.secondary)))
     ) {

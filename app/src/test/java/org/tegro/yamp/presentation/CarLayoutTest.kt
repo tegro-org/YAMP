@@ -5,6 +5,7 @@ import org.tegro.yamp.presentation.car.carScaleOf
 import org.tegro.yamp.presentation.player.LikeGesture
 import org.tegro.yamp.presentation.player.PlayerGesture
 import org.tegro.yamp.presentation.player.QueueDrag
+import org.tegro.yamp.presentation.player.SwipeDirection
 import org.tegro.yamp.presentation.player.WideSpec
 import org.tegro.yamp.presentation.player.CLOCK_INSET
 import org.tegro.yamp.presentation.player.PlayerMenuItem
@@ -174,6 +175,14 @@ class CarLayoutTest {
     fun aDoubleTapLikesButNeverUnlikes() {
         assertTrue(LikeGesture.doubleTapLikes(isLiked = false))
         assertFalse(LikeGesture.doubleTapLikes(isLiked = true))
+    }
+
+    @Test
+    fun aPlainSwipeSkipsOneTrackFromTheThreshold() {
+        val threshold = 72f
+        assertEquals("a short drag does nothing", null, PlayerGesture.plainSwipe(40f, threshold))
+        assertEquals("to the right: the previous track", SwipeDirection.PREVIOUS, PlayerGesture.plainSwipe(72f, threshold))
+        assertEquals("to the left: the next one", SwipeDirection.NEXT, PlayerGesture.plainSwipe(-300f, threshold))
     }
 
     @Test

@@ -115,6 +115,16 @@ object PlayerGesture {
     /** +1 when the new track is further on in the queue (or its place is unknown), −1 when it is earlier. */
     fun direction(previousIndex: Int, newIndex: Int): Int = if (previousIndex >= 0 && newIndex in 0 until previousIndex) -1 else 1
 
+    /** How far a finger travels sideways, beside the cover, for a plain skip (lite mode, a station, no Plus). */
+    const val PLAIN_SWIPE_DP = 72f
+
+    /** A plain swipe's skip: to the right — back a track, to the left — on to the next; null — too short. */
+    fun plainSwipe(travelledPx: Float, thresholdPx: Float): SwipeDirection? = when {
+        travelledPx >= thresholdPx -> SwipeDirection.PREVIOUS
+        travelledPx <= -thresholdPx -> SwipeDirection.NEXT
+        else -> null
+    }
+
     /**
      * Whether a drag step moves the queue sheet (it rises with the finger, and sinks back if the finger goes down again)
      * rather than pulling the player down to close it. [hasQueue]: a station has none.
@@ -344,14 +354,15 @@ fun FullScreenPlayer(
     // No carousel: a sideways swipe skips as it is, on the cover and beside it
     val plainSwipe = LocalHiFiLite.current || track.isRadio || plusBlock != null
     val latestPlainSwipe by rememberUpdatedState(plainSwipe)
-    // A swipe right is always the previous track, not the Prev button's restart rule
-    val plain = rememberPlainSwipe(onSwipePrevious, onNextClick)
+    val animatePlainDrag by rememberUpdatedState(!track.isRadio && plusBlock == null)
+    val latestSwipePrevious by rememberUpdatedState(onSwipePrevious)
+    val latestNext by rememberUpdatedState(onNextClick)
     val cover = @Composable { modifier: Modifier ->
         Box(modifier.then(coverGestures).testTag(PLAYER_COVER_TAG), contentAlignment = Alignment.Center) {
             if (plusBlock != null) {
                 org.tegro.yamp.presentation.common.PlusPanel(plusBlock, radio = track.isRadio, big = false, onQueues = onQueues)
             } else {
-                PlayerCover(track, direction, isPlaying, coverModifier, plain, carousel, plainSwipe, Modifier.fillMaxSize())
+                PlayerCover(track, direction, isPlaying, coverModifier, onSwipePrevious, onNextClick, carousel, plainSwipe, Modifier.fillMaxSize())
                 LikeBurst(burst)
             }
         }
@@ -404,11 +415,28 @@ fun FullScreenPlayer(
             )
             // A sideways swipe anywhere (D122). The cover's own handler comes first and consumes, so one swipe is one skip;
             // nothing here while the queue sheet lies over the player (the menus, panels and dialogs are windows of their own)
-            .pointerInput(carousel, plain, sheet) {
+            .pointerInput(carousel, sheet) {
+                var travelled = 0f
+                val plain = SwipeTarget(
+                    start = { travelled = 0f },
+                    dragBy = {
+                        travelled += it
+                        if (animatePlainDrag) carousel.plainDragPx = travelled.coerceIn(-SWIPE_MAX_PX, SWIPE_MAX_PX)
+                    },
+                    release = {
+                        carousel.plainDragPx = 0f
+                        when (PlayerGesture.plainSwipe(travelled, PlayerGesture.PLAIN_SWIPE_DP.dp.toPx())) {
+                            SwipeDirection.PREVIOUS -> latestSwipePrevious()
+                            SwipeDirection.NEXT -> latestNext()
+                            null -> Unit
+                        }
+                    },
+                    cancel = { carousel.plainDragPx = 0f }
+                )
                 detectPlayerSwipe {
                     when {
                         sheet.isVisible -> null
-                        latestPlainSwipe -> plain.target
+                        latestPlainSwipe -> plain
                         else -> carousel.swipe
                     }
                 }
@@ -416,7 +444,7 @@ fun FullScreenPlayer(
     ) {
         // Living background: the app tint and (Android 12+) the cover itself, blurred; then a vignette
         // around the cover and a fade to the ground under the controls
-        HiFiBackdrop(coverUrl = if (track.isRadio) null else track.coverUri.toCoverUrl(CoverSize.Small), bottomFade = false)
+        HiFiBackdrop(coverUrl = if (track.isRadio) null else track.coverUri.toCoverUrl(CoverSize.Small), bottomFade = false, grain = false)
         // Portrait only: the wide layouts shade their own wheel side over the whole screen (no band under the bars)
         if (!isLandscape) Box(
             Modifier
@@ -470,7 +498,7 @@ fun FullScreenPlayer(
                 onSeek = onSeekTo,
                 onUpcomingClick = pickUpcoming,
                 onOpenQueue = openQueue,
-                swipe = plain,
+                onSwipePrevious = onSwipePrevious,
                 carousel = carousel,
                 plainSwipe = plainSwipe,
                 coverGestures = coverGestures,

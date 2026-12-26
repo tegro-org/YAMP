@@ -48,6 +48,8 @@ class UpdateViewModel @Inject constructor(
 
     private var downloadedApkFile: java.io.File? = null
 
+    private var automaticCheckStarted = false
+
     init {
         // Checked in the background twice a day, also while the app stays closed (update → notification)
         UpdateCheckWorker.plan(context)
@@ -57,7 +59,7 @@ class UpdateViewModel @Inject constructor(
             // Silent check on launch, after a delay for network readiness
             viewModelScope.launch {
                 delay(5000L)
-                checkForUpdates(silent = true)
+                if (!automaticCheckStarted) checkForUpdates(silent = true)
             }
             // A check that failed (no network at that second: in a car it comes later) is made again once the
             // network is back, not only at the next start, which on a head unit may be weeks away
@@ -67,7 +69,7 @@ class UpdateViewModel @Inject constructor(
                 .onEach {
                     if (UpdateSchedule.lastFailed(context)) {
                         delay(NETWORK_SETTLE_MS)
-                        checkForUpdates(silent = true)
+                        if (UpdateSchedule.lastFailed(context)) checkForUpdates(silent = true)
                     }
                 }
                 .launchIn(viewModelScope)
@@ -86,14 +88,18 @@ class UpdateViewModel @Inject constructor(
     }
 
     fun checkForUpdates(silent: Boolean = false) {
+        if (silent) {
+            if (_checkResult.value is UpdateCheckResult.UpdateAvailable) return
+            automaticCheckStarted = true
+        }
         viewModelScope.launch {
             if (!silent) {
                 _statusMessage.value = context.getString(R.string.update_status_checking)
             }
-            val result = updateManager.checkForUpdates()
-            UpdateSchedule.remember(context, ok = result !is UpdateCheckResult.Error)
+            val result = UpdateSchedule.check(context, updateManager, silent) ?: return@launch
             val skipped = settingsRepository.skippedUpdateVersion.first()
             val available = result as? UpdateCheckResult.UpdateAvailable
+            if (silent && available != null && UpdateSchedule.postponed(context, available.versionName)) return@launch
             when {
                 // The launch check keeps quiet about a skipped version; Settings say it is there
                 available != null && !UpdatePolicy.offerOnLaunch(available.versionName, skipped, silent) ->
@@ -167,11 +173,20 @@ class UpdateViewModel @Inject constructor(
     fun skip() {
         val version = (_checkResult.value as? UpdateCheckResult.UpdateAvailable)?.versionName ?: return
         viewModelScope.launch { settingsRepository.setSkippedUpdateVersion(version) }
-        dismiss()
+        UpdateCheckWorker.clearNotification(context)
+        closeDialog()
         _statusMessage.value = context.getString(R.string.update_status_skipped, version)
     }
 
     fun dismiss() {
+        (_checkResult.value as? UpdateCheckResult.UpdateAvailable)?.let {
+            UpdateSchedule.postpone(context, it.versionName)
+            UpdateCheckWorker.clearNotification(context)
+        }
+        closeDialog()
+    }
+
+    private fun closeDialog() {
         // Closing the window stops a download in flight: it used to run on to the end unseen
         downloadJob?.cancel()
         downloadJob = null

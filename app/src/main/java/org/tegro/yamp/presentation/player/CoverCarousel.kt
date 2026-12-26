@@ -86,6 +86,9 @@ class CoverCarouselState internal constructor(private val scope: CoroutineScope,
     var phase: CarouselMath.State by mutableStateOf(CarouselMath.State.Idle)
         private set
 
+    /** Drag starting outside the artwork when the player uses a plain swipe. */
+    internal var plainDragPx by mutableFloatStateOf(0f)
+
     /** Where the strip is drawn: the cover's and both neighbours' horizontal offset in px (+ = right). */
     var offsetPx by mutableFloatStateOf(0f)
         private set

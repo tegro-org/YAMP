@@ -20,6 +20,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
 import org.tegro.yamp.MainActivity
 import org.tegro.yamp.R
 import org.tegro.yamp.data.player.AppPresence
@@ -42,12 +43,12 @@ class UpdateCheckWorker(context: Context, params: WorkerParameters) : CoroutineW
 
     override suspend fun doWork(): Result {
         val deps = EntryPointAccessors.fromApplication(applicationContext, Dependencies::class.java)
-        val result = deps.updateManager().checkForUpdates()
-        UpdateSchedule.remember(applicationContext, ok = result !is UpdateCheckResult.Error)
+        val result = UpdateSchedule.check(applicationContext, deps.updateManager(), silent = true) ?: return Result.success()
         val available = result as? UpdateCheckResult.UpdateAvailable ?: return Result.success()
         // On the screen the app offers it itself; a skipped version and one told of already are not told again
         if (AppPresence.visibleActivities > 0) return Result.success()
         if (available.versionName == deps.settings().skippedUpdateVersion.first()) return Result.success()
+        if (UpdateSchedule.postponed(applicationContext, available.versionName)) return Result.success()
         val prefs = applicationContext.getSharedPreferences(UpdateSchedule.PREFS, Context.MODE_PRIVATE)
         if (prefs.getString(NOTIFIED_VERSION, null) == available.versionName) return Result.success()
         if (notify(available.versionName)) prefs.edit { putString(NOTIFIED_VERSION, available.versionName) }
@@ -91,6 +92,8 @@ class UpdateCheckWorker(context: Context, params: WorkerParameters) : CoroutineW
         private const val WORK_NAME = "update_check"
         private const val CHANNEL_ID = "yamp_update"
         private const val NOTIFICATION_ID = 7303
+        fun clearNotification(context: Context) = NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
+
         private const val NOTIFIED_VERSION = "notified_version"
         private const val EVERY_HOURS = 12L
 
@@ -109,6 +112,34 @@ class UpdateCheckWorker(context: Context, params: WorkerParameters) : CoroutineW
 
 /** When the app looks for the update again while it is open. Pure where it can be; unit-tested. */
 object UpdateSchedule {
+    private const val LATER_VERSION = "later_version"
+    private const val LATER_UNTIL = "later_until"
+    private val checking = Mutex()
+
+    // The worker and the player can start together. A manual request always gets a turn.
+    suspend fun check(context: Context, manager: GitHubUpdateManager, silent: Boolean): UpdateCheckResult? {
+        if (silent) {
+            if (!checking.tryLock()) return null
+        } else checking.lock()
+        return try {
+            manager.checkForUpdates().also { remember(context, ok = it !is UpdateCheckResult.Error) }
+        } finally {
+            checking.unlock()
+        }
+    }
+
+    fun postpone(context: Context, version: String, now: Long = System.currentTimeMillis()) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+            putString(LATER_VERSION, version)
+            putLong(LATER_UNTIL, now + TimeUnit.HOURS.toMillis(24))
+        }
+    }
+
+    fun postponed(context: Context, version: String, now: Long = System.currentTimeMillis()): Boolean {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return prefs.getString(LATER_VERSION, null) == version && now < prefs.getLong(LATER_UNTIL, 0)
+    }
+
     const val PREFS = "update_check"
     private const val LAST_AT = "last_at"
     private const val LAST_OK = "last_ok"

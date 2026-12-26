@@ -286,8 +286,9 @@ internal fun PlayerCover(
     direction: Int,
     isPlaying: Boolean,
     coverModifier: Modifier,
-    /** The simple swipe of a [plainSwipe] cover, shared with the area around it. */
-    swipe: PlainSwipe,
+    /** A swipe right in the plain swipe: always the previous track, as with the carousel (not the Prev button's restart rule). */
+    onSwipePrevious: () -> Unit,
+    onNext: () -> Unit,
     /** The swipe with neighbour covers (Phase 11-a, C); a [plainSwipe] cover is a [SwipeableCover] instead. */
     carousel: CoverCarouselState,
     plainSwipe: Boolean,
@@ -352,7 +353,7 @@ internal fun PlayerCover(
             // A station's cover has "В эфире" in this corner
             HiFiLinkBadge(Modifier.align(if (track.isRadio) Alignment.TopEnd else Alignment.TopStart).padding(14.dp), height = 30.dp)
         }
-        if (plainSwipe) SwipeableCover(swipe, Modifier.size(side), body)
+        if (plainSwipe) SwipeableCover(carousel, onSwipePrevious, onNext, Modifier.size(side), body)
         else CarouselCover(carousel, { neighbour, faceModifier -> PortraitNeighbourFace(neighbour, faceModifier) }, Modifier.size(side), body)
     }
 }
@@ -397,49 +398,37 @@ private fun PortraitNeighbourFace(track: org.tegro.yamp.domain.media.Track?, mod
 }
 
 /**
- * The plain swipe (lite mode, a station, no Plus), hoisted to the player so that a drag on the cover and one anywhere beside
- * it do the same: the cover follows the finger, and released past [SWIPE_SKIP_PX] it skips — to the right for the previous
- * track, to the left for the next.
+ * A cover that follows a sideways drag with the finger and springs back; released past [SWIPE_SKIP_PX] it skips —
+ * to the right for the previous track, to the left for the next. The portrait and the wide layouts share it.
  */
-@androidx.compose.runtime.Stable
-internal class PlainSwipe(private val onPrevious: () -> Unit, private val onNext: () -> Unit) {
-    /** How far the finger has taken the cover. */
-    var offsetPx by androidx.compose.runtime.mutableFloatStateOf(0f)
-        private set
-
-    val target = SwipeTarget(
-        start = {},
-        dragBy = { offsetPx = (offsetPx + it).coerceIn(-SWIPE_MAX_PX, SWIPE_MAX_PX) },
-        release = {
-            if (offsetPx > SWIPE_SKIP_PX) onPrevious() else if (offsetPx < -SWIPE_SKIP_PX) onNext()
-            offsetPx = 0f
-        },
-        cancel = { offsetPx = 0f }
-    )
-}
-
 @Composable
-internal fun rememberPlainSwipe(onPrevious: () -> Unit, onNext: () -> Unit): PlainSwipe {
-    val previous by rememberUpdatedState(onPrevious)
+internal fun SwipeableCover(carousel: CoverCarouselState, onPrev: () -> Unit, onNext: () -> Unit, modifier: Modifier, content: @Composable BoxScope.() -> Unit) {
+    var swipe by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    val shownSwipe by animateFloatAsState(swipe + carousel.plainDragPx, spring(stiffness = Spring.StiffnessMedium), label = "swipe_offset")
+    val prev by rememberUpdatedState(onPrev)
     val next by rememberUpdatedState(onNext)
-    return remember { PlainSwipe({ previous() }, { next() }) }
-}
-
-/** The cover of the plain swipe: it moves by [swipe] and springs back. The portrait and the wide layouts share it. */
-@Composable
-internal fun SwipeableCover(swipe: PlainSwipe, modifier: Modifier, content: @Composable BoxScope.() -> Unit) {
-    val shownSwipe by animateFloatAsState(swipe.offsetPx, spring(stiffness = Spring.StiffnessMedium), label = "swipe_offset")
     Box(
         modifier
             .graphicsLayer { translationX = shownSwipe }
-            .pointerInput(swipe) { detectPlayerSwipe { swipe.target } },
+            .pointerInput(Unit) {
+                val target = SwipeTarget(
+                    start = {},
+                    dragBy = { swipe = (swipe + it).coerceIn(-SWIPE_MAX_PX, SWIPE_MAX_PX) },
+                    release = {
+                        if (swipe > SWIPE_SKIP_PX) prev() else if (swipe < -SWIPE_SKIP_PX) next()
+                        swipe = 0f
+                    },
+                    cancel = { swipe = 0f }
+                )
+                detectPlayerSwipe { target }
+            },
         content = content
     )
 }
 
 /** How far the cover is dragged sideways to skip, and the most it follows the finger. */
 internal const val SWIPE_SKIP_PX = 150f
-private const val SWIPE_MAX_PX = 400f
+internal const val SWIPE_MAX_PX = 400f
 
 // --- Title, quality, timeline ------------------------------------------------------------------------
 

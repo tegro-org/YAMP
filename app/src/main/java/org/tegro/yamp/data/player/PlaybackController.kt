@@ -15,7 +15,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import org.tegro.yamp.utils.CoverSize
 import org.tegro.yamp.utils.prefetchCovers
-import org.tegro.yamp.utils.toCoverUrl
 import org.tegro.yamp.R
 import androidx.core.net.toUri
 import android.content.Context
@@ -1295,7 +1294,7 @@ class PlaybackController @Inject internal constructor(
         val result = playerRepository.claimMediaSession(
             title = track.title,
             artist = track.artists.firstOrNull()?.name,
-            coverUrl = coverUrlFor(track)?.toString(),
+            coverUrl = coverUrlFor(track, accountOf(track)),
             durationMs = track.durationMs ?: 0L,
             positionMs = restoredPositionMs.value
         )
@@ -2484,7 +2483,7 @@ class PlaybackController @Inject internal constructor(
         val metadata = MediaMetadata.Builder()
             .setTitle(track.title)
             .setArtist(track.artists.firstOrNull()?.name)
-            .setArtworkUri(coverUrlFor(track)?.toUri())
+            .setArtworkUri(coverUrlFor(track, accountOf(track))?.toUri())
             .build()
         val item = MediaItem.Builder()
             .setMediaId(track.idString)
@@ -2907,7 +2906,7 @@ class PlaybackController @Inject internal constructor(
         val trackId = track.idString
         val title = track.title
         val artist = track.artists.firstOrNull()?.name
-        val coverUrl = coverUrlFor(track)
+        val coverUrl = coverUrlFor(track, accountOf(track))
         // For the diagnostic log's START / TIMING lines: the account this track is resolved under (null: none)
         journal.trace.resolved(trackId, playbackAccount)
         _isStarting.value = true
@@ -3159,7 +3158,7 @@ class PlaybackController @Inject internal constructor(
         streamingHost = streamHostOf(stream.uri)
         playingCopyId = null
         playingStreamKey = stream.cacheKey.takeIf { !stream.localFile }
-        playerRepository.playTrack(trackId, stream.copy(durationMs = track.durationMs), track.title, track.artists.firstOrNull()?.name, coverUrlFor(track), crossfade, startPositionMs, pickAt)
+        playerRepository.playTrack(trackId, stream.copy(durationMs = track.durationMs), track.title, track.artists.firstOrNull()?.name, coverUrlFor(track, accountOf(track)), crossfade, startPositionMs, pickAt)
     }
 
     /** The host of a stream's link; null for a file on the device (a copy, a local track), which has no server. */
@@ -3229,7 +3228,7 @@ class PlaybackController @Inject internal constructor(
         playingCopyKey = copy.key
         playingStreamKey = copy.key
         if (isOffline()) journal.record(PlaybackJournal.Kind.CACHE, track.title, "offline start, track ${org.tegro.yamp.data.diagnostics.logId(trackId)}")
-        playerRepository.playTrack(trackId, stream.copy(durationMs = track.durationMs), track.title, track.artists.firstOrNull()?.name, coverUrlFor(track), crossfade, startPositionMs, pickAt)
+        playerRepository.playTrack(trackId, stream.copy(durationMs = track.durationMs), track.title, track.artists.firstOrNull()?.name, coverUrlFor(track, accountOf(track)), crossfade, startPositionMs, pickAt)
     }
 
     /** The music has stood still long enough to matter: go on from the copy if there is one, and find out why. */
@@ -3816,7 +3815,7 @@ class PlaybackController @Inject internal constructor(
                 // The whole file goes to disk ahead of time; the warm player below needs only its first seconds (D86)
                 else -> nextFetch.prefetch(nextId, stream)
             }
-            playerRepository.prepareNextTrack(nextId, stream.copy(durationMs = track.durationMs), track.title, track.artists.firstOrNull()?.name, coverUrlFor(track))
+            playerRepository.prepareNextTrack(nextId, stream.copy(durationMs = track.durationMs), track.title, track.artists.firstOrNull()?.name, coverUrlFor(track, account))
         }
     }
 
@@ -4221,10 +4220,6 @@ class PlaybackController @Inject internal constructor(
         val station = fmRadio.stationById(stationId) ?: return
         liveStation.value = radioTrackFor(station)
         restoredPositionMs.value = 0L
-    }
-
-    private fun coverUrlFor(track: Track): String? = track.coverUri?.let { uri ->
-        if (uri.startsWith("android.resource")) uri else uri.toCoverUrl(org.tegro.yamp.utils.CoverSize.Medium)?.let { BrowseArtwork.storedUri(it) ?: it }
     }
 
     /** User-facing playback errors; the visible UI shows them as a Snackbar. */

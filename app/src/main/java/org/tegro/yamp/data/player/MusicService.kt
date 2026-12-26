@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionCommand
+import org.tegro.yamp.BuildConfig
 import org.tegro.yamp.R
 
 import android.annotation.SuppressLint
@@ -16,6 +17,8 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioManager
+import android.media.MediaMetadata
+import android.media.session.MediaController
 import android.os.Handler
 import android.os.Looper
 import androidx.core.app.NotificationCompat
@@ -28,6 +31,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import androidx.media3.common.Player
+import androidx.media3.datasource.DataSourceBitmapLoader
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService.LibraryParams
@@ -41,6 +45,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
@@ -577,7 +582,12 @@ class MusicService : MediaLibraryService() {
         }
 
         if (mediaLibrarySession == null) {
+            // Keep Media3’s default decode bound. The session applies its final system limit and cache.
+            val loader = DataSourceBitmapLoader.Builder(this)
+                .setMaximumOutputDimension(2 * MediaSession.getBitmapDimensionLimit(this) - 1)
+                .build()
             val session = MediaLibrarySession.Builder(this, forwardingPlayer, sessionCallback)
+                .setBitmapLoader(SessionArtworkLoader(loader))
                 .setSessionActivity(pendingIntent)
                 .build()
             mediaLibrarySession = session
@@ -588,9 +598,34 @@ class MusicService : MediaLibraryService() {
                 }
             }
             addSession(session)
+            if (BuildConfig.DEBUG) watchSessionArtwork(session)
             showReactionButtons(session)
         } else {
             mediaLibrarySession?.player = forwardingPlayer
+        }
+    }
+
+    /** Read the platform session just as the launcher can. Never log artwork URIs or image bytes. */
+    private fun watchSessionArtwork(session: MediaSession) {
+        val controller = MediaController(this, session.platformToken)
+        val callback = object : MediaController.Callback() {
+            override fun onMetadataChanged(metadata: MediaMetadata?) {
+                if (metadata == null || !diagnosticLog.enabled) return
+                fun size(key: String) = metadata.getBitmap(key)?.let { "${it.width}x${it.height}" } ?: "-"
+                val art = size(MediaMetadata.METADATA_KEY_ART)
+                val album = size(MediaMetadata.METADATA_KEY_ALBUM_ART)
+                val icon = size(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+                val title = metadata.getString(MediaMetadata.METADATA_KEY_TITLE)
+                diagnosticLog.event("ARTWORK", "platform art=$art album=$album icon=$icon «$title»")
+            }
+        }
+        serviceScope.launch {
+            controller.registerCallback(callback)
+            try {
+                awaitCancellation()
+            } finally {
+                controller.unregisterCallback(callback)
+            }
         }
     }
 
