@@ -30,6 +30,11 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -260,13 +265,16 @@ fun SettingsSheet(
 
                     if (isLandscape) {
                         val open = page ?: SettingsPage.PLAYBACK
-                        Row(Modifier.fillMaxWidth().weight(1f).padding(start = 12.dp, end = 16.dp)) {
+                        Row(
+                            Modifier.fillMaxWidth().weight(1f)
+                                .padding(start = 12.dp, end = 16.dp)
+                        ) {
                             Column(
                                 Modifier
                                     .width(300.dp)
                                     .fillMaxHeight()
                                     .verticalScroll(rememberScrollState())
-                                    .navigationBarsPadding()
+                                    .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
                                     .padding(top = 8.dp, bottom = 16.dp)
                                     .selectableGroup()
                             ) {
@@ -294,7 +302,7 @@ fun SettingsSheet(
                                     Modifier
                                         .fillMaxSize()
                                         .verticalScroll(rememberScrollState())
-                                        .navigationBarsPadding()
+                                        .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
                                         .padding(bottom = 20.dp)
                                 ) { SettingsPageContent(shown, state, accounts, pageActions, downloadsUi) }
                             }
