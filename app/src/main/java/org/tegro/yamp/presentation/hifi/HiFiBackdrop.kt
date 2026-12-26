@@ -65,7 +65,8 @@ fun HiFiBackdrop(
     coverUrl: String? = null,
     glowCenter: Offset = Offset(0.5f, 0.24f),
     intensity: Float = 1f,
-    bottomFade: Boolean = true
+    bottomFade: Boolean = true,
+    grain: Boolean = true
 ) {
     val lite = LocalHiFiLite.current
     val liveBlur = !lite && coverUrl != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
@@ -125,7 +126,7 @@ fun HiFiBackdrop(
                         if (bottomFade) drawRect(fade)
                     }
                 }
-                .hifiGrain(enabled = !lite, alpha = 0.45f)
+                .hifiGrain(enabled = grain && !lite, alpha = 0.45f)
         )
     }
 }

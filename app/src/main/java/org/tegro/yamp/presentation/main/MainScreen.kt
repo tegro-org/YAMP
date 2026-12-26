@@ -391,7 +391,7 @@ fun MainScreen(
             val sharedScope = this
             Box(modifier = Modifier.fillMaxSize()) {
                 // One living background under every tab: it does not blink when tabs change
-                HiFiBackdrop(coverUrl = coverForTint)
+                HiFiBackdrop(coverUrl = coverForTint, grain = false)
                 // Nothing until the start tab is known: no other tab flashes on the way
                 if (tabKnown) AnimatedContent(
                     targetState = currentTab,

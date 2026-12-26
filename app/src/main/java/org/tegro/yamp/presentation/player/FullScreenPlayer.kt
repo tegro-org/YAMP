@@ -444,7 +444,7 @@ fun FullScreenPlayer(
     ) {
         // Living background: the app tint and (Android 12+) the cover itself, blurred; then a vignette
         // around the cover and a fade to the ground under the controls
-        HiFiBackdrop(coverUrl = if (track.isRadio) null else track.coverUri.toCoverUrl(CoverSize.Small), bottomFade = false)
+        HiFiBackdrop(coverUrl = if (track.isRadio) null else track.coverUri.toCoverUrl(CoverSize.Small), bottomFade = false, grain = false)
         // Portrait only: the wide layouts shade their own wheel side over the whole screen (no band under the bars)
         if (!isLandscape) Box(
             Modifier
