@@ -124,6 +124,8 @@ class SessionQueueTest {
         // The car can load the cover: a content URI, never the remote URL nor a path
         val art = timeline.getWindow(0, Timeline.Window()).mediaItem.mediaMetadata.artworkUri
         assertEquals("content", art?.scheme)
+        assertEquals("https://covers.example/c0/400", BrowseArtwork.urlOf(art!!.lastPathSegment!!))
+        assertEquals("https://covers.example/c2/1000", coverUrlFor(track(2)))
         assertEquals("queue/1000", timeline.getWindow(0, Timeline.Window()).mediaItem.mediaId)
         assertTrue(player.availableCommands.contains(Player.COMMAND_SEEK_TO_MEDIA_ITEM))
         assertTrue(player.availableCommands.contains(Player.COMMAND_GET_TIMELINE))

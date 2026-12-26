@@ -25,9 +25,9 @@ private val LEGACY_APP_IDS = setOf("org.tegro.yamp")
 enum class CoverSize(val px: Int) {
     /** Track rows, the mini-player, the queue, the blurred background, the colour of the app. */
     Small(200),
-    /** Cards, playlist and album covers, the notification and the car's browse lists. */
+    /** Cards, playlist and album covers and the car's browse lists. */
     Medium(400),
-    /** The full-screen player and the car's big cover. */
+    /** The full-screen player and the media session’s now-playing cover. */
     Large(1000);
 
     internal val spec: String get() = "${px}x$px"

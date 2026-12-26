@@ -15,7 +15,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import org.tegro.yamp.utils.CoverSize
 import org.tegro.yamp.utils.prefetchCovers
-import org.tegro.yamp.utils.toCoverUrl
 import org.tegro.yamp.R
 import androidx.core.net.toUri
 import android.content.Context
@@ -990,7 +989,7 @@ class PlaybackController @Inject internal constructor(
         val result = playerRepository.claimMediaSession(
             title = track.title,
             artist = track.artists.firstOrNull()?.name,
-            coverUrl = coverUrlFor(track)?.toString(),
+            coverUrl = coverUrlFor(track),
             durationMs = track.durationMs ?: 0L,
             positionMs = restoredPositionMs.value
         )
@@ -3854,10 +3853,6 @@ class PlaybackController @Inject internal constructor(
         val station = fmRadio.stationById(stationId) ?: return
         liveStation.value = radioTrackFor(station)
         restoredPositionMs.value = 0L
-    }
-
-    private fun coverUrlFor(track: Track): String? = track.coverUri?.let { uri ->
-        if (uri.startsWith("android.resource")) uri else uri.toCoverUrl(org.tegro.yamp.utils.CoverSize.Medium)?.let { BrowseArtwork.storedUri(it) ?: it }
     }
 
     /** User-facing playback errors; the visible UI shows them as a Snackbar. */
