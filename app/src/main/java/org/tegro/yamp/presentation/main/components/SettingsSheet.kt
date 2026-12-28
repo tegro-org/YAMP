@@ -132,7 +132,6 @@ import org.tegro.yamp.presentation.hifi.HiFiSwitch
 import org.tegro.yamp.presentation.hifi.HiFiType
 import org.tegro.yamp.presentation.hifi.IconPlaque
 import org.tegro.yamp.presentation.hifi.LocalHiFiLite
-import org.tegro.yamp.presentation.hifi.hifiGrain
 import android.os.SystemClock
 import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -212,7 +211,6 @@ fun SettingsSheet(
                         .offset { IntOffset(0, dragOffset.value.roundToInt()) }
                         .clip(sheetShape)
                         .background(HiFi.SheetFill)
-                        .hifiGrain(enabled = !lite, alpha = 0.35f)
                         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { }
                 ) {
                     // Header: drag it down to close
