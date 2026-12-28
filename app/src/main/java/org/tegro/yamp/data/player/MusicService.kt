@@ -587,7 +587,9 @@ class MusicService : MediaLibraryService() {
                 .setMaximumOutputDimension(2 * MediaSession.getBitmapDimensionLimit(this) - 1)
                 .build()
             val session = MediaLibrarySession.Builder(this, forwardingPlayer, sessionCallback)
-                .setBitmapLoader(SessionArtworkLoader(loader))
+                .setBitmapLoader(SessionArtworkLoader(loader, serviceScope, applicationContext, log = {
+                    if (BuildConfig.DEBUG) diagnosticLog.event("ARTWORK", it)
+                }))
                 .setSessionActivity(pendingIntent)
                 .build()
             mediaLibrarySession = session
