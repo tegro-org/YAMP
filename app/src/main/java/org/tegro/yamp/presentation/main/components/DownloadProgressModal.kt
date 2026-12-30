@@ -68,7 +68,7 @@ fun DownloadProgressModal(
                         when {
                             waiting && waitingForTurn -> R.string.download_waiting_turn_title
                             waiting -> R.string.download_progress_waiting_title
-                            else -> R.string.download_progress_modal_zagruzka_kollektsii
+                            else -> R.string.download_progress_title
                         }
                     ),
                     color = Color.White,
@@ -117,10 +117,10 @@ fun DownloadProgressModal(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    GlassPillButton(stringResource(R.string.download_progress_modal_svernut), onDismiss, Modifier.weight(1f), height = 48.dp)
+                    GlassPillButton(stringResource(R.string.download_progress_minimize), onDismiss, Modifier.weight(1f), height = 48.dp)
                     // Cancelling throws the queue away: a red glass capsule, like every destructive action
                     Box(Modifier.weight(1f)) {
-                        HiFiDialogAction(stringResource(R.string.download_progress_modal_otmenit), onCancel, HiFiDialogActionKind.Danger)
+                        HiFiDialogAction(stringResource(R.string.download_progress_cancel), onCancel, HiFiDialogActionKind.Danger)
                     }
                 }
             }

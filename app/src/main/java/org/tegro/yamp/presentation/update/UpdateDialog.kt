@@ -118,14 +118,14 @@ fun UpdateDialog(
                     Spacer(modifier = Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = stringResource(R.string.update_dostupno_obnovlenie),
+                            text = stringResource(R.string.update_available),
                             color = Color.White,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = stringResource(R.string.cache_menu_yandex_music_lite),
+                                text = stringResource(R.string.cache_menu_app_name),
                                 color = Color.White.copy(alpha = 0.6f),
                                 fontSize = 12.sp
                             )
@@ -157,7 +157,7 @@ fun UpdateDialog(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
-                            contentDescription = stringResource(R.string.cd_zakryt),
+                            contentDescription = stringResource(R.string.cd_close),
                             tint = Color.White.copy(alpha = 0.8f),
                             modifier = Modifier.size(18.dp)
                         )
@@ -169,7 +169,7 @@ fun UpdateDialog(
                 Column(if (roomy) Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()) else Modifier) {
                 // Changelog Card
                 Text(
-                    text = stringResource(R.string.update_chto_novogo_v_etoy),
+                    text = stringResource(R.string.update_whats_new),
                     color = Color.White.copy(alpha = 0.85f),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold
@@ -199,7 +199,7 @@ fun UpdateDialog(
 
                 if (updateInfo.apkSizeBytes > 0) {
                     Spacer(modifier = Modifier.height(8.dp))
-                    val sizeMb = String.format(java.util.Locale.US, "%.2f", updateInfo.apkSizeBytes / (1024f * 1024f))
+                    val sizeMb = String.format(androidx.compose.ui.platform.LocalConfiguration.current.locales[0], "%.2f", updateInfo.apkSizeBytes / (1024f * 1024f))
                     Text(
                         text = stringResource(R.string.update_file_size, sizeMb.toString()),
                         color = Color.White.copy(alpha = 0.45f),
@@ -216,7 +216,7 @@ fun UpdateDialog(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = stringResource(R.string.update_zagruzka_paketa),
+                            text = stringResource(R.string.update_downloading_package),
                             color = HiFi.TextSecondary,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium
@@ -261,7 +261,7 @@ fun UpdateDialog(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = stringResource(R.string.update_perehod_na_ofitsialnyy_reliz),
+                                    text = stringResource(R.string.update_switch_to_release),
                                     color = HiFi.Warning,
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.Bold
@@ -269,7 +269,7 @@ fun UpdateDialog(
                             }
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = stringResource(R.string.update_etot_reliz_podpisan_ofitsialnym),
+                                text = stringResource(R.string.update_signature_mismatch),
                                 color = Color.White.copy(alpha = 0.85f),
                                 fontSize = 11.sp,
                                 lineHeight = 15.sp
@@ -298,7 +298,7 @@ fun UpdateDialog(
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
-                                text = stringResource(R.string.update_trebuetsya_odin_raz_razreshit),
+                                text = stringResource(R.string.update_install_permission),
                                 color = HiFi.Warning,
                                 fontSize = 11.sp,
                                 lineHeight = 15.sp
@@ -325,7 +325,7 @@ fun UpdateDialog(
                             .padding(horizontal = 16.dp, vertical = 10.dp)
                     ) {
                         Text(
-                            text = stringResource(R.string.update_pozzhe),
+                            text = stringResource(R.string.update_later),
                             color = Color.White.copy(alpha = 0.7f),
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.Medium
@@ -343,7 +343,7 @@ fun UpdateDialog(
                                 .padding(horizontal = 14.dp, vertical = 10.dp)
                         ) {
                             Text(
-                                text = stringResource(R.string.update_sohranit_apk),
+                                text = stringResource(R.string.update_save_apk),
                                 color = Color.White,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -384,7 +384,7 @@ fun UpdateDialog(
                                 HiFiActivityIndicator(size = 16.dp)
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = stringResource(R.string.update_zagruzka),
+                                    text = stringResource(R.string.update_downloading),
                                     color = Color.White,
                                     fontSize = 13.5.sp,
                                     fontWeight = FontWeight.Bold
@@ -398,7 +398,7 @@ fun UpdateDialog(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = stringResource(R.string.update_razreshit_v_nastroykah),
+                                    text = stringResource(R.string.update_allow_in_settings),
                                     color = Color.White,
                                     fontSize = 13.5.sp,
                                     fontWeight = FontWeight.Bold
@@ -426,7 +426,7 @@ fun UpdateDialog(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = stringResource(R.string.update_obnovit_seychas),
+                                    text = stringResource(R.string.update_now),
                                     color = Color.White,
                                     fontSize = 13.5.sp,
                                     fontWeight = FontWeight.Bold

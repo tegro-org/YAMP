@@ -153,7 +153,7 @@ internal fun MenuSheetHeader(
             modifier = Modifier.fillMaxWidth().padding(start = if (back != null) 12.dp else 24.dp, end = 24.dp)
         ) {
             if (back != null) {
-                val backLabel = stringResource(R.string.cd_nazad)
+                val backLabel = stringResource(R.string.cd_back)
                 Box(
                     Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = backLabel, onClick = back),
                     contentAlignment = Alignment.Center

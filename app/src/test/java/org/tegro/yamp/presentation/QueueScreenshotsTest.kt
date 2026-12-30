@@ -1,5 +1,6 @@
 package org.tegro.yamp.presentation
 
+import org.tegro.yamp.R
 import org.tegro.yamp.presentation.common.supportsDislikes
 import org.tegro.yamp.data.provider.yandex.toTrack
 import android.app.Application
@@ -433,7 +434,7 @@ class QueueScreenshotsTest {
             HomeScreen(
                 waveTrack = shown[0], canDislike = shown[0].supportsDislikes, isPlaying = true, isLoading = false, isLiked = true, progress = { 70_000L },
                 shelf = waveShelfOf(true, shown.drop(1), emptyList()), shimmer = false,
-                onPlayPause = {}, onLike = {}, onDislike = {}, onOpenPlayer = {}, onShelfClick = {}, queueName = "Моя волна",
+                onPlayPause = {}, onLike = {}, onDislike = {}, onOpenPlayer = {}, onShelfClick = {}, queueName = testString(R.string.wave_title),
                 controlsOnLeft = true
             )
         }

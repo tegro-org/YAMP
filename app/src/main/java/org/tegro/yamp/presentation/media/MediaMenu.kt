@@ -52,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -79,7 +80,6 @@ import org.tegro.yamp.presentation.hifi.MenuSheetLayout
 import org.tegro.yamp.presentation.account.AccountTag
 import org.tegro.yamp.presentation.queues.LocalQueueSwitcher
 import org.tegro.yamp.presentation.queues.QueueSwitcherRequest
-import org.tegro.yamp.utils.russianQuantityString
 
 /**
  * The album / artist menu (canvas `am-search-album`, `am-album-page-menu`, `am-artist-page-menu`…) and, for an
@@ -116,7 +116,7 @@ fun MediaMenuHost(
         switcher?.open(QueueSwitcherRequest.AddTo(tracks, title, account))
     }
     val onDone: (Int) -> Unit = { count ->
-        val counted = resources.getQuantityTextOrPlural(count)
+        val counted = resources.getQuantityString(R.plurals.queue_tracks, count, count)
         say(resources.getString(R.string.media_added, counted))
     }
     val notAdded = stringResource(R.string.media_not_added)
@@ -307,17 +307,10 @@ fun rememberPlaylistHold(
     val resources = androidx.compose.ui.platform.LocalResources.current
     return { playlist ->
         {
-            val subtitle = resources.getString(R.string.media_playlist_word) + " · " + resources.getQuantityTextOrPlural(playlist.trackCount)
+            val subtitle = resources.getString(R.string.media_playlist_word) + " · " + resources.getQuantityString(R.plurals.queue_tracks, playlist.trackCount, playlist.trackCount)
             menu.open(MediaTarget.of(playlist, subtitle, account, if (editable(playlist)) ops else emptySet()))
         }
     }
-}
-
-/** "Added: 12 tracks" — the tracks count in the app's wording. */
-private fun android.content.res.Resources.getQuantityTextOrPlural(count: Int): String {
-    val index = org.tegro.yamp.utils.russianPluralIndex(count)
-    val res = listOf(R.string.tracks_count_one, R.string.tracks_count_few, R.string.tracks_count_many)[index]
-    return getString(res, count)
 }
 
 internal fun MediaMenuRow.action(): MediaAction? = when (this) {
@@ -365,7 +358,7 @@ internal fun MediaMenuContent(
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 8.dp)) {
         MenuSheetHeader(
             layout = layout,
-            title = target.title.ifEmpty { stringResource(R.string.bez_nazvaniya) },
+            title = target.title.ifEmpty { stringResource(R.string.track_untitled) },
             account = accountTag,
             cover = { org.tegro.yamp.presentation.common.CoversOf(target.account) {
                 if (target.isFolder) {
@@ -406,10 +399,10 @@ private fun MediaMenuItem(row: MediaMenuRow, download: ItemDownloadMenu, onRow: 
     when (row) {
         MediaMenuRow.OPEN_ARTIST -> Unit
         MediaMenuRow.PLAY_NOW -> MenuRow(Icons.Rounded.PlayArrow, stringResource(R.string.media_play_now), stringResource(R.string.media_play_now_sub)) { onRow(row) }
-        MediaMenuRow.PLAY_NEXT -> MenuRow(Icons.Rounded.SkipNext, stringResource(R.string.track_context_menu_igrat_sleduyuschim)) { onRow(row) }
+        MediaMenuRow.PLAY_NEXT -> MenuRow(Icons.Rounded.SkipNext, stringResource(R.string.track_menu_play_next)) { onRow(row) }
         MediaMenuRow.ADD_TO_END -> MenuRow(Icons.AutoMirrored.Rounded.PlaylistPlay, stringResource(R.string.track_menu_add_to_end)) { onRow(row) }
         MediaMenuRow.ADD_TO_QUEUE -> MenuRow(Icons.Rounded.Layers, stringResource(R.string.track_menu_add_to_queue)) { onRow(row) }
-        MediaMenuRow.ADD_TO_PLAYLIST -> MenuRow(Icons.AutoMirrored.Rounded.PlaylistAdd, stringResource(R.string.track_context_menu_dobavit_v_pleylist)) { onRow(row) }
+        MediaMenuRow.ADD_TO_PLAYLIST -> MenuRow(Icons.AutoMirrored.Rounded.PlaylistAdd, stringResource(R.string.track_menu_add_to_playlist)) { onRow(row) }
         MediaMenuRow.START_RADIO -> MenuRow(Icons.Rounded.Sensors, stringResource(R.string.radio_start)) { onRow(row) }
         MediaMenuRow.SHUFFLE -> MenuRow(Icons.Rounded.Shuffle, stringResource(R.string.media_shuffle)) { onRow(row) }
         MediaMenuRow.PIN -> MenuRow(Icons.Rounded.PushPin, stringResource(R.string.folders_pin)) { onRow(row) }
@@ -541,7 +534,7 @@ internal fun ArtistAddDialog(state: ArtistDialogState, onConfirm: (ArtistChoice,
                         selected = effective == ArtistChoice.POPULAR,
                         enabled = !popularEmpty,
                         title = stringResource(R.string.media_popular),
-                        count = russianQuantityString(counts.popular, R.string.tracks_count_one, R.string.tracks_count_few, R.string.tracks_count_many),
+                        count = pluralStringResource(R.plurals.queue_tracks, counts.popular, counts.popular),
                         onSelect = { choice = ArtistChoice.POPULAR }
                     )
                 }
@@ -558,9 +551,9 @@ internal fun ArtistAddDialog(state: ArtistDialogState, onConfirm: (ArtistChoice,
 private fun artistAlbumsLine(counts: ArtistCounts, extras: Boolean): String {
     if (extras && counts.releases == 0) return stringResource(R.string.media_appearances_only)
     val releases = if (extras) {
-        russianQuantityString(counts.releases, R.string.media_releases_one, R.string.media_releases_few, R.string.media_releases_many)
+        pluralStringResource(R.plurals.media_releases, counts.releases, counts.releases)
     } else {
-        russianQuantityString(counts.albums, R.string.media_albums_one, R.string.media_albums_few, R.string.media_albums_many)
+        pluralStringResource(R.plurals.media_albums, counts.albums, counts.albums)
     }
     val tracks = stringResource(R.string.media_tracks_up_to, if (extras) counts.releaseTracks else counts.albumTracks)
     val line = "$releases · $tracks"

@@ -108,7 +108,7 @@ fun SplashScreen(
         // The Rings logo (the visible part of the splash icon as a circle, transparent around it)
         Image(
             painter = painterResource(id = R.drawable.splash_logo),
-            contentDescription = stringResource(R.string.cd_logotip_prilozheniya),
+            contentDescription = stringResource(R.string.cd_app_logo),
             modifier = Modifier
                 .size((160 * scaleFactor).dp)
                 .scale(sphereScale)

@@ -1,5 +1,6 @@
 package org.tegro.yamp.data.provider.yandex
 
+import org.tegro.yamp.data.network.StreamOffer
 import android.app.Application
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -142,7 +143,7 @@ class YandexStreamResolverTest {
         val evicted = mutableListOf<Pair<String, AccountId?>>()
 
         override fun qualityOf(trackId: String, account: AccountId?) = quality
-        override fun offeredOf(trackId: String, account: AccountId?): String? = null
+        override fun offeredOf(trackId: String, account: AccountId?): StreamOffer? = null
         override fun getResolvedUrl(trackId: String, account: AccountId?) = fresh[trackId]
         override suspend fun getOrFetchUrl(trackId: String, account: AccountId?): String? {
             fetched += trackId to account

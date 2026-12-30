@@ -1,5 +1,7 @@
 package org.tegro.yamp.presentation.player
 
+import org.tegro.yamp.presentation.testString
+import org.tegro.yamp.R
 import org.tegro.yamp.presentation.common.supportsDislikes
 import android.app.Application
 import android.os.Looper
@@ -175,7 +177,7 @@ class QueuePreviousTest {
         compose.onNodeWithText("Previous: 3", useUnmergedTree = true).performClick()
         settle()
         // The first ✕ in the list is the first previous row's ("Speak to Me", entry 100)
-        compose.onAllNodes(hasContentDescription("Удалить из очереди"))[0].performClick()
+        compose.onAllNodes(hasContentDescription(testString(R.string.cd_remove_from_queue)))[0].performClick()
         settle()
         assertEquals(100L, removedEntry)
         assertNull("✕ is not a pick", picked)
@@ -184,7 +186,7 @@ class QueuePreviousTest {
     @Test
     fun aSwipeDownOnTheListScrollsIntoPreviousAndKeepsThePanel() {
         show { Player(cursor = 11) }
-        compose.onNodeWithText("СЕЙЧАС ИГРАЕТ", useUnmergedTree = true).performTouchInput {
+        compose.onNodeWithText(testString(R.string.full_player_now_playing), useUnmergedTree = true).performTouchInput {
             down(Offset(centerX, bottom + 300f))
             repeat(10) { moveBy(Offset(0f, 60f), delayMillis = 16) }
             up()

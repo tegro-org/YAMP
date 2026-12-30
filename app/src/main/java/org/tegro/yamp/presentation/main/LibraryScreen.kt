@@ -295,7 +295,7 @@ fun LibraryScreen(
                             icon = Icons.Rounded.FavoriteBorder,
                             title = stringResource(R.string.library_empty_title),
                             message = stringResource(R.string.library_empty_message),
-                            actionLabel = stringResource(R.string.library_obnovit_mediateku),
+                            actionLabel = stringResource(R.string.library_refresh),
                             onAction = onRefresh
                         )
                     }
@@ -683,7 +683,7 @@ internal fun CoverCard(track: Track, modifier: Modifier = Modifier, onClick: () 
                 .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
         )
         Spacer(Modifier.height(9.dp))
-        Text(track.title.ifEmpty { stringResource(R.string.bez_nazvaniya) }, style = HiFiType.CardTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(track.title.ifEmpty { stringResource(R.string.track_untitled) }, style = HiFiType.CardTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(track.artists.joinToString { it.name }, style = HiFiType.Caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

@@ -52,6 +52,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -80,7 +81,6 @@ import org.tegro.yamp.presentation.hifi.HiFiSwitch
 import org.tegro.yamp.presentation.hifi.MetalPillButton
 import org.tegro.yamp.presentation.hifi.PanelSide
 import org.tegro.yamp.presentation.main.components.ContextMenuItem
-import org.tegro.yamp.utils.russianQuantityString
 
 /** What the Sources screen does; the host wires it to [SourcesViewModel]. */
 class SourcesActions(
@@ -95,13 +95,13 @@ class SourcesActions(
 
 /** "6 940 tracks" / "1 source". */
 @Composable
-internal fun tracksText(n: Int) = russianQuantityString(n, R.string.tracks_count_one, R.string.tracks_count_few, R.string.tracks_count_many)
+internal fun tracksText(n: Int) = pluralStringResource(R.plurals.queue_tracks, n, n)
 
 @Composable
-private fun sourcesText(n: Int) = russianQuantityString(n, R.string.local_sources_one, R.string.local_sources_few, R.string.local_sources_many)
+private fun sourcesText(n: Int) = pluralStringResource(R.plurals.local_sources_count, n, n)
 
 @Composable
-internal fun unsupportedText(n: Int) = russianQuantityString(n, R.string.local_unsupported_one, R.string.local_unsupported_few, R.string.local_unsupported_many)
+internal fun unsupportedText(n: Int) = pluralStringResource(R.plurals.local_unsupported, n, n)
 
 /** The account card's lines (canvas `lo-add-result`, `lo-accounts-car`): "N sources · N tracks", then the status. */
 @Composable
@@ -196,8 +196,8 @@ fun SourcesDialog(overview: LocalOverview, big: Boolean, wheelLeft: Boolean, act
             content = {
                 Text(stringResource(R.string.local_remove_text, sourceTitle(source)), color = HiFi.TextSecondary, fontSize = 15.sp, lineHeight = 21.sp)
             },
-            confirm = { HiFiDialogAction(stringResource(R.string.account_management_udalit), { removeFor = null; actions.onRemove(source.id) }, HiFiDialogActionKind.Danger) },
-            dismiss = { HiFiDialogAction(stringResource(R.string.account_management_otmena), { removeFor = null }, HiFiDialogActionKind.Quiet) }
+            confirm = { HiFiDialogAction(stringResource(R.string.action_remove), { removeFor = null; actions.onRemove(source.id) }, HiFiDialogActionKind.Danger) },
+            dismiss = { HiFiDialogAction(stringResource(R.string.action_cancel), { removeFor = null }, HiFiDialogActionKind.Quiet) }
         )
     }
     if (showSkipped) SkippedSheet(overview.skipped, big, side, onDismiss = { showSkipped = false })
@@ -210,7 +210,7 @@ private fun sourceTitle(source: SourceStatus) = listOf(source.volumeName, source
 private fun SourcesHead(overview: LocalOverview, big: Boolean, wheelLeft: Boolean, actions: SourcesActions) {
     CompositionLocalProvider(LocalLayoutDirection provides if (!big || wheelLeft) LayoutDirection.Ltr else LayoutDirection.Rtl) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            GlassCircleButton(onClick = actions.onBack, contentDescription = stringResource(R.string.cd_nazad), size = if (big) 48.dp else 44.dp) {
+            GlassCircleButton(onClick = actions.onBack, contentDescription = stringResource(R.string.cd_back), size = if (big) 48.dp else 44.dp) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
             }
             LocalDeviceMark(if (big) 30.dp else 30.dp)
@@ -225,7 +225,7 @@ private fun SourcesHead(overview: LocalOverview, big: Boolean, wheelLeft: Boolea
                     }
                 }
             }
-            GlassCircleButton(onClick = actions.onDismiss, contentDescription = stringResource(R.string.cd_zakryt), size = if (big) 48.dp else 44.dp) {
+            GlassCircleButton(onClick = actions.onDismiss, contentDescription = stringResource(R.string.cd_close), size = if (big) 48.dp else 44.dp) {
                 Icon(Icons.Rounded.Close, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
             }
         }
@@ -441,7 +441,7 @@ private fun SkippedSheet(skipped: Map<String, List<SkippedFile>>, big: Boolean, 
             skipped.forEach { (format, files) ->
                 Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(formatName(format).uppercase(), color = HiFi.TextTertiary, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.08.sp, modifier = Modifier.weight(1f))
-                    Text(russianQuantityString(files.size, R.string.local_audio_files_one, R.string.local_audio_files_few, R.string.local_audio_files_many), color = HiFi.TextTertiary, fontSize = 12.sp)
+                    Text(pluralStringResource(R.plurals.local_audio_files, files.size, files.size), color = HiFi.TextTertiary, fontSize = 12.sp)
                 }
                 files.take(SKIPPED_SHOWN).forEach { file ->
                     Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -81,7 +81,6 @@ import org.tegro.yamp.presentation.hifi.hifiAnodized
 import org.tegro.yamp.presentation.hifi.hifiPress
 import org.tegro.yamp.utils.CoverSize
 import org.tegro.yamp.utils.cover
-import org.tegro.yamp.utils.russianQuantityString
 
 /** The canvas numbers (Design/yamp/queues.jsx `QueueRow`, `QueueSheetHeader`) for a phone row or a big car row. */
 internal class RowDims(val big: Boolean, private val factor: Float) {
@@ -325,7 +324,7 @@ private fun OfflineMixRow(row: OfflineMixRowState, d: RowDims, onClick: () -> Un
                     name()
                 }
             }
-            val tracks = russianQuantityString(row.tracks, R.string.tracks_count_one, R.string.tracks_count_few, R.string.tracks_count_many)
+            val tracks = pluralStringResource(R.plurals.queue_tracks, row.tracks, row.tracks)
             Text(
                 "${stringResource(R.string.queue_offline_mix_no_link)} · $tracks",
                 color = HiFi.TextSecondary,
@@ -429,7 +428,7 @@ private fun QueueSheetHeader(title: String, subtitle: String?, d: RowDims, onClo
             }
         }
         Spacer(Modifier.width(d.dp(12f, 16f)))
-        GlassCircleButton(onClick = onClose, contentDescription = stringResource(R.string.cd_zakryt), size = button) {
+        GlassCircleButton(onClick = onClose, contentDescription = stringResource(R.string.cd_close), size = button) {
             Icon(Icons.Rounded.Close, contentDescription = null, tint = Color.White, modifier = Modifier.size(glyph))
         }
     }

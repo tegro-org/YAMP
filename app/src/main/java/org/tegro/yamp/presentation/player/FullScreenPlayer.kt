@@ -576,7 +576,7 @@ fun FullScreenPlayer(
                 Spacer(Modifier.height(18.dp))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     if (dislikes) {
-                        GlassRound(44.dp, androidx.compose.ui.res.stringResource(R.string.cd_ne_nravitsya), onDislikeClick) {
+                        GlassRound(44.dp, androidx.compose.ui.res.stringResource(R.string.cd_dislike), onDislikeClick) {
                             androidx.compose.material3.Icon(
                                 Icons.Rounded.HeartBroken, contentDescription = null,
                                 tint = Color.White.copy(alpha = 0.88f), modifier = Modifier.size(20.dp)
@@ -585,7 +585,7 @@ fun FullScreenPlayer(
                     } else Spacer(Modifier.size(44.dp))
                     WideLabels(track, caption, 1f, WideSpec.Phone, Modifier.weight(1f).padding(horizontal = 12.dp))
                     if (hearts) {
-                        GlassRound(44.dp, androidx.compose.ui.res.stringResource(R.string.cd_nravitsya), onToggleLike) {
+                        GlassRound(44.dp, androidx.compose.ui.res.stringResource(R.string.cd_like), onToggleLike) {
                             androidx.compose.material3.Icon(
                                 if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                 contentDescription = null,

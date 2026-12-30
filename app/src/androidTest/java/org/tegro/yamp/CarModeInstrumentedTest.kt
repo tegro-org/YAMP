@@ -58,15 +58,15 @@ class CarModeInstrumentedTest {
         var accounts: AccountViewModel? = null
         try {
             scenario.onActivity { accounts = ViewModelProvider(it)[AccountViewModel::class.java] }
-            assertTrue("bottom bar", waitFor(15_000) { hasDesc("В авто") && hasDesc("Музыка") })
-            device.findObject(By.desc("В авто")).click()
+            assertTrue("bottom bar", waitFor(15_000) { hasDesc(context.getString(R.string.tab_player)) && hasDesc(context.getString(R.string.tab_music)) })
+            device.findObject(By.desc(context.getString(R.string.tab_player))).click()
 
-            assertTrue("car screen", waitFor(10_000) { device.findObject(By.text("Моя волна")) != null })
-            assertTrue("bottom bar hidden in car mode", waitFor(3_000) { !hasDesc("Музыка") && !hasDesc("Волна") })
+            assertTrue("car screen", waitFor(10_000) { device.findObject(By.text(context.getString(R.string.wave_title))) != null })
+            assertTrue("bottom bar hidden in car mode", waitFor(3_000) { !hasDesc(context.getString(R.string.tab_music)) && !hasDesc(context.getString(R.string.tab_wave)) })
             device.executeShellCommand("screencap -p /data/local/tmp/car_mode.png")
 
             device.pressBack()
-            assertTrue("bottom bar back after leaving car mode", waitFor(5_000) { hasDesc("Музыка") })
+            assertTrue("bottom bar back after leaving car mode", waitFor(5_000) { hasDesc(context.getString(R.string.tab_music)) })
         } finally {
             accounts?.let { vm -> instrumentation.runOnMainSync { vm.allAccounts.value.forEach { vm.removeAccount(it.uid) } } }
             scenario.close()

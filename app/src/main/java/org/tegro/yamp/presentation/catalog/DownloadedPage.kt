@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -52,7 +53,6 @@ import org.tegro.yamp.presentation.hifi.HiFiSectionHeader
 import org.tegro.yamp.presentation.hifi.HiFiSkeletonRows
 import org.tegro.yamp.presentation.hifi.HiFiTextAction
 import org.tegro.yamp.presentation.main.components.TrackItem
-import org.tegro.yamp.utils.russianQuantityString
 
 /** The Likes / Favourites section shows this many songs before «Все»: one column of four, or two rows of the column grid (docs/downloads.md). */
 internal fun likesPreviewCount(columns: Int): Int = if (columns <= 1) 4 else 2 * columns
@@ -118,7 +118,7 @@ internal fun DownloadedPage(
     val subtitle = listOfNotNull(
         state.accountLabel ?: state.serverName ?: accountName,
         if (everything.isEmpty()) null
-        else russianQuantityString(everything.size, R.string.tracks_count_one, R.string.tracks_count_few, R.string.tracks_count_many)
+        else pluralStringResource(R.plurals.queue_tracks, everything.size, everything.size)
     ).joinToString(" · ").ifEmpty { null }
     val mark: (@Composable () -> Unit)? = accountTag?.let { tag -> { org.tegro.yamp.presentation.account.AccountMark(tag, 16.dp) } }
     val list = rememberLazyListState()
@@ -149,7 +149,7 @@ internal fun DownloadedPage(
                     LibraryPageHeader(
                         title = page.title,
                         subtitle = subtitle,
-                        backLabel = stringResource(R.string.cd_nazad),
+                        backLabel = stringResource(R.string.cd_back),
                         onBack = actions.onBack,
                         inline = landscape,
                         horizontalPadding = 16.dp,
@@ -279,10 +279,10 @@ private fun GroupRow(group: DownloadedGroup, onClick: () -> Unit) {
     val origin = group.origin
     val item = group.state
     val count = when {
-        item == null -> russianQuantityString(group.tracks.size, R.string.tracks_count_one, R.string.tracks_count_few, R.string.tracks_count_many)
+        item == null -> pluralStringResource(R.plurals.queue_tracks, group.tracks.size, group.tracks.size)
         item.pending > 0 -> stringResource(R.string.download_row_progress, item.done, item.total)
         item.done < item.total -> stringResource(R.string.download_count_of, item.done, item.total)
-        else -> russianQuantityString(item.total, R.string.tracks_count_one, R.string.tracks_count_few, R.string.tracks_count_many)
+        else -> pluralStringResource(R.plurals.queue_tracks, item.total, item.total)
     }
     val line = if ((item == null || item.pending == 0) && !origin.subtitle.isNullOrBlank()) stringResource(R.string.downloaded_item_tracks, origin.subtitle.orEmpty(), count) else count
     MediaRow(

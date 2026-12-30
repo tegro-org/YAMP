@@ -52,7 +52,7 @@ data class AccountStatusResponseDto(
             else -> directUid.toString()
         }
     val displayUserName: String
-        get() = account?.displayUserName ?: if (uidString.isNotEmpty()) "UID: $uidString" else "Яндекс Аккаунт"
+        get() = account?.displayUserName?.takeIf { it.isNotBlank() } ?: if (uidString.isNotEmpty()) "UID: $uidString" else ""
 
     val avatarUrl: String?
         get() = account?.avatarUrl ?: defaultAvatarId?.takeIf { it.isNotBlank() && it != "0/0-0" }?.let {
@@ -90,7 +90,7 @@ data class AccountDto(
             val combinedName = listOfNotNull(firstName, secondName).joinToString(" ").trim()
             if (combinedName.isNotBlank()) return combinedName
             if (!login.isNullOrBlank()) return login
-            return if (uidString.isNotEmpty()) "UID: $uidString" else "Яндекс Аккаунт"
+            return if (uidString.isNotEmpty()) "UID: $uidString" else ""
         }
 
     val avatarId: String?

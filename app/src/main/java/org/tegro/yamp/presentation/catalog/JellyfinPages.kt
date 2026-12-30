@@ -49,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -91,7 +92,6 @@ import org.tegro.yamp.presentation.hifi.appearOnce
 import org.tegro.yamp.presentation.hifi.rememberAppearance
 import org.tegro.yamp.presentation.hifi.predictiveBack
 import org.tegro.yamp.presentation.hifi.rememberPredictiveBack
-import org.tegro.yamp.utils.russianQuantityString
 
 /**
  * A library list page of any account (S4; one page per section, 5a-5): one header, rows in List or cards in Grid — the
@@ -128,15 +128,15 @@ fun BrowsePageScreen(
     val isTracks = page.kind == BrowseKind.FAVOURITES || page.kind.isDownloaded
     // Downloads are a working set: a list in both modes. Genres have no art worth a card.
     val grid = viewMode == ViewMode.GRID && !page.kind.isDownloaded && page.kind != BrowseKind.GENRES
-    val backLabel = stringResource(R.string.cd_nazad)
+    val backLabel = stringResource(R.string.cd_back)
     // The Playlists page (5a-4): what the page's account can do decides the «+», the row menu and the old-server hint
     val playlistsPage = page.kind == BrowseKind.PLAYLISTS
     // One subtitle for every provider (S4): the account (or the server), then the count once the list is known
     val complete = state.browse?.next == null
     val count = when {
-        isTracks -> state.tracks?.let { russianQuantityString(it.size, R.string.tracks_count_one, R.string.tracks_count_few, R.string.tracks_count_many) }
+        isTracks -> state.tracks?.let { pluralStringResource(R.plurals.queue_tracks, it.size, it.size) }
         playlistsPage -> items.size.takeIf { state.browse != null && complete }
-            ?.let { russianQuantityString(it, R.string.playlists_count_one, R.string.playlists_count_few, R.string.playlists_count_many) }
+            ?.let { pluralStringResource(R.plurals.playlists_count, it, it) }
         complete && items.isNotEmpty() -> items.size.toString()
         else -> null
     }
@@ -282,7 +282,7 @@ fun BrowsePageScreen(
                             ) {
                                 row.forEach { track ->
                                     MediaCard(
-                                        title = track.title.ifEmpty { stringResource(R.string.bez_nazvaniya) },
+                                        title = track.title.ifEmpty { stringResource(R.string.track_untitled) },
                                         subtitle = track.artists.joinToString { it.name },
                                         cover = track.cover?.key,
                                         placeholder = Icons.Rounded.Album,
@@ -477,7 +477,7 @@ private fun DownloadLikesButton(download: PageDownload, onDownload: () -> Unit, 
     val running = download.state != org.tegro.yamp.data.download.DownloadQueueState.IDLE
     GlassCircleButton(
         onClick = if (running) onShowProgress else onDownload,
-        contentDescription = stringResource(if (running) R.string.download_progress_modal_zagruzka_kollektsii else R.string.library_download_likes)
+        contentDescription = stringResource(if (running) R.string.download_progress_title else R.string.library_download_likes)
     ) {
         if (running) HiFiActivityIndicator(size = 18.dp)
         else Icon(Icons.Rounded.Download, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
@@ -525,7 +525,7 @@ private fun browseVisual(
         )
         is BrowseItem.OfPlaylist -> BrowseVisual(
             title = item.playlist.title,
-            subtitle = russianQuantityString(item.playlist.trackCount, R.string.tracks_count_one, R.string.tracks_count_few, R.string.tracks_count_many),
+            subtitle = pluralStringResource(R.plurals.queue_tracks, item.playlist.trackCount, item.playlist.trackCount),
             cover = item.playlist.cover?.key, placeholder = Icons.AutoMirrored.Rounded.PlaylistPlay, circle = false, dimmed = false,
             open = { actions.onOpen(CatalogPage.Playlist(item.playlist.ref.id, item.playlist.title, account)) }, hold = holdPlaylist(item.playlist)
         )
@@ -566,7 +566,7 @@ internal fun OfflineBanner(serverName: String?, onRetry: () -> Unit) {
         Icon(Icons.Rounded.CloudOff, contentDescription = null, tint = HiFi.Danger, modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(10.dp))
         Text(
-            stringResource(R.string.jellyfin_page_offline, serverName ?: "Jellyfin"),
+            stringResource(R.string.jellyfin_page_offline, serverName ?: stringResource(R.string.provider_jellyfin)),
             color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f)
         )
         Spacer(Modifier.width(10.dp))

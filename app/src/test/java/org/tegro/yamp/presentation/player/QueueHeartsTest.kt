@@ -158,7 +158,7 @@ class QueueHeartsTest {
         show()
         for (title in listOf("Speak to Me", "Breathe", "Time", "Money", "Echoes")) heartOf(title).assertIsDisplayed()
         assertEquals("Previous 2 + Now playing + Next 2", 5, heartCount())
-        assertEquals("the player's own heart is another node", 1, compose.onAllNodesWithContentDescription(context.getString(R.string.cd_nravitsya)).fetchSemanticsNodes().size)
+        assertEquals("the player's own heart is another node", 1, compose.onAllNodesWithContentDescription(context.getString(R.string.cd_like)).fetchSemanticsNodes().size)
     }
 
     @Test

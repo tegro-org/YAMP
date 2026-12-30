@@ -9,6 +9,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
@@ -31,6 +32,7 @@ import org.tegro.yamp.domain.media.Playlist
 import org.tegro.yamp.domain.media.Track
 import org.tegro.yamp.domain.queue.MediaRef
 import org.tegro.yamp.domain.queue.TrackRef
+import org.tegro.yamp.presentation.account.AccountTag
 import org.tegro.yamp.presentation.catalog.BrowseItem
 import org.tegro.yamp.presentation.catalog.BrowseKind
 import org.tegro.yamp.presentation.catalog.BrowseList
@@ -286,6 +288,21 @@ class JellyfinLibraryScreenshotsTest {
             )
         }
         snap("jellyfin_album_page")
+    }
+
+    @Test
+    @Config(qualifiers = "ru-rRU-w411dp-h860dp-port-420dpi")
+    fun russianAlbumHeaderAndCardAgreeOnTheCount() {
+        val album = nightDrive.copy(trackCount = 51, tracks = emptyList())
+        show {
+            CatalogPageScreen(
+                CatalogPageState(CatalogPage.Album("a1", album.title, account), album = album, isLoading = false),
+                null, false, emptySet(), 0.dp, actions, downloadedItems = NoDownloadedItems, foldedGroups = emptySet(),
+                accountTags = listOf(AccountTag(account.value, "Home Media", "H", Color.White))
+            )
+        }
+        compose.onNodeWithText("Home Media · 51 трек", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("2021 · 51 трек", useUnmergedTree = true).assertExists()
     }
 
     @Test

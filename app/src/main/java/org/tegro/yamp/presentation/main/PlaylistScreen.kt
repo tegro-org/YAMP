@@ -88,6 +88,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -105,7 +106,6 @@ import org.tegro.yamp.presentation.main.components.DeletePlaylistDialog
 import org.tegro.yamp.presentation.main.components.LocalTrackMenuPlaylist
 import org.tegro.yamp.presentation.main.components.PlaylistNameDialog
 import org.tegro.yamp.presentation.main.components.TrackItem
-import org.tegro.yamp.utils.russianQuantityString
 
 @Composable
 internal fun PlaylistCover(playlist: Playlist, modifier: Modifier) {
@@ -324,7 +324,7 @@ fun PlaylistScreen(
     val trackCount = if (opened.isLoading || opened.failed) playlist.trackCount else opened.tracks.size
     val details: @Composable () -> Unit = {
         Text(
-            text = russianQuantityString(trackCount, R.string.tracks_count_one, R.string.tracks_count_few, R.string.tracks_count_many),
+            text = pluralStringResource(R.plurals.queue_tracks, trackCount, trackCount),
             color = Color.White.copy(alpha = 0.7f),
             fontSize = 14.sp
         )
@@ -353,7 +353,7 @@ fun PlaylistScreen(
                 org.tegro.yamp.presentation.common.LibraryPageHeader(
                     title = stringResource(R.string.media_playlist_word),
                     subtitle = listOfNotNull(accountName, trackCountLabel(opened.tracks.size)).joinToString(" · ").ifEmpty { null },
-                    backLabel = stringResource(R.string.cd_nazad),
+                    backLabel = stringResource(R.string.cd_back),
                     inline = true,
                     onBack = onBack,
                     horizontalPadding = 0.dp,
@@ -372,10 +372,10 @@ fun PlaylistScreen(
                     }
                     if (editedOrder == null) {
                         val enabled = opened.tracks.isNotEmpty()
-                        PlaylistAction(Icons.Default.PlayArrow, stringResource(R.string.cd_slushat), primary = true, enabled = enabled,
+                        PlaylistAction(Icons.Default.PlayArrow, stringResource(R.string.cd_play), primary = true, enabled = enabled,
                             modifier = Modifier.widthIn(min = 150.dp)) { onPlay(false) }
                         Spacer(Modifier.width(10.dp))
-                        PlaylistAction(Icons.Default.Shuffle, stringResource(R.string.cd_peremeshat), primary = false, enabled = enabled,
+                        PlaylistAction(Icons.Default.Shuffle, stringResource(R.string.cd_shuffle), primary = false, enabled = enabled,
                             modifier = Modifier.widthIn(min = 170.dp)) { onPlay(true) }
                     }
                 }
@@ -384,7 +384,7 @@ fun PlaylistScreen(
             org.tegro.yamp.presentation.common.LibraryPageHeader(
                 title = stringResource(R.string.media_playlist_word),
                 subtitle = listOfNotNull(accountName, trackCountLabel(opened.tracks.size)).joinToString(" · ").ifEmpty { null },
-                backLabel = stringResource(R.string.cd_nazad),
+                backLabel = stringResource(R.string.cd_back),
                 onBack = onBack,
                 modifier = Modifier.statusBarsPadding().padding(top = 8.dp),
                 trailing = { menu() }
@@ -416,9 +416,9 @@ fun PlaylistScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 val enabled = opened.tracks.isNotEmpty()
-                PlaylistAction(Icons.Default.PlayArrow, stringResource(R.string.cd_slushat), primary = true, enabled = enabled,
+                PlaylistAction(Icons.Default.PlayArrow, stringResource(R.string.cd_play), primary = true, enabled = enabled,
                     modifier = Modifier.weight(1f)) { onPlay(false) }
-                PlaylistAction(Icons.Default.Shuffle, stringResource(R.string.cd_peremeshat), primary = false, enabled = enabled,
+                PlaylistAction(Icons.Default.Shuffle, stringResource(R.string.cd_shuffle), primary = false, enabled = enabled,
                     modifier = Modifier.weight(1f)) { onPlay(true) }
             }
             Spacer(modifier = Modifier.height(12.dp))
@@ -501,9 +501,7 @@ private val MENU_OPS = setOf(PlaylistOp.RENAME, PlaylistOp.SET_PUBLIC, PlaylistO
 /** "12 tracks" for the header. */
 @Composable
 private fun trackCountLabel(n: Int): String? =
-    if (n <= 0) null else org.tegro.yamp.utils.russianQuantityString(
-        n, org.tegro.yamp.R.string.tracks_count_one, org.tegro.yamp.R.string.tracks_count_few, org.tegro.yamp.R.string.tracks_count_many
-    )
+    if (n <= 0) null else pluralStringResource(R.plurals.queue_tracks, n, n)
 
 /**
  * Track order editing: drag a row by its handle; TalkBack users get "Up" and "Down" actions instead.

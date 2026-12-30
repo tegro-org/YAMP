@@ -51,6 +51,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -72,7 +73,6 @@ import org.tegro.yamp.presentation.hifi.HiFiDialogDefaults
 import org.tegro.yamp.presentation.hifi.HiFiSwitch
 import org.tegro.yamp.presentation.hifi.IconPlaque
 import org.tegro.yamp.presentation.hifi.MetalPillButton
-import org.tegro.yamp.utils.russianQuantityString
 
 /**
  * Where the "This device" flow starts: adding a folder (Add account → This device), its Sources (its card), or the
@@ -226,7 +226,7 @@ private fun Panel(big: Boolean, onDismiss: () -> Unit, fill: Boolean = false, co
 private fun DialogHead(title: String, sub: String?, onBack: (() -> Unit)?, onClose: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         onBack?.let {
-            GlassCircleButton(onClick = it, contentDescription = stringResource(R.string.cd_nazad), size = 44.dp) {
+            GlassCircleButton(onClick = it, contentDescription = stringResource(R.string.cd_back), size = 44.dp) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
             }
         }
@@ -234,7 +234,7 @@ private fun DialogHead(title: String, sub: String?, onBack: (() -> Unit)?, onClo
             Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             sub?.let { Text(it, color = HiFi.TextSecondary, fontSize = 12.sp, lineHeight = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
         }
-        GlassCircleButton(onClick = onClose, contentDescription = stringResource(R.string.cd_zakryt), size = 44.dp) {
+        GlassCircleButton(onClick = onClose, contentDescription = stringResource(R.string.cd_close), size = 44.dp) {
             Icon(Icons.Rounded.Close, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
         }
     }
@@ -319,7 +319,7 @@ private fun FolderChooser(
                                 FolderPlaceholder(name, if (big) 36.dp else 40.dp, radius = 8.dp)
                                 Column(Modifier.weight(1f)) {
                                     Text(name, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(russianQuantityString(items, R.string.local_items_one, R.string.local_items_few, R.string.local_items_many), color = HiFi.TextTertiary, fontSize = 12.sp)
+                                    Text(pluralStringResource(R.plurals.local_items, items, items), color = HiFi.TextTertiary, fontSize = 12.sp)
                                 }
                                 Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = HiFi.TextTertiary)
                             }
@@ -330,7 +330,7 @@ private fun FolderChooser(
                     val name = path.substringAfterLast('/').ifEmpty { volume?.name.orEmpty() }
                     val parts = listOfNotNull(
                         name,
-                        russianQuantityString(l.audioFiles, R.string.local_audio_files_one, R.string.local_audio_files_few, R.string.local_audio_files_many),
+                        pluralStringResource(R.plurals.local_audio_files, l.audioFiles, l.audioFiles),
                         if (l.unsupported > 0) unsupportedText(l.unsupported) else null
                     )
                     Text(parts.joinToString(" · "), color = HiFi.TextTertiary, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp, bottom = 10.dp))
@@ -421,7 +421,7 @@ private fun ExcludeDialog(vm: SourcesViewModel, source: SourceStatus, big: Boole
                         Text(row.name, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
                             if (row.hidden && !source.includeHidden) stringResource(R.string.local_hidden_skipped)
-                            else russianQuantityString(row.subfolders, R.string.folders_count_one, R.string.folders_count_few, R.string.folders_count_many),
+                            else pluralStringResource(R.plurals.folders_count, row.subfolders, row.subfolders),
                             color = HiFi.TextTertiary, fontSize = 12.sp
                         )
                     }

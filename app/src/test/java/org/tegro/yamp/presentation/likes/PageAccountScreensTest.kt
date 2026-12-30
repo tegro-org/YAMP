@@ -87,7 +87,7 @@ class PageAccountScreensTest {
         onToggleLike = { t, account -> hearts += t.ref.id to account }
     )
 
-    private fun heart() = compose.onNodeWithContentDescription(context.getString(R.string.cd_nravitsya)).performClick()
+    private fun heart() = compose.onNodeWithContentDescription(context.getString(R.string.cd_like)).performClick()
 
     private fun trackMenu() = compose.onNodeWithContentDescription(context.getString(R.string.cd_track_menu)).performClick()
 
@@ -211,7 +211,7 @@ class PageAccountScreensTest {
         compose.waitForIdle()
         assertEquals(listOf(sam as AccountId?, alex as AccountId?), menus)
         // The second user's row: its heart and its tap are that user's, and it queues that user's results only
-        compose.onAllNodesWithContentDescription(context.getString(R.string.cd_nravitsya))[1].performClick()
+        compose.onAllNodesWithContentDescription(context.getString(R.string.cd_like))[1].performClick()
         compose.onAllNodesWithText("Shared song")[1].performClick()
         compose.waitForIdle()
         assertEquals(listOf("t1" to sam as AccountId?), hearts)

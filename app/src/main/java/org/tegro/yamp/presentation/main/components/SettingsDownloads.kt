@@ -42,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -55,7 +56,6 @@ import org.tegro.yamp.presentation.hifi.GlassCircleButton
 import org.tegro.yamp.presentation.hifi.HiFi
 import org.tegro.yamp.presentation.hifi.HiFiProgressBar
 import org.tegro.yamp.presentation.hifi.IconPlaque
-import org.tegro.yamp.utils.russianQuantityString
 
 /** The name of a row as the board gives it: «Likes · Anna», «Album ‘Night Drive’ · Anna». */
 @Composable
@@ -86,7 +86,7 @@ private fun downloadRowCount(row: DownloadRow): String {
         item.origin.type == Downloads.SONG -> item.origin.subtitle.orEmpty()
         item.pending > 0 -> stringResource(R.string.download_row_progress, item.done, item.total)
         item.done < item.total -> stringResource(R.string.download_count_of, item.done, item.total)
-        else -> russianQuantityString(item.total, R.string.tracks_count_one, R.string.tracks_count_few, R.string.tracks_count_many)
+        else -> pluralStringResource(R.plurals.queue_tracks, item.total, item.total)
     }
 }
 
@@ -194,7 +194,7 @@ internal fun ColumnScope.DownloadDetails(row: DownloadRow, actions: SettingsActi
     val item = row.item
     if (onBack != null) {
         Row(Modifier.padding(top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            GlassCircleButton(onClick = onBack, contentDescription = stringResource(R.string.cd_nazad)) {
+            GlassCircleButton(onClick = onBack, contentDescription = stringResource(R.string.cd_back)) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
             }
             Spacer(Modifier.width(12.dp))

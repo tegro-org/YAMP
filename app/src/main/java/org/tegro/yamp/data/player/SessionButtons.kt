@@ -109,7 +109,7 @@ internal object SessionButtons {
             when (kind) {
                 Kind.DISLIKE -> CommandButton.Builder(CommandButton.ICON_THUMB_DOWN_UNFILLED)
                     .setCustomIconResId(R.drawable.ic_notification_dislike)
-                    .setDisplayName(context.getString(R.string.cd_ne_nravitsya))
+                    .setDisplayName(context.getString(R.string.cd_dislike))
                     .setSessionCommand(command(DISLIKE_ACTION, checkNotNull(target)))
                     .setSlots(CommandButton.SLOT_BACK_SECONDARY, CommandButton.SLOT_OVERFLOW)
                     .build()
@@ -123,7 +123,7 @@ internal object SessionButtons {
                                 kind == Kind.UNLIKE && station -> R.string.notification_station_unfavorite
                                 kind == Kind.UNLIKE -> R.string.notification_unlike
                                 station -> R.string.notification_station_favorite
-                                else -> R.string.cd_nravitsya
+                                else -> R.string.cd_like
                             }
                         )
                     )

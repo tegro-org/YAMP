@@ -91,7 +91,10 @@ class StreamVariantsTest {
 
     @Test
     fun describeListsTheOfferBestFirst() {
-        assertEquals("AAC 192 · MP3 192 · MP3 128 (фрагмент)", StreamVariants.describe(listOf(v("mp3", 128, true), v("mp3", 192), v("aac", 192))))
+        assertEquals(
+            listOf(StreamOffer.Variant("AAC 192", false), StreamOffer.Variant("MP3 192", false), StreamOffer.Variant("MP3 128", true)),
+            StreamVariants.describe(listOf(v("mp3", 128, true), v("mp3", 192), v("aac", 192)))
+        )
     }
 
     @Test

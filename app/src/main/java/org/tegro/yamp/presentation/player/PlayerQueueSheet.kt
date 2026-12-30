@@ -342,7 +342,7 @@ private fun QueueSheetContent(
     }
     val subtitle = listOfNotNull(
         sourceLabel.takeIf { it.isNotEmpty() && it != title },
-        pluralStringResource(R.plurals.player_queue_tracks, total, total),
+        pluralStringResource(R.plurals.queue_tracks, total, total),
         account?.name?.takeIf { it != title }
     ).joinToString(" · ")
 
@@ -387,7 +387,7 @@ private fun QueueSheetContent(
                     }
                     Text(subtitle, color = Color.White.copy(alpha = 0.62f), fontSize = 14.sp, lineHeight = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                GlassCircleButton(onClick = onDismiss, contentDescription = stringResource(R.string.cd_zakryt), size = 44.dp) {
+                GlassCircleButton(onClick = onDismiss, contentDescription = stringResource(R.string.cd_close), size = 44.dp) {
                     Icon(Icons.Default.Close, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                 }
             }
@@ -437,7 +437,7 @@ private fun QueueSheetContent(
             }
             split.current?.let { now ->
                 item(key = "now_caption") {
-                    QueueCaption(stringResource(R.string.full_player_seychas_igraet), top = if (split.previous.isEmpty()) 12.dp else 18.dp) {
+                    QueueCaption(stringResource(R.string.full_player_now_playing), top = if (split.previous.isEmpty()) 12.dp else 18.dp) {
                         if (split.previous.isNotEmpty() && !previousInView) {
                             PreviousHint(split.previous.size) { scope.launch { listState.animateScrollToItem(0) } }
                         }
@@ -448,7 +448,7 @@ private fun QueueSheetContent(
             }
             if (split.next.isNotEmpty()) {
                 item(key = "next_caption") {
-                    QueueCaption(stringResource(R.string.full_player_dalee), top = 18.dp) {
+                    QueueCaption(stringResource(R.string.full_player_up_next), top = 18.dp) {
                         if (modes.shown) QueueModeToggles(modes)
                     }
                 }
@@ -554,7 +554,7 @@ private fun NowPlayingPill(up: Boolean, onClick: () -> Unit, modifier: Modifier)
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
-        Text(stringResource(R.string.full_player_seychas_igraet), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(stringResource(R.string.full_player_now_playing), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         Icon(
             if (up) Icons.Rounded.ArrowUpward else Icons.Rounded.ArrowDownward,
             contentDescription = null, tint = HiFi.TextSecondary, modifier = Modifier.size(18.dp)
@@ -704,7 +704,7 @@ private fun QueueCover(track: Track) {
 private fun QueueTexts(track: Track, bold: Boolean, modifier: Modifier, absent: String? = null) {
     Column(modifier) {
         Text(
-            track.title.ifEmpty { stringResource(R.string.bez_nazvaniya) },
+            track.title.ifEmpty { stringResource(R.string.track_untitled) },
             color = Color.White,
             fontSize = 15.sp,
             lineHeight = 20.sp,
@@ -817,14 +817,14 @@ private fun QueueRow(
             Icon(
                 imageVector = androidx.compose.material.icons.Icons.Rounded.DownloadDone,
                 tint = Color.White.copy(alpha = 0.62f),
-                contentDescription = stringResource(R.string.cd_skachan),
+                contentDescription = stringResource(R.string.cd_downloaded),
                 modifier = Modifier.size(18.dp)
             )
         }
         // Heart and ✕: one inner row, no gap, 44 dp touch each (canvas `qh-open`)
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (heart != null) QueueHeart(item, heart, greyed = mark.greyed)
-            val removeDescription = stringResource(R.string.cd_udalit_iz_ocheredi)
+            val removeDescription = stringResource(R.string.cd_remove_from_queue)
             Box(
                 Modifier
                     .size(44.dp)
@@ -852,7 +852,7 @@ private fun QueueRow(
  */
 @Composable
 private fun QueueHeart(track: Track, heart: RowHeart, greyed: Boolean) {
-    val title = track.title.ifEmpty { stringResource(R.string.bez_nazvaniya) }
+    val title = track.title.ifEmpty { stringResource(R.string.track_untitled) }
     val description = stringResource(if (heart.liked) R.string.cd_queue_unlike else R.string.cd_queue_like, title)
     Box(
         Modifier
@@ -903,10 +903,7 @@ private fun AbsentBanner(count: Int, volumes: String) {
         Icon(Icons.Rounded.UsbOff, contentDescription = null, tint = HiFi.Warning, modifier = Modifier.size(26.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                stringResource(
-                    listOf(R.string.local_queue_absent_one, R.string.local_queue_absent_few, R.string.local_queue_absent_many)[org.tegro.yamp.utils.russianPluralIndex(count)],
-                    count, volumes
-                ),
+                pluralStringResource(R.plurals.local_queue_absent, count, count, volumes),
                 color = Color.White, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis
             )
             Text(stringResource(R.string.local_queue_absent_sub), color = HiFi.TextSecondary, fontSize = 13.sp, lineHeight = 17.sp)

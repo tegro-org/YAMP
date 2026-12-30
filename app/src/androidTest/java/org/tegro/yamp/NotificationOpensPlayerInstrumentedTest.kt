@@ -83,21 +83,21 @@ class NotificationOpensPlayerInstrumentedTest {
             }
             mainVm = vm
             // Radio list snapshot for visual review of the bundled station logos
-            if (hasText("Радио", 15_000)) device.findObject(By.text("Радио")).click()
+            if (hasText(context.getString(R.string.tab_radio), 15_000)) device.findObject(By.text(context.getString(R.string.tab_radio))).click()
             Thread.sleep(3_000)
             snap("radio_list")
             device.findObject(By.text("Dance & Club"))?.click()
             Thread.sleep(2_000)
             snap("radio_dance")
-            device.findObject(By.text("Все"))?.click()
+            device.findObject(By.text(context.getString(R.string.radio_genre_all)))?.click()
             device.findObject(By.clazz("android.widget.EditText"))?.text = "России"
             Thread.sleep(2_000)
             snap("radio_search")
             device.findObject(By.clazz("android.widget.EditText"))?.text = ""
             val station = radio.stations.value.first { it.id == "record" }
             instrumentation.runOnMainSync { radio.play(station) }
-            hasDesc("Воспроизведение или пауза", 10_000) // mini player is up
-            assertFalse("full player must be closed before the tap", hasDesc("Свернуть плеер", 1_000))
+            hasDesc(context.getString(R.string.cd_play_pause), 10_000) // mini player is up
+            assertFalse("full player must be closed before the tap", hasDesc(context.getString(R.string.cd_collapse_player), 1_000))
 
             // Same intent MusicService puts into the notification (singleTop -> onNewIntent)
             scenario.onActivity {
@@ -107,17 +107,17 @@ class NotificationOpensPlayerInstrumentedTest {
                         .putExtra(MainActivity.EXTRA_OPEN_PLAYER, true)
                 )
             }
-            assertTrue("notification tap opens the full-screen player", hasDesc("Свернуть плеер", 10_000))
+            assertTrue("notification tap opens the full-screen player", hasDesc(context.getString(R.string.cd_collapse_player), 10_000))
             // The sleep timer button sits in the player header
-            assertTrue("sleep timer button is shown", hasDesc("Таймер сна", 2_000))
+            assertTrue("sleep timer button is shown", hasDesc(context.getString(R.string.cd_sleep_timer), 2_000))
             Thread.sleep(1_500) // let the cover settle
             // Kept for visual review of the opened player
             snap("notification_player")
 
-            device.findObject(By.desc("Таймер сна")).click()
-            assertTrue("sleep timer menu opens", hasText("Через 15 мин", 3_000))
-            device.findObject(By.text("Через 15 мин")).click()
-            assertTrue("remaining time is shown", hasText("Сон через 15 мин", 3_000))
+            device.findObject(By.desc(context.getString(R.string.cd_sleep_timer))).click()
+            assertTrue("sleep timer menu opens", hasText(context.getString(R.string.sleep_minutes, 15), 3_000))
+            device.findObject(By.text(context.getString(R.string.sleep_minutes, 15))).click()
+            assertTrue("remaining time is shown", hasText(context.getString(R.string.sleep_caption_minutes, 15), 3_000))
             snap("sleep_timer")
 
         } finally {

@@ -146,8 +146,8 @@ class PlayerHeartScreenshotsTest {
         onTrackWave = if (startRadio) ({}) else null, waveActive = !startRadio
     )
 
-    private fun hearts() = compose.onAllNodesWithContentDescription(string(R.string.cd_nravitsya))
-    private fun dislikes() = compose.onAllNodesWithContentDescription(string(R.string.cd_ne_nravitsya))
+    private fun hearts() = compose.onAllNodesWithContentDescription(string(R.string.cd_like))
+    private fun dislikes() = compose.onAllNodesWithContentDescription(string(R.string.cd_dislike))
     private fun string(id: Int) = ApplicationProvider.getApplicationContext<Application>().getString(id)
 
     // region slots (semantics)
@@ -238,7 +238,7 @@ class PlayerHeartScreenshotsTest {
     fun withLikesByGesturesTheMenuOffersTheHeartAndTheDislikeToAJellyfinTrackToo() {
         show { Phone(jellyfinQueue, liked = false, canDislike = true, likeGestures = true, moreOpen = true) }
         compose.onAllNodesWithText(string(R.string.track_menu_like)).assertCountEquals(1)
-        compose.onAllNodesWithText(string(R.string.cd_ne_nravitsya)).assertCountEquals(1)
+        compose.onAllNodesWithText(string(R.string.cd_dislike)).assertCountEquals(1)
     }
 
     @Test

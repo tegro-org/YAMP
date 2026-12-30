@@ -2,9 +2,11 @@
 
 # YAMP — Yet Another Music Player
 
-A multi-source music player for Android, built for car head units and Android Auto as much as for the phone: your
-own music first — folders on the device, an SD card or a USB stick, and your self-hosted Jellyfin server — with
-Yandex Music as one more, optional source. Multiple persistent queues, radio and mixes, fast folder browsing.
+YAMP plays music on Android phones, car head units and Android Auto. Browse folders on the
+device, an SD card or a USB stick, connect to your Jellyfin server, or add Yandex Music.
+Keep separate queues for each account and switch between them without losing your place.
+The interface follows the device language, with Russian and English available and English
+as the fallback.
 
 The Yandex Music integration is **unofficial**: it uses the official app's client id and request signing and may
 break whenever Yandex changes its API. It needs a Yandex account with an active Yandex Plus; YAMP does not sell,

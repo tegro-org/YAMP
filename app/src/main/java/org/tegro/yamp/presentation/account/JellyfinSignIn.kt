@@ -90,7 +90,7 @@ fun AddAccountChooser(onYandex: () -> Unit, onJellyfin: () -> Unit, onDismiss: (
             Text(stringResource(R.string.add_account_where), color = HiFi.TextSecondary, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
             // A folder on the device (Phase 4d, canvas `lo-add-chooser`): no account, the pseudo-account "This device"
             ChooserRow(Icons.Default.FolderOpen, stringResource(R.string.local_device_name), stringResource(R.string.add_account_local_sub), onLocal)
-            ChooserRow(Icons.Default.Storage, "Jellyfin", stringResource(R.string.add_account_jellyfin_sub), onJellyfin)
+            ChooserRow(Icons.Default.Storage, stringResource(R.string.provider_jellyfin), stringResource(R.string.add_account_jellyfin_sub), onJellyfin)
             ChooserRow(Icons.Default.MusicNote, stringResource(R.string.add_account_yandex), stringResource(R.string.add_account_yandex_sub), onYandex)
             Text(stringResource(R.string.add_account_note), color = HiFi.TextTertiary, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 10.dp))
         }
@@ -163,8 +163,8 @@ fun JellyfinSignInSheet(state: JellyfinSignInUiState, actions: JellyfinSignInAct
                 Box(Modifier.size(32.dp).clip(CircleShape).background(Color(0xFF8E6FD8)), contentAlignment = Alignment.Center) {
                     Icon(Icons.Default.Storage, null, tint = Color.White, modifier = Modifier.size(18.dp))
                 }
-                Text("Jellyfin", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f).padding(start = 12.dp))
-                IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, stringResource(R.string.cd_zakryt), tint = Color.White) }
+                Text(stringResource(R.string.provider_jellyfin), color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f).padding(start = 12.dp))
+                IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, stringResource(R.string.cd_close), tint = Color.White) }
             }
             Text(stringResource(R.string.jellyfin_intro), color = HiFi.TextSecondary, fontSize = 14.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 6.dp))
             Spacer(Modifier.height(16.dp))
@@ -177,7 +177,7 @@ fun JellyfinSignInSheet(state: JellyfinSignInUiState, actions: JellyfinSignInAct
                 isError = bad,
                 shape = RoundedCornerShape(16.dp),
                 label = { Text(stringResource(R.string.jellyfin_server)) },
-                placeholder = { Text("https://music.example.org") },
+                placeholder = { Text(stringResource(R.string.jellyfin_address_hint)) },
                 leadingIcon = { Icon(Icons.Default.Dns, null) },
                 trailingIcon = { if (state.found != null) Icon(Icons.Default.CheckCircle, null, tint = HiFi.Success) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
@@ -211,7 +211,7 @@ fun JellyfinSignInSheet(state: JellyfinSignInUiState, actions: JellyfinSignInAct
             title = stringResource(R.string.jellyfin_duplicate_title),
             content = { Text(stringResource(R.string.jellyfin_duplicate_text, label), color = HiFi.TextSecondary, fontSize = 15.sp) },
             confirm = { HiFiDialogAction(stringResource(R.string.jellyfin_duplicate_ok), { actions.onDismissDuplicate(); onDismiss() }) },
-            dismiss = { HiFiDialogAction(stringResource(R.string.account_management_otmena), actions.onDismissDuplicate, HiFiDialogActionKind.Quiet) }
+            dismiss = { HiFiDialogAction(stringResource(R.string.action_cancel), actions.onDismissDuplicate, HiFiDialogActionKind.Quiet) }
         )
     }
 }
@@ -299,7 +299,7 @@ private fun QuickConnect(state: JellyfinSignInUiState, actions: JellyfinSignInAc
         Row(Modifier.padding(top = 10.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             CircularProgressIndicator(Modifier.size(18.dp), color = HiFi.TextSecondary, strokeWidth = 2.dp)
             Text(stringResource(R.string.jellyfin_qc_waiting), color = HiFi.TextSecondary, fontSize = 13.sp, modifier = Modifier.padding(start = 8.dp).weight(1f))
-            Text(stringResource(R.string.account_management_otmena), color = HiFi.TextSecondary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+            Text(stringResource(R.string.action_cancel), color = HiFi.TextSecondary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = actions.onCancelCode).padding(8.dp))
         }
     }

@@ -18,7 +18,7 @@ internal interface TrackUrlResolver {
     fun qualityOf(trackId: String, account: AccountId?): TrackPreloadManager.StreamQuality?
 
     /** What the service offered for the track ("FLAC · 16/44"), for the quality details. */
-    fun offeredOf(trackId: String, account: AccountId?): String?
+    fun offeredOf(trackId: String, account: AccountId?): StreamOffer?
 
     /** A link resolved earlier and still fresh, without a network round trip. */
     fun getResolvedUrl(trackId: String, account: AccountId?): String?

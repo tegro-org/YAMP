@@ -149,8 +149,8 @@ internal fun DiscoverList(
         HiFiSkeletonRows(Modifier.padding(top = top), count = 6)
         return
     }
-    val hitsTitle = stringResource(R.string.search_hity_nedeli)
-    val trendsTitle = stringResource(R.string.search_v_trende)
+    val hitsTitle = stringResource(R.string.search_weekly_hits)
+    val trendsTitle = stringResource(R.string.search_trending)
     val columnState = list
     val rowState = rememberLazyListState()
     LaunchedEffect(rowState) {
@@ -437,7 +437,7 @@ internal fun BestResultCard(title: String, subtitle: String, coverUri: String?, 
             Text(subtitle, color = Color.White.copy(alpha = 0.76f), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (onPlay != null) {
-            HiFiKnob(onClick = onPlay, contentDescription = stringResource(R.string.cd_slushat), size = 54.dp) {
+            HiFiKnob(onClick = onPlay, contentDescription = stringResource(R.string.cd_play), size = 54.dp) {
                 Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = HiFi.OnMetal, modifier = Modifier.size(26.dp))
             }
         } else {
@@ -449,11 +449,11 @@ internal fun BestResultCard(title: String, subtitle: String, coverUri: String?, 
 /** Play and Shuffle of a list that had none (docs/ask-before-playing.md §3a), in its section's header. */
 @Composable
 private fun PlayPair(onPlay: (shuffle: Boolean) -> Unit) {
-    GlassCircleButton(onClick = { onPlay(false) }, contentDescription = stringResource(R.string.cd_slushat)) {
+    GlassCircleButton(onClick = { onPlay(false) }, contentDescription = stringResource(R.string.cd_play)) {
         Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
     }
     Spacer(Modifier.width(10.dp))
-    GlassCircleButton(onClick = { onPlay(true) }, contentDescription = stringResource(R.string.cd_peremeshat)) {
+    GlassCircleButton(onClick = { onPlay(true) }, contentDescription = stringResource(R.string.cd_shuffle)) {
         Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
     }
 }

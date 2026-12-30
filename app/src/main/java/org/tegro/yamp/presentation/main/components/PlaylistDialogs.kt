@@ -56,7 +56,7 @@ fun PlaylistNameDialog(
             )
         },
         confirm = { HiFiDialogAction(confirmLabel, { onConfirm(name.text.trim()) }, enabled = valid) },
-        dismiss = { HiFiDialogAction(stringResource(R.string.account_management_otmena), onDismiss, HiFiDialogActionKind.Quiet) }
+        dismiss = { HiFiDialogAction(stringResource(R.string.action_cancel), onDismiss, HiFiDialogActionKind.Quiet) }
     )
 }
 
@@ -73,7 +73,7 @@ fun DeletePlaylistDialog(
             Text(stringResource(R.string.playlist_delete_confirm, playlistTitle), color = HiFi.TextSecondary, fontSize = 15.sp)
         },
         confirm = { HiFiDialogAction(stringResource(R.string.playlist_delete_button), onConfirm, HiFiDialogActionKind.Danger) },
-        dismiss = { HiFiDialogAction(stringResource(R.string.account_management_otmena), onDismiss, HiFiDialogActionKind.Quiet) }
+        dismiss = { HiFiDialogAction(stringResource(R.string.action_cancel), onDismiss, HiFiDialogActionKind.Quiet) }
     )
 }
 

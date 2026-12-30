@@ -3,6 +3,7 @@ package org.tegro.yamp.presentation.main
 import org.tegro.yamp.utils.currentWindowSizeDp
 import org.tegro.yamp.presentation.main.components.WaveTuneChips
 import org.tegro.yamp.domain.model.WaveTuning
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.heightIn
 import org.tegro.yamp.presentation.hifi.HiFiLinkBadge
 import org.tegro.yamp.utils.cover
@@ -198,6 +199,23 @@ fun HomeScreen(
         is HomeMode.Queue -> mode.name
         HomeMode.Wave -> trackWaveSeed?.let { stringResource(R.string.wave_by_track_title, it.title) } ?: stringResource(R.string.wave_title)
     }
+    // A long tuning summary must not reserve the width of the entire title row.
+    val longControls = wave && (!tuning.isDefault || trackWaveSeed != null)
+    val controlsEdge = if (controlsOnLeft) Alignment.Start else Alignment.End
+    val titleBlock: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
+        if (wave) {
+            FlowRow {
+                HiFiLargeTitle(title)
+                HiFiLinkBadge(Modifier.align(Alignment.CenterVertically))
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                HiFiLargeTitle(title, modifier = Modifier.weight(1f, fill = false))
+                HiFiLinkBadge()
+            }
+        }
+        if (account != null) AccountCaption(account, Modifier.padding(top = 4.dp))
+    }
     // A queue's page has no pills; the row keeps its place so the knob stays where it is across queues
     val chips: @Composable (Modifier) -> Unit = { modifier ->
         if (wave) WaveTuneChips(tuning, trackWave = trackWaveSeed != null, onTune = onTune, onBackToMyWave = onBackToMyWave, modifier = modifier)
@@ -254,13 +272,6 @@ fun HomeScreen(
                 }
             }
             Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Bottom) {
-                val titleBlock: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        HiFiLargeTitle(title, modifier = Modifier.weight(1f, fill = false))
-                        HiFiLinkBadge()
-                    }
-                    if (account != null) AccountCaption(account, Modifier.padding(top = 4.dp))
-                }
                 if (controlsOnLeft) {
                     // The title takes the opposite (right) side
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, content = titleBlock)
@@ -271,11 +282,12 @@ fun HomeScreen(
                         controls = {
                             // One row: "Настроить волну", then the dropdown at the right edge
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (!chipsOverKnob) chips(Modifier.padding(end = 10.dp))
+                                if (!chipsOverKnob && !longControls) chips(Modifier.padding(end = 10.dp))
                                 HomeQueueDropdown(queueName, onLeft = false)
                             }
                         }
                     )
+                    if (!chipsOverKnob && longControls) chips(Modifier.align(controlsEdge).padding(top = 8.dp))
                 }
                 Spacer(Modifier.weight(1f))
                 if (emptyQueue) {
@@ -299,18 +311,13 @@ fun HomeScreen(
                         HomeHeader(
                             controlsOnLeft = controlsOnLeft,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp),
-                            titleBlock = {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    HiFiLargeTitle(title, modifier = Modifier.weight(1f, fill = false))
-                                    HiFiLinkBadge()
-                                }
-                                if (account != null) AccountCaption(account, Modifier.padding(top = 4.dp))
-                            },
+                            titleBlock = titleBlock,
                             controls = {
                                 HomeQueueDropdown(queueName, controlsOnLeft)
-                                chips(Modifier.padding(top = 8.dp).height(36.dp))
+                                if (!longControls) chips(Modifier.padding(top = 8.dp).height(36.dp))
                             }
                         )
+                        if (longControls) chips(Modifier.align(controlsEdge).padding(top = 8.dp).height(36.dp))
                     }
                 },
                 {
@@ -478,7 +485,7 @@ private fun WaveInstrument(
                 when {
                     isPlaying -> R.string.wave_pause
                     wave -> R.string.wave_play
-                    else -> R.string.cd_slushat
+                    else -> R.string.cd_play
                 }
             ),
             size = knobSize
@@ -540,7 +547,7 @@ private fun WaveTrackInfo(
         } else {
             Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                 if (canDislike && likeButtons) {
-                    GlassCircleButton(onClick = onDislike, contentDescription = stringResource(R.string.cd_ne_nravitsya), size = 48.dp) {
+                    GlassCircleButton(onClick = onDislike, contentDescription = stringResource(R.string.cd_dislike), size = 48.dp) {
                         Icon(Icons.Rounded.HeartBroken, contentDescription = null, tint = Color.White.copy(alpha = 0.86f), modifier = Modifier.size(21.dp))
                     }
                 } else {
@@ -559,7 +566,7 @@ private fun WaveTrackInfo(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = shown.title.ifEmpty { stringResource(R.string.bez_nazvaniya) },
+                        text = shown.title.ifEmpty { stringResource(R.string.track_untitled) },
                         color = Color.White,
                         fontSize = 26.sp,
                         lineHeight = 32.sp,
@@ -582,7 +589,7 @@ private fun WaveTrackInfo(
                     )
                 }
                 if (!shown.isRadio && hearts.canHeartPlaying(shown) && likeButtons) {
-                    GlassCircleButton(onClick = onLike, contentDescription = stringResource(R.string.cd_nravitsya), size = 48.dp) {
+                    GlassCircleButton(onClick = onLike, contentDescription = stringResource(R.string.cd_like), size = 48.dp) {
                         Icon(
                             if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                             contentDescription = null,
@@ -658,7 +665,7 @@ private fun UpNextCard(track: Track, size: Dp, onClick: () -> Unit) {
                 .background(HiFi.Placeholder)
         )
         Spacer(Modifier.height(8.dp))
-        Text(track.title.ifEmpty { stringResource(R.string.bez_nazvaniya) }, color = Color.White, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(track.title.ifEmpty { stringResource(R.string.track_untitled) }, color = Color.White, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(track.artists.joinToString { it.name }, color = HiFi.TextSecondary, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

@@ -229,7 +229,7 @@ class StartSheetScreenshotsTest {
     fun theSongsPlayTakesEveryLoadedResultByAccountInTheOrderShown() {
         draw(1f, IntSize.Zero) { Search("copper") }
         // The first such button is the best result's knob, the last the section's
-        compose.onAllNodesWithContentDescription(string(R.string.cd_slushat)).onLast().performClick()
+        compose.onAllNodesWithContentDescription(string(R.string.cd_play)).onLast().performClick()
         val lists = played.single()
         assertEquals(listOf(anna, rock), lists.map { it.account })
         // All of them, not only the six «All» shows
@@ -240,8 +240,8 @@ class StartSheetScreenshotsTest {
     @Test
     fun eachChartHasItsOwnPlayAndShuffle() {
         draw(1.5f, IntSize(1760, 720)) { Search("") }
-        compose.onAllNodesWithContentDescription(string(R.string.cd_peremeshat)).onFirst().performClick()
-        assertEquals(listOf(album.map { it.id } to "${string(R.string.search_hity_nedeli)} true"), charted.toList())
+        compose.onAllNodesWithContentDescription(string(R.string.cd_shuffle)).onFirst().performClick()
+        assertEquals(listOf(album.map { it.id } to "${string(R.string.search_weekly_hits)} true"), charted.toList())
     }
 
     @Test @Config(qualifiers = HEAD_UNIT) fun headCharts() { draw(1.5f, IntSize(1760, 720)) { Search("") }; snap("start_charts_head150") }

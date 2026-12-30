@@ -70,6 +70,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -86,7 +87,6 @@ import org.tegro.yamp.domain.media.Track
 import org.tegro.yamp.presentation.common.id
 import org.tegro.yamp.presentation.media.LocalDownloadedItems
 import org.tegro.yamp.presentation.main.components.TrackItem
-import org.tegro.yamp.utils.russianQuantityString
 
 /** What every catalog page needs from the main screen. No member has a default: an unwired one must not compile (lesson 2026-12-21). */
 class CatalogActions(
@@ -266,7 +266,7 @@ private fun CatalogPageContent(
                     LibraryPageHeader(
                         title = pageKind,
                         subtitle = headerSubtitle(accountName, headerCount),
-                        backLabel = stringResource(R.string.cd_nazad),
+                        backLabel = stringResource(R.string.cd_back),
                         inline = true,
                         onBack = actions.onBack,
                         horizontalPadding = 0.dp,
@@ -299,12 +299,12 @@ private fun CatalogPageContent(
                         if (tracks.isNotEmpty()) {
                             Spacer(Modifier.width(16.dp))
                             org.tegro.yamp.presentation.hifi.MetalPillButton(
-                                stringResource(R.string.cd_slushat), { actions.onPlay(tracks, null, false) },
+                                stringResource(R.string.cd_play), { actions.onPlay(tracks, null, false) },
                                 Modifier.widthIn(min = 150.dp), icon = Icons.Default.PlayArrow, height = 44.dp
                             )
                             Spacer(Modifier.width(10.dp))
                             org.tegro.yamp.presentation.hifi.GlassPillButton(
-                                stringResource(R.string.cd_peremeshat), { actions.onPlay(tracks, null, true) },
+                                stringResource(R.string.cd_shuffle), { actions.onPlay(tracks, null, true) },
                                 Modifier.widthIn(min = 170.dp), icon = Icons.Default.Shuffle, height = 44.dp
                             )
                         }
@@ -319,7 +319,7 @@ private fun CatalogPageContent(
                 LibraryPageHeader(
                     title = pageKind,
                     subtitle = headerSubtitle(accountName, headerCount),
-                    backLabel = stringResource(R.string.cd_nazad),
+                    backLabel = stringResource(R.string.cd_back),
                     onBack = actions.onBack,
                     trailing = {
                         HeaderButtons(favourite) {
@@ -352,10 +352,10 @@ private fun CatalogPageContent(
                 Spacer(Modifier.height(14.dp))
                 if (tracks.isNotEmpty()) {
                     Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        PlayButton(Icons.Default.PlayArrow, stringResource(R.string.cd_slushat), primary = true, Modifier.weight(1f)) {
+                        PlayButton(Icons.Default.PlayArrow, stringResource(R.string.cd_play), primary = true, Modifier.weight(1f)) {
                             actions.onPlay(tracks, null, false)
                         }
-                        PlayButton(Icons.Default.Shuffle, stringResource(R.string.cd_peremeshat), primary = false, Modifier.weight(1f)) {
+                        PlayButton(Icons.Default.Shuffle, stringResource(R.string.cd_shuffle), primary = false, Modifier.weight(1f)) {
                             actions.onPlay(tracks, null, true)
                         }
                     }
@@ -413,8 +413,9 @@ private fun CatalogPageContent(
 }
 
 /** The header's second line: the account (or the server) and the track count, like the library pages. */
+@Composable
 private fun headerSubtitle(account: String?, count: Int?): String? =
-    listOfNotNull(account, count?.let { "$it tracks" }).joinToString(" · ").ifEmpty { null }
+    listOfNotNull(account, count?.let { pluralStringResource(R.plurals.queue_tracks, it, it) }).joinToString(" · ").ifEmpty { null }
 
 @Composable
 private fun AlbumSubtitle(album: Album, onOpenArtist: (id: String, name: String) -> Unit) {
@@ -433,7 +434,7 @@ private fun AlbumSubtitle(album: Album, onOpenArtist: (id: String, name: String)
     Text(
         text = listOfNotNull(
             album.year?.toString(),
-            russianQuantityString(album.tracks.size.takeIf { it > 0 } ?: album.trackCount, R.string.tracks_count_one, R.string.tracks_count_few, R.string.tracks_count_many)
+            (album.tracks.size.takeIf { it > 0 } ?: album.trackCount).let { pluralStringResource(R.plurals.queue_tracks, it, it) }
         ).joinToString(" · "),
         color = Color.White.copy(alpha = 0.7f),
         fontSize = 13.sp
@@ -444,7 +445,7 @@ private fun AlbumSubtitle(album: Album, onOpenArtist: (id: String, name: String)
 @Composable
 private fun TrackCountLine(count: Int) {
     Text(
-        text = russianQuantityString(count, R.string.tracks_count_one, R.string.tracks_count_few, R.string.tracks_count_many),
+        text = pluralStringResource(R.plurals.queue_tracks, count, count),
         color = Color.White.copy(alpha = 0.7f),
         fontSize = 13.sp
     )

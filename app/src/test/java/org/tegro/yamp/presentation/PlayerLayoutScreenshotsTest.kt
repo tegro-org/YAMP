@@ -1,5 +1,6 @@
 package org.tegro.yamp.presentation
 
+import org.tegro.yamp.R
 import org.tegro.yamp.presentation.common.supportsDislikes
 import android.app.Application
 import android.os.Looper
@@ -109,8 +110,8 @@ class PlayerLayoutScreenshotsTest {
         track = tracks[0], canDislike = tracks[0].supportsDislikes, isPlaying = true, isLiked = true, progress = { 106_000L }, queue = tracks,
         onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},
         onTrackSelect = {}, onRemoveFromQueue = {}, onCollapse = {}, onCloseAndClear = {}, onDislikeClick = {},
-        sourceLabel = "Моя волна", nextThree = nextThree, likeGestures = likeGestures,
-        caption = "Очередь · 12 из 48", queueName = "С семьёй", initialMoreOpen = moreOpen, initialTuneOpen = tuneOpen
+        sourceLabel = testString(R.string.wave_title), nextThree = nextThree, likeGestures = likeGestures,
+        caption = testString(R.string.player_queue_position, 12, 48), queueName = "С семьёй", initialMoreOpen = moreOpen, initialTuneOpen = tuneOpen
     )
 
     @Test
@@ -142,14 +143,14 @@ class PlayerLayoutScreenshotsTest {
     @Test
     @Config(qualifiers = "w1920dp-h720dp-land-mdpi")
     fun carLeftHandWheel() {
-        show { CarPlayerForTest(track = tracks[0], queue = tracks, caption = "Очередь · 12 из 48", queueName = "С семьёй") }
+        show { CarPlayerForTest(track = tracks[0], queue = tracks, caption = testString(R.string.player_queue_position, 12, 48), queueName = "С семьёй") }
         snap("player_car_left")
     }
 
     @Test
     @Config(qualifiers = "w1920dp-h720dp-land-mdpi")
     fun carRightHandWheel() {
-        show { CarPlayerForTest(track = tracks[0], queue = tracks, steeringWheelOnLeft = false, caption = "Очередь · 12 из 48", queueName = "С семьёй") }
+        show { CarPlayerForTest(track = tracks[0], queue = tracks, steeringWheelOnLeft = false, caption = testString(R.string.player_queue_position, 12, 48), queueName = "С семьёй") }
         snap("player_car_right")
     }
 
@@ -157,14 +158,14 @@ class PlayerLayoutScreenshotsTest {
     @Test
     @Config(qualifiers = "w1760dp-h720dp-land-mdpi")
     fun carOnTheUsersUnit() {
-        show { CarPlayerForTest(track = tracks[0], queue = tracks, caption = "Очередь · 12 из 48", queueName = "С семьёй") }
+        show { CarPlayerForTest(track = tracks[0], queue = tracks, caption = testString(R.string.player_queue_position, 12, 48), queueName = "С семьёй") }
         snap("player_car_unit_1760")
     }
 
     @Test
     @Config(qualifiers = "w1920dp-h720dp-land-mdpi")
     fun carLikeGestures() {
-        show { CarPlayerForTest(track = tracks[0], queue = tracks, likeGestures = true, caption = "Очередь · 12 из 48", queueName = "С семьёй") }
+        show { CarPlayerForTest(track = tracks[0], queue = tracks, likeGestures = true, caption = testString(R.string.player_queue_position, 12, 48), queueName = "С семьёй") }
         snap("player_car_like_gestures")
     }
 
@@ -187,7 +188,7 @@ class PlayerLayoutScreenshotsTest {
     @Test
     @Config(qualifiers = "w1920dp-h720dp-land-mdpi")
     fun carMoreMenuWithLikeGestures() {
-        show { CarPlayerForTest(track = tracks[0], queue = tracks, likeGestures = true, caption = "Очередь · 12 из 48", queueName = "С семьёй", initialMoreOpen = true) }
+        show { CarPlayerForTest(track = tracks[0], queue = tracks, likeGestures = true, caption = testString(R.string.player_queue_position, 12, 48), queueName = "С семьёй", initialMoreOpen = true) }
         captureScreenRoboImage("src/test/screenshots/player_car_more_menu.png", options)
     }
 
@@ -202,7 +203,7 @@ class PlayerLayoutScreenshotsTest {
     @Test
     @Config(qualifiers = "w1024dp-h768dp-land-mdpi")
     fun carOnATallerScreen() {
-        show { CarPlayerForTest(track = tracks[0], queue = tracks, caption = "Очередь · 12 из 48", queueName = "С семьёй") }
+        show { CarPlayerForTest(track = tracks[0], queue = tracks, caption = testString(R.string.player_queue_position, 12, 48), queueName = "С семьёй") }
         snap("player_car_tall_4x3")
     }
 
@@ -210,7 +211,7 @@ class PlayerLayoutScreenshotsTest {
     @Test
     @Config(qualifiers = "w2400dp-h720dp-land-mdpi")
     fun carOnAVeryWideScreen() {
-        show { CarPlayerForTest(track = tracks[0], queue = tracks, caption = "Очередь · 12 из 48", queueName = "С семьёй") }
+        show { CarPlayerForTest(track = tracks[0], queue = tracks, caption = testString(R.string.player_queue_position, 12, 48), queueName = "С семьёй") }
         snap("player_car_wide_2400")
     }
 
@@ -333,7 +334,7 @@ class PlayerLayoutScreenshotsTest {
     @Test
     @Config(qualifiers = "w1280dp-h800dp-land-mdpi")
     fun carOn1280x800() {
-        show { CarPlayerForTest(track = tracks[0], queue = tracks, caption = "Очередь · 12 из 48", queueName = "С семьёй") }
+        show { CarPlayerForTest(track = tracks[0], queue = tracks, caption = testString(R.string.player_queue_position, 12, 48), queueName = "С семьёй") }
         snap("player_car_1280x800")
     }
 }

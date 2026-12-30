@@ -12,7 +12,7 @@ import javax.inject.Inject
 
 /** The Yandex accounts over their [AccountVault] (docs/credential-storage.md §2). */
 class AuthRepositoryImpl internal constructor(
-    context: Context,
+    private val context: Context,
     private val vault: AccountVault<UserAccount>
 ) : AuthRepository {
 
@@ -57,7 +57,7 @@ class AuthRepositoryImpl internal constructor(
         val provisional = UserAccount(
             uid = "temp_${System.currentTimeMillis()}",
             login = "",
-            displayName = "Яндекс Аккаунт",
+            displayName = context.getString(org.tegro.yamp.R.string.settings_account_no_plus),
             token = token
         )
         return vault.save(accounts + provisional)

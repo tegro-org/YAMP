@@ -133,7 +133,6 @@ import org.tegro.yamp.utils.browserUserAgent
 import org.tegro.yamp.utils.cover
 import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Locale
 
 /**
  * The sizes of the wide player in its design's units: a phone on its side (canvas `pl-land-*`, 915×412) or the
@@ -479,13 +478,13 @@ internal fun WidePlayer(
                     // Never below a 48 dp touch target (large controls on a phone in landscape scale them down)
                     val likeSize = maxOf(u(spec.like), MIN_TOP_ROW)
                     if (dislikes) {
-                        GlassRound(likeSize, stringResource(R.string.cd_ne_nravitsya), onDislike) {
+                        GlassRound(likeSize, stringResource(R.string.cd_dislike), onDislike) {
                             Icon(Icons.Rounded.HeartBroken, contentDescription = null, tint = Color.White.copy(alpha = 0.88f), modifier = Modifier.size(u(spec.likeIcon)))
                         }
                     } else Spacer(Modifier.size(likeSize))
                     WideLabels(track, caption, s, spec, Modifier.weight(1f).padding(horizontal = u(16f)))
                     if (hearts) {
-                        GlassRound(likeSize, stringResource(R.string.cd_nravitsya), onLike) {
+                        GlassRound(likeSize, stringResource(R.string.cd_like), onLike) {
                             Icon(
                                 if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                 contentDescription = null,
@@ -508,7 +507,7 @@ internal fun WidePlayer(
                     horizontalArrangement = Arrangement.spacedBy(u(spec.transportGap * tk), Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    HiFiKnob(onClick = onPrev, contentDescription = stringResource(R.string.cd_predyduschiy_trek), size = u(spec.skip * tk)) {
+                    HiFiKnob(onClick = onPrev, contentDescription = stringResource(R.string.cd_previous_track), size = u(spec.skip * tk)) {
                         Icon(Icons.Rounded.SkipPrevious, contentDescription = null, tint = HiFi.OnMetal, modifier = Modifier.size(u(spec.skipIcon * tk)))
                     }
                     val ringSize = ringU * tk
@@ -524,7 +523,7 @@ internal fun WidePlayer(
                                 modifier = Modifier.size(u(ringSize))
                             )
                         }
-                        HiFiKnob(onClick = onPlayPause, contentDescription = stringResource(R.string.cd_vosproizvedenie_ili_pauza), size = u(spec.play * tk)) {
+                        HiFiKnob(onClick = onPlayPause, contentDescription = stringResource(R.string.cd_play_pause), size = u(spec.play * tk)) {
                             PlayPauseGlyph(isPlaying = isPlaying, size = u(spec.play * 0.28f * tk))
                         }
                     }
@@ -532,7 +531,7 @@ internal fun WidePlayer(
                     NextStateDecor(nextLook, size = u(spec.skip * tk)) {
                         HiFiKnob(
                             onClick = onNext,
-                            contentDescription = if (nextLook == NextLook.READY) stringResource(R.string.cd_sleduyuschiy_trek) else nextLookLabel(nextLook),
+                            contentDescription = if (nextLook == NextLook.READY) stringResource(R.string.cd_next_track) else nextLookLabel(nextLook),
                             size = u(spec.skip * tk)
                         ) {
                             Icon(Icons.Rounded.SkipNext, contentDescription = null, tint = HiFi.OnMetal, modifier = Modifier.size(u(spec.skipIcon * tk)))
@@ -632,7 +631,7 @@ internal fun WideLabels(track: Track, caption: String, s: Float, spec: WideSpec,
                 )
             }
             Text(
-                shown.title.ifEmpty { stringResource(R.string.bez_nazvaniya) },
+                shown.title.ifEmpty { stringResource(R.string.track_untitled) },
                 color = Color.White,
                 fontSize = (spec.title * s).sp,
                 lineHeight = (spec.titleLine * s).sp,
@@ -709,14 +708,15 @@ private fun CarClock(s: Float) {
     val clock = LocalCarClock.current
     var time by remember { mutableStateOf("") }
     var date by remember { mutableStateOf("") }
-    LaunchedEffect(clock) {
-        val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
-        val dateFormat = SimpleDateFormat("EEEE · d MMMM", Locale.forLanguageTag("ru"))
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+    LaunchedEffect(clock, locale) {
+        val timeFormat = SimpleDateFormat("HH:mm", locale)
+        val dateFormat = SimpleDateFormat("EEEE · d MMMM", locale)
         while (true) {
             val now = clock()
             val calendar = Calendar.getInstance().apply { timeInMillis = now }
             time = timeFormat.format(calendar.time)
-            date = dateFormat.format(calendar.time).uppercase(Locale.forLanguageTag("ru"))
+            date = dateFormat.format(calendar.time).uppercase(locale)
             delay((60_000L - now % 60_000L).coerceIn(1_000L, 60_000L))
         }
     }
@@ -828,7 +828,7 @@ internal fun NextCards(tracks: List<Track>, loading: Boolean, s: Float, spec: Wi
 private fun NextCard(track: Track, size: Dp, s: Float, spec: WideSpec, look: NextLook, onClick: () -> Unit) {
     val context = LocalContext.current
     val shape = RoundedCornerShape((18 * s).dp)
-    val title = track.title.ifEmpty { stringResource(R.string.bez_nazvaniya) }
+    val title = track.title.ifEmpty { stringResource(R.string.track_untitled) }
     val play = stringResource(R.string.car_next_play_cd, title)
     val description = if (look == NextLook.READY) play else "$play. ${nextLookLabel(look)}"
     Column(
@@ -886,7 +886,7 @@ private fun NextOne(next: Track, s: Float, spec: WideSpec, modifier: Modifier, o
             val title = (spec.cardTitle * 1.3f * s).sp
             val artist = (spec.cardArtist * 1.3f * s).sp
             NextTitleLine(
-                next.title.ifEmpty { stringResource(R.string.bez_nazvaniya) }, fontSize = title, lineHeight = title * 1.15f,
+                next.title.ifEmpty { stringResource(R.string.track_untitled) }, fontSize = title, lineHeight = title * 1.15f,
                 iconSize = with(LocalDensity.current) { title.toDp() * 1.15f }
             )
             if (next.artistNames.isNotEmpty()) {
@@ -1027,7 +1027,7 @@ internal fun PlayerMoreButton(
                         PlayerMenuItem.SEARCH -> row(stringResource(R.string.tab_search), Icons.Rounded.Search) { close(); onSearch() }
                         PlayerMenuItem.SLEEP -> row(stringResource(R.string.cd_sleep_timer), Icons.Rounded.Bedtime) { sleepLevel = true }
                         PlayerMenuItem.ADD_TO_PLAYLIST ->
-                            row(stringResource(R.string.track_context_menu_dobavit_v_pleylist), Icons.AutoMirrored.Rounded.PlaylistAdd) { close(); onAddToPlaylist() }
+                            row(stringResource(R.string.track_menu_add_to_playlist), Icons.AutoMirrored.Rounded.PlaylistAdd) { close(); onAddToPlaylist() }
                         PlayerMenuItem.QUALITY -> row(
                             quality?.let { stringResource(R.string.wide_menu_quality, it) } ?: stringResource(R.string.wide_menu_quality_unknown),
                             Icons.Rounded.GraphicEq
@@ -1036,7 +1036,7 @@ internal fun PlayerMoreButton(
                             stringResource(if (isLiked) R.string.track_menu_unlike else R.string.track_menu_like),
                             if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder
                         ) { close(); onLike() }
-                        PlayerMenuItem.DISLIKE -> row(stringResource(R.string.cd_ne_nravitsya), Icons.Rounded.HeartBroken) { close(); onDislike() }
+                        PlayerMenuItem.DISLIKE -> row(stringResource(R.string.cd_dislike), Icons.Rounded.HeartBroken) { close(); onDislike() }
                     }
                 }
             }

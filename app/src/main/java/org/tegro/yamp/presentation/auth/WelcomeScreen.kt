@@ -109,15 +109,15 @@ internal fun welcomeChoices(): List<Provider> = listOf(Provider.LOCAL, Provider.
 private fun WelcomeLogo(big: Boolean, modifier: Modifier = Modifier) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Image(painterResource(R.drawable.splash_logo), contentDescription = null, modifier = Modifier.size(if (big) 150.dp else 96.dp))
-        Text("YAMP", color = HiFi.TextPrimary, fontSize = if (big) 52.sp else 38.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(top = if (big) 20.dp else 14.dp))
-        Text("Yet Another Music Player", color = HiFi.TextSecondary, fontSize = if (big) 19.sp else 15.sp)
+        Text(stringResource(R.string.app_name), color = HiFi.TextPrimary, fontSize = if (big) 52.sp else 38.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(top = if (big) 20.dp else 14.dp))
+        Text(stringResource(R.string.welcome_tagline), color = HiFi.TextSecondary, fontSize = if (big) 19.sp else 15.sp)
     }
 }
 
 /** One big choice — the "Add account" row look, larger; the whole card is the tap target. */
 @Composable
 private fun ChoiceRow(provider: Provider, big: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val title = if (provider == Provider.LOCAL) stringResource(R.string.local_device_name) else "Jellyfin"
+    val title = if (provider == Provider.LOCAL) stringResource(R.string.local_device_name) else stringResource(R.string.provider_jellyfin)
     val sub = stringResource(if (provider == Provider.LOCAL) R.string.welcome_local_sub else R.string.welcome_jellyfin_sub)
     val shape = RoundedCornerShape(if (big) 30.dp else 24.dp)
     Row(

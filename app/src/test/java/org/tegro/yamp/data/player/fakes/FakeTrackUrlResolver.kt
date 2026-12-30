@@ -1,5 +1,6 @@
 package org.tegro.yamp.data.player.fakes
 
+import org.tegro.yamp.data.network.StreamOffer
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import org.tegro.yamp.data.network.TrackPreloadManager
@@ -32,7 +33,7 @@ class FakeTrackUrlResolver : TrackUrlResolver {
     val qualities = mutableMapOf<String, TrackPreloadManager.StreamQuality>()
 
     override fun qualityOf(trackId: String, account: AccountId?): TrackPreloadManager.StreamQuality? = qualities[trackId]
-    override fun offeredOf(trackId: String, account: AccountId?): String? = null
+    override fun offeredOf(trackId: String, account: AccountId?): StreamOffer? = null
     override fun getResolvedUrl(trackId: String, account: AccountId?): String? = null
 
     override suspend fun getOrFetchUrl(trackId: String, account: AccountId?): String? {

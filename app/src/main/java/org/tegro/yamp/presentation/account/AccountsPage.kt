@@ -146,7 +146,7 @@ private fun PageHint(text: String, big: Boolean) {
 internal fun RemoveAccountDialog(entry: AccountEntry, onlySource: Boolean, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     HiFiAlertDialog(
         onDismissRequest = onDismiss,
-        title = stringResource(R.string.account_management_udalit_profil),
+        title = stringResource(R.string.account_remove_title),
         content = {
             Column {
                 val question = if (entry.jellyfin != null) R.string.jellyfin_remove_confirm else R.string.account_remove_confirm
@@ -157,8 +157,8 @@ internal fun RemoveAccountDialog(entry: AccountEntry, onlySource: Boolean, onCon
                 if (onlySource) ConfirmNote(stringResource(R.string.account_leaves_no_source))
             }
         },
-        confirm = { HiFiDialogAction(stringResource(R.string.account_management_udalit), onConfirm, HiFiDialogActionKind.Danger) },
-        dismiss = { HiFiDialogAction(stringResource(R.string.account_management_otmena), onDismiss, HiFiDialogActionKind.Quiet) }
+        confirm = { HiFiDialogAction(stringResource(R.string.action_remove), onConfirm, HiFiDialogActionKind.Danger) },
+        dismiss = { HiFiDialogAction(stringResource(R.string.action_cancel), onDismiss, HiFiDialogActionKind.Quiet) }
     )
 }
 

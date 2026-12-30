@@ -1,5 +1,6 @@
 package org.tegro.yamp.presentation
 
+import org.tegro.yamp.R
 import android.app.Application
 import android.os.Looper
 import androidx.compose.foundation.layout.Box
@@ -164,7 +165,7 @@ class OnePageScreenshotsTest {
     @Test
     fun progressDialog() {
         showPage(likedState().copy(download = PageDownload(DownloadQueueState.RUNNING, DownloadProgressInfo(12, 312, "Coastal Road", "Lumen Lane"))))
-        compose.onNodeWithContentDescription("Загрузка коллекции").performClick()
+        compose.onNodeWithContentDescription(testString(R.string.download_progress_title)).performClick()
         settle()
         snap("one_progress")
     }
@@ -172,7 +173,7 @@ class OnePageScreenshotsTest {
     @Test
     fun progressWaitingForItsTurn() {
         showPage(likedState().copy(download = PageDownload(DownloadQueueState.WAITING, waitingForTurn = true)))
-        compose.onNodeWithContentDescription("Загрузка коллекции").performClick()
+        compose.onNodeWithContentDescription(testString(R.string.download_progress_title)).performClick()
         settle()
         snap("one_progress_waiting_turn")
     }

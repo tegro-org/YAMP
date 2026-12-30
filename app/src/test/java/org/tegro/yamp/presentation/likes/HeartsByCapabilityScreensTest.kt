@@ -86,7 +86,7 @@ class HeartsByCapabilityScreensTest {
         compose.setContent { CompositionLocalProvider(LocalTrackHearts provides says) { content() } }
     }
 
-    private fun heartCount() = compose.onAllNodesWithContentDescription(context.getString(R.string.cd_nravitsya)).fetchSemanticsNodes().size
+    private fun heartCount() = compose.onAllNodesWithContentDescription(context.getString(R.string.cd_like)).fetchSemanticsNodes().size
 
     private fun search(results: List<Track>, account: AccountId, onLike: (Track, AccountId) -> Unit = { _, _ -> }) = @Composable {
         SearchScreen(
@@ -114,7 +114,7 @@ class HeartsByCapabilityScreensTest {
         val tapped = mutableListOf<Pair<Track, AccountId>>()
         show(says(setOf(yandex)), search(listOf(yandexSong), yandex, onLike = { t, a -> tapped += t to a }))
         assertEquals(1, heartCount())
-        compose.onAllNodesWithContentDescription(context.getString(R.string.cd_nravitsya)).onFirst().performClick()
+        compose.onAllNodesWithContentDescription(context.getString(R.string.cd_like)).onFirst().performClick()
         assertEquals(listOf(yandexSong to yandex), tapped)
     }
 
@@ -131,7 +131,7 @@ class HeartsByCapabilityScreensTest {
     fun aHistoryRowsHeartCarriesItsAccount() {
         show(says(setOf(jellyfin)), history())
         assertEquals(1, heartCount())
-        compose.onAllNodesWithContentDescription(context.getString(R.string.cd_nravitsya)).onFirst().performClick()
+        compose.onAllNodesWithContentDescription(context.getString(R.string.cd_like)).onFirst().performClick()
         assertEquals(listOf("t1" to jellyfin as AccountId?), hearts)
     }
 
@@ -147,7 +147,7 @@ class HeartsByCapabilityScreensTest {
         val page = CatalogPageState(CatalogPage.Album("al", "Record", jellyfin), album = album, isLoading = false)
         show(says(setOf(jellyfin))) { CatalogPageScreen(page, null, false, emptySet(), 0.dp, actions, downloadedItems = NoDownloadedItems, foldedGroups = emptySet()) }
         assertEquals(1, heartCount())
-        compose.onAllNodesWithContentDescription(context.getString(R.string.cd_nravitsya)).onFirst().performClick()
+        compose.onAllNodesWithContentDescription(context.getString(R.string.cd_like)).onFirst().performClick()
         assertEquals(listOf("t1" to jellyfin as AccountId?), hearts)
     }
 
@@ -169,7 +169,7 @@ class HeartsByCapabilityScreensTest {
             )
         }
         assertEquals(1, heartCount())
-        compose.onAllNodesWithContentDescription(context.getString(R.string.cd_nravitsya)).onFirst().performClick()
+        compose.onAllNodesWithContentDescription(context.getString(R.string.cd_like)).onFirst().performClick()
         assertEquals(listOf("t1" to jellyfin), liked)
     }
 

@@ -152,14 +152,14 @@ internal fun PlayerHeader(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        GlassCircleButton(onClick = onCollapse, contentDescription = stringResource(R.string.cd_svernut_pleer), size = 44.dp) {
+        GlassCircleButton(onClick = onCollapse, contentDescription = stringResource(R.string.cd_collapse_player), size = 44.dp) {
             Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
         }
         // Balances the two buttons on the right, so the caption stays in the middle
         if (balanced) Spacer(Modifier.width(44.dp))
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
-                text = stringResource(R.string.full_player_seychas_igraet),
+                text = stringResource(R.string.full_player_now_playing),
                 color = Color.White.copy(alpha = 0.66f),
                 fontSize = 12.sp,
                 lineHeight = 16.sp,
@@ -183,7 +183,7 @@ internal fun PlayerHeader(
         if (isRadio) {
             Spacer(Modifier.width(44.dp))
         } else {
-            GlassCircleButton(onClick = onQueue, contentDescription = stringResource(R.string.cd_ochered), size = 44.dp) {
+            GlassCircleButton(onClick = onQueue, contentDescription = stringResource(R.string.cd_queue), size = 44.dp) {
                 Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null, tint = Color.White, modifier = Modifier.size(21.dp))
             }
         }
@@ -336,7 +336,7 @@ internal fun PlayerCover(
                     ) { shown ->
                         AsyncImage(
                             model = ImageRequest.Builder(context).cover(shown.coverUri, CoverSize.Large, org.tegro.yamp.presentation.common.LocalCoverOwner.current).crossfade(true).build(),
-                            contentDescription = stringResource(R.string.cd_oblozhka),
+                            contentDescription = stringResource(R.string.cd_cover),
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .fillMaxSize()
@@ -452,7 +452,7 @@ internal fun TitleRow(
         ) { track ->
         Column(Modifier.fillMaxWidth()) {
             Text(
-                text = track.title.ifEmpty { stringResource(R.string.bez_nazvaniya) },
+                text = track.title.ifEmpty { stringResource(R.string.track_untitled) },
                 color = Color.White,
                 fontSize = if (compact) 22.sp else 26.sp,
                 lineHeight = if (compact) 28.sp else 32.sp,
@@ -476,7 +476,7 @@ internal fun TitleRow(
         if (!track.isRadio && track.ref.service != org.tegro.yamp.domain.account.Provider.LOCAL) {
             GlassCircleButton(
                 onClick = onAddToPlaylist,
-                contentDescription = stringResource(R.string.track_context_menu_dobavit_v_pleylist),
+                contentDescription = stringResource(R.string.track_menu_add_to_playlist),
                 size = 44.dp
             ) {
                 Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
@@ -595,7 +595,7 @@ internal fun NextTitleLine(title: String, fontSize: androidx.compose.ui.unit.Tex
 @Composable
 internal fun NextPlate(next: Track, onClick: () -> Unit) {
     val context = LocalContext.current
-    val title = next.title.ifEmpty { stringResource(R.string.bez_nazvaniya) }
+    val title = next.title.ifEmpty { stringResource(R.string.track_untitled) }
     val artist = next.artistNames
     Row(
         modifier = Modifier
@@ -608,7 +608,7 @@ internal fun NextPlate(next: Track, onClick: () -> Unit) {
                 val highlight = Brush.verticalGradient(0f to Color.White.copy(alpha = 0.22f), 0.08f to Color.White.copy(alpha = 0.12f), 1f to Color.White.copy(alpha = 0.12f))
                 onDrawBehind { drawRoundRect(highlight, cornerRadius = r, style = Stroke(1.dp.toPx())) }
             }
-            .clickable(onClickLabel = stringResource(R.string.cd_ochered), role = Role.Button, onClick = onClick)
+            .clickable(onClickLabel = stringResource(R.string.cd_queue), role = Role.Button, onClick = onClick)
             .padding(start = 10.dp, end = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)

@@ -18,7 +18,7 @@ class SavedMessageTest {
 
     @Test
     fun `all tracks saved says the playlist was created`() {
-        assertEquals("Плейлист «Solo drive» создан", savedMessage(resources, "Solo drive", SaveAsPlaylistResult.Saved(20, 20)))
+        assertEquals("Created playlist “Solo drive”", savedMessage(resources, "Solo drive", SaveAsPlaylistResult.Saved(20, 20)))
     }
 
     @Test

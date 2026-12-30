@@ -49,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -92,7 +93,6 @@ import org.tegro.yamp.presentation.main.components.TrackItem
 import org.tegro.yamp.presentation.media.LocalMediaMenu
 import org.tegro.yamp.presentation.media.MediaTarget
 import org.tegro.yamp.presentation.sources.VolumeArt
-import org.tegro.yamp.utils.russianQuantityString
 
 /** The Folders root of [account] (Library → the account → Folders). */
 fun rootFolderPage(account: AccountId, title: String) = FolderPage(null, title, account)
@@ -127,7 +127,7 @@ data class FolderLevelView(val pinned: List<Folder>, val others: List<Folder>, v
 /** "8 folders" / "97 tracks" lines of a folder (the service gives items inside and tracks under it). */
 @Composable
 internal fun folderSubtitle(folder: Folder): String = listOfNotNull(
-    folder.trackCount?.let { russianQuantityString(it, R.string.tracks_count_one, R.string.tracks_count_few, R.string.tracks_count_many) }
+    folder.trackCount?.let { pluralStringResource(R.plurals.queue_tracks, it, it) }
 ).joinToString(" · ")
 
 /** What the folder page needs beyond the catalog's actions. */
@@ -372,7 +372,7 @@ private fun LazyListScope.levelItems(
 }
 
 @Composable
-private fun foldersCount(n: Int) = russianQuantityString(n, R.string.folders_count_one, R.string.folders_count_few, R.string.folders_count_many)
+private fun foldersCount(n: Int) = pluralStringResource(R.plurals.folders_count, n, n)
 
 /**
  * The folder pages' header (5a-3) is the library's shared one: the root's title with the account mark and the count, a
@@ -396,7 +396,7 @@ private fun FolderHeader(
         title = page.title,
         subtitle = if (root) listOfNotNull(accountTag?.name, level?.folders?.size?.let { foldersCount(it) }).joinToString(" · ").ifEmpty { null } else null,
         onBack = actions.onBack,
-        backLabel = stringResource(R.string.cd_nazad),
+        backLabel = stringResource(R.string.cd_back),
         inline = inline,
         horizontalPadding = 0.dp,
         account = if (root) accountTag?.let { tag -> { AccountMark(tag, 16.dp) } } else null,
@@ -498,7 +498,7 @@ private fun LevelHead(name: String, cover: String?, level: FolderLevel?, absent:
                 val parts = listOfNotNull(
                     l.album?.year?.toString(),
                     l.folders.size.takeIf { it > 0 }?.let { foldersCount(it) },
-                    l.tracks.size.takeIf { it > 0 }?.let { russianQuantityString(it, R.string.tracks_count_one, R.string.tracks_count_few, R.string.tracks_count_many) }
+                    l.tracks.size.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.queue_tracks, it, it) }
                 )
                 if (parts.isNotEmpty()) Text(parts.joinToString(" · "), style = HiFiType.Caption, modifier = Modifier.padding(top = if (albumShown) 2.dp else 6.dp))
             }
@@ -506,7 +506,7 @@ private fun LevelHead(name: String, cover: String?, level: FolderLevel?, absent:
     }
     Spacer(Modifier.height(14.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.alpha(if (absent != null) 0.35f else 1f)) {
-        MetalPillButton(stringResource(R.string.cd_slushat), { onPlay(false) }, Modifier.weight(1f), icon = Icons.Rounded.PlayArrow, height = 48.dp, enabled = absent == null)
+        MetalPillButton(stringResource(R.string.cd_play), { onPlay(false) }, Modifier.weight(1f), icon = Icons.Rounded.PlayArrow, height = 48.dp, enabled = absent == null)
         GlassPillButton(stringResource(R.string.media_shuffle), { onPlay(true) }, Modifier.weight(1f), icon = Icons.Rounded.Shuffle, height = 48.dp, enabled = absent == null)
     }
     if (absent != null) AbsentVolumeBanner(absent, Modifier.padding(top = 14.dp))
@@ -558,7 +558,7 @@ internal fun FilterField(value: String, onChange: (String) -> Unit, placeholder:
         }
         if (value.isNotEmpty()) {
             Box(Modifier.size(36.dp).hifiPress({ onChange("") }), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.cd_ochistit), tint = Color.White.copy(alpha = 0.72f), modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.cd_clear), tint = Color.White.copy(alpha = 0.72f), modifier = Modifier.size(18.dp))
             }
         }
     }

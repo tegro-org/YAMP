@@ -87,11 +87,11 @@ class TrackPreloadManager @Inject constructor(
     override fun qualityOf(trackId: String, account: AccountId?): StreamQuality? = qualities[infoKey(account, trackId)]
 
     /** Every variant the server offered for a track ("AAC 192 · MP3 192 · …"), for the player's quality details. */
-    private val offered = ConcurrentHashMap<String, String>()
-    override fun offeredOf(trackId: String, account: AccountId?): String? = offered[infoKey(account, trackId)]
+    private val offered = ConcurrentHashMap<String, StreamOffer>()
+    override fun offeredOf(trackId: String, account: AccountId?): StreamOffer? = offered[infoKey(account, trackId)]
 
     /** Diagnostic failure reason for Lossless if fallback occurred. */
-    private val lastLosslessError = ConcurrentHashMap<String, String>()
+    private val lastLosslessError = ConcurrentHashMap<String, LosslessIssue>()
 
     override fun getResolvedUrl(trackId: String, account: AccountId?): String? {
         val key = key(account, trackId)
@@ -157,7 +157,7 @@ class TrackPreloadManager @Inject constructor(
         economy: Boolean = false
     ): ResolvedStream? {
         val offeredList = clients.api(account).getTrackDownloadInfo(trackId).result.orEmpty()
-        offered[infoKey(account, trackId)] = StreamVariants.describe(offeredList)
+        offered[infoKey(account, trackId)] = StreamOffer(StreamVariants.describe(offeredList))
         val bestMp3 = offeredList.filter { !it.preview && it.codec.equals("mp3", ignoreCase = true) }
             .maxByOrNull { it.bitrateInKbps }?.let { StreamQuality(it.codec, it.bitrateInKbps) }
         val order = if (economy) StreamVariants.economy(offeredList) else StreamVariants.ranked(offeredList)
@@ -195,32 +195,7 @@ class TrackPreloadManager @Inject constructor(
         if (hqStream != null) return hqStream
 
         val offeredList = api.getTrackDownloadInfo(trackId).result.orEmpty()
-        val baseDesc = StreamVariants.describe(offeredList)
-        val losslessErr = lastLosslessError[infoKey(account, trackId)]
-        val desc = if (!losslessErr.isNullOrBlank()) {
-            val userFriendly = when {
-                losslessErr.contains("превью", ignoreCase = true) -> "нужен Яндекс Плюс (превью)"
-                losslessErr.contains("not-allowed", ignoreCase = true) || losslessErr.contains("no-rights", ignoreCase = true) -> {
-                    if (!hasPlus(account)) {
-                        "нужен Яндекс Плюс"
-                    } else {
-                        "нет FLAC для этого трека"
-                    }
-                }
-                losslessErr.contains("bad-signature", ignoreCase = true) -> "ошибка подписи"
-                losslessErr.contains("403") -> {
-                    if (!hasPlus(account)) {
-                        "нужен Яндекс Плюс (403)"
-                    } else {
-                        "доступ ограничен (403)"
-                    }
-                }
-                else -> losslessErr
-            }
-            "$baseDesc (Lossless: $userFriendly)"
-        } else {
-            baseDesc
-        }
+        val desc = StreamOffer(StreamVariants.describe(offeredList), losslessIssue = lastLosslessError[infoKey(account, trackId)])
         offered[infoKey(account, trackId)] = desc
         Log.i("TrackPreloadManager", "Track $trackId offered: $desc")
         val bestMp3 = offeredList.filter { !it.preview && it.codec.equals("mp3", ignoreCase = true) }
@@ -254,11 +229,11 @@ class TrackPreloadManager @Inject constructor(
 
     private suspend fun tryResolveLossless(api: YandexMusicApi, account: AccountId?, trackId: String): ResolvedStream? {
         val numericId = LosslessSigner.parseNumericTrackId(trackId) ?: run {
-            lastLosslessError[infoKey(account, trackId)] = "некорректный ID"
+            lastLosslessError[infoKey(account, trackId)] = LosslessIssue.INVALID_ID
             return null
         }
         val idString = numericId.toString()
-        var finalError: String? = null
+        var finalError = LosslessIssue.UNAVAILABLE
 
         for (strategy in LosslessSigner.LOSSLESS_STRATEGIES) {
             try {
@@ -282,7 +257,7 @@ class TrackPreloadManager @Inject constructor(
                 val downloadInfo = response.activeDownloadInfo
                 if (downloadInfo != null && downloadInfo.streamUrls.isNotEmpty()) {
                     if (downloadInfo.isPreview) {
-                        finalError = "требуется Яндекс Плюс (сервер выдал превью)"
+                        finalError = LosslessIssue.PREVIEW
                         Log.w("TrackPreloadManager", "get-file-info (${strategy.name}) returned preview for $trackId")
                         continue
                     }
@@ -292,7 +267,7 @@ class TrackPreloadManager @Inject constructor(
                     // If the server ignored 'lossless' and downgraded to aac-mp4 or mp3, do NOT stop here!
                     if (!codec.startsWith("flac")) {
                         Log.w("TrackPreloadManager", "get-file-info (${strategy.name}) returned non-lossless codec ($codec) for $trackId, continuing...")
-                        finalError = "нет FLAC (сервер предложил $codec)"
+                        finalError = LosslessIssue.UNAVAILABLE
                         continue
                     }
 
@@ -312,25 +287,25 @@ class TrackPreloadManager @Inject constructor(
                     val bestMp3 = offeredList.filter { !it.preview && it.codec.equals("mp3", ignoreCase = true) }
                         .maxByOrNull { it.bitrateInKbps }?.let { StreamQuality(it.codec, it.bitrateInKbps) }
                     val label = "FLAC Lossless"
-                    val desc = label + if (offeredList.isNotEmpty()) " · " + StreamVariants.describe(offeredList) else ""
+                    val desc = StreamOffer(StreamVariants.describe(offeredList), selected = label)
                     offered[infoKey(account, trackId)] = desc
                     lastLosslessError.remove(infoKey(account, trackId))
                     Log.i("TrackPreloadManager", "Track $trackId resolved via get-file-info (${strategy.name}): $desc")
                     return ResolvedStream(playableUrl, quality, bestMp3, encrawKey)
                 } else {
-                    val err = response.failureReason ?: "нет аудиопотока"
-                    finalError = err
+                    val err = response.failureReason
+                    finalError = err?.let { LosslessIssue.fromServer(it, hasPlus(account)) } ?: LosslessIssue.NO_STREAM
                     Log.w("TrackPreloadManager", "get-file-info (${strategy.name}) returned no stream for $trackId: $err")
                 }
             } catch (e: Exception) {
                 val httpErrorBody = (e as? retrofit2.HttpException)?.response()?.errorBody()?.string()
                 val parsed = extractServerError(httpErrorBody)
-                finalError = parsed ?: e.message ?: e.javaClass.simpleName
+                finalError = LosslessIssue.fromServer(parsed ?: e.message.orEmpty(), hasPlus(account))
                 Log.w("TrackPreloadManager", "get-file-info (${strategy.name}) failed for $trackId: $finalError")
             }
         }
 
-        lastLosslessError[infoKey(account, trackId)] = finalError ?: "нет FLAC для этого трека"
+        lastLosslessError[infoKey(account, trackId)] = finalError
         return null
     }
 
@@ -378,7 +353,7 @@ class TrackPreloadManager @Inject constructor(
                     val bestMp3 = offeredList.filter { !it.preview && it.codec.equals("mp3", ignoreCase = true) }
                         .maxByOrNull { it.bitrateInKbps }?.let { StreamQuality(it.codec, it.bitrateInKbps) }
                     val label = "${quality.codec.uppercase()} ${quality.bitrateKbps}"
-                    val desc = label + if (offeredList.isNotEmpty()) " · " + StreamVariants.describe(offeredList) else ""
+                    val desc = StreamOffer(StreamVariants.describe(offeredList), selected = label)
                     offered[infoKey(account, trackId)] = desc
                     Log.i("TrackPreloadManager", "Track $trackId resolved via get-file-info HQ (${strategy.name}): $desc")
                     return ResolvedStream(directUrl, quality, bestMp3, null)

@@ -46,7 +46,7 @@ class CrashLogTest {
         val report = CrashLog.reports(context).single()
         assertEquals("java.lang.IllegalStateException: Плеер сломался", report.summary)
         val text = CrashLog.fullText(context)
-        assertTrue(text.contains("Версия: "))
+        assertTrue(text.contains("Version: "))
         assertTrue(text.contains("CrashLogTest"))
     }
 

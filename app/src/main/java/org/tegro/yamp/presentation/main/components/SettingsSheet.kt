@@ -242,7 +242,7 @@ fun SettingsSheet(
                         ) {
                             val sub = page.takeIf { !isLandscape }
                             if (sub != null) {
-                                GlassCircleButton(onClick = { if (detailId != null) detailId = null else window.page = null }, contentDescription = stringResource(R.string.cd_nazad)) {
+                                GlassCircleButton(onClick = { if (detailId != null) detailId = null else window.page = null }, contentDescription = stringResource(R.string.cd_back)) {
                                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
                                 }
                                 Spacer(Modifier.width(12.dp))
@@ -255,7 +255,7 @@ fun SettingsSheet(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
-                            GlassCircleButton(onClick = close, contentDescription = stringResource(R.string.cd_zakryt)) {
+                            GlassCircleButton(onClick = close, contentDescription = stringResource(R.string.cd_close)) {
                                 Icon(Icons.Rounded.Close, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                             }
                         }
@@ -472,7 +472,7 @@ private fun ColumnScope.RootPage(state: SettingsUiState, accounts: List<AccountE
         if (state.developerSection) SectionRow(SettingsPage.DEVELOPER, stringResource(R.string.developer_title), developerSummary(state), onOpen)
     }
     Text(
-        "YAMP",
+        stringResource(R.string.app_name),
         style = HiFiType.SectionCaps.copy(color = Color.White.copy(alpha = 0.40f), fontSize = 12.sp),
         modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 28.dp)
     )

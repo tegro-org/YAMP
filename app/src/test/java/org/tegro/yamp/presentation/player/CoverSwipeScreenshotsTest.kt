@@ -1,5 +1,7 @@
 package org.tegro.yamp.presentation.player
 
+import org.tegro.yamp.presentation.testString
+import org.tegro.yamp.R
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -149,7 +151,7 @@ class CoverSwipeScreenshotsTest {
         track = tracks[at], canDislike = tracks[at].supportsDislikes, isPlaying = true, isLiked = true, progress = { 106_000L }, queue = tracks,
         onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},
         onTrackSelect = {}, onRemoveFromQueue = {}, onCollapse = {}, onCloseAndClear = {}, onDislikeClick = {},
-        sourceLabel = "Моя волна", caption = "Очередь · 12 из 48", queueName = "С семьёй", controlsOnLeft = controlsOnLeft
+        sourceLabel = testString(R.string.wave_title), caption = testString(R.string.player_queue_position, 12, 48), queueName = "С семьёй", controlsOnLeft = controlsOnLeft
     )
 
     private fun settle(times: Int = 20) = repeat(times) {

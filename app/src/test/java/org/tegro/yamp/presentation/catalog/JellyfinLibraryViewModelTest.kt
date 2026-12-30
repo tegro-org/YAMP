@@ -1,5 +1,6 @@
 package org.tegro.yamp.presentation.catalog
 
+import org.tegro.yamp.data.network.StreamOffer
 import org.tegro.yamp.data.player.fakes.HttpOnlyClients
 import android.app.Application
 import android.content.Context
@@ -344,7 +345,7 @@ class JellyfinLibraryViewModelTest {
     /** The controller's link store is not used by these calls. */
     private object NoLinks : org.tegro.yamp.data.network.TrackUrlResolver {
         override fun qualityOf(trackId: String, account: org.tegro.yamp.domain.account.AccountId?) = null
-        override fun offeredOf(trackId: String, account: org.tegro.yamp.domain.account.AccountId?): String? = null
+        override fun offeredOf(trackId: String, account: org.tegro.yamp.domain.account.AccountId?): StreamOffer? = null
         override fun getResolvedUrl(trackId: String, account: org.tegro.yamp.domain.account.AccountId?): String? = null
         override suspend fun getOrFetchUrl(trackId: String, account: org.tegro.yamp.domain.account.AccountId?): String? = null
         override suspend fun resolveOrdinaryStream(trackId: String, account: org.tegro.yamp.domain.account.AccountId?) = null

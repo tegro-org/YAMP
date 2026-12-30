@@ -64,7 +64,7 @@ class FullPlayerInstrumentedTest {
                     track = queue[0].toTrack(), canDislike = queue[0].toTrack().supportsDislikes, isPlaying = false, isLiked = true, progress = { position.longValue }, queue = queue.map { it.toTrack() },
                     onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {},
                     onSeekTo = { sought = it }, onTrackSelect = {}, onRemoveFromQueue = { removed = it },
-                    onCollapse = { collapsed++ }, onCloseAndClear = {}, onDislikeClick = {}, sourceLabel = "Моя волна"
+                    onCollapse = { collapsed++ }, onCloseAndClear = {}, onDislikeClick = {}, sourceLabel = androidx.compose.ui.res.stringResource(R.string.wave_title)
                 )
             }
         }
@@ -79,26 +79,26 @@ class FullPlayerInstrumentedTest {
         save("full_player_real")
 
         // The timeline is adjustable for accessibility services and seeks the player
-        compose.onNodeWithContentDescription("Позиция в треке").performSemanticsAction(SemanticsActions.SetProgress) { it(0.5f) }
+        compose.onNodeWithContentDescription(compose.activity.getString(R.string.car_timeline)).performSemanticsAction(SemanticsActions.SetProgress) { it(0.5f) }
         assertEquals(107_500L, sought)
 
         // "Далее" shows the next track and opens the queue
-        compose.onNodeWithText("ДАЛЕЕ").performClick()
+        compose.onNodeWithText(compose.activity.getString(R.string.full_player_up_next)).performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("Очередь").assertExists()
-        compose.onNodeWithText("Моя волна · 3 трека").assertExists()
+        compose.onNodeWithText(compose.activity.getString(R.string.player_queue_title)).assertExists()
+        compose.onNodeWithText(compose.activity.getString(R.string.wave_title) + " · " + compose.activity.resources.getQuantityString(R.plurals.queue_tracks, 3, 3)).assertExists()
         save("player_queue_real")
 
         // Only the tracks after the current one can be removed
-        val removeButtons = compose.onAllNodesWithContentDescription("Удалить из очереди").fetchSemanticsNodes()
+        val removeButtons = compose.onAllNodesWithContentDescription(compose.activity.getString(R.string.cd_remove_from_queue)).fetchSemanticsNodes()
         assertEquals(2, removeButtons.size)
-        compose.onAllNodesWithContentDescription("Удалить из очереди")[0].performClick()
+        compose.onAllNodesWithContentDescription(compose.activity.getString(R.string.cd_remove_from_queue))[0].performClick()
         assertEquals("2", removed)
 
         // Back closes the sheet first, the player stays open
         Espresso.pressBack()
         compose.waitForIdle()
-        compose.onNodeWithText("Очередь").assertDoesNotExist()
+        compose.onNodeWithText(compose.activity.getString(R.string.player_queue_title)).assertDoesNotExist()
         assertEquals(0, collapsed)
         Espresso.pressBack()
         compose.waitForIdle()
@@ -124,18 +124,18 @@ class FullPlayerInstrumentedTest {
             }
         }
         // A short pull on the header area: nothing happens
-        compose.onNodeWithText("СЕЙЧАС ИГРАЕТ").performTouchInput { swipeDown(startY = centerY, endY = centerY + 60f, durationMillis = 400) }
+        compose.onNodeWithText(compose.activity.getString(R.string.full_player_now_playing)).performTouchInput { swipeDown(startY = centerY, endY = centerY + 60f, durationMillis = 400) }
         compose.waitForIdle()
         assertEquals(0, collapsed)
         // A long pull closes it
-        compose.onNodeWithText("СЕЙЧАС ИГРАЕТ").performTouchInput { swipeDown(startY = centerY, endY = centerY + 1400f, durationMillis = 500) }
+        compose.onNodeWithText(compose.activity.getString(R.string.full_player_now_playing)).performTouchInput { swipeDown(startY = centerY, endY = centerY + 1400f, durationMillis = 500) }
         compose.waitForIdle()
         assertEquals(1, collapsed)
 
         // The queue: "Вторая песня" goes one down, below "Третья песня"
-        compose.onNodeWithText("ДАЛЕЕ").performClick()
+        compose.onNodeWithText(compose.activity.getString(R.string.full_player_up_next)).performClick()
         compose.waitForIdle()
-        compose.onAllNodes(hasCustomAction("Ниже"))[0].performCustomAction("Ниже")
+        compose.onAllNodes(hasCustomAction(compose.activity.getString(R.string.action_move_down)))[0].performCustomAction(compose.activity.getString(R.string.action_move_down))
         assertEquals("2" to "3", moved)
     }
 

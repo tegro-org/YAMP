@@ -29,7 +29,6 @@ import org.tegro.yamp.presentation.hifi.HiFiActivityIndicator
 import org.tegro.yamp.presentation.hifi.HiFiAlertDialog
 import org.tegro.yamp.presentation.hifi.HiFiDialogAction
 import org.tegro.yamp.presentation.hifi.HiFiDialogActionKind
-import org.tegro.yamp.utils.russianQuantityString
 
 /** The dialogs and messages of the download flows, drawn once for the whole screen (the menus only ask the view model). */
 @Composable
@@ -79,7 +78,7 @@ internal fun CountingDialog(ask: DownloadAsk.Counting, onCancel: () -> Unit) {
 internal fun SizeDialog(ask: DownloadAsk.Size, onDownload: () -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val plan = ask.plan
-    val tracks = russianQuantityString(plan.tracks, R.string.tracks_count_one, R.string.tracks_count_few, R.string.tracks_count_many)
+    val tracks = pluralStringResource(R.plurals.queue_tracks, plan.tracks, plan.tracks)
     fun size(bytes: Long) = Formatter.formatShortFileSize(context, bytes)
     HiFiAlertDialog(
         onDismissRequest = onDismiss,

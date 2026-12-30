@@ -1,6 +1,7 @@
 package org.tegro.yamp.presentation
 
 import android.app.Application
+import org.tegro.yamp.R
 import android.os.Looper
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -100,12 +101,12 @@ class DownloadScreenshotsTest {
     }
 
     private val album = MediaTarget(
-        MediaRef(MediaRef.PROVIDER_YANDEX, "album", "1"), "Night Drive", "Альбом · Мельница · 2009", null, isArtist = false,
+        MediaRef(MediaRef.PROVIDER_YANDEX, "album", "1"), "Night Drive", testString(R.string.media_album_word) + " · Мельница · 2009", null, isArtist = false,
         account = anna, artistRef = MediaRef(MediaRef.PROVIDER_YANDEX, "artist", "9"), artistName = "Мельница"
     )
-    private val artist = MediaTarget(MediaRef(MediaRef.PROVIDER_YANDEX, "artist", "9"), "Мельница", "Исполнитель", null, isArtist = true, account = anna)
+    private val artist = MediaTarget(MediaRef(MediaRef.PROVIDER_YANDEX, "artist", "9"), "Мельница", testString(R.string.media_artist_word), null, isArtist = true, account = anna)
     private val playlist = MediaTarget.of(
-        Playlist(MediaRef(MediaRef.PROVIDER_YANDEX, "playlist", "7"), "Road trip", 42, null, false), "Плейлист · 42 трека", anna,
+        Playlist(MediaRef(MediaRef.PROVIDER_YANDEX, "playlist", "7"), "Road trip", 42, null, false), testString(R.string.media_playlist_word) + " · " + testTracks(42), anna,
         setOf(PlaylistOp.RENAME, PlaylistOp.DELETE)
     )
 

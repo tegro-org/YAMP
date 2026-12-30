@@ -1,6 +1,7 @@
 package org.tegro.yamp.data.crash
 
 import android.content.Context
+import org.tegro.yamp.R
 import android.os.Build
 import org.tegro.yamp.BuildConfig
 import java.io.File
@@ -36,10 +37,10 @@ object CrashLog {
         val dir = File(context.filesDir, DIR).apply { mkdirs() }
         val stack = StringWriter().also { error.printStackTrace(PrintWriter(it)) }.toString()
         val text = buildString {
-            appendLine("Время: " + SimpleDateFormat("dd.MM.yyyy HH:mm:ss", Locale.US).format(now))
-            appendLine("Версия: " + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")")
-            appendLine("Устройство: " + Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")")
-            appendLine("Поток: " + thread.name)
+            appendLine(context.getString(R.string.crash_report_time) + " " + SimpleDateFormat("dd.MM.yyyy HH:mm:ss", Locale.US).format(now))
+            appendLine(context.getString(R.string.crash_report_version) + " " + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")")
+            appendLine(context.getString(R.string.crash_report_device) + " " + Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")")
+            appendLine(context.getString(R.string.crash_report_thread) + " " + thread.name)
             appendLine()
             append(stack)
         }

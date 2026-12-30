@@ -20,13 +20,4 @@ data class RadioStation(
     val brandColorEnd: Long = 0xFF1E1E24
 )
 
-enum class RadioCategory(val title: String) {
-    ALL("Все"),
-    FAVORITES("Избранное"),
-    POPULAR("Популярные"),
-    DANCE("Dance & Club"),
-    ROCK("Рок"),
-    RETRO("Ретро"),
-    RELAX("Relax"),
-    TALK("Разговорные")
-}
+enum class RadioCategory { ALL, FAVORITES, POPULAR, DANCE, ROCK, RETRO, RELAX, TALK }

@@ -1,5 +1,6 @@
 package org.tegro.yamp.presentation
 
+import org.tegro.yamp.R
 import org.tegro.yamp.presentation.catalog.toArtistPage
 import org.tegro.yamp.data.provider.yandex.toArtistParts
 import org.tegro.yamp.data.provider.yandex.toTrack
@@ -124,7 +125,7 @@ class LandscapeDockTest {
     }
 
     private fun assertBackClearsTheDock() {
-        val back = compose.onNodeWithContentDescription("Назад").getUnclippedBoundsInRoot()
+        val back = compose.onNodeWithContentDescription(testString(R.string.cd_back)).getUnclippedBoundsInRoot()
         assertTrue(back.bottom < dockTop())
     }
 

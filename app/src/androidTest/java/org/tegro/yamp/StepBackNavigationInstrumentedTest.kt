@@ -54,7 +54,7 @@ class StepBackNavigationInstrumentedTest {
         val menu = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.cd_account_menu)
         val remove = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.account_remove)
         val add = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.add_account_title)
-        compose.onNodeWithContentDescription("Настройки").performClick()
+        compose.onNodeWithContentDescription(compose.activity.getString(R.string.library_settings)).performClick()
         compose.waitForIdle()
         // The entry on the settings' root opens the accounts page: one level
         compose.onNodeWithText("Тестовый Аккаунт").performClick()
@@ -72,7 +72,7 @@ class StepBackNavigationInstrumentedTest {
         Espresso.pressBack()
         compose.waitForIdle()
         compose.onNodeWithText(add).assertDoesNotExist()
-        compose.onNodeWithText("Воспроизведение").assertExists()
+        compose.onNodeWithText(compose.activity.getString(R.string.settings_section_playback)).assertExists()
     }
 
     @Test
@@ -90,14 +90,14 @@ class StepBackNavigationInstrumentedTest {
                 )
             }
         }
-        compose.onNodeWithText("Добавить в плейлист").performClick()
+        compose.onNodeWithText(compose.activity.getString(R.string.track_menu_add_to_playlist)).performClick()
         compose.waitForIdle()
         compose.onNodeWithText("В дорогу").assertExists()
 
         // "New playlist" → Cancel: back to the picker
-        compose.onNodeWithText("Новый плейлист").performClick()
+        compose.onNodeWithText(compose.activity.getString(R.string.playlist_new)).performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("Отмена").performClick()
+        compose.onNodeWithText(compose.activity.getString(R.string.action_cancel)).performClick()
         compose.waitForIdle()
         compose.onNodeWithText("В дорогу").assertExists()
         assertEquals(0, dismissed)
@@ -106,7 +106,7 @@ class StepBackNavigationInstrumentedTest {
         Espresso.pressBack()
         compose.waitForIdle()
         compose.onNodeWithText("В дорогу").assertDoesNotExist()
-        compose.onNodeWithText("Добавить в плейлист").assertExists()
+        compose.onNodeWithText(compose.activity.getString(R.string.track_menu_add_to_playlist)).assertExists()
         assertEquals(0, dismissed)
 
         // Back from the actions closes the menu

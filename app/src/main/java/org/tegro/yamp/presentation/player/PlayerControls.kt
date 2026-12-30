@@ -99,12 +99,12 @@ internal fun PlayerControls(
         ) {
             HiFiKnob(
                 onClick = onPrev,
-                contentDescription = stringResource(if (isRadio) R.string.cd_prev_station else R.string.cd_predyduschiy_trek),
+                contentDescription = stringResource(if (isRadio) R.string.cd_prev_station else R.string.cd_previous_track),
                 size = skip
             ) {
                 Icon(Icons.Rounded.SkipPrevious, contentDescription = null, tint = HiFi.OnMetal, modifier = Modifier.size(skip * 0.44f))
             }
-            HiFiKnob(onClick = onPlayPause, contentDescription = stringResource(R.string.cd_vosproizvedenie_ili_pauza), size = play) {
+            HiFiKnob(onClick = onPlayPause, contentDescription = stringResource(R.string.cd_play_pause), size = play) {
                 PlayPauseGlyph(isPlaying = isPlaying, isLoading = isLoading, size = play * 0.42f)
             }
             // Never disabled (D81): loading / failed only decorate it; the whole knob stays the tap target
@@ -113,7 +113,7 @@ internal fun PlayerControls(
                 HiFiKnob(
                     onClick = onNext,
                     contentDescription = if (look == NextLook.READY) {
-                        stringResource(if (isRadio) R.string.cd_next_station else R.string.cd_sleduyuschiy_trek)
+                        stringResource(if (isRadio) R.string.cd_next_station else R.string.cd_next_track)
                     } else {
                         nextLookLabel(look)
                     },
@@ -165,7 +165,7 @@ fun LikeHeartButton(isLiked: Boolean, onToggleLike: () -> Unit, size: Dp = 52.dp
             }
             onToggleLike()
         },
-        contentDescription = stringResource(R.string.cd_nravitsya),
+        contentDescription = stringResource(R.string.cd_like),
         size = size
     ) {
         Icon(
@@ -194,7 +194,7 @@ fun DislikeButton(onDislikeClick: () -> Unit, size: Dp = 52.dp) {
             }
             onDislikeClick()
         },
-        contentDescription = stringResource(R.string.cd_ne_nravitsya),
+        contentDescription = stringResource(R.string.cd_dislike),
         size = size
     ) {
         val base = Color.White.copy(alpha = 0.86f)

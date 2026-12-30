@@ -86,7 +86,7 @@ fun HistoryScreen(
     LazyColumn(modifier = modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = contentBottom)) {
         item(key = "header") {
             Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                GlassCircleButton(onClick = onBack, contentDescription = stringResource(R.string.cd_nazad)) {
+                GlassCircleButton(onClick = onBack, contentDescription = stringResource(R.string.cd_back)) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
                 }
                 Spacer(Modifier.width(14.dp))

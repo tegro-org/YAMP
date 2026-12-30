@@ -1,5 +1,7 @@
 package org.tegro.yamp.presentation.player
 
+import org.tegro.yamp.presentation.testString
+import org.tegro.yamp.R
 import android.app.Application
 import android.os.Looper
 import androidx.compose.runtime.CompositionLocalProvider
@@ -132,11 +134,11 @@ class PlayerSwipeTest {
     private fun rootHeight() = compose.onRoot().getUnclippedBoundsInRoot().height.value * density
     private fun sheetHeight(landscape: Boolean = false) = rootHeight() * (if (landscape) QueueSheetHeight.FULL else QueueSheetHeight.PART)
 
-    private fun sheetShown() = compose.onAllNodesWithContentDescription("Закрыть", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+    private fun sheetShown() = compose.onAllNodesWithContentDescription(testString(R.string.cd_close), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
-    /** The cover's picture: portrait says "Обложка", the wide one carries the title. */
+    /** The cover's picture: portrait uses the cover description, the wide one carries the title. */
     private fun coverBounds(playing: Track = tracks[1]) = run {
-        val portrait = compose.onAllNodesWithContentDescription("Обложка", useUnmergedTree = true)
+        val portrait = compose.onAllNodesWithContentDescription(testString(R.string.cd_cover), useUnmergedTree = true)
         val node = if (portrait.fetchSemanticsNodes().isNotEmpty()) portrait[0]
         else compose.onAllNodesWithContentDescription(playing.title, useUnmergedTree = true)[0]
         node.getUnclippedBoundsInRoot()
@@ -217,7 +219,7 @@ class PlayerSwipeTest {
     @Test
     fun aSwipeFromAButtonSkipsAndDoesNotClickIt() {
         show()
-        sideways(centreOf("Воспроизведение или пауза"), -500f)
+        sideways(centreOf(testString(R.string.cd_play_pause)), -500f)
         assertEquals(listOf(0, 0, 1), skips())
         assertEquals(0, plays)
     }
@@ -225,9 +227,9 @@ class PlayerSwipeTest {
     @Test
     fun theButtonsStillWork() {
         show()
-        compose.onRoot().performTouchInput { click(centreOf("Воспроизведение или пауза")) }
-        compose.onRoot().performTouchInput { click(centreOf("Предыдущий трек")) }
-        compose.onRoot().performTouchInput { click(centreOf("Следующий трек")) }
+        compose.onRoot().performTouchInput { click(centreOf(testString(R.string.cd_play_pause))) }
+        compose.onRoot().performTouchInput { click(centreOf(testString(R.string.cd_previous_track))) }
+        compose.onRoot().performTouchInput { click(centreOf(testString(R.string.cd_next_track))) }
         settle()
         assertEquals(1, plays)
         assertEquals("the Prev button keeps its own call", listOf(1, 0, 1), skips())
@@ -295,7 +297,7 @@ class PlayerSwipeTest {
     @Test
     fun aStationSwipeBesideTheCover() {
         show(playing = station)
-        assertPlainSwipeBesideTheCover(centreOf("Воспроизведение или пауза") - Offset(0f, 110f * density))
+        assertPlainSwipeBesideTheCover(centreOf(testString(R.string.cd_play_pause)) - Offset(0f, 110f * density))
     }
 
     @Test
@@ -440,7 +442,7 @@ class PlayerSwipeTest {
     // ---- the seek bar takes its whole touch -------------------------------------------------------------------------
 
     private fun assertTheSeekBarKeepsItsTouch(landscape: Boolean, seeked: Int) {
-        val bar = centreOf("Позиция в треке")
+        val bar = centreOf(testString(R.string.car_timeline))
         sideways(bar, 500f)
         sideways(bar, -500f)
         drag(bar, Offset(0f, -0.5f * sheetHeight(landscape)))

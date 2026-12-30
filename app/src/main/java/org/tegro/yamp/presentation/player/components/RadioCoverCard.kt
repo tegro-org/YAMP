@@ -135,7 +135,7 @@ fun RadioCoverCard(
                     .crossfade(true)
                     .browserUserAgent()
                     .build(),
-                contentDescription = stringResource(R.string.cd_logotip_radiostantsii),
+                contentDescription = stringResource(R.string.cd_station_logo),
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .fillMaxSize()

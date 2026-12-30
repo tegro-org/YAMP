@@ -45,7 +45,7 @@ internal fun MediaPlaylistPickerContent(
 ) {
     PlaylistPickerSheetBody(
         layout = layout,
-        title = title.ifEmpty { stringResource(R.string.bez_nazvaniya) },
+        title = title.ifEmpty { stringResource(R.string.track_untitled) },
         account = account,
         onBack = onBack,
         canCreate = canCreate,

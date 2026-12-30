@@ -87,16 +87,21 @@ private fun eventColor(kind: PlaybackJournal.Kind): Color = when (kind) {
     else -> Color.White.copy(alpha = 0.82f)
 }
 
-private fun seconds(ms: Long): String = String.format(Locale.US, "%.1f", ms / 1000f).removeSuffix(".0")
+private fun seconds(ms: Long, locale: Locale = Locale.US): String =
+    java.text.NumberFormat.getNumberInstance(locale).apply {
+        maximumFractionDigits = 1
+        isGroupingUsed = false
+        roundingMode = java.math.RoundingMode.HALF_UP
+    }.format(ms / 1000.0)
 
 internal fun summaryLines(r: Resources, s: PlaybackJournal.Summary): List<Pair<String, String>> = listOf(
     r.getString(R.string.journal_played) to r.getString(R.string.journal_minutes, s.playedMs / 60_000),
-    r.getString(R.string.journal_stalls) to if (s.stalls == 0) "0" else r.getString(R.string.journal_stalls_value, s.stalls, seconds(s.stalledMs)),
+    r.getString(R.string.journal_stalls) to if (s.stalls == 0) "0" else r.getString(R.string.journal_stalls_value, s.stalls, seconds(s.stalledMs, r.configuration.locales[0])),
     r.getString(R.string.journal_crossfades) to r.getString(R.string.journal_crossfades_value, s.crossfades - s.crossfadesLate, s.crossfades),
     r.getString(R.string.journal_errors) to s.errors.toString(),
     r.getString(R.string.journal_pauses) to s.pauses.toString()
 ) + listOfNotNull(
-    (r.getString(R.string.journal_output_stalls) to r.getString(R.string.journal_output_stalls_value, s.outputStalls, seconds(s.outputStalledMs)))
+    (r.getString(R.string.journal_output_stalls) to r.getString(R.string.journal_output_stalls_value, s.outputStalls, seconds(s.outputStalledMs, r.configuration.locales[0])))
         .takeIf { s.outputStalls > 0 },
     (r.getString(R.string.journal_position_jumps) to s.positionJumps.toString()).takeIf { s.positionJumps > 0 },
     (r.getString(R.string.journal_kills) to s.kills.toString()).takeIf { s.kills > 0 }

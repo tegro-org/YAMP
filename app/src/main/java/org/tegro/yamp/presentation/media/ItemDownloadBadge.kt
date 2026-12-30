@@ -80,7 +80,7 @@ fun itemCardOverlay(
 fun DownloadedMark() {
     Icon(
         Icons.Rounded.DownloadDone,
-        contentDescription = stringResource(R.string.cd_skachan),
+        contentDescription = stringResource(R.string.cd_downloaded),
         tint = Color.White.copy(alpha = 0.62f),
         modifier = Modifier.padding(horizontal = 8.dp).size(18.dp)
     )
@@ -105,7 +105,7 @@ fun BoxScope.DownloadedCardBadge(coverWidth: Dp, round: Boolean) {
     ) {
         Icon(
             Icons.Rounded.DownloadDone,
-            contentDescription = stringResource(R.string.cd_skachan),
+            contentDescription = stringResource(R.string.cd_downloaded),
             tint = Color.White,
             modifier = Modifier.size(18.dp)
         )

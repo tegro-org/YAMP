@@ -2,6 +2,7 @@ package org.tegro.yamp.data.provider.yandex.network
 
 import org.tegro.yamp.data.dto.DownloadInfoResponseDto
 import org.tegro.yamp.data.network.TrackPreloadManager
+import org.tegro.yamp.data.network.StreamOffer
 
 /**
  * Which of the streams `download-info` offers to play: the best first. A higher bitrate wins; at the
@@ -42,9 +43,9 @@ object StreamVariants {
             (candidate.bitrateKbps == current.bitrateKbps && rank(candidate.codec) < rank(current.codec))
 
     /** "AAC 192 · MP3 192 · MP3 128" — what the server offered, best first. */
-    fun describe(offered: List<DownloadInfoResponseDto>): String =
+    fun describe(offered: List<DownloadInfoResponseDto>): List<StreamOffer.Variant> =
         offered.sortedWith(compareByDescending<DownloadInfoResponseDto> { it.bitrateInKbps }.thenBy { rank(it.codec) })
-            .joinToString(" · ") { "${it.codec.uppercase()} ${it.bitrateInKbps}" + if (it.preview) " (фрагмент)" else "" }
+            .map { StreamOffer.Variant("${it.codec.uppercase()} ${it.bitrateInKbps}", it.preview) }
 
     private val CODEC_PREFERENCE = listOf("flac", "flac-mp4", "aac", "mp3")
     private fun rank(codec: String) = CODEC_PREFERENCE.indexOf(codec.lowercase()).let { if (it < 0) CODEC_PREFERENCE.size else it }

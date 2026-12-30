@@ -1,5 +1,6 @@
 package org.tegro.yamp.data.likes
 
+import org.tegro.yamp.data.network.StreamOffer
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.Dispatchers
@@ -189,7 +190,7 @@ class TwoAccountsFixture(prefix: String) {
 
     object NoLinks : TrackUrlResolver {
         override fun qualityOf(trackId: String, account: org.tegro.yamp.domain.account.AccountId?) = null
-        override fun offeredOf(trackId: String, account: org.tegro.yamp.domain.account.AccountId?): String? = null
+        override fun offeredOf(trackId: String, account: org.tegro.yamp.domain.account.AccountId?): StreamOffer? = null
         override fun getResolvedUrl(trackId: String, account: AccountId?): String? = null
         override suspend fun getOrFetchUrl(trackId: String, account: AccountId?): String? = null
         override suspend fun resolveOrdinaryStream(trackId: String, account: AccountId?) = null

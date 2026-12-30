@@ -1,6 +1,7 @@
 package org.tegro.yamp.presentation
 
 import android.app.Application
+import org.tegro.yamp.R
 import android.os.Looper
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -98,14 +99,14 @@ class AlbumMenuScreenshotsTest {
     private val yandexAccount get() = org.tegro.yamp.domain.account.AccountId.yandex("1001")
 
     private val yandexAlbum = MediaTarget(
-        MediaRef(MediaRef.PROVIDER_YANDEX, "album", "1"), "Дикие травы", "Альбом · Мельница · 2009", null, isArtist = false, account = yandexAccount,
+        MediaRef(MediaRef.PROVIDER_YANDEX, "album", "1"), "Дикие травы", testString(R.string.media_album_word) + " · Мельница · 2009", null, isArtist = false, account = yandexAccount,
         artistRef = MediaRef(MediaRef.PROVIDER_YANDEX, "artist", "9"), artistName = "Мельница"
     )
     private val jellyfinAlbum = MediaTarget(
-        MediaRef("jellyfin@srv", "album", "a1"), "YAMP Test FLAC", "Альбом · Kevin MacLeod", null, isArtist = false, account = org.tegro.yamp.domain.account.AccountId.jellyfin("srv", "u1"),
+        MediaRef("jellyfin@srv", "album", "a1"), "YAMP Test FLAC", testString(R.string.media_album_word) + " · Kevin MacLeod", null, isArtist = false, account = org.tegro.yamp.domain.account.AccountId.jellyfin("srv", "u1"),
         artistRef = MediaRef("jellyfin@srv", "artist", "ar1"), artistName = "Kevin MacLeod"
     )
-    private val artist = MediaTarget(MediaRef(MediaRef.PROVIDER_YANDEX, "artist", "9"), "Мельница", "Исполнитель", null, isArtist = true, account = yandexAccount)
+    private val artist = MediaTarget(MediaRef(MediaRef.PROVIDER_YANDEX, "artist", "9"), "Мельница", testString(R.string.media_artist_word), null, isArtist = true, account = yandexAccount)
 
     private fun album(id: String, year: Int, tracks: Int, kind: AlbumKind = AlbumKind.ALBUM) =
         Album(MediaRef(MediaRef.PROVIDER_YANDEX, "album", id), "A$id", emptyList(), null, year, tracks, kind = kind)

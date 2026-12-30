@@ -1,5 +1,7 @@
 package org.tegro.yamp.presentation.player
 
+import org.tegro.yamp.presentation.testString
+import org.tegro.yamp.R
 import org.tegro.yamp.presentation.common.supportsDislikes
 import android.app.Application
 import android.os.Looper
@@ -154,9 +156,9 @@ class CoverSwipeTest {
         Shadows.shadowOf(Looper.getMainLooper()).idle()
     }
 
-    /** The portrait cover says "Обложка"; the wide one carries the title. */
+    /** The portrait cover uses the cover description; the wide one carries the title. */
     private fun cover(): SemanticsNodeInteraction {
-        val portrait = compose.onAllNodesWithContentDescription("Обложка", useUnmergedTree = true)
+        val portrait = compose.onAllNodesWithContentDescription(testString(R.string.cd_cover), useUnmergedTree = true)
         return if (portrait.fetchSemanticsNodes().isNotEmpty()) portrait[0]
         else compose.onAllNodesWithContentDescription(tracks[cursor.intValue].title, useUnmergedTree = true)[0]
     }
@@ -456,7 +458,7 @@ class CoverSwipeTest {
         assertEquals(1f, carousel.coverAlpha, 0f)
         assertEquals(1f, carousel.coverScale, 0f)
         assertEquals(0f, carousel.offsetPx, 0f)
-        compose.onAllNodesWithContentDescription("Обложка", useUnmergedTree = true).assertCountEquals(1)
+        compose.onAllNodesWithContentDescription(testString(R.string.cd_cover), useUnmergedTree = true).assertCountEquals(1)
     }
 
     @Test
@@ -644,7 +646,7 @@ class CoverSwipeTest {
     fun theNeighbourOverTheKnobsTakesNoTouches() {
         show()
         val coverCentre = restCentre
-        val play = compose.onNodeWithContentDescription("Воспроизведение или пауза", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val play = compose.onNodeWithContentDescription(testString(R.string.cd_play_pause), useUnmergedTree = true).getUnclippedBoundsInRoot()
         val playCentre = with(compose.density) { Offset((play.left + play.width / 2).toPx(), (play.top + play.height / 2).toPx()) }
         compose.onRoot().performTouchInput {
             down(0, coverCentre)
@@ -671,7 +673,7 @@ class CoverSwipeTest {
     fun theNeighbourInPortraitTakesNoTouchesEither() {
         show()
         val coverCentre = restCentre
-        val play = compose.onNodeWithContentDescription("Воспроизведение или пауза", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val play = compose.onNodeWithContentDescription(testString(R.string.cd_play_pause), useUnmergedTree = true).getUnclippedBoundsInRoot()
         val playCentre = with(compose.density) { Offset((play.left + play.width / 2).toPx(), (play.top + play.height / 2).toPx()) }
         compose.onRoot().performTouchInput {
             down(0, coverCentre)

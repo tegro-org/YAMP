@@ -1,5 +1,6 @@
 package org.tegro.yamp.presentation
 
+import org.tegro.yamp.R
 import org.tegro.yamp.presentation.common.supportsDislikes
 import org.tegro.yamp.data.provider.yandex.toPlaylist
 import org.tegro.yamp.data.provider.yandex.toTrack
@@ -277,14 +278,14 @@ class Screenshots112Test {
 
     @Composable
     private fun Player() {
-        CompositionLocalProvider(org.tegro.yamp.utils.LocalStreamQuality provides "MP3 · 320 кбит/с") {
+        CompositionLocalProvider(org.tegro.yamp.utils.LocalStreamQuality provides testString(R.string.quality_stream, "MP3", 320)) {
             FullScreenPlayer(
                 coverNeighbours = org.tegro.yamp.presentation.player.CoverNeighbours.NONE, onSwipePrevious = {},
                 account = null,
                 track = tracks[1].toTrack(), canDislike = tracks[1].toTrack().supportsDislikes, isPlaying = true, isLiked = true, progress = { 82_000L }, queue = tracks.map { it.toTrack() },
                 onPlayPauseClick = {}, onToggleLike = {}, onNextClick = {}, onPrevClick = {}, onSeekTo = {},
                 onTrackSelect = {}, onRemoveFromQueue = {}, onCollapse = {}, onCloseAndClear = {}, onDislikeClick = {},
-                sourceLabel = "Моя волна", onTrackWave = {}
+                sourceLabel = testString(R.string.wave_title), onTrackWave = {}
             )
         }
     }
@@ -368,11 +369,11 @@ class Screenshots112Test {
     fun snackbarWithUndo() {
         show {
             Column(Modifier.fillMaxSize().padding(top = 40.dp)) {
-                HiFiSnackbar("Волна по треку «Очень длинное название трека, по которому запущена волна»", actionLabel = "Отменить")
+                HiFiSnackbar(testString(R.string.wave_by_track_started, longSeed.title.orEmpty()), actionLabel = testString(R.string.action_undo))
                 androidx.compose.foundation.layout.Spacer(Modifier.padding(8.dp))
-                HiFiSnackbar("Волна по треку «Кукушка»", actionLabel = "Отменить")
+                HiFiSnackbar(testString(R.string.wave_by_track_started, "Кукушка"), actionLabel = testString(R.string.action_undo))
                 androidx.compose.foundation.layout.Spacer(Modifier.padding(8.dp))
-                HiFiSnackbar("Не удалось сохранить настройки волны")
+                HiFiSnackbar(testString(R.string.wave_tuning_failed))
             }
         }
         snap("v112_snackbar_undo")
@@ -626,7 +627,7 @@ class Screenshots112Test {
     @Test
     @Config(qualifiers = SMALL_PHONE)
     fun noWebViewSmallPhoneStillMissing() {
-        show { NoWebViewScreen(note = "WebView всё ещё недоступен", onRetry = {}) }
+        show { NoWebViewScreen(note = testString(R.string.auth_webview_still_missing), onRetry = {}) }
         snap("v112_small_no_webview")
     }
 
@@ -640,7 +641,7 @@ class Screenshots112Test {
     @Test
     @Config(qualifiers = PHONE_ON_SIDE)
     fun noWebViewPhoneOnItsSide() {
-        show { NoWebViewScreen(note = "WebView всё ещё недоступен", onRetry = {}) }
+        show { NoWebViewScreen(note = testString(R.string.auth_webview_still_missing), onRetry = {}) }
         snap("v112_phone_side_no_webview")
     }
 

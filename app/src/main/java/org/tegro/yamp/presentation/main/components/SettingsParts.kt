@@ -64,14 +64,14 @@ import org.tegro.yamp.presentation.hifi.HiFiSlider
 import org.tegro.yamp.presentation.hifi.HiFiType
 import org.tegro.yamp.presentation.hifi.IconPlaque
 import org.tegro.yamp.utils.DisplayScale
-import java.util.Locale
 import kotlin.math.roundToInt
 
 // The rows, cards and controls of the settings sheet.
 
+@Composable
 internal fun formatSize(bytes: Long): String {
     val mb = bytes / (1024.0 * 1024.0)
-    return if (mb >= 1024) String.format(Locale.forLanguageTag("ru"), "%.1f ГБ", mb / 1024) else String.format(Locale.forLanguageTag("ru"), "%.0f МБ", mb)
+    return if (mb >= 1024) stringResource(R.string.storage_size_gb, mb / 1024) else stringResource(R.string.storage_size_mb, mb)
 }
 
 @Composable

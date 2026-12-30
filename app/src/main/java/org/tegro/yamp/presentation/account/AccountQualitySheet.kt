@@ -143,7 +143,7 @@ fun AccountQualitySheet(
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
                     )
                     IconButton(onClick = onDismiss, modifier = Modifier.size(if (big) 48.dp else 34.dp)) {
-                        Icon(Icons.Default.Close, stringResource(R.string.cd_zakryt), tint = Color.White.copy(alpha = 0.8f))
+                        Icon(Icons.Default.Close, stringResource(R.string.cd_close), tint = Color.White.copy(alpha = 0.8f))
                     }
                 }
                 Spacer(Modifier.height(12.dp))

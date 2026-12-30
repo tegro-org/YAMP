@@ -353,7 +353,7 @@ fun WaveTuneSheet(
                         Text(stringResource(R.string.wave_tune_title), style = HiFiType.LargeTitle.copy(fontSize = 24.sp, lineHeight = 30.sp), modifier = Modifier.weight(1f))
                         WavePill(Icons.Rounded.RestartAlt, stringResource(R.string.wave_tune_reset), active = false, height = 36.dp, fontSize = 14.sp, onClick = { onChange(WaveTuning()) })
                         Spacer(Modifier.width(8.dp))
-                        GlassCircleButton(onClick = close, contentDescription = stringResource(R.string.cd_zakryt)) {
+                        GlassCircleButton(onClick = close, contentDescription = stringResource(R.string.cd_close)) {
                             Icon(Icons.Rounded.Close, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                         }
                     }

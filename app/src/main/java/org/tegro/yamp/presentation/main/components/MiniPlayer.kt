@@ -158,7 +158,7 @@ fun MiniPlayer(
             .clip(MiniShape)
             .background(HiFi.BarFill)
             .border(1.dp, Color.White.copy(alpha = 0.12f), MiniShape)
-            .clickable(role = Role.Button, onClickLabel = stringResource(R.string.cd_razvernut_pleer), onClick = onClick)
+            .clickable(role = Role.Button, onClickLabel = stringResource(R.string.cd_open_player), onClick = onClick)
             .pointerInput(Unit) {
                 // The first clear movement decides: sideways dismisses, upwards opens the player
                 var axis = MiniGesture.Axis.NONE
@@ -241,7 +241,7 @@ fun MiniPlayer(
                         .crossfade(true)
                         .apply { if (track.isRadio) browserUserAgent() }
                         .build(),
-                    contentDescription = stringResource(R.string.cd_oblozhka),
+                    contentDescription = stringResource(R.string.cd_cover),
                     contentScale = if (track.isRadio) ContentScale.Fit else ContentScale.Crop,
                     modifier = Modifier
                         .fillMaxSize()
@@ -252,7 +252,7 @@ fun MiniPlayer(
             CompositionLocalProvider(LocalDensity provides labelDensity) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = track.title.ifEmpty { stringResource(R.string.bez_nazvaniya) },
+                        text = track.title.ifEmpty { stringResource(R.string.track_untitled) },
                         color = Color.White,
                         fontSize = 19.5.sp,
                         fontWeight = FontWeight.Bold,
@@ -293,7 +293,7 @@ fun MiniPlayer(
             Spacer(Modifier.width(8.dp))
             HiFiKnob(
                 onClick = onPlayPauseClick,
-                contentDescription = stringResource(R.string.cd_vosproizvedenie_ili_pauza),
+                contentDescription = stringResource(R.string.cd_play_pause),
                 size = 44.dp
             ) {
                 PlayPauseGlyph(isPlaying = isPlaying, isLoading = isLoading, size = 22.dp)
@@ -311,7 +311,7 @@ fun MiniPlayer(
                     Icon(
                         Icons.Rounded.SkipNext,
                         contentDescription = if (look == NextLook.READY) {
-                            stringResource(if (track.isRadio) R.string.cd_next_station else R.string.cd_sleduyuschiy_trek)
+                            stringResource(if (track.isRadio) R.string.cd_next_station else R.string.cd_next_track)
                         } else {
                             nextLookLabel(look)
                         },

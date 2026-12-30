@@ -62,12 +62,9 @@ internal fun CatalogPlaylistPage(
     val resources = androidx.compose.ui.platform.LocalResources.current
     // Another user's playlist the account liked (Yandex) has none of the edit rows
     val ops = playlistsVm.supportsOf(page.account, playlist.ref)
-    val target = remember(playlist.ref, playlist.title, playlist.trackCount, page.account) {
-        val subtitle = resources.getString(org.tegro.yamp.R.string.media_playlist_word) + " · " +
-            resources.getString(
-                listOf(org.tegro.yamp.R.string.tracks_count_one, org.tegro.yamp.R.string.tracks_count_few, org.tegro.yamp.R.string.tracks_count_many)[org.tegro.yamp.utils.russianPluralIndex(playlist.trackCount)],
-                playlist.trackCount
-            )
+    val subtitle = resources.getString(org.tegro.yamp.R.string.media_playlist_word) + " · " +
+        resources.getQuantityString(org.tegro.yamp.R.plurals.queue_tracks, playlist.trackCount, playlist.trackCount)
+    val target = remember(playlist.ref, playlist.title, subtitle, page.account, ops) {
         org.tegro.yamp.presentation.media.MediaTarget.of(playlist, subtitle, page.account, ops)
     }
     val downloadMenu = org.tegro.yamp.presentation.media.itemDownloadMenu(target, page.account, downloadStates)

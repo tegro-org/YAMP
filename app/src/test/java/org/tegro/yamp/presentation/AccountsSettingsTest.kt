@@ -118,7 +118,7 @@ class AccountsSettingsTest {
         openRemove(row = 0)
 
         compose.onNodeWithText(text(R.string.account_leaves_no_source)).assertIsDisplayed()
-        compose.onNode(hasText(text(R.string.account_management_udalit))).performClick()
+        compose.onNode(hasText(text(R.string.action_remove))).performClick()
         assertEquals(listOf(alex.tag.key), removed)
     }
 
@@ -131,7 +131,7 @@ class AccountsSettingsTest {
 
         compose.onNodeWithText(text(R.string.settings_logout_note)).assertIsDisplayed()
         compose.onNodeWithText(text(R.string.account_leaves_no_source)).assertIsDisplayed()
-        compose.onNode(hasText(text(R.string.account_management_udalit))).performClick()
+        compose.onNode(hasText(text(R.string.action_remove))).performClick()
         assertEquals(listOf(anna.uid), removed)
     }
 

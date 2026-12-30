@@ -1,5 +1,6 @@
 package org.tegro.yamp.presentation
 
+import org.tegro.yamp.R
 import org.tegro.yamp.presentation.common.supportsDislikes
 import org.tegro.yamp.data.provider.yandex.toArtist
 import org.tegro.yamp.data.provider.yandex.toAlbum
@@ -730,10 +731,10 @@ class ScreenshotTest {
     private fun Player(
         track: TrackDetailsDto = tracks[0],
         isPlaying: Boolean = true,
-        quality: String? = "MP3 · 320 кбит/с",
+        quality: String? = testString(R.string.quality_stream, "MP3", 320),
         queueOpen: Boolean = false,
         fetchingMore: Boolean = false,
-        source: String = "Моя волна"
+        source: String = testString(R.string.wave_title)
     ) {
         CompositionLocalProvider(org.tegro.yamp.utils.LocalStreamQuality provides quality) {
             FullScreenPlayer(
@@ -762,7 +763,7 @@ class ScreenshotTest {
     /** Radio: the station card with "В ЭФИРЕ", the live line instead of the timeline, no "Далее". */
     @Test
     fun fullPlayerRadio() {
-        show { Player(track = tracks[0].copy(id = JsonPrimitive("radio_europa"), title = "Европа Плюс", isRadio = true, artists = emptyList()), source = "Радио") }
+        show { Player(track = tracks[0].copy(id = JsonPrimitive("radio_europa"), title = "Европа Плюс", isRadio = true, artists = emptyList()), source = testString(R.string.tab_radio)) }
         snap("full_player_radio")
     }
 
@@ -1302,7 +1303,7 @@ class ScreenshotTest {
     )
 
     private fun plPage(lists: List<org.tegro.yamp.domain.media.Playlist>) = CatalogPageState(
-        page = CatalogPage.Browse(org.tegro.yamp.presentation.catalog.BrowseKind.PLAYLISTS, "Плейлисты", plAccount),
+        page = CatalogPage.Browse(org.tegro.yamp.presentation.catalog.BrowseKind.PLAYLISTS, testString(R.string.jellyfin_lib_playlists), plAccount),
         browse = org.tegro.yamp.presentation.catalog.BrowseList(lists.map(org.tegro.yamp.presentation.catalog.BrowseItem::OfPlaylist), next = null),
         isLoading = false, serverName = "Home Media"
     )
@@ -1398,7 +1399,7 @@ class ScreenshotTest {
                 onRename = {}, onDelete = {}, ops = ops, download = download
             )
         }
-        compose.onNodeWithContentDescription("Действия с плейлистом").performClick()
+        compose.onNodeWithContentDescription(testString(R.string.cd_playlist_menu)).performClick()
         repeat(5) {
             compose.mainClock.advanceTimeBy(100)
             Shadows.shadowOf(Looper.getMainLooper()).idle()
@@ -1463,7 +1464,7 @@ class ScreenshotTest {
     fun saveAsPlaylistDialog() {
         show {
             org.tegro.yamp.presentation.main.components.PlaylistNameDialog(
-                title = "Новый плейлист", confirmLabel = "Создать", initialName = "Solo drive", onConfirm = {}, onDismiss = {}
+                title = testString(R.string.playlist_new), confirmLabel = testString(R.string.playlist_create), initialName = "Solo drive", onConfirm = {}, onDismiss = {}
             )
         }
         snapScreen("dialog_save_as_playlist")

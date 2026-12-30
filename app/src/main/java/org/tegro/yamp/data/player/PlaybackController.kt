@@ -3220,7 +3220,7 @@ class PlaybackController @Inject internal constructor(
         onDiskTrackId.value = trackId
         _isStarting.value = true
         _streamQuality.value = stream.quality?.let {
-            if (it.codec.startsWith("flac", ignoreCase = true)) "FLAC · LOSSLESS" else context.getString(R.string.quality_stream, it.codec.uppercase(), it.bitrateKbps)
+            if (it.codec.startsWith("flac", ignoreCase = true)) context.getString(R.string.quality_stream_flac) else context.getString(R.string.quality_stream, it.codec.uppercase(), it.bitrateKbps)
         }
         streamingTrackId = null
         streamingHost = null
@@ -3590,7 +3590,7 @@ class PlaybackController @Inject internal constructor(
     /** What plays now and what the server offered, for the player's quality details. */
     data class QualityDetails(
         val playing: String?,
-        val offered: String?,
+        val offered: org.tegro.yamp.data.network.StreamOffer?,
         val hasPlus: Boolean? = null
     )
 
@@ -3612,14 +3612,14 @@ class PlaybackController @Inject internal constructor(
         _streamQuality.value = if (preloadManager.hasPlayableCopy(trackId, account)) {
             val q = downloadManager.downloadedQuality(trackId)
             if (q != null) {
-                if (q.codec.startsWith("flac", ignoreCase = true)) "FLAC · ОФЛАЙН"
+                if (q.codec.startsWith("flac", ignoreCase = true)) context.getString(R.string.quality_offline_flac)
                 else context.getString(R.string.quality_offline_known, q.codec.uppercase(), q.bitrateKbps)
             } else {
                 context.getString(R.string.quality_offline)
             }
         } else {
             preloadManager.qualityOf(trackId, account)?.let {
-                if (it.isLossless) "FLAC · LOSSLESS"
+                if (it.isLossless) context.getString(R.string.quality_stream_flac)
                 else context.getString(R.string.quality_stream, it.codec.uppercase(), it.bitrateKbps)
             }
         }

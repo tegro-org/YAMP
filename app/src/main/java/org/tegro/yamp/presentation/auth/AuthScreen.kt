@@ -1,5 +1,6 @@
 package org.tegro.yamp.presentation.auth
 
+import androidx.core.text.htmlEncode
 import org.tegro.yamp.presentation.crash.CrashLogDialog
 import org.tegro.yamp.presentation.crash.CrashLogViewModel
 import androidx.compose.foundation.layout.padding
@@ -155,7 +156,7 @@ fun AuthScreen(
                         val failingUrl = request.url?.toString()
                         // If DNS isn't quite ready right after network connects, retry in 1.5s
                         view?.loadData(
-                            "<html><body style='background-color:#0A0A0E;'><div style='color:#AAAAAA; text-align:center; padding-top:40%; font-family:sans-serif;'>Подключение к Яндексу...</div></body></html>",
+                            "<html><body style='background-color:#0A0A0E;'><div style='color:#AAAAAA; text-align:center; padding-top:40%; font-family:sans-serif;'>${context.getString(R.string.auth_connecting).htmlEncode()}</div></body></html>",
                             "text/html",
                             "UTF-8"
                         )
@@ -245,7 +246,7 @@ fun WaitingForInternetScreen() {
             IconPlaque(Icons.Rounded.WifiOff, size = 56.dp)
             Spacer(modifier = Modifier.height(20.dp))
             Text(
-                text = stringResource(R.string.auth_ozhidanie_interneta),
+                text = stringResource(R.string.auth_waiting_for_internet),
                 style = HiFiType.LargeTitle.copy(fontSize = 24.sp, lineHeight = 30.sp)
             )
             Spacer(modifier = Modifier.height(8.dp))

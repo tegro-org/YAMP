@@ -62,7 +62,7 @@ class CatalogPageWiringTest {
     private val context: Application = ApplicationProvider.getApplicationContext()
     private val collapse = context.getString(R.string.browse_group_collapse)
     private val expand = context.getString(R.string.browse_group_expand)
-    private val downloadedLabel = context.getString(R.string.cd_skachan)
+    private val downloadedLabel = context.getString(R.string.cd_downloaded)
     private val jellyfin = AccountId.jellyfin("srv1", "u1")
     private val server = "jellyfin@srv1"
 

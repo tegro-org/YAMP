@@ -283,9 +283,9 @@ class MenuSheetScreenshotsTest {
                 canLike = true, accountTag = annaTag
             )
         }
-        val back = text(R.string.cd_nazad)
+        val back = text(R.string.cd_back)
         compose.onNodeWithContentDescription(back).assertDoesNotExist()
-        compose.onNodeWithText(text(R.string.track_context_menu_dobavit_v_pleylist)).performClick()
+        compose.onNodeWithText(text(R.string.track_menu_add_to_playlist)).performClick()
         settle()
         compose.onNodeWithContentDescription(back).assertExists()
         compose.onNodeWithText("Road trip").assertExists()
@@ -295,7 +295,7 @@ class MenuSheetScreenshotsTest {
         compose.onNodeWithContentDescription(back).assertDoesNotExist()
         compose.onNodeWithText(text(R.string.track_menu_add_to_queue)).assertExists()
         // The system's Back does the same from the picker
-        compose.onNodeWithText(text(R.string.track_context_menu_dobavit_v_pleylist)).performClick()
+        compose.onNodeWithText(text(R.string.track_menu_add_to_playlist)).performClick()
         settle()
         compose.onNodeWithText("Road trip").assertExists()
         androidx.test.espresso.Espresso.pressBack()
@@ -314,7 +314,7 @@ class MenuSheetScreenshotsTest {
         var dismissed = 0
         var backed = 0
         show { MediaPlaylistPicker(album.title, lists, annaTag, onNew = {}, onPick = {}, onDismiss = { dismissed++ }, onBack = { backed++ }) }
-        val back = text(R.string.cd_nazad)
+        val back = text(R.string.cd_back)
         compose.onNodeWithText("Road trip").assertExists()
         compose.onNodeWithContentDescription(back).assertExists()
         compose.onNodeWithContentDescription(back).performClick()

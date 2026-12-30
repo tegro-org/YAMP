@@ -109,11 +109,11 @@ class UserPlaylistsInstrumentedTest {
         try {
             scenario.onActivity { vm = ViewModelProvider(it)[AccountViewModel::class.java] }
             // The account's page reads its own seeded cache when it opens (no account is entered or switched to: Phase 11 step 4)
-            assertTrue("main screen", hasDesc("Музыка", 15_000))
-            device.findObject(By.desc("Музыка")).click()
+            assertTrue("main screen", hasDesc(context.getString(R.string.tab_music), 15_000))
+            device.findObject(By.desc(context.getString(R.string.tab_music))).click()
 
-            assertTrue("playlists row", hasText("Плейлисты", 10_000))
-            device.findObject(By.text("Плейлисты")).click()
+            assertTrue("playlists row", hasText(context.getString(R.string.jellyfin_lib_playlists), 10_000))
+            device.findObject(By.text(context.getString(R.string.jellyfin_lib_playlists))).click()
             assertTrue("playlist card", hasText("Тестовый плейлист", 10_000))
             device.executeShellCommand("screencap -p /data/local/tmp/library_playlists.png")
             device.findObject(By.text("Тестовый плейлист")).click()
@@ -121,8 +121,8 @@ class UserPlaylistsInstrumentedTest {
             assertTrue("playlist tracks", hasText("Первая песня", 10_000) && hasText("Вторая песня", 2_000))
             device.executeShellCommand("screencap -p /data/local/tmp/playlist_opened.png")
 
-            device.findObject(By.desc("Назад")).click()
-            assertTrue("back to the library", hasText("Плейлисты", 5_000) && !hasText("Первая песня", 1_000))
+            device.findObject(By.desc(context.getString(R.string.cd_back))).click()
+            assertTrue("back to the library", hasText(context.getString(R.string.jellyfin_lib_playlists), 5_000) && !hasText("Первая песня", 1_000))
         } finally {
             vm?.let { model -> instrumentation.runOnMainSync { model.allAccounts.value.forEach { model.removeAccount(it.uid) } } }
             scenario.close()
@@ -154,27 +154,27 @@ class UserPlaylistsInstrumentedTest {
         var vm: AccountViewModel? = null
         try {
             scenario.onActivity { vm = ViewModelProvider(it)[AccountViewModel::class.java] }
-            assertTrue("main screen", hasDesc("Музыка", 15_000))
-            device.findObject(By.desc("Музыка")).click()
+            assertTrue("main screen", hasDesc(context.getString(R.string.tab_music), 15_000))
+            device.findObject(By.desc(context.getString(R.string.tab_music))).click()
 
-            assertTrue("playlists row", hasText("Плейлисты", 10_000))
-            device.findObject(By.text("Плейлисты")).click()
-            assertTrue("new playlist card", hasText("Новый плейлист", 10_000))
+            assertTrue("playlists row", hasText(context.getString(R.string.jellyfin_lib_playlists), 10_000))
+            device.findObject(By.text(context.getString(R.string.jellyfin_lib_playlists))).click()
+            assertTrue("new playlist card", hasText(context.getString(R.string.playlist_new), 10_000))
             device.executeShellCommand("screencap -p /data/local/tmp/library_new_playlist.png")
             device.findObject(By.text("Тестовый плейлист")).click()
             assertTrue("playlist tracks", hasText("Первая песня", 10_000))
 
             // Track menu
-            device.findObjects(By.desc("Ещё")).first().click()
-            assertTrue("play next", hasText("Играть следующим", 5_000))
-            assertTrue("remove from playlist", hasText("Убрать из плейлиста", 1_000))
-            assertTrue("like", hasText("Добавить в «Мне нравится»", 1_000))
+            device.findObjects(By.desc(context.getString(R.string.cd_track_menu))).first().click()
+            assertTrue("play next", hasText(context.getString(R.string.track_menu_play_next), 5_000))
+            assertTrue("remove from playlist", hasText(context.getString(R.string.track_menu_remove_from_playlist), 1_000))
+            assertTrue("like", hasText(context.getString(R.string.track_menu_like), 1_000))
             device.executeShellCommand("screencap -p /data/local/tmp/track_menu.png")
 
             // Picker: other playlists and "new", not the playlist the track is in
-            device.findObject(By.text("Добавить в плейлист")).click()
+            device.findObject(By.text(context.getString(R.string.track_menu_add_to_playlist))).click()
             assertTrue("picker: other playlist", hasText("Второй плейлист", 5_000))
-            assertTrue("picker: new playlist", hasText("Новый плейлист", 1_000))
+            assertTrue("picker: new playlist", hasText(context.getString(R.string.playlist_new), 1_000))
             device.executeShellCommand("screencap -p /data/local/tmp/playlist_picker.png")
             // Tap the scrim: a back press racing the sheet's closing could also close the playlist
             device.click(device.displayWidth / 2, device.displayHeight / 6)
@@ -182,16 +182,16 @@ class UserPlaylistsInstrumentedTest {
 
             // Playlist menu → rename (prefilled) → fails without API access
             // The sheet's window outlives its content for a moment and hides the screen below
-            assertTrue("playlist menu button", hasDesc("Действия с плейлистом", 5_000))
-            device.findObject(By.desc("Действия с плейлистом")).click()
-            assertTrue("rename item", hasText("Переименовать", 5_000))
-            assertTrue("delete item", hasText("Удалить плейлист", 1_000))
-            assertTrue("reorder item", hasText("Изменить порядок", 1_000))
-            assertTrue("visibility item", hasText("Сделать публичным", 1_000))
+            assertTrue("playlist menu button", hasDesc(context.getString(R.string.cd_playlist_menu), 5_000))
+            device.findObject(By.desc(context.getString(R.string.cd_playlist_menu))).click()
+            assertTrue("rename item", hasText(context.getString(R.string.playlist_rename), 5_000))
+            assertTrue("delete item", hasText(context.getString(R.string.playlist_delete), 1_000))
+            assertTrue("reorder item", hasText(context.getString(R.string.playlist_reorder), 1_000))
+            assertTrue("visibility item", hasText(context.getString(R.string.playlist_make_public), 1_000))
             // Reorder: drag the first track below the second, then cancel with Back (nothing is sent)
-            device.findObject(By.text("Изменить порядок")).click()
-            assertTrue("reorder mode", hasText("Готово", 5_000))
-            val handles = device.findObjects(By.desc("Перетащить")).sortedBy { it.visibleBounds.top }
+            device.findObject(By.text(context.getString(R.string.playlist_reorder))).click()
+            assertTrue("reorder mode", hasText(context.getString(R.string.playlist_reorder_done), 5_000))
+            val handles = device.findObjects(By.desc(context.getString(R.string.cd_drag_handle))).sortedBy { it.visibleBounds.top }
             assertTrue("drag handles", handles.size == 2)
             val second = handles[1].visibleBounds
             handles[0].drag(android.graphics.Point(second.centerX(), second.bottom + 10), 300)
@@ -201,28 +201,28 @@ class UserPlaylistsInstrumentedTest {
             })
             device.executeShellCommand("screencap -p /data/local/tmp/playlist_reorder.png")
             device.pressBack()
-            assertTrue("reorder cancelled", isGone("Готово", 3_000))
-            assertTrue("playlist menu button again", hasDesc("Действия с плейлистом", 5_000))
-            device.findObject(By.desc("Действия с плейлистом")).click()
-            assertTrue("rename item again", hasText("Переименовать", 5_000))
-            device.findObject(By.text("Переименовать")).click()
-            assertTrue("rename dialog", hasText("Сохранить", 5_000))
+            assertTrue("reorder cancelled", isGone(context.getString(R.string.playlist_reorder_done), 3_000))
+            assertTrue("playlist menu button again", hasDesc(context.getString(R.string.cd_playlist_menu), 5_000))
+            device.findObject(By.desc(context.getString(R.string.cd_playlist_menu))).click()
+            assertTrue("rename item again", hasText(context.getString(R.string.playlist_rename), 5_000))
+            device.findObject(By.text(context.getString(R.string.playlist_rename))).click()
+            assertTrue("rename dialog", hasText(context.getString(R.string.playlist_save), 5_000))
             device.executeShellCommand("screencap -p /data/local/tmp/playlist_rename.png")
-            device.findObject(By.text("Сохранить")).click()
-            assertTrue("error shown", hasText("Не удалось изменить плейлист. Проверьте подключение", 30_000))
+            device.findObject(By.text(context.getString(R.string.playlist_save))).click()
+            assertTrue("error shown", hasText(context.getString(R.string.playlist_msg_failed), 30_000))
             assertTrue("name kept", hasText("Тестовый плейлист", 1_000))
 
             // Player: "add to playlist" opens the picker directly. The track cannot stream with the fake
             // token, but it stays in the mini-player, which opens the player.
             // (the queue may move on to another track that fails too, so the mini-player is found by its button)
             device.findObject(By.text("Вторая песня")).click()
-            assertTrue("mini-player", hasDesc("Воспроизведение или пауза", 10_000))
-            device.findObjects(By.desc("Обложка")).maxBy { it.visibleBounds.top }.click() // the mini-player's cover
-            assertTrue("player button", hasDesc("Добавить в плейлист", 10_000))
+            assertTrue("mini-player", hasDesc(context.getString(R.string.cd_play_pause), 10_000))
+            device.findObjects(By.desc(context.getString(R.string.cd_cover))).maxBy { it.visibleBounds.top }.click() // the mini-player's cover
+            assertTrue("player button", hasDesc(context.getString(R.string.track_menu_add_to_playlist), 10_000))
             device.executeShellCommand("screencap -p /data/local/tmp/player_track.png")
-            device.findObject(By.desc("Добавить в плейлист")).click()
-            assertTrue("player picker", hasText("Второй плейлист", 5_000) && hasText("Новый плейлист", 1_000))
-            assertTrue("straight to the picker", !hasText("Играть следующим", 500))
+            device.findObject(By.desc(context.getString(R.string.track_menu_add_to_playlist))).click()
+            assertTrue("player picker", hasText("Второй плейлист", 5_000) && hasText(context.getString(R.string.playlist_new), 1_000))
+            assertTrue("straight to the picker", !hasText(context.getString(R.string.track_menu_play_next), 500))
         } finally {
             vm?.let { model -> instrumentation.runOnMainSync { model.allAccounts.value.forEach { model.removeAccount(it.uid) } } }
             scenario.close()

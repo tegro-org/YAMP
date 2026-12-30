@@ -15,6 +15,7 @@ import org.tegro.yamp.utils.CoverSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import org.tegro.yamp.presentation.hifi.HiFi
 import org.tegro.yamp.R
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -69,7 +70,6 @@ import org.tegro.yamp.domain.media.Track
 import org.tegro.yamp.presentation.common.isRadio
 import org.tegro.yamp.domain.media.Playlist
 import org.tegro.yamp.presentation.common.coverUri
-import org.tegro.yamp.utils.russianQuantityString
 import org.tegro.yamp.presentation.account.AccountTag
 import org.tegro.yamp.presentation.catalog.Cover
 import org.tegro.yamp.presentation.hifi.LocalMenuRowInset
@@ -175,7 +175,7 @@ fun TrackContextMenu(
         return
     }
 
-    val trackTitle = track.title.ifEmpty { stringResource(R.string.bez_nazvaniya) }
+    val trackTitle = track.title.ifEmpty { stringResource(R.string.track_untitled) }
     // A tap outside or a swipe down closes the menu; Back goes one step back (the sheet's own Back would hide it first)
     MenuSheet(
         onDismiss = onDismiss,
@@ -215,7 +215,7 @@ fun TrackContextMenu(
                 }
             }
             if (fitsActiveQueue) add {
-                ContextMenuItem(Icons.Default.SkipNext, stringResource(R.string.track_context_menu_igrat_sleduyuschim)) {
+                ContextMenuItem(Icons.Default.SkipNext, stringResource(R.string.track_menu_play_next)) {
                     onPlayNext()
                     onDismiss()
                 }
@@ -235,7 +235,7 @@ fun TrackContextMenu(
                 }
             }
             if (canAddToPlaylist) add {
-                ContextMenuItem(Icons.AutoMirrored.Filled.PlaylistAdd, stringResource(R.string.track_context_menu_dobavit_v_pleylist)) {
+                ContextMenuItem(Icons.AutoMirrored.Filled.PlaylistAdd, stringResource(R.string.track_menu_add_to_playlist)) {
                     picking = true
                 }
             }
@@ -341,7 +341,7 @@ internal fun PlaylistPickerSheetBody(
             account = account,
             subtitle = {
                 Text(
-                    stringResource(R.string.track_context_menu_dobavit_v_pleylist),
+                    stringResource(R.string.track_menu_add_to_playlist),
                     color = org.tegro.yamp.presentation.hifi.HiFi.TextSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
             },
@@ -416,7 +416,7 @@ internal fun PlaylistPickerRow(playlist: Playlist, onClick: () -> Unit) {
             }
         },
         title = playlist.title,
-        subtitle = russianQuantityString(playlist.trackCount, R.string.tracks_count_one, R.string.tracks_count_few, R.string.tracks_count_many)
+        subtitle = pluralStringResource(R.plurals.queue_tracks, playlist.trackCount, playlist.trackCount)
     )
 }
 

@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -38,7 +39,6 @@ import org.tegro.yamp.presentation.hifi.HiFi
 import org.tegro.yamp.presentation.hifi.HiFiProgressBar
 import org.tegro.yamp.presentation.hifi.hifiGlass
 import org.tegro.yamp.presentation.hifi.hifiPress
-import org.tegro.yamp.utils.russianQuantityString
 
 /**
  * The download banner of the Library root (5c-1, canvas `p5c-banner`): one 40 dp line while files are fetched, wait or failed, nothing
@@ -139,9 +139,7 @@ private fun bannerText(status: DownloadStatus): String = when (status) {
     is DownloadStatus.Waiting -> stringResource(
         if (status.reason == WaitReason.NETWORK) R.string.download_banner_wait_network else R.string.download_banner_wait_playback
     )
-    is DownloadStatus.Failed -> russianQuantityString(
-        status.count, R.string.download_banner_failed_one, R.string.download_banner_failed_few, R.string.download_banner_failed_many
-    )
+    is DownloadStatus.Failed -> pluralStringResource(R.plurals.download_banner_failed, status.count, status.count)
 }
 
 /** «Cancel» / «Details»: the accent word at the banner's end, its own touch target the height of the line. */

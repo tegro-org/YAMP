@@ -79,7 +79,7 @@ internal fun NextStrip(tracks: List<Track>, onClick: (Track) -> Unit) {
 private fun NextStripCard(track: Track, look: NextLook, onClick: () -> Unit, modifier: Modifier) {
     val context = LocalContext.current
     val shape = RoundedCornerShape(16.dp)
-    val title = track.title.ifEmpty { stringResource(R.string.bez_nazvaniya) }
+    val title = track.title.ifEmpty { stringResource(R.string.track_untitled) }
     Row(
         modifier
             .height(64.dp)

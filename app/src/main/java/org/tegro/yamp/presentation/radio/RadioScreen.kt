@@ -69,6 +69,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -96,7 +97,6 @@ import org.tegro.yamp.presentation.hifi.PlayPauseGlyph
 import org.tegro.yamp.presentation.hifi.hifiGrain
 import org.tegro.yamp.presentation.hifi.hifiRecessed
 import org.tegro.yamp.utils.browserUserAgent
-import org.tegro.yamp.utils.russianQuantityString
 import kotlinx.coroutines.launch
 import org.tegro.yamp.presentation.common.plusDim
 import kotlin.math.abs
@@ -252,7 +252,7 @@ fun RadioScreen(
             .graphicsLayer { translationY = -collapseState.value * 6.dp.toPx() }
     )
     Text(
-        russianQuantityString(allStations.size, R.string.stations_count_one, R.string.stations_count_few, R.string.stations_count_many),
+        pluralStringResource(R.plurals.stations_count, allStations.size, allStations.size),
         style = HiFiType.Caption.copy(fontSize = 15.sp),
         modifier = Modifier
             .padding(start = contentStart + 4.dp, top = statusBar + 50.dp)
@@ -293,7 +293,7 @@ fun RadioScreen(
             exit = fadeOut(HiFiMotion.quick()),
             modifier = Modifier.align(Alignment.TopEnd).padding(end = 20.dp, top = statusBar + 10.dp)
         ) {
-            HiFiKnob(onClick = onPlayPause, contentDescription = stringResource(R.string.cd_vosproizvedenie_ili_pauza), size = 44.dp) {
+            HiFiKnob(onClick = onPlayPause, contentDescription = stringResource(R.string.cd_play_pause), size = 44.dp) {
                 PlayPauseGlyph(isPlaying = isPlaying, size = 22.dp)
             }
         }
@@ -313,7 +313,7 @@ private fun GenreRow(selected: RadioCategory, onSelect: (RadioCategory) -> Unit,
     ) {
         items(RadioCategory.entries, key = { it.name }) { category ->
             HiFiFilterPill(
-                text = category.title,
+                text = stringResource(category.titleRes()),
                 selected = category == selected,
                 onClick = { onSelect(category) },
                 icon = if (category == RadioCategory.FAVORITES) Icons.Rounded.Favorite else null
@@ -362,7 +362,7 @@ private fun OnAirCard(
                 }
             }
             Spacer(Modifier.weight(1f))
-            GlassCircleButton(onClick = onToggleFavorite, contentDescription = stringResource(R.string.cd_v_izbrannoe)) {
+            GlassCircleButton(onClick = onToggleFavorite, contentDescription = stringResource(R.string.cd_favourite_station)) {
                 Icon(if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, contentDescription = null, tint = if (isFavorite) HiFi.Love else Color.White, modifier = Modifier.size(18.dp))
             }
         }
@@ -375,7 +375,7 @@ private fun OnAirCard(
                 Text(stationSubtitle(station), color = Color.White.copy(alpha = 0.78f), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.width(10.dp))
-            HiFiKnob(onClick = onKnob, contentDescription = stringResource(R.string.cd_vosproizvedenie_ili_pauza), size = 60.dp) {
+            HiFiKnob(onClick = onKnob, contentDescription = stringResource(R.string.cd_play_pause), size = 60.dp) {
                 PlayPauseGlyph(isPlaying = live, size = 26.dp)
             }
         }
@@ -384,8 +384,23 @@ private fun OnAirCard(
     }
 }
 
+private fun RadioCategory.titleRes(): Int = when (this) {
+    RadioCategory.ALL -> R.string.radio_genre_all
+    RadioCategory.FAVORITES -> R.string.radio_genre_favorites
+    RadioCategory.POPULAR -> R.string.radio_genre_popular
+    RadioCategory.DANCE -> R.string.radio_genre_dance
+    RadioCategory.ROCK -> R.string.radio_genre_rock
+    RadioCategory.RETRO -> R.string.radio_genre_retro
+    RadioCategory.RELAX -> R.string.radio_genre_relax
+    RadioCategory.TALK -> R.string.radio_genre_talk
+}
+
+@Composable
 private fun stationSubtitle(station: RadioStation): String =
-    listOfNotNull(station.category.title, RadioDial.parseMhz(station.frequency)?.let { "$it FM" }).joinToString(" · ")
+    listOfNotNull(
+        stringResource(station.category.titleRes()),
+        RadioDial.parseMhz(station.frequency)?.let { stringResource(R.string.radio_frequency_fm, it) }
+    ).joinToString(" · ")
 
 /**
  * The receiver window: the FM scale with the favourite-station marks and a lit needle. Dragging moves the
@@ -494,7 +509,7 @@ private fun StationRow(
         Box(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onToggleFavorite), contentAlignment = Alignment.Center) {
             Icon(
                 if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                contentDescription = stringResource(R.string.cd_v_izbrannoe),
+                contentDescription = stringResource(R.string.cd_favourite_station),
                 tint = if (isFavorite) HiFi.Love else Color.White.copy(alpha = 0.8f),
                 modifier = Modifier.size(20.dp)
             )

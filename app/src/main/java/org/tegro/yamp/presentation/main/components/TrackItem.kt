@@ -123,7 +123,7 @@ fun TrackItem(
             AsyncImage(
                 // Asked for at the size it is shown: a list never decodes full-size covers
                 model = ImageRequest.Builder(context).cover(track.coverUri, CoverSize.Small, account).build(),
-                contentDescription = stringResource(R.string.cd_oblozhka),
+                contentDescription = stringResource(R.string.cd_cover),
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
@@ -138,7 +138,7 @@ fun TrackItem(
 
         Column(modifier = Modifier.weight(1f).alpha(if (dim) DIM_ALPHA else 1f)) {
             Text(
-                text = track.title.ifEmpty { stringResource(R.string.bez_nazvaniya) },
+                text = track.title.ifEmpty { stringResource(R.string.track_untitled) },
                 style = HiFiType.Body.copy(fontSize = HiFiType.RowTitle.fontSize, lineHeight = HiFiType.RowTitle.lineHeight),
                 fontWeight = if (isPlaying) FontWeight.Bold else FontWeight.Normal,
                 maxLines = 1,
@@ -162,7 +162,7 @@ fun TrackItem(
             Icon(
                 imageVector = Icons.Rounded.DownloadDone,
                 tint = Color.White.copy(alpha = 0.62f),
-                contentDescription = stringResource(R.string.cd_skachan),
+                contentDescription = stringResource(R.string.cd_downloaded),
                 modifier = Modifier.size(18.dp)
             )
             Spacer(modifier = Modifier.width(10.dp))
@@ -170,7 +170,7 @@ fun TrackItem(
 
         if (showLike) {
             // A 44 dp touch area around the 34 dp glass circle
-            val likeDescription = stringResource(R.string.cd_nravitsya)
+            val likeDescription = stringResource(R.string.cd_like)
             Box(
                 modifier = Modifier
                     .size(44.dp)

@@ -381,7 +381,7 @@ internal fun HomeJellyfinGroupView(
                     )
                 }
                 Row(Modifier.padding(horizontal = 8.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    MetalPillButton(stringResource(R.string.cd_slushat), { actions.onPlayFavourites(group.account, false, null) }, Modifier.weight(1f), icon = Icons.Rounded.PlayArrow, height = 44.dp)
+                    MetalPillButton(stringResource(R.string.cd_play), { actions.onPlayFavourites(group.account, false, null) }, Modifier.weight(1f), icon = Icons.Rounded.PlayArrow, height = 44.dp)
                     GlassPillButton(stringResource(R.string.media_shuffle), { actions.onPlayFavourites(group.account, true, null) }, Modifier.weight(1f), icon = Icons.Rounded.Shuffle, height = 44.dp)
                 }
             }
