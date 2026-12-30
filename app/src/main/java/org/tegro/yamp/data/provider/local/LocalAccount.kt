@@ -26,6 +26,8 @@ open class LocalAccountStore internal constructor(private val prefs: () -> Share
     private val _present = MutableStateFlow(prefs().getBoolean(KEY, false))
     val present: StateFlow<Boolean> = _present.asStateFlow()
 
+    open val changes: kotlinx.coroutines.flow.Flow<*> get() = present
+
     fun set(present: Boolean) {
         if (present == _present.value) return
         prefs().edit { putBoolean(KEY, present) }
@@ -43,8 +45,13 @@ open class LocalAccountStore internal constructor(private val prefs: () -> Share
 }
 
 @Singleton
-class AppLocalAccountStore @Inject constructor(@ApplicationContext context: Context) :
-    LocalAccountStore({ context.getSharedPreferences("local_account", Context.MODE_PRIVATE) }, { context.getString(R.string.local_device_name) })
+class AppLocalAccountStore @Inject constructor(
+    @ApplicationContext context: Context,
+    languages: org.tegro.yamp.AppLanguages
+) : LocalAccountStore({ context.getSharedPreferences("local_account", Context.MODE_PRIVATE) }, { context.getString(R.string.local_device_name) }) {
+    // The local account label is translated, unlike a user's saved account or queue name.
+    override val changes = kotlinx.coroutines.flow.combine(present, languages.locales) { exists, locale -> exists to locale }
+}
 
 /** What the "This device" lifecycle does to the rest of the app: queues (D62, D83), the removed-accounts names. */
 interface LocalAccountHooks {

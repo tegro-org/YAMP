@@ -5,8 +5,9 @@
 YAMP plays music on Android phones, car head units and Android Auto. Browse folders on the
 device, an SD card or a USB stick, connect to your Jellyfin server, or add Yandex Music.
 Keep separate queues for each account and switch between them without losing your place.
-The interface follows the device language, with Russian and English available and English
-as the fallback.
+Choose System, English or Русский under **Settings → Interface → Language**.
+Android 13 and later also offer this choice in App info. On earlier versions,
+changing language asks to restart YAMP and pauses playback.
 
 The Yandex Music integration is **unofficial**: it uses the official app's client id and request signing and may
 break whenever Yandex changes its API. It needs a Yandex account with an active Yandex Plus; YAMP does not sell,

@@ -50,6 +50,7 @@ class NowPlayingWidgetUpdater @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val playbackController: PlaybackController,
     private val reactions: TrackReactions,
+    private val languages: org.tegro.yamp.AppLanguages,
     private val hub: WidgetStateHub
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -65,6 +66,8 @@ class NowPlayingWidgetUpdater @Inject constructor(
     fun start() {
         if (started) return
         started = true
+        // A paused or empty widget otherwise has no tick to pick up the new labels.
+        scope.launch { languages.locales.collect { WidgetClock.advance() } }
         scope.launch { runCatching { reactions.loadCachedLikes() } }
         scope.launch {
             hub.now.debounce(REDRAW_DEBOUNCE_MS).collectLatest {

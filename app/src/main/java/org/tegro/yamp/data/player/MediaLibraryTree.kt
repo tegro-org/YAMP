@@ -72,32 +72,7 @@ class MediaLibraryTree internal constructor(
         pins = folderPins::of,
         isDownloaded = { downloadManager.isKnownDownloaded(it.id) },
         artwork = BrowseArtwork::uriFor,
-        labels = BrowseLabels(
-            wave = context.getString(R.string.auto_my_wave),
-            waveSubtitle = context.getString(R.string.auto_my_wave_subtitle),
-            waveArt = resourceUri(R.drawable.ic_notification),
-            liked = context.getString(R.string.auto_liked),
-            favourites = context.getString(R.string.library_row_favourites),
-            playlists = context.getString(R.string.auto_playlists),
-            albums = context.getString(R.string.auto_albums),
-            folders = context.getString(R.string.library_row_folders),
-            downloaded = context.getString(R.string.auto_downloaded),
-            signInAgain = context.getString(R.string.sign_in_again_on_phone),
-            playAll = context.getString(R.string.auto_play_all),
-            notConnected = context.getString(R.string.local_not_connected),
-            downloadedSongs = context.getString(R.string.car_downloaded_songs),
-            itemTitle = { type, name ->
-                context.getString(
-                    when (type) {
-                        org.tegro.yamp.data.cache.Downloads.ALBUM -> R.string.download_item_album
-                        org.tegro.yamp.data.cache.Downloads.ARTIST -> R.string.download_item_artist
-                        org.tegro.yamp.data.cache.Downloads.PLAYLIST -> R.string.download_item_playlist
-                        else -> R.string.download_item_folder
-                    },
-                    name
-                )
-            }
-        ),
+        labels = browseLabels(),
         downloads = downloadsOf,
         player = object : BrowsePlayer {
             // Every pick plays in a queue of its own account (D84): the current one, else its car queue (D125)
@@ -111,6 +86,38 @@ class MediaLibraryTree internal constructor(
         },
         locked = signInGate::locks
     )
+
+    private fun browseLabels() = BrowseLabels(
+        wave = context.getString(R.string.auto_my_wave),
+        waveSubtitle = context.getString(R.string.auto_my_wave_subtitle),
+        waveArt = resourceUri(R.drawable.ic_notification),
+        liked = context.getString(R.string.auto_liked),
+        favourites = context.getString(R.string.library_row_favourites),
+        playlists = context.getString(R.string.auto_playlists),
+        albums = context.getString(R.string.auto_albums),
+        folders = context.getString(R.string.library_row_folders),
+        downloaded = context.getString(R.string.auto_downloaded),
+        signInAgain = context.getString(R.string.sign_in_again_on_phone),
+        playAll = context.getString(R.string.auto_play_all),
+        notConnected = context.getString(R.string.local_not_connected),
+        downloadedSongs = context.getString(R.string.car_downloaded_songs),
+        itemTitle = { type, name ->
+            context.getString(
+                when (type) {
+                    org.tegro.yamp.data.cache.Downloads.ALBUM -> R.string.download_item_album
+                    org.tegro.yamp.data.cache.Downloads.ARTIST -> R.string.download_item_artist
+                    org.tegro.yamp.data.cache.Downloads.PLAYLIST -> R.string.download_item_playlist
+                    else -> R.string.download_item_folder
+                },
+                name
+            )
+        }
+    )
+
+    /** Relabel the existing tree without losing the lists from which the car can still play. */
+    internal fun refreshLabels() {
+        accountTree.labels = browseLabels()
+    }
 
     fun root(): MediaItem = folder(ROOT_ID, context.getString(R.string.app_name), MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
         .withExtras(Bundle().apply {

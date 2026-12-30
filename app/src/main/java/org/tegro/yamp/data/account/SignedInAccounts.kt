@@ -33,7 +33,7 @@ class SignedInAccounts @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     val accounts: StateFlow<List<ProviderAccount>> =
-        combine(authRepository.allAccounts, jellyfin.accounts, order.keys, local?.present ?: kotlinx.coroutines.flow.flowOf(false)) { _, _, _, _ -> current() }
+        combine(authRepository.allAccounts, jellyfin.accounts, order.keys, local?.changes ?: kotlinx.coroutines.flow.flowOf(false)) { _, _, _, _ -> current() }
             .stateIn(scope, SharingStarted.Eagerly, current())
 
     /** The signed-in accounts in the user's order; brings the stored order up to date (new ones at the end). */

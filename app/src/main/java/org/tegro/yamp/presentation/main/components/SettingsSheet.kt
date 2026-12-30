@@ -53,6 +53,11 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.AccountTree
+import android.os.Build
+import androidx.activity.compose.LocalActivity
+import androidx.compose.material.icons.rounded.Language
+import org.tegro.yamp.AppLanguage
+import org.tegro.yamp.localized
 import androidx.compose.material.icons.rounded.Animation
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.PlaylistRemove
@@ -716,6 +721,46 @@ private fun ColumnScope.InterfacePage(state: SettingsUiState, actions: SettingsA
             Spacer(Modifier.heightIn(min = 10.dp))
             SettingsHint(stringResource(R.string.settings_animations_note))
         }
+        LanguageRow(state.language, actions.onLanguageChange)
+    }
+}
+
+@Composable
+internal fun LanguageRow(selected: AppLanguage, onSelect: (AppLanguage) -> Unit) {
+    val context = LocalContext.current
+    val activity = LocalActivity.current
+    var pending by rememberSaveable { mutableStateOf<AppLanguage?>(null) }
+    val nativeNames = remember(context) {
+        listOf(AppLanguage.ENGLISH, AppLanguage.RUSSIAN).map {
+            context.localized(it).getString(R.string.settings_language_name)
+        }
+    }
+    SegmentedRow(Icons.Rounded.Language, stringResource(R.string.settings_language)) {
+        HiFiSegmented(
+            options = listOf(stringResource(R.string.settings_language_system)) + nativeNames,
+            selectedIndex = selected.ordinal,
+            onSelect = { index ->
+                val choice = AppLanguage.entries[index]
+                if (choice != selected) {
+                    if (Build.VERSION.SDK_INT >= 33) onSelect(choice) else pending = choice
+                }
+            },
+            fontSize = 13.sp
+        )
+    }
+    pending?.let { choice ->
+        ConfirmDialog(
+            title = stringResource(R.string.settings_language),
+            text = stringResource(R.string.language_restart_message),
+            confirm = stringResource(R.string.language_restart),
+            onConfirm = {
+                pending = null
+                onSelect(choice)
+                // Recreate only the UI. Reuse its launch ID and leave the queue and saved position intact.
+                activity?.recreate()
+            },
+            onDismiss = { pending = null }
+        )
     }
 }
 

@@ -148,6 +148,10 @@ android {
             }
         }
     }
+    // Keep both translations installed so the language picker also works offline from a bundle.
+    bundle {
+        language { enableSplit = false }
+    }
     androidResources {
         noCompress.addAll(listOf("tflite", "mp3"))
     }

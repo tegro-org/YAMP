@@ -143,6 +143,7 @@ data class SettingsUiState(
     val carClock: Boolean = true,
     val uiScaleAuto: Boolean = true,
     val uiScaleManual: Float = 1f,
+    val language: org.tegro.yamp.AppLanguage = org.tegro.yamp.AppLanguage.SYSTEM,
     val animationMode: AnimationMode = AnimationMode.AUTO
 )
 
@@ -198,6 +199,7 @@ data class SettingsActions(
     val onCarClockChange: (Boolean) -> Unit = {},
     val onUiScaleAutoChange: (Boolean) -> Unit = {},
     val onUiScaleManualChange: (Float) -> Unit = {},
+    val onLanguageChange: (org.tegro.yamp.AppLanguage) -> Unit = {},
     val onAnimationModeChange: (AnimationMode) -> Unit = {},
     val onDeveloperSectionChange: (Boolean) -> Unit = {},
     val onAllowYandexWithoutPlusChange: (Boolean) -> Unit = {},

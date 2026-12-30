@@ -27,6 +27,15 @@ class YandexMusicApp : Application(), Configuration.Provider, SingletonImageLoad
         get() = Configuration.Builder().build()
 
     @Inject
+    lateinit var languages: AppLanguages
+
+    // Services and repositories use the application context, including on Android 9.
+    override fun getResources(): android.content.res.Resources {
+        if (::languages.isInitialized) languages.legacyResources?.let { return it }
+        return super.getResources()
+    }
+
+    @Inject
     lateinit var widgetUpdater: NowPlayingWidgetUpdater
 
     @Inject
@@ -91,6 +100,11 @@ class YandexMusicApp : Application(), Configuration.Provider, SingletonImageLoad
             .allowHardware(false)
             .build()
 
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        languages.refresh()
+    }
+
     override fun onCreate() {
         // Before anything else, so a crash during start-up is recorded too
         org.tegro.yamp.data.crash.CrashLog.install(this)
@@ -101,6 +115,7 @@ class YandexMusicApp : Application(), Configuration.Provider, SingletonImageLoad
             StrictMode.setVmPolicy(StrictMode.VmPolicy.Builder().detectLeakedClosableObjects().detectLeakedSqlLiteObjects().detectActivityLeaks().penaltyLog().build())
         }
         super.onCreate()
+        languages.start()
         diagnosticLog.writeHeader("process start")
         // A crash goes to the diagnostic log too, before the crash handler installed above hands over
         val previous = Thread.getDefaultUncaughtExceptionHandler()

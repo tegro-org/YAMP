@@ -87,6 +87,15 @@ class MainActivity : ComponentActivity() {
         // Handle permission granted or denied if needed
     }
 
+    override fun attachBaseContext(base: android.content.Context) {
+        // Localize the window itself so Compose dialogs and the activity use the same resources.
+        val language = (base.applicationContext as? YandexMusicApp)?.languages?.choice?.value
+        super.attachBaseContext(
+            if (Build.VERSION.SDK_INT < 33 && language != null && language != AppLanguage.SYSTEM) base.localized(language)
+            else base
+        )
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
@@ -215,6 +224,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        (application as YandexMusicApp).languages.refresh()
         // Back from the subscribe page: ask Plus again at once; otherwise at most once a minute (D101)
         if (org.tegro.yamp.presentation.common.PlusPage.takeReturned()) accountSession.recheckPlus() else accountSession.refreshPlusIfStale()
     }

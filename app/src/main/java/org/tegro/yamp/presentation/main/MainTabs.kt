@@ -366,6 +366,7 @@ internal fun LibraryTab(
             onMusicViewModeChange = settingsVm::setMusicViewMode,
             onUiScaleAutoChange = settingsVm::setUiScaleAuto,
             onUiScaleManualChange = settingsVm::setUiScaleManual,
+            onLanguageChange = settingsVm::setLanguage,
             onAnimationModeChange = settingsVm::setAnimationMode
         )
     }

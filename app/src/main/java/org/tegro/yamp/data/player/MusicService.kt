@@ -3,6 +3,7 @@ package org.tegro.yamp.data.player
 import org.tegro.yamp.domain.queue.service
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.map
 import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionCommand
@@ -64,6 +65,9 @@ class MusicService : MediaLibraryService() {
 
     @Inject
     lateinit var libraryTree: MediaLibraryTree
+
+    @Inject
+    lateinit var languages: org.tegro.yamp.AppLanguages
 
     @Inject
     lateinit var reactions: TrackReactions
@@ -282,7 +286,7 @@ class MusicService : MediaLibraryService() {
                 "YAMP",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = getString(R.string.notification_channel_description)
+                description = applicationContext.getString(R.string.notification_channel_description)
                 setShowBadge(false)
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             }
@@ -523,7 +527,7 @@ class MusicService : MediaLibraryService() {
                     if (resolved != null && libraryTree.needsSignIn(resolved.account)) {
                         mediaSession.sendError(
                             controller,
-                            SessionError(SessionError.ERROR_SESSION_AUTHENTICATION_EXPIRED, getString(R.string.sign_in_again_on_phone))
+                            SessionError(SessionError.ERROR_SESSION_AUTHENTICATION_EXPIRED, applicationContext.getString(R.string.sign_in_again_on_phone))
                         )
                         future.setException(UnsupportedOperationException("Sign in again"))
                         return@launch
@@ -532,7 +536,7 @@ class MusicService : MediaLibraryService() {
                     if (resolved != null && libraryTree.blocksPlus(resolved.account)) {
                         mediaSession.sendError(
                             controller,
-                            SessionError(SessionError.ERROR_SESSION_PREMIUM_ACCOUNT_REQUIRED, getString(R.string.plus_required))
+                            SessionError(SessionError.ERROR_SESSION_PREMIUM_ACCOUNT_REQUIRED, applicationContext.getString(R.string.plus_required))
                         )
                         future.setException(UnsupportedOperationException("Yandex Plus required"))
                         return@launch
@@ -641,15 +645,24 @@ class MusicService : MediaLibraryService() {
      */
     private fun showReactionButtons(session: MediaSession) {
         serviceScope.launch {
-            sessionButtons(this@MusicService, playbackController, reactions).collect { shown ->
-                val commands = SessionButtons.commandsFor(shown.target)
-                session.connectedControllers.filter(::mayReact).forEach { controller ->
-                    // The player commands stay what a connection gives
-                    val player = MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller).build().availablePlayerCommands
-                    session.setAvailableCommands(controller, commands, player)
-                }
-                session.setMediaButtonPreferences(shown.buttons)
+            languages.locales.collectLatest {
+                libraryTree.refreshLabels()
+                lastSearch = null
+                if (session is MediaLibrarySession) session.notifyChildrenChanged(MediaLibraryTree.ROOT_ID, Int.MAX_VALUE, null)
+                updateReactionButtons(session)
             }
+        }
+    }
+
+    private suspend fun updateReactionButtons(session: MediaSession) {
+        sessionButtons(applicationContext, playbackController, reactions).collect { shown ->
+            val commands = SessionButtons.commandsFor(shown.target)
+            session.connectedControllers.filter(::mayReact).forEach { controller ->
+                // The player commands stay what a connection gives
+                val player = MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller).build().availablePlayerCommands
+                session.setAvailableCommands(controller, commands, player)
+            }
+            session.setMediaButtonPreferences(shown.buttons)
         }
     }
 
@@ -766,7 +779,7 @@ class MusicService : MediaLibraryService() {
         if (isPlaybackOngoing) return
         val note = NotificationCompat.Builder(this, PLAYBACK_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(getString(R.string.notification_preparing))
+            .setContentTitle(applicationContext.getString(R.string.notification_preparing))
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setSilent(true)
             .build()

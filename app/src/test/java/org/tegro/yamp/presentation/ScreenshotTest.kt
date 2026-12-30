@@ -501,6 +501,44 @@ class ScreenshotTest {
         org.junit.Assert.assertTrue("row right $right inside pane ${box.right}", right <= box.right + 0.5f)
         snapScreen("head_settings_interface_several")
     }
+    private fun languageAtEnd(name: String) {
+        show {
+            CompositionLocalProvider(org.tegro.yamp.presentation.main.components.LocalAppVersion provides "1.12.2") {
+                SettingsAt(org.tegro.yamp.presentation.main.components.SettingsPage.INTERFACE, severalAccounts, settingsState)
+            }
+        }
+        val pane = compose.onAllNodes(androidx.compose.ui.test.hasScrollAction(), useUnmergedTree = true)
+            .fetchSemanticsNodes().last()
+        compose.runOnUiThread { pane.config[androidx.compose.ui.semantics.SemanticsActions.ScrollBy].action?.invoke(0f, 6000f) }
+        repeat(5) {
+            compose.mainClock.advanceTimeBy(100)
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+        }
+        listOf("English", "Русский").forEach { label ->
+            val option = compose.onAllNodes(androidx.compose.ui.test.hasText(label), useUnmergedTree = true).fetchSemanticsNodes().single()
+            org.junit.Assert.assertTrue(label, option.boundsInRoot.height >= option.size.height - 1f)
+        }
+        snapScreen(name)
+    }
+
+    @Test @Config(qualifiers = HEAD_UNIT_150)
+    fun settingsInterfaceLanguageHead() = languageAtEnd("language_head_150")
+
+    @Test @Config(qualifiers = "ru-rRU-$HEAD_UNIT_150")
+    fun settingsInterfaceLanguageHeadRu() = languageAtEnd("language_head_150_ru")
+
+    @Test @Config(qualifiers = "w360dp-h720dp-port-xhdpi")
+    fun settingsInterfaceLanguagePhone() = languageAtEnd("language_phone")
+
+    @Test @Config(qualifiers = "ru-rRU-w360dp-h720dp-port-xhdpi")
+    fun settingsInterfaceLanguagePhoneRu() = languageAtEnd("language_phone_ru")
+
+    @Test @Config(qualifiers = "w829dp-h690dp-land-420dpi")
+    fun settingsInterfaceLanguageFold() = languageAtEnd("language_fold")
+
+    @Test @Config(qualifiers = "ru-rRU-w829dp-h690dp-land-420dpi")
+    fun settingsInterfaceLanguageFoldRu() = languageAtEnd("language_fold_ru")
+
 
     @Test
     @Config(qualifiers = HEAD_UNIT)

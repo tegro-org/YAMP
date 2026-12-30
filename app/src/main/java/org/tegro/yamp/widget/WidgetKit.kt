@@ -94,7 +94,8 @@ data class WidgetNow(
      * The entry this state shows ([org.tegro.yamp.data.player.ReactionTarget.key]), so a press on a heart or thumb can be
      * checked against the playing one (R2-7).
      */
-    val trackId: String? = null
+    val trackId: String? = null,
+    val locale: String = ""
 ) {
     val hasTrack: Boolean get() = title != null
 }

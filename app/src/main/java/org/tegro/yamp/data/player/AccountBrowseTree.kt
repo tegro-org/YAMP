@@ -72,7 +72,7 @@ class AccountBrowseTree(
     private val isDownloaded: (TrackRef) -> Boolean,
     /** A cover as the car loads it, with the account that owns it (R2-10). */
     private val artwork: (String?, AccountId?) -> Uri?,
-    private val labels: BrowseLabels,
+    @Volatile internal var labels: BrowseLabels,
     private val player: BrowsePlayer,
     private val nowMs: () -> Long = System::currentTimeMillis,
     /** What [account] downloaded, from the index (no network): the Downloaded node's songs and item groups. */

@@ -1051,6 +1051,11 @@
     <string name="settings_swipe_close_hint">Смахните мини-плеер в сторону, чтобы остановить музыку</string>
     <string name="settings_car_clock">Часы и дата</string>
     <string name="settings_car_clock_hint">Можно скрыть, если время уже есть на панели</string>
+    <string name="settings_language">Язык</string>
+    <string name="settings_language_system">Как в системе</string>
+    <string name="settings_language_name">Русский</string>
+    <string name="language_restart_message">Для смены языка нужно перезапустить YAMP. Воспроизведение остановится.</string>
+    <string name="language_restart">Перезапустить</string>
     <string name="settings_animations">Анимации</string>
     <string name="settings_animations_auto">Авто</string>
     <string name="settings_animations_full">Полные</string>

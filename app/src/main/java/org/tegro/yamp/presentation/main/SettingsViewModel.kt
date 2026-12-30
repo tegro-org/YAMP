@@ -33,6 +33,7 @@ import javax.inject.Inject
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val settings: SettingsRepository,
+    private val languages: org.tegro.yamp.AppLanguages,
     private val soundMode: SoundMode,
     private val playbackController: PlaybackController,
     private val downloadManager: TrackDownloadManager,
@@ -176,7 +177,15 @@ class SettingsViewModel @Inject constructor(
             uiScaleManual = sc.manual,
             animationMode = sc.animations
         )
+    }.combine(languages.choice) { settings, language ->
+        settings.copy(language = language)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState())
+
+    fun setLanguage(language: org.tegro.yamp.AppLanguage) {
+        if (language == languages.choice.value) return
+        if (android.os.Build.VERSION.SDK_INT < 33) playbackController.pause(smooth = false)
+        languages.select(language)
+    }
 
     private fun save(block: suspend SettingsRepository.() -> Unit) {
         viewModelScope.launch { settings.block() }

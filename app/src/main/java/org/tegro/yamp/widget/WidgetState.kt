@@ -318,7 +318,7 @@ class WidgetStateHub @Inject constructor(
         canDislike = player.shown.track?.let { reactions.dislikeOffered(it, player.shown.account) } ?: false,
         reactionKey = player.shown.target?.key,
         liked = player.shown.track?.let { reactions.heartFilled(it, player.shown.account) } ?: false
-    )
+    ).copy(locale = context.resources.configuration.locales[0].toLanguageTag())
 
     /**
      * Waits (the caller bounds it) until the saved session is back, the cached likes are in and [now] has caught up

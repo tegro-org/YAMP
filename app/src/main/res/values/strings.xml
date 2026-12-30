@@ -440,6 +440,11 @@
     <string name="settings_swipe_close_hint">Swipe the mini player sideways to stop music</string>
     <string name="settings_car_clock">Clock and date</string>
     <string name="settings_car_clock_hint">Hide if the dashboard already shows the time</string>
+    <string name="settings_language">Language</string>
+    <string name="settings_language_system">System</string>
+    <string name="settings_language_name">English</string>
+    <string name="language_restart_message">Changing the language requires restarting YAMP. Playback will stop.</string>
+    <string name="language_restart">Restart</string>
     <string name="settings_animations">Animations</string>
     <string name="settings_animations_auto">Auto</string>
     <string name="settings_animations_full">Full</string>
